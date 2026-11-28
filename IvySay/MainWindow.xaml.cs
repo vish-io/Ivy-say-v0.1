@@ -421,7 +421,7 @@ public partial class MainWindow : Window
             if (recordingQuickNote)
             {
                 if (preferences.LearnCorrections || preferences.LearnAppStyles) LearningFeedback.Finish("Quick Notes do not use correction or app-style learning.");
-                if (formattingError != null && !protectedOutput)
+                if (formattingError != null)
                 {
                     SetStatus("Note not saved", "Formatting failed; review your text");
                     StatusSounds.Play(preferences.StatusSounds, 250);

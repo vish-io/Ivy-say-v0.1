@@ -7,7 +7,7 @@ namespace IvySay;
 internal static class FormatterFidelity
 {
     private static readonly Regex Words = new(@"[\p{L}\p{N}]+", RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
-    private static readonly Regex Negation = new(@"\b(?:not|never|cannot|can't|won't|don't|doesn't|didn't|isn't|aren't|wasn't|weren't|wouldn't|couldn't|shouldn't)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
+    private static readonly Regex Negation = new(@"\b(?:not|never|cannot|can['’]t|won['’]t|don['’]t|doesn['’]t|didn['’]t|isn['’]t|aren['’]t|wasn['’]t|weren['’]t|wouldn['’]t|couldn['’]t|shouldn['’]t)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
     private static readonly Regex Correction = new(@"\b(?:sorry|scratch that|i mean|rather|instead|actually)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
 
     // Diagnostic codes describe what a heuristic noticed, not what the model meant.
@@ -21,7 +21,13 @@ internal static class FormatterFidelity
         if (b.Length >= a.Length + 3 && a.Select((word, i) => string.Equals(word, b[i], StringComparison.OrdinalIgnoreCase)).All(x => x)) return "Possible added continuation";
         if (b.Length > Math.Max(12, a.Length * 2)) return "Unusually expanded output";
         // A missing negation may reflect a valid revision or a meaning change; we cannot distinguish them here.
-        if (!Correction.IsMatch(input) && Negation.IsMatch(input) && !Negation.IsMatch(output)) return "Negation missing from output";
+        var negations = Negation.Matches(input);
+        var corrections = Correction.Matches(input);
+        // A cue before a negation cannot supersede that later negation. A cue after
+        // the last one may indicate a revision, but this is not semantic validation.
+        if (negations.Count > 0 && !Negation.IsMatch(output) &&
+            (corrections.Count == 0 || corrections[corrections.Count - 1].Index < negations[negations.Count - 1].Index))
+            return "Negation missing from output";
         return null;
     }
 

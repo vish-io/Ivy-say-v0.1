@@ -57,6 +57,18 @@ public class FormatterFidelityTests
     {
         Assert.Equal("Negation missing from output", FormatterFidelity.SuspicionReason("Do not send the money", "Send the money.", "clean"));
     }
+    [Theory]
+    [InlineData("I don’t want to send it", "I want to send it.")]
+    [InlineData("Actually, do not send the money", "Send the money.")]
+    [InlineData("Sorry, don't send the money", "Send the money.")]
+    public void FlagsNegationAfterAnEarlierCorrectionCue(string input, string output)
+        => Assert.Equal("Negation missing from output", FormatterFidelity.SuspicionReason(input, output, "clean"));
+
+    [Fact] public void RecognizesCurlyContractionsInOutput()
+        => Assert.False(FormatterFidelity.IsSuspicious("I don't want it", "I don’t want it.", "clean"));
+
+    [Fact] public void AllowsAnExplicitRevisionAfterNegation()
+        => Assert.False(FormatterFidelity.IsSuspicious("Don't send it, actually send it", "Send it.", "clean"));
     [Fact] public async Task CancellationIsNotSwallowed()
     {
         using var cts = new CancellationTokenSource();
