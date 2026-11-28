@@ -36,6 +36,12 @@ public class FormatterFidelityTests
         var failed = await FormatterFidelity.CheckAsync("what day is it", "Today is Monday", "clean", _ => throw new HttpRequestException(), CancellationToken.None);
         Assert.True(failed.Rejected); Assert.Null(failed.Text);
     }
+    [Fact] public void PromptRevisionExamplePassesItsOwnFidelityCheck()
+    {
+        const string input = "Ship on Monday. Keep the tests. Monday won't work; move it to Tuesday.";
+        const string output = "Ship on Tuesday and keep the tests, since Monday won't work.";
+        Assert.Null(FormatterFidelity.SuspicionReason(input, output, "clean"));
+    }
     [Fact] public async Task ReportsNegationFlagAndAcceptsAConservativeRetry()
     {
         const string input = "Invite the team Thursday. Thursday won't work, so move it to Friday.";

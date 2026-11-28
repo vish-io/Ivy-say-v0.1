@@ -84,7 +84,7 @@ public class GroqClientTests
             Assert.True(prompt.Length < 3100, "The formatter prompt should remain compact.");
             Assert.Contains("Self-corrections", prompt);
             Assert.Contains("even across sentences", prompt);
-            Assert.Contains("Ship on Tuesday and keep the tests.", prompt);
+            Assert.Contains("Ship on Tuesday and keep the tests, since Monday won't work.", prompt);
             Assert.Contains("topic changes", prompt);
             Assert.Contains("If the intended revision is unclear", prompt);
             Assert.Contains("accent/homophone", prompt);
