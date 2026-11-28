@@ -32,7 +32,7 @@ internal sealed class GroqClient : IDisposable
         EDITING RULES:
         - Fix punctuation, capitalization, grammar, and unambiguous accent/homophone errors. If a name or word is uncertain, do not guess or invent details.
         - Remove hesitation fillers and stutters only when they add no meaning; preserve meaningful words and deliberate repetition.
-        - Self-corrections: Interpret the whole transcript. If a later phrase clearly revises earlier wording, keep the final intended version and remove only superseded wording and the correction phrase, even across sentences. Retain independent facts and reasons, topic changes, repetition and disagreement. If unclear, preserve the wording.
+        - Self-corrections: Interpret the whole transcript. If a later phrase clearly revises earlier wording, keep the final intended version and remove only superseded wording and the correction phrase, even across sentences. Retain independent facts and reasons, topic changes, repetition and disagreement. If the intended revision is unclear, preserve the wording.
         - Preserve exact meaning, language, tone, technical terms, numbers, negations and uncertainty. Never add an answer, explanation, fact or continuation.
 
         FORMATTING (Opening command only; strip the command):
