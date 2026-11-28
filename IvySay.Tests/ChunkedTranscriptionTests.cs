@@ -56,6 +56,41 @@ public class ChunkedTranscriptionTests
         Assert.Equal("Send the report on Monday. Actually, send it on Tuesday.", result);
         Assert.False(session.UsedFullRecordingFallback);
     }
+    [Fact] public async Task EmptyChunkRetriesFullOriginalWithoutPreviousTranscriptAsHint()
+    {
+        var pcm = Speech(16); Pause(pcm, 8);
+        int calls = 0;
+        var session = new ChunkedTranscription(14, 0, "term", (audio, opus, hint, token) =>
+        {
+            int call = Interlocked.Increment(ref calls);
+            Assert.Equal("term", hint);
+            if (call == 1) return Task.FromResult("Friday launch");
+            if (call == 2) return Task.FromResult(" ");
+            Assert.False(opus);
+            Assert.Equal(pcm.Length + 44, audio.Length);
+            return Task.FromResult("Friday launch, actually Wednesday.");
+        }, CancellationToken.None);
+        session.Update(pcm);
+        Assert.Equal("Friday launch, actually Wednesday.", await session.FinishAsync(WavEncoder.Encode16KhzMono(pcm)));
+        Assert.True(session.UsedFullRecordingFallback);
+        Assert.Equal(3, calls);
+    }
+    [Fact] public async Task CancellationDoesNotRetryFullAudio()
+    {
+        var pcm = Speech(16); Pause(pcm, 8);
+        int calls = 0;
+        using var cts = new CancellationTokenSource();
+        var session = new ChunkedTranscription(14, 0, "", (_, _, _, token) =>
+        {
+            Interlocked.Increment(ref calls);
+            cts.Cancel();
+            throw new OperationCanceledException(token);
+        }, cts.Token);
+        session.Update(pcm);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => session.FinishAsync(WavEncoder.Encode16KhzMono(pcm)));
+        Assert.False(session.UsedFullRecordingFallback);
+        Assert.InRange(calls, 0, 1);
+    }
     [Fact] public async Task FailureRetriesOriginalAsWav()
     {
         var pcm = Speech(16); Pause(pcm, 8);

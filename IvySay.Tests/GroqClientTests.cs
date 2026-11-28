@@ -86,6 +86,8 @@ public class GroqClientTests
             Assert.Contains("even across sentences", prompt);
             Assert.Contains("Ship on Tuesday and keep the tests, since Monday won't work.", prompt);
             Assert.Contains("topic changes", prompt);
+            Assert.Contains("only when they add no meaning", prompt);
+            Assert.Contains("independent facts and reasons", prompt);
             Assert.Contains("If the intended revision is unclear", prompt);
             Assert.Contains("accent/homophone", prompt);
             Assert.Contains("Opening command only", prompt);

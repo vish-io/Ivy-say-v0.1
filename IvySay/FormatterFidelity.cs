@@ -16,7 +16,9 @@ internal static class FormatterFidelity
         if (string.IsNullOrWhiteSpace(output)) return "Empty output";
         var a = Words.Matches(input).Select(m => m.Value).ToArray();
         var b = Words.Matches(output).Select(m => m.Value).ToArray();
-        if (a.Length == 0 || b.Length == 0) return null;
+        if (a.Length == 0) return null;
+        // Punctuation or symbols alone cannot preserve a transcript containing words.
+        if (b.Length == 0) return "Output has no words";
         if (DictationGuard.RequiresGuard(input) && !DictationGuard.IsConsistent(input, output)) return "Question or request changed";
         if (b.Length >= a.Length + 3 && a.Select((word, i) => string.Equals(word, b[i], StringComparison.OrdinalIgnoreCase)).All(x => x)) return "Possible added continuation";
         if (b.Length > Math.Max(12, a.Length * 2)) return "Unusually expanded output";

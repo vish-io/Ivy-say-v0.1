@@ -69,6 +69,15 @@ public class FormatterFidelityTests
 
     [Fact] public void AllowsAnExplicitRevisionAfterNegation()
         => Assert.False(FormatterFidelity.IsSuspicious("Don't send it, actually send it", "Send it.", "clean"));
+    [Theory]
+    [InlineData("Please send the report", "...")]
+    [InlineData("Please send the report", "!!!")]
+    public void RejectsOutputsThatLoseAllSpokenWords(string input, string output)
+        => Assert.Equal("Output has no words", FormatterFidelity.SuspicionReason(input, output, "clean"));
+
+    [Fact] public void DoesNotTreatSymbolsOnlyDictationAsMissingWords()
+        => Assert.Null(FormatterFidelity.SuspicionReason("...", "...", "clean"));
+
     [Fact] public async Task CancellationIsNotSwallowed()
     {
         using var cts = new CancellationTokenSource();
