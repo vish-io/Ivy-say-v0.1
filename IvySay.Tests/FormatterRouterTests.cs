@@ -11,6 +11,15 @@ public class FormatterRouterTests
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) => callback(request, token);
     }
+    [Fact] public async Task CompletedCorrectionIsReturnedWithoutSemanticRejectionOrRetry()
+    {
+        const string draft = "Invite the whole team on Friday. Ask everyone to bring feedback and make sure the room has a screen.";
+        int calls = 0;
+        string result = await FormatterRouter.RunAsync((_, _, _) => { calls++; return Task.FromResult(draft); }, _ => Task.CompletedTask, () => throw new Exception("Unexpected fallback"), false, CancellationToken.None, FormatterRouter.Fallback);
+        Assert.Equal(draft, result);
+        Assert.Equal(1, calls);
+    }
+
     [Fact]
     public async Task PrimaryRateLimitUsesFallbackExactlyOnce()
     {

@@ -9,7 +9,6 @@
     <Compile Include="../IvySay/NearbyContext.cs" Link="NearbyContext.cs" />
     <Compile Include="../IvySay/AppStyleProfiles.cs" Link="AppStyleProfiles.cs" />
     <Compile Include="../IvySay/CorrectionLearning.cs" Link="CorrectionLearning.cs" />
-    <Compile Include="../IvySay/FormatterFidelity.cs" Link="FormatterFidelity.cs" />
     <Compile Include="../IvySay/DictationGuard.cs" Link="DictationGuard.cs" />
     <Compile Include="../IvySay/BatchInsertion.cs" Link="BatchInsertion.cs" />
     <Compile Include="../IvySay/FormattingModes.cs" Link="FormattingModes.cs" />

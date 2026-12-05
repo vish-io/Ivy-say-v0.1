@@ -295,7 +295,6 @@ public partial class MainWindow : Window
             TimeSpan? formattingTime = null;
             TimeSpan? firstDeltaTime = null;
             string? polishedText = null;
-            string? rejectedFirst = null, rejectedRetry = null;
             if (raw.Length == 0) { StatusSounds.Play(preferences.StatusSounds, 250); SetStatus("Nothing heard", "Try speaking a little louder"); return; }
             string corrected = preferences.UsePersonalization ? PersonalizationRules.Parse(personal.Corrections).Apply(raw) : raw;
             string? expansion = null;
@@ -306,7 +305,6 @@ public partial class MainWindow : Window
             string? nearby = preferences.UseNearbyText && verifiedNearby is { IsCompletedSuccessfully: true } && Native.GetForegroundWindow() == target && Native.FocusedControl(target) == targetControl ? verifiedNearby.Result : null;
             string? sharedNearby = NearbyContext.ForSharing(preferences.UseNearbyText, preferences.ShareNearbyText, nearby);
             bool guardedQuestion = DictationGuard.RequiresGuard(corrected);
-            bool protectedOutput = false;
             bool directComplete = false;
             var formatterChoice = FormatterSelection.Select(raw, preferences.SmartFormatterRouting, preferences.FormatterWordThreshold);
             string formattingModel = formatterChoice.Model;
@@ -354,32 +352,8 @@ public partial class MainWindow : Window
                         firstDeltaTime = null;
                         SetStatus("Switching formatter…", "Trying another formatter");
                     }, direct, lifetime.Token, formatterChoice.Model, model => formattingModel = model);
-                    if (!direct)
-                    {
-                        var checkedResult = await FormatterFidelity.CheckAsync(corrected, polished, preferences.FormattingMode, async token =>
-                        {
-                            streamed.Clear();
-                            firstDeltaTime = null;
-                            SetStatus("Checking dictation…", "Refining your words");
-                            string retryDraft = await groq.PolishStreamingAsync(corrected, key, formattingModel, fragment =>
-                            {
-                                firstDeltaTime ??= formattingTimer.Elapsed;
-                                return Task.CompletedTask;
-                            }, token, appName, formatterVocabulary, preferences.FormattingMode, strict: true, appStyle: appStyle, nearby: sharedNearby);
-                            if (preferences.ShowComparison) rejectedRetry = retryDraft;
-                            return retryDraft;
-                        }, lifetime.Token);
-                        if (checkedResult.Rejected)
-                        {
-                            protectedOutput = true;
-                            if (preferences.ShowComparison) rejectedFirst = polished;
-                            formattingError = "Formatter output rejected; dictated text preserved. " + checkedResult.Reason;
-                            recoverableText = DictationGuard.SafeText(corrected);
-                        }
-                        else polished = checkedResult.Text!;
-                    }
                     formattingTime = formattingTimer.Elapsed;
-                    if (!protectedOutput && string.IsNullOrWhiteSpace(polished)) throw new InvalidOperationException("Formatting returned an empty result.");
+                    if (string.IsNullOrWhiteSpace(polished)) throw new InvalidOperationException("Formatting returned an empty result.");
                     if (direct && !structured && !char.IsWhiteSpace(polished[^1]))
                     {
                         await WaitForShortcutReleaseAsync(lifetime.Token);
@@ -387,12 +361,9 @@ public partial class MainWindow : Window
                     }
                     if (direct) currentWordTimer.Complete();
                     directComplete = direct;
-                    if (!protectedOutput)
-                    {
-                        polishedText = direct ? polished : polished.Trim();
-                        if (!direct && !structured && nearby != null) polishedText = NearbyContext.ApplyCase(polishedText, nearby);
-                        recoverableText = polishedText;
-                    }
+                    polishedText = direct ? polished : polished.Trim();
+                    if (!direct && !structured && nearby != null) polishedText = NearbyContext.ApplyCase(polishedText, nearby);
+                    recoverableText = polishedText;
                 }
                 catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { throw; }
                 catch (Exception ex)
@@ -454,7 +425,7 @@ public partial class MainWindow : Window
                 SetCompletionStatus(firstWordTimer, formattingModel, usedFallback);
                 StatusSounds.Play(preferences.StatusSounds, 900);
                 if (preferences.ShowComparison)
-                    new ComparisonWindow(raw, corrected, polishedText, preferences.TranscriptionModel + (chunkSession!.UsedFullRecordingFallback ? " · full WAV retry" : chunkSession.ChunkCount > 0 ? " · chunked" : " · full recording"), transcriptionTimer.Elapsed, formattingTime, firstDeltaTime, formattingError, ModelLabel(formattingModel), usedFallback, preferences.Polish && !isSnippet, preferences.UsePersonalization, wav, preferences.Microphone ?? "Windows default (may change after restart)", formatterChoice.Reason, rejectedFirst, rejectedFirst != null ? rejectedRetry : null).Show();
+                    new ComparisonWindow(raw, corrected, polishedText, preferences.TranscriptionModel + (chunkSession!.UsedFullRecordingFallback ? " · full WAV retry" : chunkSession.ChunkCount > 0 ? " · chunked" : " · full recording"), transcriptionTimer.Elapsed, formattingTime, firstDeltaTime, formattingError, ModelLabel(formattingModel), usedFallback, preferences.Polish && !isSnippet, preferences.UsePersonalization, wav, preferences.Microphone ?? "Windows default (may change after restart)", formatterChoice.Reason).Show();
                 return;
             }
             // In unrestricted mode, skip the extra process lookup and optional review checks.
@@ -476,7 +447,7 @@ public partial class MainWindow : Window
             var learningTarget = Native.CaptureForeground();
             string? learningApp = recordingAppName is { IsCompletedSuccessfully: true } ? recordingAppName.Result : null;
             bool learnStyle = preferences.LearnAppStyles && preferences.Polish && learningApp != null && AppStyleProfiles.Eligible(corrected, preferences.FormattingMode);
-            if ((preferences.LearnCorrections || learnStyle) && !isSnippet && !protectedOutput && formattingError == null && settingsTargetElement == null && settings?.IsVisible != true && learningTarget.Window == target && insertedText.Length <= 160)
+            if ((preferences.LearnCorrections || learnStyle) && !isSnippet && formattingError == null && settingsTargetElement == null && settings?.IsVisible != true && learningTarget.Window == target && insertedText.Length <= 160)
             {
                 try { learningSnapshot = await CorrectionReader.TryAsync(() => CorrectionReader.Before(learningTarget.Window, learningTarget.ProcessId)).WaitAsync(TimeSpan.FromMilliseconds(150), lifetime.Token); }
                 catch (TimeoutException) { }
@@ -494,13 +465,12 @@ public partial class MainWindow : Window
             if (preferences.HistoryEnabled && !isSnippet) _ = SaveHistoryAsync(raw, recoverableText, wav, preferences.HistoryAudioEnabled, recordingHistoryTarget, recordingHistoryGeneration, lifetime.Token);
             recoverableText = null;
             StatusSounds.Play(preferences.StatusSounds, 900);
-            if (protectedOutput) SetStatus("Dictation preserved", "Formatter output was rejected");
-            else if (formattingError != null) SetStatus(preferences.UsePersonalization ? "Personalized text inserted" : "Raw transcript inserted", usedFallback ? $"{formattingError} · {ModelLabel(formattingModel)} failed" : $"{formattingError} · formatting failed");
+            if (formattingError != null) SetStatus(preferences.UsePersonalization ? "Personalized text inserted" : "Raw transcript inserted", usedFallback ? $"{formattingError} · {ModelLabel(formattingModel)} failed" : $"{formattingError} · formatting failed");
             else if (isSnippet) SetStatus("Snippet inserted", "AI formatting skipped");
             else if (polishedText != null) SetCompletionStatus(firstWordTimer, formattingModel, usedFallback);
             else SetStatus(preferences.UsePersonalization ? "Personalized text" : "Raw mode", shortcutLabel);
             if (preferences.ShowComparison)
-                new ComparisonWindow(raw, corrected, polishedText, preferences.TranscriptionModel + (chunkSession!.UsedFullRecordingFallback ? " · full WAV retry" : chunkSession.ChunkCount > 0 ? " · chunked" : " · full recording"), transcriptionTimer.Elapsed, formattingTime, firstDeltaTime, formattingError, ModelLabel(formattingModel), usedFallback, preferences.Polish && !isSnippet, preferences.UsePersonalization, wav, preferences.Microphone ?? "Windows default (may change after restart)", formatterChoice.Reason, rejectedFirst, rejectedFirst != null ? rejectedRetry : null).Show();
+                new ComparisonWindow(raw, corrected, polishedText, preferences.TranscriptionModel + (chunkSession!.UsedFullRecordingFallback ? " · full WAV retry" : chunkSession.ChunkCount > 0 ? " · chunked" : " · full recording"), transcriptionTimer.Elapsed, formattingTime, firstDeltaTime, formattingError, ModelLabel(formattingModel), usedFallback, preferences.Polish && !isSnippet, preferences.UsePersonalization, wav, preferences.Microphone ?? "Windows default (may change after restart)", formatterChoice.Reason).Show();
         }
         catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
         catch (Exception ex)
