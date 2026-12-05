@@ -14,7 +14,7 @@
     <MenuItem Click="QuitPill"><MenuItem.Header><Grid Width="264"><Grid.ColumnDefinitions><ColumnDefinition Width="30"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><TextBlock Text="⏻" Foreground="#BBCAC0" FontSize="18"/><TextBlock Grid.Column="1" Text="Quit Ivy Say" VerticalAlignment="Center"/></Grid></MenuItem.Header></MenuItem>
    </ContextMenu>
   </Border.ContextMenu>
-  <StackPanel Orientation="Horizontal" Margin="14,0" VerticalAlignment="Center">
+  <StackPanel x:Name="PillContent" Orientation="Horizontal" Margin="14,0" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5"><StackPanel.RenderTransform><ScaleTransform x:Name="PillScale" ScaleX="1" ScaleY="1"/></StackPanel.RenderTransform>
    <TextBlock Text="⠿" FontSize="18" Foreground="#BACBC1" VerticalAlignment="Center" Margin="0,0,10,0" ToolTip="Drag to move"/>
    <Grid x:Name="MicContainer" Width="28" Height="28" Margin="0,0,8,0">
     <Border x:Name="StateDisc" Background="#151E1A" BorderBrush="#3C4D44" BorderThickness="1" CornerRadius="14"/>

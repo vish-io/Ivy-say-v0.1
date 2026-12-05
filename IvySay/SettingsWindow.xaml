@@ -43,10 +43,15 @@
           <CheckBox x:Name="UsePersonalization" Content="Use my words and corrections" Margin="0,16,0,0"/>
           <TextBlock Text="Select text in an app and press Ctrl + Alt + Win + D to add it. Some apps do not expose selections; the shortcut may conflict with another app." TextWrapping="Wrap" Foreground="#AFC2B8" FontSize="12" Margin="0,10,0,0"/>
           <TextBlock Text="Names and words · one per line" Style="{StaticResource FieldLabel}" Margin="0,20,0,7"/>
-          <TextBox x:Name="Vocabulary" AcceptsReturn="True" MaxLength="1000" Height="100" VerticalScrollBarVisibility="Auto" TextWrapping="Wrap"/>
-          <TextBlock Text="Words to correct · one per line" Style="{StaticResource FieldLabel}" Margin="0,18,0,7"/>
-          <TextBox x:Name="Corrections" AcceptsReturn="True" MaxLength="4500" Height="120" VerticalScrollBarVisibility="Auto" TextWrapping="Wrap" ToolTip="Example: grindel wald =&gt; Grindelwald"/>
-          <TextBlock Text="Example: grindel wald =&gt; Grindelwald" TextWrapping="Wrap" Foreground="#AFC2B8" FontSize="12" Margin="0,8,0,0"/>
+          <TextBox x:Name="Vocabulary" Tag="Example: a name, place, or product you say often" AutomationProperties.Name="Personal names and words, one per line" AcceptsReturn="True" MaxLength="1000" Height="100" VerticalScrollBarVisibility="Auto" TextWrapping="Wrap"/>
+          <TextBlock Text="Your corrections" Style="{StaticResource FieldLabel}" Margin="0,20,0,7"/>
+          <TextBlock Text="Turn a phrase you say into the spelling you prefer. Add, edit or remove entries, then save." TextWrapping="Wrap" Foreground="#AFC2B8" FontSize="12" Margin="0,0,0,10"/>
+          <Grid><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="8"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBox x:Name="HeardInput" TextChanged="CorrectionDraftChanged" Tag="Heard · e.g. ivy say" AutomationProperties.Name="Spoken phrase" MaxLength="80"/><TextBox x:Name="WrittenInput" Grid.Column="2" TextChanged="CorrectionDraftChanged" Tag="Written · e.g. Ivy Say" AutomationProperties.Name="Preferred written phrase" MaxLength="80"/><Button x:Name="AddCorrectionButton" Grid.Column="3" Content="Add" Click="AddCorrection" Margin="8,0,0,0" Background="#34D399" Foreground="#003825"/></Grid>
+          <Button x:Name="CancelCorrectionEdit" Content="Clear entry" Click="CancelCorrectionDraft" Visibility="Collapsed" HorizontalAlignment="Left" Height="32" Margin="0,8,0,0"/>
+          <TextBlock x:Name="CorrectionMessage" Foreground="#FFCCAD" TextWrapping="Wrap" Margin="0,6,0,0"/>
+          <TextBlock x:Name="CorrectionCount" Foreground="#AFC2B8" FontSize="12" Margin="0,10,0,4"/>
+          <StackPanel x:Name="CorrectionCards"/>
+          <Expander Header="Edit all corrections as text" Foreground="#BBCAC0" Margin="0,10,0,0"><StackPanel><TextBlock Text="One per line: heard phrase =&gt; preferred spelling" Foreground="#BBCAC0" FontSize="12" Margin="0,8,0,6"/><TextBox x:Name="Corrections" Tag="Example: ivy say =&gt; Ivy Say" AutomationProperties.Name="Corrections, one per line" TextChanged="CorrectionsChanged" AcceptsReturn="True" MaxLength="4500" Height="120" VerticalScrollBarVisibility="Auto" TextWrapping="Wrap"/></StackPanel></Expander>
           <TextBlock Text="Your words are encrypted on this device. When enabled, relevant words and corrected text are sent to Groq. Don't add secrets." TextWrapping="Wrap" Foreground="#AFC2B8" FontSize="12" Margin="0,14,0,0"/>
           <WrapPanel Margin="0,16,0,0"><Button Content="Save words and snippets" Click="SavePersonalization"/><Button Content="Delete my words" Click="DeletePersonalization" Background="#1A1D27" Foreground="#F4F6FA" Margin="8,0,0,0"/></WrapPanel>
         </StackPanel></Border>
@@ -58,7 +63,7 @@
           <TextBlock Text="Latest learning check" Style="{StaticResource FieldLabel}" Margin="0,16,0,7"/>
           <TextBlock x:Name="LearningStatus" TextWrapping="Wrap" Foreground="#B9CFC6" FontSize="12" LineHeight="18"/>
           <TextBlock Text="Learned words · remove any you don't want" Style="{StaticResource FieldLabel}" Margin="0,16,0,7"/>
-          <TextBox x:Name="LearnedWords" AcceptsReturn="True" MaxLength="1000" Height="100" VerticalScrollBarVisibility="Auto" TextWrapping="Wrap"/>
+          <TextBox x:Name="LearnedWords" Tag="Words learned from eligible edits will appear here" AutomationProperties.Name="Learned words" AcceptsReturn="True" MaxLength="1000" Height="100" VerticalScrollBarVisibility="Auto" TextWrapping="Wrap"/>
           <Button Content="Save learning settings and words" Click="SavePersonalization" HorizontalAlignment="Left" Margin="0,16,0,0"/>
         </StackPanel></Border>
         <Border Style="{StaticResource Card}"><StackPanel>
@@ -74,7 +79,7 @@
           <TextBlock Text="Snippets" Style="{StaticResource SectionTitle}"/>
           <CheckBox x:Name="UseSnippets" Content="Expand exact spoken phrases without AI formatting" Margin="0,16,0,0"/>
           <TextBlock Text="One per line: spoken phrase =&gt; text to insert" Style="{StaticResource FieldLabel}" Margin="0,16,0,7"/>
-          <TextBox x:Name="Snippets" AcceptsReturn="True" MaxLength="10000" Height="100" VerticalScrollBarVisibility="Auto" TextWrapping="Wrap"/>
+          <TextBox x:Name="Snippets" Tag="Example: my sign off =&gt; Best wishes, Alex" AutomationProperties.Name="Snippets" AcceptsReturn="True" MaxLength="10000" Height="100" VerticalScrollBarVisibility="Auto" TextWrapping="Wrap"/>
           <TextBlock Text="Saved encrypted with your words. Matching snippets skip AI formatting but still use insertion safety checks." TextWrapping="Wrap" Foreground="#AFC2B8" FontSize="12" Margin="0,8,0,0"/>
         </StackPanel></Border>
       </StackPanel></ScrollViewer></TabItem>
@@ -92,7 +97,7 @@
           <TextBlock Text="Start after this many seconds (14–120)" Style="{StaticResource FieldLabel}" Margin="0,16,0,7"/>
           <TextBox x:Name="ChunkThreshold" MaxLength="3"/>
           <TextBlock Text="Spelling hints (optional)" Style="{StaticResource FieldLabel}" Margin="0,16,0,7"/>
-          <TextBox x:Name="SpellingHints" MaxLength="160" ToolTip="Names and words to help recognition"/>
+          <TextBox x:Name="SpellingHints" Tag="Example: a project name or uncommon term" AutomationProperties.Name="Spelling hints" MaxLength="160" ToolTip="Names and words to help recognition"/>
           <TextBlock Text="Stored without encryption and sent to Groq. Don't add secrets." TextWrapping="Wrap" Foreground="#AFC2B8" FontSize="12" Margin="0,7,0,0"/>
         </StackPanel></Border>
         <Border Style="{StaticResource Card}"><StackPanel>

@@ -12,6 +12,7 @@ public partial class SettingsWindow : Window
     private bool personalizationReadable = true;
     private bool initialized;
     private bool settingsDirty, personalDirty;
+    private string? editingHeard;
     private bool capturingShortcut;
     private ShortcutBinding selectedShortcut;
     internal Func<ShortcutBinding, string?>? ApplyShortcut { get; set; }
@@ -63,7 +64,7 @@ public partial class SettingsWindow : Window
     internal bool IsSecretEditor(TextBoxBase editor) => ReferenceEquals(editor, VisibleApiKey);
     private void MarkDirty(object sender, RoutedEventArgs e)
     {
-        if (!initialized || e.OriginalSource is not (ComboBox or CheckBox or TextBox) || e.OriginalSource == VisibleApiKey) return;
+        if (!initialized || e.OriginalSource is not (ComboBox or CheckBox or TextBox) || e.OriginalSource == VisibleApiKey || e.OriginalSource == HeardInput || e.OriginalSource == WrittenInput) return;
         bool personal = e.OriginalSource == Vocabulary || e.OriginalSource == Corrections || e.OriginalSource == Snippets || e.OriginalSource == UseSnippets || e.OriginalSource == UsePersonalization || e.OriginalSource == LearnCorrections || e.OriginalSource == LearnedWords || e.OriginalSource == LearnAppStyles;
         if (e.OriginalSource == AppStyleList) return;
         if (personal) personalDirty = true; else settingsDirty = true;
@@ -183,7 +184,7 @@ public partial class SettingsWindow : Window
         };
         Closing += (_, e) =>
         {
-            if (initialized && (settingsDirty || personalDirty) && IvyDialog.Show("You have unsaved changes. Close without saving?", "Ivy Say", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) e.Cancel = true;
+            if (initialized && (settingsDirty || personalDirty || HasCorrectionDraft()) && IvyDialog.Show("You have unsaved changes. Close without saving?", "Ivy Say", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) e.Cancel = true;
         };
         Closed += (_, _) => { EndCapture(); ClearKeyEditors(); };
         initialized = true;
@@ -294,7 +295,7 @@ public partial class SettingsWindow : Window
         GeneralSettingsSave.Visibility = SettingsTabs.SelectedIndex == 1 ? Visibility.Collapsed : Visibility.Visible;
         PersonalSettingsSave.Visibility = SettingsTabs.SelectedIndex == 1 ? Visibility.Visible : Visibility.Collapsed;
         RefreshSaveState();
-        if (initialized && SettingsTabs.SelectedContent is FrameworkElement view)
+        if (initialized && SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast && SettingsTabs.SelectedContent is FrameworkElement view)
         {
             view.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(150)));
             var shift = new TranslateTransform();
@@ -305,7 +306,7 @@ public partial class SettingsWindow : Window
     private void RefreshSaveState()
     {
         if (SaveState == null) return;
-        SaveState.Text = settingsDirty && personalDirty ? "Unsaved settings and words" : settingsDirty ? "Unsaved settings" : personalDirty ? "Unsaved words" : "All changes saved";
+        SaveState.Text = HasCorrectionDraft() ? "Unfinished correction entry" : settingsDirty && personalDirty ? "Unsaved settings and words" : settingsDirty ? "Unsaved settings" : personalDirty ? "Unsaved words" : "All changes saved";
     }
     private void CloseSettings(object sender, RoutedEventArgs e) => Close();
     private void RefreshStats()
@@ -324,8 +325,61 @@ public partial class SettingsWindow : Window
         try { UsageStatistics.Default.Clear(); RefreshStats(); }
         catch { IvyDialog.Show("Could not clear local statistics.", "Ivy Say"); }
     }
+    private bool HasCorrectionDraft() => editingHeard != null || !string.IsNullOrWhiteSpace(HeardInput?.Text) || !string.IsNullOrWhiteSpace(WrittenInput?.Text);
+    private void CorrectionDraftChanged(object sender, TextChangedEventArgs e)
+    {
+        if (CancelCorrectionEdit != null) CancelCorrectionEdit.Visibility = HasCorrectionDraft() ? Visibility.Visible : Visibility.Collapsed;
+        if (initialized) RefreshSaveState();
+    }
+    private void CancelCorrectionDraft(object sender, RoutedEventArgs e) => ClearCorrectionDraft();
+    private void CorrectionsChanged(object sender, TextChangedEventArgs e) => RefreshCorrectionCards();
+    private void RefreshCorrectionCards()
+    {
+        if (CorrectionCards == null || CorrectionCount == null || Corrections == null) return;
+        CorrectionCards.Children.Clear();
+        var lines = Corrections.Text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        CorrectionCount.Text = lines.Length == 0 ? "No corrections yet — add the words you use." : $"{lines.Length} {(lines.Length == 1 ? "correction" : "corrections")} · save to apply";
+        foreach (string line in lines)
+        {
+            string[] parts = line.Split("=>", StringSplitOptions.None);
+            if (parts.Length != 2) continue; // Preserve invalid bulk entries for the existing save validation.
+            string heard = parts[0].Trim(), written = parts[1].Trim();
+            var row = new Grid { Margin = new Thickness(0, 4, 0, 0) };
+            row.ColumnDefinitions.Add(new ColumnDefinition()); row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            var label = new TextBlock { Text = heard + "  →  " + written, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 4, 8, 4) };
+            var edit = new Button { Content = "Edit", Height = 34, Padding = new Thickness(12, 0, 12, 0), ToolTip = "Edit " + heard };
+            var remove = new Button { Content = "Remove", Height = 34, Padding = new Thickness(12, 0, 12, 0), Margin = new Thickness(6, 0, 0, 0), ToolTip = "Remove " + heard };
+            edit.Click += (_, _) => { editingHeard = heard; HeardInput.Text = heard; WrittenInput.Text = written; AddCorrectionButton.Content = "Update"; CorrectionMessage.Text = "Editing this correction. Update it or use Clear entry to cancel."; HeardInput.Focus(); };
+            remove.Click += (_, _) => { var current = Corrections.Text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Where(x => !string.Equals(x, line, StringComparison.Ordinal)).ToArray(); Corrections.Text = string.Join("\n", current); if (editingHeard == heard) ClearCorrectionDraft(); };
+            Grid.SetColumn(edit, 1); Grid.SetColumn(remove, 2); row.Children.Add(label); row.Children.Add(edit); row.Children.Add(remove);
+            CorrectionCards.Children.Add(new Border { Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#141A17")), BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#3C4A42")), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Padding = new Thickness(4), Child = row, Margin = new Thickness(0, 0, 0, 6) });
+        }
+    }
+    private void ClearCorrectionDraft() { editingHeard = null; HeardInput.Clear(); WrittenInput.Clear(); AddCorrectionButton.Content = "Add"; CancelCorrectionEdit.Visibility = Visibility.Collapsed; CorrectionMessage.Text = ""; RefreshSaveState(); }
+    private void AddCorrection(object sender, RoutedEventArgs e)
+    {
+        string heard = HeardInput.Text.Trim(), written = WrittenInput.Text.Trim();
+        if (heard.Contains("=>") || written.Contains("=>")) { CorrectionMessage.Text = "Phrases cannot contain the correction separator."; return; }
+        var lines = Corrections.Text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
+        if (editingHeard != null)
+        {
+            int index = lines.FindIndex(x => x.Split("=>", StringSplitOptions.None) is var parts && parts.Length == 2 && string.Equals(parts[0].Trim(), editingHeard, StringComparison.OrdinalIgnoreCase));
+            if (index < 0) { CorrectionMessage.Text = "That entry changed. Select it again before updating."; return; }
+            lines.RemoveAt(index);
+        }
+        lines.Add(heard + " => " + written);
+        string candidate = string.Join("\n", lines);
+        try
+        {
+            if (candidate.Length > 4500) throw new ArgumentException("Corrections are too long.");
+            PersonalizationRules.Parse(candidate);
+            Corrections.Text = candidate; ClearCorrectionDraft();
+        }
+        catch (ArgumentException ex) { CorrectionMessage.Text = ex.Message; }
+    }
     private void SavePersonalization(object sender, RoutedEventArgs e)
     {
+        if (HasCorrectionDraft()) { CorrectionMessage.Text = "Add or clear the current entry before saving."; SettingsTabs.SelectedIndex = 1; return; }
         if (!personalizationReadable) { IvyDialog.Show("Existing personalization could not be read. Delete it explicitly before saving a new profile.", "Ivy Say"); return; }
         try
         {
@@ -370,7 +424,7 @@ public partial class SettingsWindow : Window
         {
             PersonalizationStore.Delete();
             var preferences = Preferences.Load(); preferences.UsePersonalization = false; preferences.LearnCorrections = false; preferences.LearnAppStyles = false; preferences.UseSnippets = false; preferences.Save();
-            Vocabulary.Clear(); LearnedWords.Clear(); Corrections.Clear(); Snippets.Clear(); UseSnippets.IsChecked = false; UsePersonalization.IsChecked = false; LearnCorrections.IsChecked = false; LearnAppStyles.IsChecked = false; AppStyleList.Items.Clear(); personalizationReadable = true; personalDirty = false; RefreshSaveState();
+            Vocabulary.Clear(); LearnedWords.Clear(); Corrections.Clear(); Snippets.Clear(); UseSnippets.IsChecked = false; UsePersonalization.IsChecked = false; LearnCorrections.IsChecked = false; LearnAppStyles.IsChecked = false; AppStyleList.Items.Clear(); ClearCorrectionDraft(); personalizationReadable = true; personalDirty = false; RefreshSaveState();
         }
         catch { IvyDialog.Show("Could not remove personalization data or update settings.", "Ivy Say"); }
     }

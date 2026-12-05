@@ -4,6 +4,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Interop;
 using System.Windows.Threading;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Diagnostics;
 using System.Net.Http;
 using System.Text.Json;
@@ -31,6 +32,7 @@ public partial class MainWindow : Window
     private IntPtr target;
     private IntPtr targetControl;
     private uint targetProcessId;
+    private string? pillVisualState;
     private string shortcutLabel = "Ctrl + Win + Space";
     private bool busy => session.Busy;
     private bool hotkeyRegistered;
@@ -642,8 +644,8 @@ public partial class MainWindow : Window
     private void SetCompletionStatus(FirstWordTimer? timer, string model, bool usedFallback)
     {
         string detail = (model == FormatterRouter.LastResort ? "Backup formatter" : model == FormatterRouter.Fallback ? "120B" : "20B") + (usedFallback ? " fallback" : "");
-        if (timer?.FirstWord is TimeSpan elapsed) SetStatus($"Done in {elapsed.TotalSeconds:F1}s", $"{detail} · AI → first word");
-        else SetStatus("AI formatted", detail);
+        if (timer?.FirstWord is TimeSpan elapsed) SetStatus($"Sent · {elapsed.TotalSeconds:F1}s", $"{detail} · time from formatter request to first word accepted by Windows; target rendering is not verified");
+        else SetStatus("Sent to app", detail + " · Windows accepted input; target rendering is not verified");
     }
     private void SetStatus(string title, string detail)
     {
@@ -651,8 +653,19 @@ public partial class MainWindow : Window
         bool listening = title.Contains("listening", StringComparison.OrdinalIgnoreCase) || title == "Quick Note recording";
         bool processing = title.Contains("Thinking", StringComparison.OrdinalIgnoreCase) || title.Contains("Polishing", StringComparison.OrdinalIgnoreCase) || title.Contains("Typing", StringComparison.OrdinalIgnoreCase) || title.Contains("Transcribed", StringComparison.OrdinalIgnoreCase) || title.Contains("Switching formatter", StringComparison.OrdinalIgnoreCase) || title.Contains("Preparing", StringComparison.OrdinalIgnoreCase);
         bool problem = title.Contains("issue", StringComparison.OrdinalIgnoreCase) || title.Contains("unavailable", StringComparison.OrdinalIgnoreCase) || title.Contains("failed", StringComparison.OrdinalIgnoreCase) || title.Contains("interrupted", StringComparison.OrdinalIgnoreCase) || title.Contains("attention", StringComparison.OrdinalIgnoreCase) || title.Contains("Nothing heard", StringComparison.OrdinalIgnoreCase) || title.Contains("not saved", StringComparison.OrdinalIgnoreCase);
-        bool done = title.StartsWith("Done", StringComparison.OrdinalIgnoreCase) || title.Contains("inserted", StringComparison.OrdinalIgnoreCase) || title == "AI formatted" || title == "Note saved";
-        StatusTitle.Text = title == "Ready to listen" ? "Ready" : title == "Listening…" ? "Listening" : processing ? "Processing…" : done && title.Contains("inserted", StringComparison.OrdinalIgnoreCase) ? "Inserted" : title;
+        bool done = title.StartsWith("Sent", StringComparison.OrdinalIgnoreCase) || title.StartsWith("Done", StringComparison.OrdinalIgnoreCase) || title.Contains("inserted", StringComparison.OrdinalIgnoreCase) || title == "AI formatted" || title == "Note saved";
+        string visualState = problem ? "problem" : listening ? "listening" : processing ? "processing" : done ? "done" : "idle";
+        if (visualState != pillVisualState)
+        {
+            pillVisualState = visualState;
+            if (SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast)
+            {
+                var motion = new DoubleAnimation(0.96, 1, TimeSpan.FromMilliseconds(180)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } };
+                PillScale.BeginAnimation(ScaleTransform.ScaleXProperty, motion);
+                PillScale.BeginAnimation(ScaleTransform.ScaleYProperty, motion.Clone());
+            }
+        }
+        StatusTitle.Text = title == "Ready to listen" ? "Ready" : title == "Listening…" ? "Listening" : processing ? "Processing…" : done && title.Contains("inserted", StringComparison.OrdinalIgnoreCase) ? "Sent to app" : title;
         StatusTitle.ToolTip = title + " · " + detail;
         ProcessingDots.Visibility = processing ? Visibility.Visible : Visibility.Collapsed;
         MicContainer.Visibility = !processing && !problem && !done ? Visibility.Visible : Visibility.Collapsed;
