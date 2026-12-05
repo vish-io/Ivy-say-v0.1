@@ -3,7 +3,7 @@ using Xunit;
 public class ReviewDifferenceTests
 {
     [Theory]
-    [InlineData("Monday", "Friday", "Monday", "Friday")]
+    [InlineData("Monday", "Friday", "Mon", "Fri")]
     [InlineData("Hello world", "Hello world", "", "")]
     [InlineData("abc", "abXYc", "", "XY")]
     [InlineData("hello", "", "hello", "")]
