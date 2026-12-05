@@ -23,8 +23,7 @@ public class ChunkedTranscriptionTests
         Assert.Equal("please send the file tomorrow", joined);
         Assert.False(ChunkedTranscription.TryJoin("very", "very important", out _));
         Assert.False(ChunkedTranscription.TryJoin("very very", "very very important", out _));
-        Assert.True(ChunkedTranscription.TryJoin("one", "two", out joined));
-        Assert.Equal("one two", joined);
+        Assert.False(ChunkedTranscription.TryJoin("one", "two", out _));
     }
     [Theory] [InlineData(24)] [InlineData(32)] [InlineData(48)]
     public void AudioEncodingProducesOgg(int bitrate)
@@ -50,11 +49,12 @@ public class ChunkedTranscriptionTests
         int calls = 0;
         var session = new ChunkedTranscription(14, 0, "", (_, _, _, _) =>
             Task.FromResult(Interlocked.Increment(ref calls) == 1
-                ? "Send the report on Monday." : "Actually, send it on Tuesday."), CancellationToken.None);
+                ? "Send the report on Monday." : Interlocked.CompareExchange(ref calls, 0, 0) == 2 ? "Actually, send it on Tuesday." : "Send the report on Monday. Actually, send it on Tuesday."), CancellationToken.None);
         session.Update(pcm);
         string result = await session.FinishAsync(WavEncoder.Encode16KhzMono(pcm));
         Assert.Equal("Send the report on Monday. Actually, send it on Tuesday.", result);
-        Assert.False(session.UsedFullRecordingFallback);
+        Assert.True(session.UsedFullRecordingFallback);
+        Assert.Equal(3, calls);
     }
     [Fact] public async Task EmptyChunkRetriesFullOriginalWithoutPreviousTranscriptAsHint()
     {
@@ -131,7 +131,8 @@ public class ChunkedTranscriptionTests
         }, CancellationToken.None);
         session.Update(pcm);
         await session.FinishAsync(WavEncoder.Encode16KhzMono(pcm));
-        Assert.Equal(new[] { "example term", "example term" }, prompts);
+        Assert.Equal(new[] { "example term", "example term", "example term" }, prompts);
+        Assert.True(session.UsedFullRecordingFallback);
     }
 
 }

@@ -10,6 +10,9 @@
     <Compile Include="../IvySay/AppStyleProfiles.cs" Link="AppStyleProfiles.cs" />
     <Compile Include="../IvySay/CorrectionLearning.cs" Link="CorrectionLearning.cs" />
     <Compile Include="../IvySay/DictationGuard.cs" Link="DictationGuard.cs" />
+    <Compile Include="../IvySay/DictationPorts.cs" Link="DictationPorts.cs" />
+    <Compile Include="../IvySay/SessionCoordinator.cs" Link="SessionCoordinator.cs" />
+    <Compile Include="../IvySay/ShortcutReleaseWait.cs" Link="ShortcutReleaseWait.cs" />
     <Compile Include="../IvySay/DirectStreamBuffer.cs" Link="DirectStreamBuffer.cs" />
     <Compile Include="../IvySay/BatchInsertion.cs" Link="BatchInsertion.cs" />
     <Compile Include="../IvySay/FormattingModes.cs" Link="FormattingModes.cs" />

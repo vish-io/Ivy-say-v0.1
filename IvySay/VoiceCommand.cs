@@ -18,8 +18,9 @@ internal static class VoiceCommand
         if (!text.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) return null;
         string command = text[prefix.Length..].Trim();
         // Directional/format controls can disguise the command shown to the user.
-        if (command.Length == 0 || command.Length > 160 || command.Any(c => char.GetUnicodeCategory(c) == System.Globalization.UnicodeCategory.Format)) return null;
+        if (!ValidShell(command)) return null;
         return new(Kind.Shell, "Run in Windows Command Prompt", command);
     }
+    internal static bool ValidShell(string command) => command.Length is > 0 and <= 160 && !command.Any(c => char.IsControl(c) || char.GetUnicodeCategory(c) == System.Globalization.UnicodeCategory.Format || char.IsSurrogate(c));
     internal static bool RequiresConfirmation(Action action, bool autoOpenSafe) => action.Type == Kind.Shell || !autoOpenSafe;
 }

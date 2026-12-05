@@ -32,6 +32,13 @@ public class VoiceCommandTests
         Assert.True(VoiceCommand.RequiresConfirmation(action, true));
         Assert.Null(VoiceCommand.Parse("run command " + new string('x', 161)));
     }
+    [Fact] public void EditedShellCommandsMustStaySingleLineAndVisible()
+    {
+        Assert.True(VoiceCommand.ValidShell("echo hello & dir"));
+        Assert.False(VoiceCommand.ValidShell("echo hello\nwhoami"));
+        Assert.False(VoiceCommand.ValidShell("abc\u202etxt"));
+        Assert.False(VoiceCommand.ValidShell(new string('x', 161)));
+    }
     [Fact] public void DefaultsAndLegacyAreOff()
     {
         Assert.False(new Preferences().VoiceCommandsEnabled);

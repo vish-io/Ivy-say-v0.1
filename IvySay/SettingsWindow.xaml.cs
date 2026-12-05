@@ -11,6 +11,7 @@ public partial class SettingsWindow : Window
 {
     private bool personalizationReadable = true;
     private bool initialized;
+    private bool settingsDirty, personalDirty;
     private bool capturingShortcut;
     private ShortcutBinding selectedShortcut;
     internal Func<ShortcutBinding, string?>? ApplyShortcut { get; set; }
@@ -62,8 +63,12 @@ public partial class SettingsWindow : Window
     internal bool IsSecretEditor(TextBoxBase editor) => ReferenceEquals(editor, VisibleApiKey);
     private void MarkDirty(object sender, RoutedEventArgs e)
     {
-        if (!initialized || e.OriginalSource is not (ComboBox or CheckBox or TextBox) ||
-            e.OriginalSource == VisibleApiKey || e.OriginalSource == Vocabulary || e.OriginalSource == Corrections || e.OriginalSource == Snippets || e.OriginalSource == UseSnippets || e.OriginalSource == UsePersonalization || e.OriginalSource == LearnCorrections || e.OriginalSource == LearnedWords || e.OriginalSource == LearnAppStyles || e.OriginalSource == AppStyleList) return;
+        if (!initialized || e.OriginalSource is not (ComboBox or CheckBox or TextBox) || e.OriginalSource == VisibleApiKey) return;
+        bool personal = e.OriginalSource == Vocabulary || e.OriginalSource == Corrections || e.OriginalSource == Snippets || e.OriginalSource == UseSnippets || e.OriginalSource == UsePersonalization || e.OriginalSource == LearnCorrections || e.OriginalSource == LearnedWords || e.OriginalSource == LearnAppStyles;
+        if (e.OriginalSource == AppStyleList) return;
+        if (personal) personalDirty = true; else settingsDirty = true;
+        RefreshSaveState();
+        if (personal) return;
         saveVersion++;
         GeneralSettingsSave.Content = "Save";
         var glow = new System.Windows.Media.Effects.DropShadowEffect { Color = (Color)ColorConverter.ConvertFromString("#5B7BFF"), BlurRadius = 14, ShadowDepth = 0 };
@@ -72,6 +77,7 @@ public partial class SettingsWindow : Window
     }
     private async void SavedFeedback()
     {
+        settingsDirty = false; RefreshSaveState();
         int version = ++saveVersion;
         GeneralSettingsSave.Effect = null;
         GeneralSettingsSave.Content = "Saved";
@@ -174,6 +180,10 @@ public partial class SettingsWindow : Window
                 ApiKey.Password = VisibleApiKey.Text; VisibleApiKey.Clear();
                 VisibleApiKey.Visibility = Visibility.Collapsed; ApiKey.Visibility = Visibility.Visible; KeyVisibility.Content = "Show";
             }
+        };
+        Closing += (_, e) =>
+        {
+            if (initialized && (settingsDirty || personalDirty) && IvyDialog.Show("You have unsaved changes. Close without saving?", "Ivy Say", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) e.Cancel = true;
         };
         Closed += (_, _) => { EndCapture(); ClearKeyEditors(); };
         initialized = true;
@@ -279,9 +289,11 @@ public partial class SettingsWindow : Window
     }
     private void SettingsTabChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (SettingsTabs == null || GeneralSettingsSave == null || e.Source != SettingsTabs) return;
+        if (SettingsTabs == null || GeneralSettingsSave == null || PersonalSettingsSave == null || e.Source != SettingsTabs) return;
         // Personal words have their own explicit save/delete actions.
         GeneralSettingsSave.Visibility = SettingsTabs.SelectedIndex == 1 ? Visibility.Collapsed : Visibility.Visible;
+        PersonalSettingsSave.Visibility = SettingsTabs.SelectedIndex == 1 ? Visibility.Visible : Visibility.Collapsed;
+        RefreshSaveState();
         if (initialized && SettingsTabs.SelectedContent is FrameworkElement view)
         {
             view.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(150)));
@@ -289,6 +301,11 @@ public partial class SettingsWindow : Window
             view.RenderTransform = shift;
             shift.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(6, 0, TimeSpan.FromMilliseconds(150)));
         }
+    }
+    private void RefreshSaveState()
+    {
+        if (SaveState == null) return;
+        SaveState.Text = settingsDirty && personalDirty ? "Unsaved settings and words" : settingsDirty ? "Unsaved settings" : personalDirty ? "Unsaved words" : "All changes saved";
     }
     private void CloseSettings(object sender, RoutedEventArgs e) => Close();
     private void RefreshStats()
@@ -321,6 +338,7 @@ public partial class SettingsWindow : Window
             preferences.LearnAppStyles = LearnAppStyles.IsChecked == true;
             preferences.UseSnippets = UseSnippets.IsChecked == true;
             preferences.Save();
+            personalDirty = false; RefreshSaveState();
             IvyDialog.Show("Personalization saved. It applies to the next dictation when enabled.", "Ivy Say");
         }
         catch (ArgumentException ex) { IvyDialog.Show(ex.Message, "Ivy Say"); }
@@ -352,7 +370,7 @@ public partial class SettingsWindow : Window
         {
             PersonalizationStore.Delete();
             var preferences = Preferences.Load(); preferences.UsePersonalization = false; preferences.LearnCorrections = false; preferences.LearnAppStyles = false; preferences.UseSnippets = false; preferences.Save();
-            Vocabulary.Clear(); LearnedWords.Clear(); Corrections.Clear(); Snippets.Clear(); UseSnippets.IsChecked = false; UsePersonalization.IsChecked = false; LearnCorrections.IsChecked = false; LearnAppStyles.IsChecked = false; AppStyleList.Items.Clear(); personalizationReadable = true;
+            Vocabulary.Clear(); LearnedWords.Clear(); Corrections.Clear(); Snippets.Clear(); UseSnippets.IsChecked = false; UsePersonalization.IsChecked = false; LearnCorrections.IsChecked = false; LearnAppStyles.IsChecked = false; AppStyleList.Items.Clear(); personalizationReadable = true; personalDirty = false; RefreshSaveState();
         }
         catch { IvyDialog.Show("Could not remove personalization data or update settings.", "Ivy Say"); }
     }

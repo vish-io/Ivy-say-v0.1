@@ -132,8 +132,9 @@
       </StackPanel></ScrollViewer></TabItem>
     </TabControl>
     <Grid Grid.Row="1" Background="#171D1A" Margin="0"><Grid.Resources><Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}"><Setter Property="Margin" Value="8,12,0,12"/></Style></Grid.Resources><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-      <TextBlock Text="Ivy Say Desktop" Margin="24,0,0,0" TextWrapping="Wrap" Foreground="#90A99C" FontSize="11" VerticalAlignment="Center"/>
+      <TextBlock x:Name="SaveState" Text="Settings saved" Margin="24,0,0,0" TextWrapping="Wrap" Foreground="#90A99C" FontSize="11" VerticalAlignment="Center"/>
       <Button x:Name="GeneralSettingsSave" Grid.Column="1" Content="Save" Background="#34D399" Foreground="#003825" Click="SavePreferences" Margin="8,12,0,12"/>
+      <Button x:Name="PersonalSettingsSave" Grid.Column="1" Content="Save my words" Background="#34D399" Foreground="#003825" Click="SavePersonalization" Margin="8,12,0,12" Visibility="Collapsed"/>
       <Button Grid.Column="2" Content="Quit" Click="Quit" Background="Transparent" Foreground="#AFC2B8" Margin="8,12,0,12"/>
       <Button Grid.Column="3" Content="Close" Click="CloseSettings" Background="#1A1D27" Foreground="#F4F6FA" Margin="8,12,24,12"/>
     </Grid>

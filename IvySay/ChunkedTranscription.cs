@@ -116,7 +116,7 @@ internal sealed class ChunkedTranscription
             if (Enumerable.Range(0, n).All(i => Normal(a[a.Length - n + i].Value) == Normal(b[i].Value) && Normal(b[i].Value).Length > 0)) { match = n; break; }
         }
         // A single repeated word or a repeated identical phrase can be intentional; retry full audio.
-        if (match == 1 || (match > 1 && Enumerable.Range(1, match - 1).All(i => Normal(b[i].Value) == Normal(b[0].Value)))) { joined = ""; return false; }
+        if (match == 0 || match == 1 || (match > 1 && Enumerable.Range(1, match - 1).All(i => Normal(b[i].Value) == Normal(b[0].Value)))) { joined = ""; return false; }
         string suffix = match == 0 ? right : right[(b[match - 1].Index + b[match - 1].Length)..].TrimStart();
         joined = suffix.Length == 0 ? left : left.TrimEnd() + " " + suffix;
         return true;

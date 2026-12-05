@@ -7,7 +7,7 @@ public partial class ComparisonWindow : Window
     private byte[]? capturedWav;
     private WaveOutEvent? player;
     private WaveFileReader? reader;
-    public ComparisonWindow(string raw, string corrected, string? polished, string model, TimeSpan transcriptionTime, TimeSpan? formattingTime, TimeSpan? firstDeltaTime, string? error, string formattingModel, bool usedFallback, bool polishEnabled, bool personalized, byte[] wav, string microphone, string routingReason)
+    public ComparisonWindow(string raw, string corrected, string? polished, string model, TimeSpan transcriptionTime, TimeSpan? formattingTime, TimeSpan? firstDeltaTime, string? error, string formattingModel, bool usedFallback, bool polishEnabled, bool personalized, byte[] wav, string microphone, string routingReason, string? snippetOutput = null)
     {
         InitializeComponent();
         capturedWav = wav;
@@ -15,7 +15,13 @@ public partial class ComparisonWindow : Window
         RawText.Text = raw;
         PersonalText.Text = corrected;
         PersonalLabel.Text = personalized ? "2 · After your local corrections" : "2 · Local corrections disabled";
-        if (polished != null)
+        if (snippetOutput != null)
+        {
+            OutputLabel.Text = "3 · Snippet expansion (sent to app)";
+            OutputText.Text = snippetOutput;
+            Summary.Text = $"{model}: {transcriptionTime.TotalSeconds:F2}s · An exact spoken phrase matched a saved snippet. AI formatting was skipped.";
+        }
+        else if (polished != null)
         {
             OutputLabel.Text = "3 · AI formatter output (sent to app)";
             OutputText.Text = polished;

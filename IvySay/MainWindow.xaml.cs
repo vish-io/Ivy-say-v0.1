@@ -12,7 +12,8 @@ using System.Text;
 namespace IvySay;
 public partial class MainWindow : Window
 {
-    private readonly GroqClient groq = new();
+    private readonly GroqDictationProvider provider;
+    private readonly SessionCoordinator session;
     private readonly CancellationTokenSource lifetime = new();
     private AudioRecorder? recorder;
     private ChunkedTranscription? chunkSession;
@@ -31,7 +32,7 @@ public partial class MainWindow : Window
     private IntPtr targetControl;
     private uint targetProcessId;
     private string shortcutLabel = "Ctrl + Win + Space";
-    private bool busy;
+    private bool busy => session.Busy;
     private bool hotkeyRegistered;
     private bool startupRegistrationFailed;
     private bool selectionHotkeyRegistered;
@@ -52,8 +53,11 @@ public partial class MainWindow : Window
     private readonly DispatcherTimer idleHideTimer = new() { Interval = TimeSpan.FromSeconds(5) };
     private readonly DispatcherTimer historyCleanupTimer = new() { Interval = TimeSpan.FromHours(1) };
     private readonly DispatcherTimer recordingTimer = new() { Interval = TimeSpan.FromSeconds(115) };
-    public MainWindow(bool startupLaunch = false)
+    public MainWindow(bool startupLaunch = false) : this(startupLaunch, null, null, null) { }
+    internal MainWindow(bool startupLaunch, ITranscriber? transcriber, IFormatter? formatter, ITextInserter? inserter)
     {
+        provider = new GroqDictationProvider();
+        session = new SessionCoordinator(transcriber ?? provider, formatter ?? provider, inserter ?? new WindowsTextInserter());
         InitializeComponent();
         try { notificationArea = new NotificationArea(ShowSettings, () => Application.Current.Shutdown(), RecoverLast, ChangeMode, () => pendingRecovery != null, () => FormattingModes.Label(Preferences.Load().FormattingMode)); }
         catch { notificationArea = null; } // Do not hide the only UI if the tray icon cannot be created.
@@ -80,7 +84,7 @@ public partial class MainWindow : Window
             else if (startupLaunch && hotkeyRegistered && notificationArea != null) Hide();
             else ScheduleIdleHide();
         };
-        Closed += (_, _) => { levelTimer.Stop(); notificationArea?.Dispose(); holdShortcut?.Dispose(); idleHideTimer.Stop(); recordingTimer.Stop(); chunkTimer.Stop(); historyCleanupTimer.Stop(); DictationHistory.Invalidate(); lifetime.Cancel(); recordingCancellation?.Cancel(); recorder?.Dispose(); if (hotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, hotkeyId); if (selectionHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, selectionHotkeyId); if (quickNoteHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, quickNoteHotkeyId); if (modeHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, modeHotkeyId); if (commandHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, commandHotkeyId); source?.RemoveHook(Hook); groq.Dispose(); lifetime.Dispose(); };
+        Closed += (_, _) => { levelTimer.Stop(); notificationArea?.Dispose(); holdShortcut?.Dispose(); idleHideTimer.Stop(); recordingTimer.Stop(); chunkTimer.Stop(); historyCleanupTimer.Stop(); DictationHistory.Invalidate(); lifetime.Cancel(); recordingCancellation?.Cancel(); recorder?.Dispose(); if (hotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, hotkeyId); if (selectionHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, selectionHotkeyId); if (quickNoteHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, quickNoteHotkeyId); if (modeHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, modeHotkeyId); if (commandHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, commandHotkeyId); source?.RemoveHook(Hook); provider.Dispose(); lifetime.Dispose(); };
     }
     private void OnSourceInitialized(object? sender, EventArgs e)
     {
@@ -215,7 +219,7 @@ public partial class MainWindow : Window
             LearningFeedback.Cancel("Learning check stopped because a new dictation started.");
             learningGeneration++; // A new dictation invalidates any pending edit observation.
             if (!KeyStore.Exists) { ShowPill(); ShowSettings(); return; }
-            busy = true;
+            if (!session.TryBegin()) return;
             string startStage = "Setup";
             try
             {
@@ -258,7 +262,7 @@ public partial class MainWindow : Window
                     ? HistoryFieldSafety.TryAsync(() => HistoryFieldSafety.Capture(captured, contextControl)) : null;
                 recordingCancellation = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
                 chunkSession = new ChunkedTranscription(settingsSnapshot.ChunkThresholdSeconds, settingsSnapshot.CompressionKbps, hints,
-                    (audio, opus, prompt, token) => groq.TranscribeAudioAsync(audio, opus, keySnapshot, settingsSnapshot.TranscriptionModel, settingsSnapshot.Language, prompt, token), recordingCancellation.Token);
+                    (audio, opus, prompt, token) => session.TranscribeAsync(audio, opus, keySnapshot, settingsSnapshot.TranscriptionModel, settingsSnapshot.Language, prompt, token), recordingCancellation.Token);
                 startStage = "Microphone";
                 recorder = new AudioRecorder(settingsSnapshot.Microphone);
                 SetStatus("Preparing microphone…", "Wait for Listening before speaking");
@@ -268,7 +272,7 @@ public partial class MainWindow : Window
                 CancellationToken token = lifetime.Token;
                 _ = Task.Run(async () =>
                 {
-                    try { await groq.WarmConnectionAsync(keySnapshot, token); }
+                    try { await session.WarmAsync(keySnapshot, token); }
                     catch { /* Warmup is best-effort and must never prevent recording. */ }
                 });
                 SetStatus(voiceCommand ? "Command listening…" : quickNote ? "Note listening…" : "Listening…", voiceCommand ? "Press Ctrl + Alt + Win + V again to finish" : quickNote ? "Press Quick Note shortcut again to finish" : currentShortcut.Hold ? "Release your shortcut to finish" : "Press shortcut again to finish");
@@ -276,18 +280,19 @@ public partial class MainWindow : Window
             }
             catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
             catch (Exception ex) { StatusSounds.Play(recordingPreferences?.StatusSounds == true, 250); recordingQuickNote = false; recordingVoiceCommand = false; recordingCancellation?.Cancel(); recordingCancellation?.Dispose(); recordingCancellation = null; chunkSession = null; recordingPreferences = null; recordingPersonal = null; recordingKey = null; recordingAppName = null; recordingNearby = null; recordingHistoryTarget = null; settingsTargetElement = null; recorder?.Dispose(); recorder = null; ShowPill(); ShowError(ex, startStage); }
-            finally { busy = false; if (recorder == null) ScheduleIdleHide(); }
+            finally { session.Prepared(recorder != null); if (recorder == null) ScheduleIdleHide(); }
             return;
         }
         recordingTimer.Stop();
         chunkTimer.Stop();
-        busy = true;
+        session.BeginProcessing();
         var current = recorder;
         recorder = null;
         string? recoverableText = null;
         string? formattingError = null;
         bool allowUnsafeCopy = false;
         string stage = "Microphone";
+        CancellationToken sessionToken = recordingCancellation!.Token;
         try
         {
             SetStatus("Thinking…", "Transcribing your voice");
@@ -339,7 +344,7 @@ public partial class MainWindow : Window
                 {
                     if (direct)
                     {
-                        await WaitForShortcutReleaseAsync(lifetime.Token);
+                        await WaitForShortcutReleaseAsync(sessionToken);
                     }
                     // Never wait for context lookup: omission is preferable to delaying dictation.
                     string? appKey = recordingAppName is { IsCompletedSuccessfully: true } ? recordingAppName.Result : null;
@@ -350,12 +355,12 @@ public partial class MainWindow : Window
                     firstWordTimer = currentWordTimer;
                     var directBuffer = new DirectStreamBuffer(async text =>
                     {
-                        await WaitForShortcutReleaseAsync(lifetime.Token);
+                        await WaitForShortcutReleaseAsync(sessionToken);
                         directAttempted = true; // Even a failed call can insert part of a submission.
-                        Native.TypeTextBatch(text, target, targetControl, currentWordTimer.Observe, ValidateSettingsTarget);
+                        session.Insert(text, target, targetControl, currentWordTimer.Observe, ValidateSettingsTarget);
                     });
                     string polished = await FormatterRouter.RunAsync(
-                        (model, callback, token) => groq.PolishStreamingAsync(corrected, key, model, callback, token, appName, formatterVocabulary, preferences.FormattingMode, appStyle: appStyle, nearby: sharedNearby),
+                        (model, callback, token) => session.FormatAsync(corrected, key, model, callback, token, appName, formatterVocabulary, preferences.FormattingMode, appStyle, sharedNearby),
                         async fragment =>
                     {
                         firstDeltaTime ??= formattingTimer.Elapsed;
@@ -374,15 +379,15 @@ public partial class MainWindow : Window
                         streamed.Clear();
                         firstDeltaTime = null;
                         SetStatus("Switching formatter…", "Trying another formatter");
-                    }, direct, lifetime.Token, formatterChoice.Model, model => formattingModel = model);
+                    }, direct, sessionToken, formatterChoice.Model, model => formattingModel = model);
                     formattingTime = formattingTimer.Elapsed;
                     if (string.IsNullOrWhiteSpace(polished)) throw new InvalidOperationException("Formatting returned an empty result.");
                     if (direct) await directBuffer.FinishAsync();
                     if (direct && !structured && !char.IsWhiteSpace(polished[^1]))
                     {
-                        await WaitForShortcutReleaseAsync(lifetime.Token);
+                        await WaitForShortcutReleaseAsync(sessionToken);
                         directAttempted = true;
-                        Native.TypeTextBatch(" ", target, targetControl, currentWordTimer.Observe, ValidateSettingsTarget);
+                        session.Insert(" ", target, targetControl, currentWordTimer.Observe, ValidateSettingsTarget);
                     }
                     if (direct) currentWordTimer.Complete();
                     directComplete = direct;
@@ -401,6 +406,7 @@ public partial class MainWindow : Window
                         recoverableText = null;
                         return;
                     }
+                    if (ex is TimeoutException || sessionToken.IsCancellationRequested) throw;
                     // Never display or log the provider response, transcript, or API key.
                     formattingError = ex switch
                     {
@@ -450,7 +456,7 @@ public partial class MainWindow : Window
                 SetCompletionStatus(firstWordTimer, formattingModel, usedFallback);
                 StatusSounds.Play(preferences.StatusSounds, 900);
                 if (preferences.ShowComparison)
-                    new ComparisonWindow(raw, corrected, polishedText, preferences.TranscriptionModel + (chunkSession!.UsedFullRecordingFallback ? " · full WAV retry" : chunkSession.ChunkCount > 0 ? " · chunked" : " · full recording"), transcriptionTimer.Elapsed, formattingTime, firstDeltaTime, formattingError, ModelLabel(formattingModel), usedFallback, preferences.Polish && !isSnippet, preferences.UsePersonalization, wav, preferences.Microphone ?? "Windows default (may change after restart)", formatterChoice.Reason).Show();
+                    new ComparisonWindow(raw, corrected, polishedText, preferences.TranscriptionModel + (chunkSession!.UsedFullRecordingFallback ? " · full WAV retry" : chunkSession.ChunkCount > 0 ? " · chunked" : " · full recording"), transcriptionTimer.Elapsed, formattingTime, firstDeltaTime, formattingError, ModelLabel(formattingModel), usedFallback, preferences.Polish && !isSnippet, preferences.UsePersonalization, wav, preferences.Microphone ?? "Windows default (may change after restart)", formatterChoice.Reason, isSnippet ? expansion : null).Show();
                 return;
             }
             // In unrestricted mode, skip the extra process lookup and optional review checks.
@@ -477,7 +483,7 @@ public partial class MainWindow : Window
                         {
                             if (InsertionGuard.HasUnsafeCharacters(text)) return "Unsafe control characters were found; nothing was sent.";
                             // No retry: Windows may accept only part, or the target may render incorrectly.
-                            try { Native.TypeTextBatch(text + (structured ? "" : " "), reviewTarget, reviewControl); }
+                            try { session.Insert(text + (structured ? "" : " "), reviewTarget, reviewControl); }
                             catch { return "Insertion may be incomplete. Check the target before copying; do not blindly retry."; }
                             return null; // Accepted by Windows, not verified in the target.
                         }
@@ -490,7 +496,7 @@ public partial class MainWindow : Window
                 return;
             }
             // Do not inject while modifiers from the shortcut are still held.
-            await WaitForShortcutReleaseAsync(lifetime.Token);
+            await WaitForShortcutReleaseAsync(sessionToken);
             // Separate consecutive prose dictations without adding trailing whitespace to code or lists.
             string insertedText = recoverableText + (structured ? "" : " ");
             CorrectionReader.Snapshot? learningSnapshot = null;
@@ -502,7 +508,7 @@ public partial class MainWindow : Window
                 try { learningSnapshot = await CorrectionReader.TryAsync(() => CorrectionReader.Before(learningTarget.Window, learningTarget.ProcessId)).WaitAsync(TimeSpan.FromMilliseconds(150), lifetime.Token); }
                 catch (TimeoutException) { }
             }
-            Native.TypeTextBatch(insertedText, target, targetControl, polishedText != null && firstWordTimer != null ? firstWordTimer.Observe : null, ValidateSettingsTarget);
+            session.Insert(insertedText, target, targetControl, polishedText != null && firstWordTimer != null ? firstWordTimer.Observe : null, ValidateSettingsTarget);
             if (learningSnapshot != null)
             {
                 LearningFeedback.Start();
@@ -520,9 +526,14 @@ public partial class MainWindow : Window
             else if (polishedText != null) SetCompletionStatus(firstWordTimer, formattingModel, usedFallback);
             else SetStatus(preferences.UsePersonalization ? "Personalized text" : "Raw mode", shortcutLabel);
             if (preferences.ShowComparison)
-                new ComparisonWindow(raw, corrected, polishedText, preferences.TranscriptionModel + (chunkSession!.UsedFullRecordingFallback ? " · full WAV retry" : chunkSession.ChunkCount > 0 ? " · chunked" : " · full recording"), transcriptionTimer.Elapsed, formattingTime, firstDeltaTime, formattingError, ModelLabel(formattingModel), usedFallback, preferences.Polish && !isSnippet, preferences.UsePersonalization, wav, preferences.Microphone ?? "Windows default (may change after restart)", formatterChoice.Reason).Show();
+                new ComparisonWindow(raw, corrected, polishedText, preferences.TranscriptionModel + (chunkSession!.UsedFullRecordingFallback ? " · full WAV retry" : chunkSession.ChunkCount > 0 ? " · chunked" : " · full recording"), transcriptionTimer.Elapsed, formattingTime, firstDeltaTime, formattingError, ModelLabel(formattingModel), usedFallback, preferences.Polish && !isSnippet, preferences.UsePersonalization, wav, preferences.Microphone ?? "Windows default (may change after restart)", formatterChoice.Reason, isSnippet ? expansion : null).Show();
         }
         catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
+        catch (Exception ex) when (ex is TimeoutException || (ex is OperationCanceledException && sessionToken.IsCancellationRequested))
+        {
+            if (recoverableText != null) { SaveRecovery(recoverableText, "Processing was cancelled or timed out. Check the target before copying; text may already have been sent.", allowUnsafeCopy); recoverableText = null; }
+            else SetStatus("Processing cancelled", "Nothing further was sent");
+        }
         catch (Exception ex)
         {
             StatusSounds.Play(recordingPreferences?.StatusSounds == true, 250);
@@ -534,7 +545,7 @@ public partial class MainWindow : Window
             }
             else ShowError(ex, stage);
         }
-        finally { recordingCancellation?.Cancel(); recordingCancellation?.Dispose(); recordingCancellation = null; chunkSession = null; recordingPreferences = null; recordingPersonal = null; recordingKey = null; recordingAppName = null; recordingNearby = null; recordingHistoryTarget = null; recordingQuickNote = false; recordingVoiceCommand = false; settingsTargetElement = null; current.Dispose(); busy = false; ScheduleIdleHide(); }
+        finally { recordingCancellation?.Cancel(); recordingCancellation?.Dispose(); recordingCancellation = null; chunkSession = null; recordingPreferences = null; recordingPersonal = null; recordingKey = null; recordingAppName = null; recordingNearby = null; recordingHistoryTarget = null; recordingQuickNote = false; recordingVoiceCommand = false; settingsTargetElement = null; current.Dispose(); session.Complete(); ScheduleIdleHide(); }
     }
 
     private void SaveRecovery(string text, string explanation, bool allowUnsafeCopy)
@@ -546,6 +557,7 @@ public partial class MainWindow : Window
     }
     private void PillMenuOpened(object sender, RoutedEventArgs e)
     {
+        CancelProcessingMenu.Visibility = session.State == SessionCoordinator.Phase.Processing ? Visibility.Visible : Visibility.Collapsed;
         RecoveryBadge.Visibility = pendingRecovery != null ? Visibility.Visible : Visibility.Collapsed;
         StyleBadge.Text = FormattingModes.Label(Preferences.Load().FormattingMode);
     }
@@ -556,13 +568,13 @@ public partial class MainWindow : Window
         new RecoveryWindow(item.Text, item.Explanation, item.AllowUnsafeCopy).Show();
     }
 
-    private async Task WaitForShortcutReleaseAsync(CancellationToken token)
+    private Task WaitForShortcutReleaseAsync(CancellationToken token) => ShortcutReleaseWait.WaitAsync(
+        () => Native.ShortcutHeld(currentShortcut, currentShortcut.Hold ? holdShortcut?.TriggerHeld : null),
+        () => SetStatus("Release keys…", "Release your shortcut, or right-click to cancel processing"),
+        TimeSpan.FromSeconds(10), token);
+    private void CancelProcessing(object sender, RoutedEventArgs e)
     {
-        while (Native.ShortcutHeld(currentShortcut, currentShortcut.Hold ? holdShortcut?.TriggerHeld : null))
-        {
-            SetStatus("Release keys…", "Text will be inserted when the shortcut is released");
-            await Task.Delay(30, token);
-        }
+        if (session.State == SessionCoordinator.Phase.Processing) recordingCancellation?.Cancel();
     }
 
     private static async Task CleanupHistoryAsync()
@@ -711,10 +723,13 @@ public partial class MainWindow : Window
         bool autoOpen = autoOpenAtStart && currentPreferences.VoiceCommandsAutoOpen;
         if (VoiceCommand.RequiresConfirmation(action, autoOpen))
         {
-            string description = action.Type == VoiceCommand.Kind.Shell
-                ? "Run this exact command using Windows Command Prompt? It can change or delete files or run other programs. Speech recognition may be wrong.\n\n" + action.ShellText
-                : action.Description + "?\n\nHeard: " + raw;
-            if (IvyDialog.Show(description, "Ivy Say · Confirm action", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) { SetStatus("Command cancelled", "Nothing was run"); return; }
+            if (action.Type == VoiceCommand.Kind.Shell)
+            {
+                var review = new CommandReviewWindow(action.ShellText!) { Topmost = true };
+                if (review.ShowDialog() != true || review.ApprovedCommand == null) { SetStatus("Command cancelled", "Nothing was run"); return; }
+                action = action with { ShellText = review.ApprovedCommand };
+            }
+            else if (IvyDialog.Show(action.Description + "?\n\nHeard: " + raw, "Ivy Say · Confirm action", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) { SetStatus("Command cancelled", "Nothing was run"); return; }
             if (!Preferences.TryLoad(out currentPreferences) || !currentPreferences.VoiceCommandsEnabled) { SetStatus("Command cancelled", "Voice commands are disabled"); return; }
         }
         try
