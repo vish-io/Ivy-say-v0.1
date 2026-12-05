@@ -9,8 +9,8 @@ jobs:
   build:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 8.0.x
       - run: dotnet restore IvySay/IvySay.csproj
@@ -48,7 +48,7 @@ jobs:
         run: |
           if (-not (Test-Path "publish/IvySay.exe")) { throw "IvySay.exe is missing from the published output" }
           Get-Item "publish/IvySay.exe" | Format-List Name,Length,FullName
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: IvySay-win-x64
           path: publish/

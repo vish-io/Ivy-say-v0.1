@@ -4,12 +4,12 @@
   <Grid Margin="24,20">
     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
     <Grid Margin="0,0,0,18"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-      <StackPanel Orientation="Horizontal"><Border Background="#1D2B24" BorderBrush="#395C4A" BorderThickness="1" CornerRadius="11" Width="40" Height="40"><Path Data="M 12,2 L 14.5,9.5 L 22,12 L 14.5,14.5 L 12,22 L 9.5,14.5 L 2,12 L 9.5,9.5 Z" Fill="#A7F3C0" Width="18" Height="18" Stretch="Uniform"/></Border><StackPanel Margin="12,0,0,0" VerticalAlignment="Center"><TextBlock Text="ivy say" FontFamily="Georgia, Segoe UI" FontSize="17" FontWeight="Normal"/><TextBlock Text="Settings" FontSize="12" Foreground="#6B7285"/></StackPanel></StackPanel>
-      <TextBlock Grid.Column="1" Text="Your voice, in flow." Foreground="#6B7285" VerticalAlignment="Center" FontSize="12"/>
+      <StackPanel Orientation="Horizontal"><Border Background="#1D2B24" BorderBrush="#395C4A" BorderThickness="1" CornerRadius="11" Width="40" Height="40"><Path Data="M 12,2 L 14.5,9.5 L 22,12 L 14.5,14.5 L 12,22 L 9.5,14.5 L 2,12 L 9.5,9.5 Z" Fill="#A7F3C0" Width="18" Height="18" Stretch="Uniform"/></Border><StackPanel Margin="12,0,0,0" VerticalAlignment="Center"><TextBlock Text="ivy say" FontFamily="Georgia, Segoe UI" FontSize="21" FontWeight="Normal"/><TextBlock Text="YOUR VOICE WORKSPACE" FontSize="10" Foreground="#A2BDB0"/></StackPanel></StackPanel>
+      <TextBlock Grid.Column="1" Text="A LITTLE MORE YOU." Foreground="#93B7A6" VerticalAlignment="Center" FontSize="12"/>
     </Grid>
     <TabControl x:Name="SettingsTabs" SelectionChanged="SettingsTabChanged" Grid.Row="1" Background="Transparent" BorderThickness="0" Padding="0">
       <TabItem Header="General"><ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel MaxWidth="620" Margin="4,16,12,8">
-        <TextBlock Text="Make Ivy Say yours" FontFamily="Georgia, Segoe UI" FontSize="27" FontWeight="Normal" Foreground="#F4F6FA"/>
+        <TextBlock Text="Make Ivy Say yours" FontFamily="Georgia, Segoe UI" FontSize="30" FontWeight="Normal" Foreground="#F4F6FA"/>
         <TextBlock Text="Choose how you speak and type." Foreground="#9CA3B5" Margin="0,5,0,18"/>
         <Border x:Name="ConnectionCard" Style="{StaticResource Card}"><StackPanel>
           <TextBlock Text="Connect to Groq" Style="{StaticResource SectionTitle}"/>
@@ -41,12 +41,12 @@
           <TextBlock Text="Your text" Style="{StaticResource SectionTitle}" Margin="0,0,0,16"/>
           <CheckBox x:Name="Polish" Content="Make my words clear and polished" VerticalContentAlignment="Center"/>
           <TextBlock Text="How should Ivy Say insert text?" Style="{StaticResource FieldLabel}" Margin="0,18,0,7"/>
-          <ComboBox x:Name="SecurityLevel" SelectedIndex="0" SelectionChanged="SecurityLevelChanged"><ComboBoxItem Content="Type automatically · no safety checks"/><ComboBoxItem Content="Type with safety checks · recommended"/><ComboBoxItem Content="Let me review and copy every time"/></ComboBox>
+          <ComboBox x:Name="SecurityLevel" SelectedIndex="0" SelectionChanged="SecurityLevelChanged"><ComboBoxItem Content="Type automatically · no safety checks"/><ComboBoxItem Content="Type with safety checks · recommended"/><ComboBoxItem Content="Review every dictation"/></ComboBox>
           <TextBlock x:Name="SecurityDescription" TextWrapping="Wrap" Foreground="#9CA3B5" FontSize="12" Margin="0,8,0,0"/>
         </StackPanel></Border>
       </StackPanel></ScrollViewer></TabItem>
       <TabItem Header="My words"><ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel MaxWidth="620" Margin="4,16,12,8">
-        <TextBlock Text="Make it sound like you" FontFamily="Georgia, Segoe UI" FontSize="27" FontWeight="Normal" Foreground="#F4F6FA"/>
+        <TextBlock Text="Make it sound like you" FontFamily="Georgia, Segoe UI" FontSize="30" FontWeight="Normal" Foreground="#F4F6FA"/>
         <TextBlock Text="Help Ivy Say recognize the words you use." Foreground="#9CA3B5" Margin="0,5,0,18" TextWrapping="Wrap"/>
         <Border x:Name="StatsCard" Style="{StaticResource Card}"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><StackPanel><TextBlock Text="YOUR LAST 7 DAYS" Foreground="#9CA3B5" FontSize="11" FontWeight="Bold"/><TextBlock x:Name="StatsValue" Text="— WPM" FontWeight="Light" FontSize="30" Foreground="#F4F6FA" Margin="0,6,0,2"/><TextBlock x:Name="StatsDetail" TextWrapping="Wrap" Foreground="#9CA3B5" FontSize="12"/></StackPanel><Button Grid.Column="1" Content="Clear stats" Click="ClearStats" Background="#252834" Foreground="#F4F6FA" VerticalAlignment="Center" Margin="12,0,0,0"/></Grid></Border>
         <Border Style="{StaticResource Card}"><StackPanel>
