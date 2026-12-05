@@ -81,6 +81,10 @@ internal static class Program
                 review.Show(); review.UpdateLayout();
                 if (((TextBox)review.FindName("Draft")).Text != "sample draft" || ((TextBox)review.FindName("Transcript")).Text != "sample transcript" || ((Button)review.FindName("InsertButton")).IsEnabled) throw new Exception("Review window state incorrect");
                 review.Close();
+                var comparison = new ComparisonWindow("raw", "corrected", "output", "Whisper", TimeSpan.Zero, TimeSpan.FromSeconds(1), TimeSpan.FromMilliseconds(100), null, "formatter", false, true, true, new byte[44], "default", "test");
+                comparison.Show(); comparison.UpdateLayout();
+                if (((TextBox)comparison.FindName("RawText")).Text != "raw" || ((TextBox)comparison.FindName("OutputText")).Text != "output") throw new Exception("Comparison stages missing");
+                comparison.Width = 600; comparison.UpdateLayout(); comparison.Close();
                 var historyWindow = new HistoryWindow(); historyWindow.Show(); historyWindow.UpdateLayout(); historyWindow.Close();
                 if (((CheckBox)window.FindName("UseNearbyText")).IsChecked != false || ((CheckBox)window.FindName("ShareNearbyText")).IsChecked != false) throw new Exception("Nearby context must be opt-in");
                 if (((ComboBox)window.FindName("Model")).SelectedIndex != 1 || ((ComboBox)window.FindName("Compression")).SelectedIndex != 1 || ((TextBox)window.FindName("FormatterWordThreshold")).Text != "40" || ((CheckBox)window.FindName("UseAppContext")).IsChecked != true || ((CheckBox)window.FindName("StatusSounds")).IsChecked != true || window.FindName("WarmConnection") != null) throw new Exception("New installation advanced defaults are incorrect");

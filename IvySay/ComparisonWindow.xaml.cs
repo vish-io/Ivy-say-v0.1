@@ -30,6 +30,23 @@ public partial class ComparisonWindow : Window
         Summary.Text += "\nCompare this output with the target app; Windows accepting input does not guarantee it was entered correctly.";
         Summary.Text += $"\nInput: {microphone} · {AudioSignal.Measure(wav.AsSpan(44)).Description}. Playback is the original WAV, before any optional compression.";
     }
+    private void ArrangeStages(object sender, SizeChangedEventArgs e)
+    {
+        if (StageGrid == null) return;
+        bool wide = e.NewSize.Width >= 800;
+        for (int i = 0; i < 3; i++)
+        {
+            StageGrid.ColumnDefinitions[i].Width = wide || i == 0 ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
+            StageGrid.RowDefinitions[i].Height = !wide || i == 0 ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
+        }
+        var cards = new[] { RawCard, PersonalCard, OutputCard };
+        for (int i = 0; i < cards.Length; i++)
+        {
+            System.Windows.Controls.Grid.SetColumn(cards[i], wide ? i : 0);
+            System.Windows.Controls.Grid.SetRow(cards[i], wide ? 0 : i);
+            cards[i].Margin = wide ? new Thickness(i == 0 ? 0 : 5, 0, i == 2 ? 0 : 5, 0) : new Thickness(0, 0, 0, i == 2 ? 0 : 8);
+        }
+    }
     private void PlayAudio(object sender, RoutedEventArgs e)
     {
         StopPlayback();
