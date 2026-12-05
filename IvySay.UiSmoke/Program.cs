@@ -174,9 +174,14 @@ internal static class Program
             type.GetField("mouse", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.SetValue(grid, new Point(grid.ActualWidth / 2, grid.ActualHeight / 2));
             type.GetField("inside", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.SetValue(grid, true);
         }
+        // Inspect the grid's underlying geometry at full opacity; the window deliberately
+        // composites it more subtly over the settings background.
+        double originalOpacity = grid.Opacity;
+        grid.Opacity = 1;
         grid.InvalidateVisual(); grid.UpdateLayout();
         var bitmap = new RenderTargetBitmap((int)grid.ActualWidth, (int)grid.ActualHeight, 96, 96, PixelFormats.Pbgra32);
         bitmap.Render(grid);
+        grid.Opacity = originalOpacity;
         var bytes = new byte[bitmap.PixelWidth * bitmap.PixelHeight * 4]; bitmap.CopyPixels(bytes, bitmap.PixelWidth * 4, 0);
         int background = 0, lines = 0, blue = 0;
         for (int i = 0; i < bytes.Length; i += 4)
