@@ -3,6 +3,7 @@ using System.Windows.Input;
 using System.Windows.Controls.Primitives;
 using System.Windows.Interop;
 using System.Windows.Threading;
+using System.Windows.Media;
 using System.Diagnostics;
 using System.Net.Http;
 using System.Text.Json;
@@ -24,6 +25,7 @@ public partial class MainWindow : Window
     private Task<HistoryFieldSafety.Target?>? recordingHistoryTarget;
     private long recordingHistoryGeneration;
     private IInputElement? settingsTargetElement;
+    private readonly DispatcherTimer levelTimer = new() { Interval = TimeSpan.FromMilliseconds(80) };
     private readonly DispatcherTimer chunkTimer = new() { Interval = TimeSpan.FromSeconds(1) };
     private IntPtr target;
     private IntPtr targetControl;
@@ -57,6 +59,7 @@ public partial class MainWindow : Window
         catch { notificationArea = null; } // Do not hide the only UI if the tray icon cannot be created.
         Left = SystemParameters.WorkArea.Right - Width - 32;
         Top = SystemParameters.WorkArea.Bottom - Height - 32;
+        levelTimer.Tick += (_, _) => { if (recorder != null && InputMeter.IsVisible) InputMeter.Level = recorder.Level; };
         chunkTimer.Tick += (_, _) => { if (recorder != null && recordingPreferences?.EnableChunking == true) chunkSession?.Update(recorder.SnapshotPcm()); };
         recordingTimer.Tick += async (_, _) => { recordingTimer.Stop(); if (recorder != null) await ToggleAsync(); };
         historyCleanupTimer.Tick += (_, _) => _ = CleanupHistoryAsync();
@@ -75,7 +78,7 @@ public partial class MainWindow : Window
             else if (startupLaunch && hotkeyRegistered && notificationArea != null) Hide();
             else ScheduleIdleHide();
         };
-        Closed += (_, _) => { notificationArea?.Dispose(); holdShortcut?.Dispose(); idleHideTimer.Stop(); recordingTimer.Stop(); chunkTimer.Stop(); historyCleanupTimer.Stop(); DictationHistory.Invalidate(); lifetime.Cancel(); recordingCancellation?.Cancel(); recorder?.Dispose(); if (hotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, hotkeyId); if (selectionHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, selectionHotkeyId); if (quickNoteHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, quickNoteHotkeyId); if (modeHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, modeHotkeyId); source?.RemoveHook(Hook); groq.Dispose(); lifetime.Dispose(); };
+        Closed += (_, _) => { levelTimer.Stop(); notificationArea?.Dispose(); holdShortcut?.Dispose(); idleHideTimer.Stop(); recordingTimer.Stop(); chunkTimer.Stop(); historyCleanupTimer.Stop(); DictationHistory.Invalidate(); lifetime.Cancel(); recordingCancellation?.Cancel(); recorder?.Dispose(); if (hotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, hotkeyId); if (selectionHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, selectionHotkeyId); if (quickNoteHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, quickNoteHotkeyId); if (modeHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, modeHotkeyId); source?.RemoveHook(Hook); groq.Dispose(); lifetime.Dispose(); };
     }
     private void OnSourceInitialized(object? sender, EventArgs e)
     {
@@ -605,7 +608,22 @@ public partial class MainWindow : Window
         if (timer?.FirstWord is TimeSpan elapsed) SetStatus($"Done in {elapsed.TotalSeconds:F1}s", $"{detail} · AI → first word");
         else SetStatus("AI formatted", detail);
     }
-    private void SetStatus(string title, string detail) { StatusTitle.Text = title; StatusTitle.Tag = detail; }
+    private void SetStatus(string title, string detail)
+    {
+        StatusTitle.Text = title; StatusTitle.Tag = detail;
+        bool listening = title.Contains("listening", StringComparison.OrdinalIgnoreCase) || title == "Quick Note recording";
+        bool processing = title.Contains("Thinking", StringComparison.OrdinalIgnoreCase) || title.Contains("Polishing", StringComparison.OrdinalIgnoreCase) || title.Contains("Typing", StringComparison.OrdinalIgnoreCase) || title.Contains("Transcribed", StringComparison.OrdinalIgnoreCase) || title.Contains("Switching formatter", StringComparison.OrdinalIgnoreCase) || title.Contains("Preparing", StringComparison.OrdinalIgnoreCase);
+        bool problem = title.Contains("issue", StringComparison.OrdinalIgnoreCase) || title.Contains("unavailable", StringComparison.OrdinalIgnoreCase) || title.Contains("failed", StringComparison.OrdinalIgnoreCase) || title.Contains("interrupted", StringComparison.OrdinalIgnoreCase) || title.Contains("attention", StringComparison.OrdinalIgnoreCase) || title.Contains("Nothing heard", StringComparison.OrdinalIgnoreCase) || title.Contains("not saved", StringComparison.OrdinalIgnoreCase);
+        bool done = title.StartsWith("Done", StringComparison.OrdinalIgnoreCase) || title.Contains("inserted", StringComparison.OrdinalIgnoreCase) || title == "AI formatted" || title == "Note saved";
+        ProcessingOrb.Visibility = processing ? Visibility.Visible : Visibility.Collapsed;
+        StateGlyph.Visibility = !processing && (problem || done) ? Visibility.Visible : Visibility.Collapsed;
+        MicGlyph.Visibility = !processing && !problem && !done ? Visibility.Visible : Visibility.Collapsed;
+        StateGlyph.Text = problem ? "!" : "✓";
+        StateGlyph.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString(problem ? "#FFB4AB" : listening || done ? "#5AF0B3" : "#C7DAD0"));
+        PillSurface.BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(problem ? "#A47370" : listening ? "#45A87F" : "#526A5D"));
+        InputMeter.Visibility = listening ? Visibility.Visible : Visibility.Collapsed;
+        if (listening && SystemParameters.ClientAreaAnimation) levelTimer.Start(); else { levelTimer.Stop(); InputMeter.Level = 0; }
+    }
     private void ShowPill() { if (!IsVisible) Show(); }
     private void ScheduleIdleHide()
     {

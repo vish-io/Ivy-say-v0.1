@@ -149,3 +149,7 @@ On an interactive Windows desktop, choose Review all and dictate synthetic speec
 ## Stitch-inspired visual refresh
 
 On Windows inspect General, My words, Advanced, comparison, review and the pill at default and narrow widths and at 100–200% display scaling. Confirm all controls remain readable and reachable, tabs and scrollbars work, save and keyboard focus are visible, green card motion and blue control shine respect reduced motion, the kinetic grid remains behind controls, and the orb/pill retains its previous behavior. Comparison should use three columns at wide sizes and stacked cards in narrow windows. Verify that timing, model, privacy and recovery labels describe actual behavior rather than the prototype's illustrative claims. Automated smoke tests cover construction and text fields, not visual fidelity or interactive targeting.
+
+## Pill redesign
+
+On an interactive Windows machine verify idle, preparing, listening, transcribing, formatting, complete, failure and recovery states with toggle and hold shortcuts. Confirm the listening bars respond to real microphone input and quiet down when silent (they are a level indicator, not voice recognition); respect reduced-motion; verify pill dragging, idle hiding, tray and right-click actions, custom cursor and non-activation/focus behavior. Check that no status or tooltip asserts that the target rendered text. Windows CI cannot test live microphone levels, animation appearance or actual focus behavior.

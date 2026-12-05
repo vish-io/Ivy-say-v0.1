@@ -10,6 +10,9 @@ internal sealed class AudioRecorder : IDisposable
     private readonly TaskCompletionSource<Exception?> stopped = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly object sync = new();
     private bool limitReached;
+    private int level;
+    // Latest microphone RMS only; not retained or sent as telemetry.
+    public double Level => Math.Min(1.0, System.Threading.Volatile.Read(ref level) / 7000.0);
     // Bound memory usage and upload size to two minutes of 16 kHz mono PCM.
     private const int MaxBytes = 16000 * 2 * 120;
     public AudioRecorder(string? microphone)
@@ -26,7 +29,7 @@ internal sealed class AudioRecorder : IDisposable
             deviceNumber = matches[0];
         }
         input = new WaveInEvent { DeviceNumber = deviceNumber, WaveFormat = new WaveFormat(16000, 16, 1), BufferMilliseconds = 50 };
-        input.DataAvailable += (_, e) => { lock (sync) { int remaining = MaxBytes - (int)pcm.Length; if (remaining > 0) pcm.Write(e.Buffer, 0, Math.Min(remaining, e.BytesRecorded)); if (e.BytesRecorded > remaining) limitReached = true; } if (e.BytesRecorded > 0) firstBuffer.TrySetResult(true); };
+        input.DataAvailable += (_, e) => { long energy = 0; int count = e.BytesRecorded / 2; for (int i = 0; i + 1 < e.BytesRecorded; i += 2) { int sample = (short)(e.Buffer[i] | e.Buffer[i + 1] << 8); energy += (long)sample * sample; } System.Threading.Volatile.Write(ref level, count == 0 ? 0 : (int)Math.Sqrt((double)energy / count)); lock (sync) { int remaining = MaxBytes - (int)pcm.Length; if (remaining > 0) pcm.Write(e.Buffer, 0, Math.Min(remaining, e.BytesRecorded)); if (e.BytesRecorded > remaining) limitReached = true; } if (e.BytesRecorded > 0) firstBuffer.TrySetResult(true); };
         input.RecordingStopped += (_, e) => stopped.TrySetResult(e.Exception);
     }
     public async Task StartAsync(CancellationToken token)
