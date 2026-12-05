@@ -119,6 +119,10 @@
           <TextBlock Text="Up to 100 entries and 64 MB. Older entries are removed when Ivy Say runs. Turning saving off does not erase existing history." TextWrapping="Wrap" Foreground="#AFC2B8" FontSize="12" Margin="20,7,0,0"/>
           <Button Content="View or delete saved history" Click="OpenHistory" HorizontalAlignment="Left" Margin="20,10,0,0"/>
           <CheckBox x:Name="StatusSounds" Content="Play listening, completion and error sounds" Margin="0,16,0,0"/>
+          <CheckBox x:Name="VoiceCommandsEnabled" Content="Enable separate voice commands" Margin="0,16,0,0"/>
+          <TextBlock Text="Ctrl + Alt + Win + V starts and stops a separate command recording. Speech is sent to Groq for transcription; command matching runs locally. Ordinary dictation never runs commands. Supported: open YouTube, Notepad, Calculator or Ivy settings; say run command followed by a Command Prompt command. Commands can change or delete files. Check each transcription carefully before approval." TextWrapping="Wrap" Foreground="#AFC2B8" FontSize="12" Margin="0,7,0,0"/>
+          <CheckBox x:Name="VoiceCommandsAutoOpen" Content="Open the four built-in destinations without asking" Margin="0,12,0,0"/>
+          <TextBlock Text="Off by default. Arbitrary Command Prompt commands always require confirmation; speech recognition may make mistakes." TextWrapping="Wrap" Foreground="#AFC2B8" FontSize="12" Margin="0,7,0,0"/>
           <CheckBox x:Name="QuickNotesEnabled" Content="Enable Quick Notes" Margin="0,16,0,0"/>
           <TextBlock Text="Ctrl + Alt + Win + N starts or stops a Quick Note. Notes are saved unencrypted in inbox.md in your chosen folder; audio and text are sent to Groq." TextWrapping="Wrap" Foreground="#AFC2B8" FontSize="12" Margin="20,7,0,0"/>
           <TextBox x:Name="QuickNotesFolder" IsReadOnly="True" Margin="0,8,0,0" ToolTip="Quick Notes folder"/>

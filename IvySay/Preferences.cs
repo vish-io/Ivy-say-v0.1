@@ -22,6 +22,8 @@ internal sealed class Preferences
     public bool UsePersonalization { get; set; }
     public bool UseSnippets { get; set; }
     public string FormattingMode { get; set; } = "clean";
+    public bool VoiceCommandsEnabled { get; set; }
+    public bool VoiceCommandsAutoOpen { get; set; }
     public bool QuickNotesEnabled { get; set; }
     public string QuickNotesFolder { get; set; } = "";
     public bool StatusSounds { get; set; } = true;

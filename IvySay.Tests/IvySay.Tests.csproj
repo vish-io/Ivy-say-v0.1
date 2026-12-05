@@ -27,6 +27,7 @@
     <Compile Include="../IvySay/FirstWordTimer.cs" Link="FirstWordTimer.cs" />
     <Compile Include="../IvySay/UsageStatistics.cs" Link="UsageStatistics.cs" />
     <Compile Include="../IvySay/StreamingCompletion.cs" Link="StreamingCompletion.cs" />
+    <Compile Include="../IvySay/VoiceCommand.cs" Link="VoiceCommand.cs" />
     <Compile Include="../IvySay/Preferences.cs" Link="Preferences.cs" />
     <Compile Include="../IvySay/ReviewDifference.cs" Link="ReviewDifference.cs" />
     <Compile Include="../IvySay/InsertionGuard.cs" Link="InsertionGuard.cs" />
