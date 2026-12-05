@@ -55,7 +55,7 @@ public partial class MainWindow : Window
     public MainWindow(bool startupLaunch = false)
     {
         InitializeComponent();
-        try { notificationArea = new NotificationArea(ShowSettings, () => Application.Current.Shutdown(), RecoverLast); }
+        try { notificationArea = new NotificationArea(ShowSettings, () => Application.Current.Shutdown(), RecoverLast, ChangeMode, () => pendingRecovery != null, () => FormattingModes.Label(Preferences.Load().FormattingMode)); }
         catch { notificationArea = null; } // Do not hide the only UI if the tray icon cannot be created.
         Left = SystemParameters.WorkArea.Right - Width - 32;
         Top = SystemParameters.WorkArea.Bottom - Height - 32;
@@ -538,6 +538,11 @@ public partial class MainWindow : Window
         SetStatus("Text needs attention", "Right-click Ivy Say and choose Recover last dictation");
         notificationArea?.ShowRecoveryAvailable();
     }
+    private void PillMenuOpened(object sender, RoutedEventArgs e)
+    {
+        RecoveryBadge.Visibility = pendingRecovery != null ? Visibility.Visible : Visibility.Collapsed;
+        StyleBadge.Text = FormattingModes.Label(Preferences.Load().FormattingMode);
+    }
     private void RecoverLastClicked(object sender, RoutedEventArgs e) => RecoverLast();
     private void RecoverLast()
     {
@@ -629,7 +634,7 @@ public partial class MainWindow : Window
         bool processing = title.Contains("Thinking", StringComparison.OrdinalIgnoreCase) || title.Contains("Polishing", StringComparison.OrdinalIgnoreCase) || title.Contains("Typing", StringComparison.OrdinalIgnoreCase) || title.Contains("Transcribed", StringComparison.OrdinalIgnoreCase) || title.Contains("Switching formatter", StringComparison.OrdinalIgnoreCase) || title.Contains("Preparing", StringComparison.OrdinalIgnoreCase);
         bool problem = title.Contains("issue", StringComparison.OrdinalIgnoreCase) || title.Contains("unavailable", StringComparison.OrdinalIgnoreCase) || title.Contains("failed", StringComparison.OrdinalIgnoreCase) || title.Contains("interrupted", StringComparison.OrdinalIgnoreCase) || title.Contains("attention", StringComparison.OrdinalIgnoreCase) || title.Contains("Nothing heard", StringComparison.OrdinalIgnoreCase) || title.Contains("not saved", StringComparison.OrdinalIgnoreCase);
         bool done = title.StartsWith("Done", StringComparison.OrdinalIgnoreCase) || title.Contains("inserted", StringComparison.OrdinalIgnoreCase) || title == "AI formatted" || title == "Note saved";
-        StatusTitle.Text = title is "Ready to listen" ? "Ready" : title;
+        StatusTitle.Text = title == "Ready to listen" ? "Ready" : title == "Listening…" ? "Listening" : processing ? "Processing…" : done && title.Contains("inserted", StringComparison.OrdinalIgnoreCase) ? "Inserted" : title;
         StatusTitle.ToolTip = title + " · " + detail;
         ProcessingDots.Visibility = processing ? Visibility.Visible : Visibility.Collapsed;
         MicContainer.Visibility = !processing && !problem && !done ? Visibility.Visible : Visibility.Collapsed;
@@ -638,6 +643,8 @@ public partial class MainWindow : Window
         var statusColor = (Color)ColorConverter.ConvertFromString(problem ? "#FFB4AB" : "#5AF0B3");
         StateGlyph.Foreground = new SolidColorBrush(statusColor);
         StatusRing.Stroke = new SolidColorBrush(statusColor);
+        StatusRing.Fill = done && !problem ? new SolidColorBrush(statusColor) : System.Windows.Media.Brushes.Transparent;
+        if (done && !problem) StateGlyph.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#003825"));
         PillSurface.BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(problem ? "#A47370" : listening || done ? "#4DAB83" : "#4B5B53"));
         StateDisc.Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString(listening ? "#34D399" : "#151E1A"));
         MicGlyph.Stroke = new SolidColorBrush((Color)ColorConverter.ConvertFromString(listening ? "#103D2D" : "#D9E7DD"));

@@ -246,7 +246,7 @@ internal static class Program
         bool opened = false, quit = false;
         using var tray = (IDisposable)(Activator.CreateInstance(type, new Action(() => opened = true), new Action(() => quit = true)) ?? throw new Exception("Notification area could not be constructed"));
         var menu = (System.Windows.Forms.ContextMenuStrip)(type.GetField("menu", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)?.GetValue(tray) ?? throw new Exception("Notification menu missing"));
-        menu.Items[0].PerformClick(); menu.Items[1].PerformClick();
+        menu.Items[0].PerformClick(); menu.Items[4].PerformClick();
         if (!opened || !quit) throw new Exception("Notification area actions did not fire");
     }
     private static void CheckOrb()

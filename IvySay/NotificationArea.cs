@@ -1,4 +1,6 @@
 using Forms = System.Windows.Forms;
+using Drawing = System.Drawing;
+using System.Drawing.Drawing2D;
 
 namespace IvySay;
 
@@ -7,22 +9,81 @@ internal sealed class NotificationArea : IDisposable
 {
     private readonly Forms.NotifyIcon icon;
     private readonly Forms.ContextMenuStrip menu;
-    private readonly System.Drawing.Icon image;
+    private readonly Drawing.Icon image;
     public NotificationArea(Action openSettings, Action quit) : this(openSettings, quit, () => { }) { }
-    public NotificationArea(Action openSettings, Action quit, Action recover)
+    public NotificationArea(Action openSettings, Action quit, Action recover) : this(openSettings, quit, recover, () => { }, () => false, () => "Clean") { }
+    public NotificationArea(Action openSettings, Action quit, Action recover, Action cycleStyle, Func<bool> hasRecovery, Func<string> styleLabel)
     {
         var resource = System.Windows.Application.GetResourceStream(new Uri("pack://application:,,,/IvySay;component/IvySay.ico"))
             ?? throw new InvalidOperationException("Ivy Say notification icon is missing.");
         using (resource.Stream)
-        using (var loaded = new System.Drawing.Icon(resource.Stream)) image = (System.Drawing.Icon)loaded.Clone();
-        menu = new Forms.ContextMenuStrip();
-        menu.Items.Add("Open Ivy Say settings", null, (_, _) => openSettings());
-        menu.Items.Add("Quit Ivy Say", null, (_, _) => quit());
-        menu.Items.Add("Recover last dictation", null, (_, _) => recover());
+        using (var loaded = new Drawing.Icon(resource.Stream)) image = (Drawing.Icon)loaded.Clone();
+        menu = new Forms.ContextMenuStrip { Renderer = new MenuRenderer(), ShowImageMargin = false, ShowCheckMargin = false, Padding = new Forms.Padding(8), BackColor = Drawing.Color.FromArgb(37, 43, 40), ForeColor = Drawing.Color.FromArgb(222, 228, 222), Font = new Drawing.Font("Segoe UI", 10.5f) };
+        var settings = Item("Settings", "⚙", openSettings);
+        var recovery = Item("Session Recovery", "↶", recover);
+        var style = Item("Formatting Style", "❞", cycleStyle);
+        var exit = Item("Quit Ivy Say", "⏻", quit);
+        menu.Items.AddRange(new Forms.ToolStripItem[] { settings, recovery, style, new Forms.ToolStripSeparator(), exit });
+        menu.Opening += (_, _) => { recovery.Tag = new MenuInfo("↶", hasRecovery() ? "1 available" : "", false); style.Tag = new MenuInfo("❞", styleLabel(), true); };
         icon = new Forms.NotifyIcon { Icon = image, Text = "Ivy Say — click for settings", ContextMenuStrip = menu, Visible = true };
         icon.MouseClick += (_, e) => { if (e.Button == Forms.MouseButtons.Left) openSettings(); };
     }
-    public void ShowRecoveryAvailable() { try { icon.ShowBalloonTip(4000, "Ivy Say", "Text needs attention. Right-click Ivy Say and choose Recover last dictation.", Forms.ToolTipIcon.Info); } catch { } }
+    private static Forms.ToolStripMenuItem Item(string label, string glyph, Action action)
+    {
+        var item = new Forms.ToolStripMenuItem(label) { AutoSize = false, Width = 292, Height = 42, Tag = new MenuInfo(glyph, "", false) };
+        item.Click += (_, _) => action();
+        return item;
+    }
+    private sealed record MenuInfo(string Glyph, string Badge, bool Green);
+    private sealed class MenuRenderer : Forms.ToolStripProfessionalRenderer
+    {
+        private static GraphicsPath Rounded(Drawing.Rectangle rect, int radius)
+        {
+            var path = new GraphicsPath(); int d = radius * 2;
+            path.AddArc(rect.Left, rect.Top, d, d, 180, 90); path.AddArc(rect.Right - d, rect.Top, d, d, 270, 90); path.AddArc(rect.Right - d, rect.Bottom - d, d, d, 0, 90); path.AddArc(rect.Left, rect.Bottom - d, d, d, 90, 90); path.CloseFigure(); return path;
+        }
+        protected override void OnRenderToolStripBackground(Forms.ToolStripRenderEventArgs e)
+        {
+            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            e.Graphics.Clear(Drawing.Color.FromArgb(37, 43, 40));
+        }
+        protected override void OnRenderToolStripBorder(Forms.ToolStripRenderEventArgs e)
+        {
+            using var pen = new Drawing.Pen(Drawing.Color.FromArgb(60, 74, 66));
+            using var path = Rounded(new Drawing.Rectangle(0, 0, e.ToolStrip.Width - 1, e.ToolStrip.Height - 1), 12);
+            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias; e.Graphics.DrawPath(pen, path);
+        }
+        protected override void OnRenderMenuItemBackground(Forms.ToolStripItemRenderEventArgs e)
+        {
+            if (!e.Item.Selected) return;
+            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            using var brush = new Drawing.SolidBrush(Drawing.Color.FromArgb(52, 59, 55));
+            using var path = Rounded(new Drawing.Rectangle(0, 0, e.Item.Width - 1, e.Item.Height - 1), 8);
+            e.Graphics.FillPath(brush, path);
+        }
+        protected override void OnRenderItemText(Forms.ToolStripItemTextRenderEventArgs e)
+        {
+            if (e.Item.Tag is not MenuInfo info) { base.OnRenderItemText(e); return; }
+            var flags = Forms.TextFormatFlags.VerticalCenter | Forms.TextFormatFlags.NoPadding | Forms.TextFormatFlags.SingleLine;
+            Forms.TextRenderer.DrawText(e.Graphics, info.Glyph, e.TextFont, new Drawing.Rectangle(12, 0, 27, e.Item.Height), Drawing.Color.FromArgb(187, 202, 192), flags);
+            Forms.TextRenderer.DrawText(e.Graphics, e.Text, e.TextFont, new Drawing.Rectangle(42, 0, e.Item.Width - 115, e.Item.Height), e.TextColor, flags | Forms.TextFormatFlags.EndEllipsis);
+            if (string.IsNullOrEmpty(info.Badge)) return;
+            using var font = new Drawing.Font("Segoe UI", 8f, Drawing.FontStyle.Bold);
+            var size = Forms.TextRenderer.MeasureText(info.Badge, font, Drawing.Size.Empty, flags);
+            var rect = new Drawing.Rectangle(e.Item.Width - size.Width - 25, (e.Item.Height - 22) / 2, size.Width + 14, 22);
+            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            using var path = Rounded(rect, 11);
+            using var brush = new Drawing.SolidBrush(info.Green ? Drawing.Color.FromArgb(52, 211, 153) : Drawing.Color.FromArgb(21, 29, 25));
+            e.Graphics.FillPath(brush, path);
+            Forms.TextRenderer.DrawText(e.Graphics, info.Badge, font, rect, info.Green ? Drawing.Color.FromArgb(0, 56, 37) : Drawing.Color.FromArgb(90, 240, 179), flags | Forms.TextFormatFlags.HorizontalCenter);
+        }
+        protected override void OnRenderSeparator(Forms.ToolStripSeparatorRenderEventArgs e)
+        {
+            using var pen = new Drawing.Pen(Drawing.Color.FromArgb(60, 74, 66));
+            e.Graphics.DrawLine(pen, 8, e.Item.Height / 2, e.Item.Width - 8, e.Item.Height / 2);
+        }
+    }
+    public void ShowRecoveryAvailable() { try { icon.ShowBalloonTip(4000, "Ivy Say", "Text needs attention. Right-click Ivy Say and choose Session Recovery.", Forms.ToolTipIcon.Info); } catch { } }
     public void ShowSavedNote() { try { icon.ShowBalloonTip(3000, "Ivy Say", "Saved to Quick Notes", Forms.ToolTipIcon.Info); } catch { } }
     public void Dispose() { icon.Visible = false; icon.Dispose(); menu.Dispose(); image.Dispose(); }
 }
