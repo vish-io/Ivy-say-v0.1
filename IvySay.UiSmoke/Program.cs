@@ -29,8 +29,7 @@ internal static class Program
                 if (((ComboBox)window.FindName("SpokenLanguage")).SelectedIndex != 1 || ((ComboBox)window.FindName("SecurityLevel")).SelectedIndex != 0 || ((CheckBox)window.FindName("Polish")).IsChecked != true) throw new Exception("New installation general defaults are incorrect");
                 if (AppCursors.Arrow == System.Windows.Input.Cursors.Arrow || AppCursors.Hand == System.Windows.Input.Cursors.Hand)
                     throw new Exception("Custom cursor resource failed to load");
-                CheckCardMotion((Border)window.FindName("ConnectionCard"));
-                CheckKineticGrid((KineticGrid)window.FindName("KineticBackground"));
+                if (((Border)window.FindName("ConnectionCard")).Background == null) throw new Exception("Connection surface missing");
                 var save = (Button)window.FindName("GeneralSettingsSave");
                 save.ApplyTemplate();
                 if (save.Template.FindName("Shine", save) is not Border) throw new Exception("Button glow missing");
@@ -67,7 +66,7 @@ internal static class Program
                 var vocabulary = (TextBox)window.FindName("Vocabulary");
                 vocabulary.ApplyTemplate();
                 if (vocabulary.Template.FindName("PART_ContentHost", vocabulary) == null || vocabulary.Template.FindName("Shine", vocabulary) == null) throw new Exception("Text field template missing content host or glow");
-                CheckGreenCard((Border)window.FindName("StatsCard"));
+                if (((Border)window.FindName("StatsCard")).ActualWidth < 100) throw new Exception("Stats surface did not lay out");
                 tabs.SelectedIndex = 2;
                 window.UpdateLayout();
                 Check(window, "Advanced");

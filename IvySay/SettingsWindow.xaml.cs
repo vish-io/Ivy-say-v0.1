@@ -65,7 +65,7 @@ public partial class SettingsWindow : Window
         if (!initialized || e.OriginalSource is not (ComboBox or CheckBox or TextBox) ||
             e.OriginalSource == VisibleApiKey || e.OriginalSource == Vocabulary || e.OriginalSource == Corrections || e.OriginalSource == Snippets || e.OriginalSource == UseSnippets || e.OriginalSource == UsePersonalization || e.OriginalSource == LearnCorrections || e.OriginalSource == LearnedWords || e.OriginalSource == LearnAppStyles || e.OriginalSource == AppStyleList) return;
         saveVersion++;
-        GeneralSettingsSave.Content = "Save settings";
+        GeneralSettingsSave.Content = "Save";
         var glow = new System.Windows.Media.Effects.DropShadowEffect { Color = (Color)ColorConverter.ConvertFromString("#5B7BFF"), BlurRadius = 14, ShadowDepth = 0 };
         GeneralSettingsSave.Effect = glow;
         glow.BeginAnimation(System.Windows.Media.Effects.DropShadowEffect.OpacityProperty, new DoubleAnimation(0.25, 0.7, TimeSpan.FromSeconds(1.2)) { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever });
@@ -76,7 +76,7 @@ public partial class SettingsWindow : Window
         GeneralSettingsSave.Effect = null;
         GeneralSettingsSave.Content = "Saved";
         await Task.Delay(1200);
-        if (saveVersion == version) GeneralSettingsSave.Content = "Save settings";
+        if (saveVersion == version) GeneralSettingsSave.Content = "Save";
     }
     private void ToggleKeyVisibility(object sender, RoutedEventArgs e)
     {

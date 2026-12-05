@@ -1,9 +1,9 @@
 <Window Icon="/IvySay;component/IvySay.ico" x:Class="IvySay.HistoryWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:IvySay" Cursor="{x:Static local:AppCursors.Arrow}" Title="Ivy Say · Dictation history" Width="690" Height="700" MinWidth="500" MinHeight="500" WindowStartupLocation="CenterScreen" Background="{DynamicResource SettingsBackdrop}" Foreground="#F4F6FA" FontFamily="Segoe UI Variable Text, Segoe UI">
   <Window.Resources><ResourceDictionary><ResourceDictionary.MergedDictionaries><ResourceDictionary Source="NightGlowTheme.xaml"/></ResourceDictionary.MergedDictionaries></ResourceDictionary></Window.Resources>
   <Grid Margin="24"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="140"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-    <TextBlock Text="Dictation history" FontSize="27" FontWeight="Normal" Foreground="#F4F6FA" FontFamily="Georgia, Segoe UI"/>
+    <TextBlock Text="Dictation history" FontSize="27" FontWeight="Normal" Foreground="#F4F6FA" FontFamily="Segoe UI Variable Text, Segoe UI"/>
     <TextBlock x:Name="Status" Grid.Row="1" Text="Stored encrypted on this device." TextWrapping="Wrap" Foreground="#B9CFC6" Margin="0,8,0,10"/>
-    <ListBox Background="#101C19" Foreground="#F4F6FA" BorderBrush="#44665A" x:Name="Entries" Grid.Row="2" SelectionChanged="SelectionChanged" DisplayMemberPath="Label"/>
+    <ListBox Background="#141A17" Foreground="#F4F6FA" BorderBrush="#44665A" x:Name="Entries" Grid.Row="2" SelectionChanged="SelectionChanged" DisplayMemberPath="Label"/>
     <TextBlock Grid.Row="3" Text="Whisper transcript" FontWeight="SemiBold" Margin="0,10,0,4"/>
     <TextBox x:Name="Raw" Grid.Row="4" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" Padding="8"/>
     <TextBlock Grid.Row="5" Text="Inserted text" FontWeight="SemiBold" Margin="0,10,0,4"/>

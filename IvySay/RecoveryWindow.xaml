@@ -3,7 +3,7 @@
   <Border Background="{StaticResource GreenCardBrush}" BorderBrush="{StaticResource GreenCardRim}" BorderThickness="1" CornerRadius="16" Padding="24">
     <Grid><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
       <Grid MouseLeftButtonDown="DragHeader"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-        <StackPanel><TextBlock Text="IVY SAY" FontSize="10" FontWeight="SemiBold" Foreground="#A7E8CC"/><TextBlock Text="Review your dictation" FontFamily="Georgia, Segoe UI" FontSize="25" FontWeight="Normal" Margin="0,6,0,0"/></StackPanel>
+        <StackPanel><TextBlock Text="IVY SAY" FontSize="10" FontWeight="SemiBold" Foreground="#A7E8CC"/><TextBlock Text="Review your dictation" FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="25" FontWeight="Normal" Margin="0,6,0,0"/></StackPanel>
         <Button Grid.Column="1" Content="×" Click="CloseWindow" Width="34" Height="34" Padding="0" Background="Transparent" FontSize="18" ToolTip="Close" AutomationProperties.Name="Close window" VerticalAlignment="Top"/>
       </Grid>
       <TextBlock x:Name="Explanation" Grid.Row="1" TextWrapping="Wrap" Foreground="#B9CFC6" FontSize="12.5" LineHeight="19" Margin="0,14,0,12"/>

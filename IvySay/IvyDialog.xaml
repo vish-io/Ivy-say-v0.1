@@ -9,7 +9,7 @@
       </Grid>
       <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" MaxHeight="300" HorizontalScrollBarVisibility="Disabled"><StackPanel><TextBlock x:Name="Severity" Foreground="#F59E7A" FontSize="12" FontWeight="SemiBold" Margin="0,0,0,7" Visibility="Collapsed"/><TextBlock x:Name="Message" FontSize="14" LineHeight="21" Foreground="#F4F6FA" TextWrapping="Wrap"/></StackPanel></ScrollViewer>
       <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,22,0,0">
-        <Button x:Name="NoButton" Content="No" Click="NoClicked" MinWidth="76" Margin="0,0,8,0" Background="#1A1D27" Visibility="Collapsed"/>
+        <Button x:Name="NoButton" Content="No" Click="NoClicked" MinWidth="76" Margin="0,0,8,0" Background="#171D1A" Visibility="Collapsed"/>
         <Button x:Name="YesButton" Content="Yes" Click="YesClicked" MinWidth="76" Visibility="Collapsed"/>
         <Button x:Name="OkButton" Content="OK" Click="OkClicked" MinWidth="76" Visibility="Collapsed"/>
       </StackPanel>
