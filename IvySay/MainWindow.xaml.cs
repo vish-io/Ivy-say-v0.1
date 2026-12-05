@@ -59,6 +59,8 @@ public partial class MainWindow : Window
         catch { notificationArea = null; } // Do not hide the only UI if the tray icon cannot be created.
         Left = SystemParameters.WorkArea.Right - Width - 32;
         Top = SystemParameters.WorkArea.Bottom - Height - 32;
+        // Keep right-anchored state changes on screen without undoing a user drag.
+        SizeChanged += (_, e) => { if (IsVisible && e.WidthChanged && Left + e.NewSize.Width > SystemParameters.WorkArea.Right) Left = Math.Max(SystemParameters.WorkArea.Left, SystemParameters.WorkArea.Right - e.NewSize.Width); };
         levelTimer.Tick += (_, _) => { if (recorder != null && InputMeter.IsVisible) InputMeter.Level = recorder.Level; };
         chunkTimer.Tick += (_, _) => { if (recorder != null && recordingPreferences?.EnableChunking == true) chunkSession?.Update(recorder.SnapshotPcm()); };
         recordingTimer.Tick += async (_, _) => { recordingTimer.Stop(); if (recorder != null) await ToggleAsync(); };
@@ -134,6 +136,7 @@ public partial class MainWindow : Window
     }
     private IntPtr Hook(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
+        if (msg == 0x0021) { handled = true; return new IntPtr(3); } // WM_MOUSEACTIVATE: interact without stealing the dictation target.
         if (msg == Native.WM_HOTKEY && wParam.ToInt32() == quickNoteHotkeyId && quickNoteHotkeyRegistered && !shortcutCapture)
         {
             handled = true;
@@ -615,14 +618,22 @@ public partial class MainWindow : Window
         bool processing = title.Contains("Thinking", StringComparison.OrdinalIgnoreCase) || title.Contains("Polishing", StringComparison.OrdinalIgnoreCase) || title.Contains("Typing", StringComparison.OrdinalIgnoreCase) || title.Contains("Transcribed", StringComparison.OrdinalIgnoreCase) || title.Contains("Switching formatter", StringComparison.OrdinalIgnoreCase) || title.Contains("Preparing", StringComparison.OrdinalIgnoreCase);
         bool problem = title.Contains("issue", StringComparison.OrdinalIgnoreCase) || title.Contains("unavailable", StringComparison.OrdinalIgnoreCase) || title.Contains("failed", StringComparison.OrdinalIgnoreCase) || title.Contains("interrupted", StringComparison.OrdinalIgnoreCase) || title.Contains("attention", StringComparison.OrdinalIgnoreCase) || title.Contains("Nothing heard", StringComparison.OrdinalIgnoreCase) || title.Contains("not saved", StringComparison.OrdinalIgnoreCase);
         bool done = title.StartsWith("Done", StringComparison.OrdinalIgnoreCase) || title.Contains("inserted", StringComparison.OrdinalIgnoreCase) || title == "AI formatted" || title == "Note saved";
-        ProcessingOrb.Visibility = processing ? Visibility.Visible : Visibility.Collapsed;
-        StateGlyph.Visibility = !processing && (problem || done) ? Visibility.Visible : Visibility.Collapsed;
-        MicGlyph.Visibility = !processing && !problem && !done ? Visibility.Visible : Visibility.Collapsed;
+        StatusTitle.Text = title is "Ready to listen" ? "Ready" : title;
+        StatusTitle.ToolTip = title + " · " + detail;
+        ProcessingDots.Visibility = processing ? Visibility.Visible : Visibility.Collapsed;
+        MicContainer.Visibility = !processing && !problem && !done ? Visibility.Visible : Visibility.Collapsed;
+        StatusIcon.Visibility = !processing && (problem || done) ? Visibility.Visible : Visibility.Collapsed;
         StateGlyph.Text = problem ? "!" : "✓";
-        StateGlyph.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString(problem ? "#FFB4AB" : listening || done ? "#5AF0B3" : "#C7DAD0"));
-        PillSurface.BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(problem ? "#A47370" : listening ? "#45A87F" : "#526A5D"));
+        var statusColor = (Color)ColorConverter.ConvertFromString(problem ? "#FFB4AB" : "#5AF0B3");
+        StateGlyph.Foreground = new SolidColorBrush(statusColor);
+        StatusRing.Stroke = new SolidColorBrush(statusColor);
+        PillSurface.BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(problem ? "#A47370" : listening || done ? "#4DAB83" : "#4B5B53"));
+        StateDisc.Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString(listening ? "#34D399" : "#151E1A"));
+        MicGlyph.Stroke = new SolidColorBrush((Color)ColorConverter.ConvertFromString(listening ? "#103D2D" : "#D9E7DD"));
         InputMeter.Visibility = listening ? Visibility.Visible : Visibility.Collapsed;
-        if (listening && SystemParameters.ClientAreaAnimation) levelTimer.Start(); else { levelTimer.Stop(); InputMeter.Level = 0; }
+        StopButton.Visibility = listening && (!currentShortcut.Hold || recordingQuickNote) ? Visibility.Visible : Visibility.Collapsed;
+        RecoveryButton.Visibility = problem && pendingRecovery != null ? Visibility.Visible : Visibility.Collapsed;
+        if (listening && SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast) levelTimer.Start(); else { levelTimer.Stop(); InputMeter.Level = 0; }
     }
     private void ShowPill() { if (!IsVisible) Show(); }
     private void ScheduleIdleHide()
@@ -667,6 +678,10 @@ public partial class MainWindow : Window
         settings.Closed += (_, _) => Dispatcher.BeginInvoke(new Action(ScheduleIdleHide));
         settings.Show();
         settings.Activate();
+    }
+    private async void StopPillRecording(object sender, RoutedEventArgs e)
+    {
+        if (recorder != null && !busy && (!currentShortcut.Hold || recordingQuickNote)) await ToggleAsync();
     }
     private void DragPill(object sender, MouseButtonEventArgs e) { if (e.ButtonState == MouseButtonState.Pressed) DragMove(); }
 }

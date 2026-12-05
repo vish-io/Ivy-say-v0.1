@@ -157,3 +157,7 @@ On an interactive Windows machine verify idle, preparing, listening, transcribin
 ## Cohesive settings appearance
 
 At normal and maximized sizes, and at 100%, 150% and 200% DPI, verify the calmer grid remains visible and interactive (pointer warp and click ripples), card glow and blue control shine remain present but do not interfere with reading, selected tabs and keyboard focus are unmistakable, and all cards, controls and sticky actions stay reachable. Check high-contrast and reduced-motion behavior. Inspect actual appearance on an interactive Windows desktop; automated rendering checks alone do not establish visual quality.
+
+## Stitch pill states and controls
+
+Check idle, listening, processing, completed, and failure/recovery against the supplied Stitch pill. Verify the real microphone meter responds, three monochrome dots animate only during processing, and reduced motion leaves them static. In toggle and Quick Note modes, clicking Stop must leave the original target focused and stop only the active recording; hold mode uses key release. Verify drag, right-click menu, recovery View only when text is available, style cycling and idle hide. Check dynamic width at screen edges and multiple display scaling settings. The View button must never imply audio was saved or retry a partial insertion. These interactive focus/microphone and visual checks are not covered by CI.
