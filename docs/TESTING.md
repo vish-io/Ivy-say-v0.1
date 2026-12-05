@@ -153,3 +153,7 @@ On Windows inspect General, My words, Advanced, comparison, review and the pill 
 ## Pill redesign
 
 On an interactive Windows machine verify idle, preparing, listening, transcribing, formatting, complete, failure and recovery states with toggle and hold shortcuts. Confirm the listening bars respond to real microphone input and quiet down when silent (they are a level indicator, not voice recognition); respect reduced-motion; verify pill dragging, idle hiding, tray and right-click actions, custom cursor and non-activation/focus behavior. Check that no status or tooltip asserts that the target rendered text. Windows CI cannot test live microphone levels, animation appearance or actual focus behavior.
+
+## Cohesive settings appearance
+
+At normal and maximized sizes, and at 100%, 150% and 200% DPI, verify the calmer grid remains visible and interactive (pointer warp and click ripples), card glow and blue control shine remain present but do not interfere with reading, selected tabs and keyboard focus are unmistakable, and all cards, controls and sticky actions stay reachable. Check high-contrast and reduced-motion behavior. Inspect actual appearance on an interactive Windows desktop; automated rendering checks alone do not establish visual quality.
