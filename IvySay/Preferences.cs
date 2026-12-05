@@ -21,6 +21,7 @@ internal sealed class Preferences
     public bool LearnAppStyles { get; set; }
     public bool UsePersonalization { get; set; }
     public bool UseSnippets { get; set; }
+    public bool SmartSnippets { get; set; }
     public string FormattingMode { get; set; } = "clean";
     public bool VoiceCommandsEnabled { get; set; }
     public bool VoiceCommandsAutoOpen { get; set; }

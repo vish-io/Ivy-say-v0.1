@@ -20,6 +20,7 @@ internal sealed class SnippetRules
         }
         return result;
     }
+    public IReadOnlyList<KeyValuePair<string, string>> Entries => entries.ToArray();
     private static string Normalize(string text) => text.Trim().TrimEnd('.', ',', '!', '?').TrimEnd();
     public bool TryMatch(string transcript, out string value) => entries.TryGetValue(Normalize(transcript), out value!);
 }

@@ -31,7 +31,7 @@ public class SessionCoordinatorTests
         public string? Inserted;
         public Task<string> TranscribeAsync(byte[] a, bool b, string c, string d, string e, string f, CancellationToken t) => Task.FromResult("heard");
         public Task WarmAsync(string key, CancellationToken token) => Task.CompletedTask;
-        public Task<string> FormatAsync(string text, string key, string model, Func<string, Task> delta, CancellationToken token, string? app, string? vocabulary, string? mode, string? style, string? nearby) => Task.FromResult("formatted");
+        public Task<string> FormatAsync(string text, string key, string model, Func<string, Task> delta, CancellationToken token, string? app, string? vocabulary, string? mode, string? style, string? nearby, string? snippetData = null) => Task.FromResult("formatted");
         public void Insert(string text, IntPtr window, IntPtr control, Action<char>? accepted = null, Action? validate = null) { validate?.Invoke(); Inserted = text; }
     }
 }

@@ -8,7 +8,7 @@ internal interface ITranscriber
 }
 internal interface IFormatter
 {
-    Task<string> FormatAsync(string text, string key, string model, Func<string, Task> onDelta, CancellationToken token, string? app, string? vocabulary, string? mode, string? style, string? nearby);
+    Task<string> FormatAsync(string text, string key, string model, Func<string, Task> onDelta, CancellationToken token, string? app, string? vocabulary, string? mode, string? style, string? nearby, string? snippetData = null);
 }
 internal interface ITextInserter
 {

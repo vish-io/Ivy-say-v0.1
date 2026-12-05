@@ -80,6 +80,8 @@
           <CheckBox x:Name="UseSnippets" Content="Expand exact spoken phrases without AI formatting" Margin="0,16,0,0"/>
           <TextBlock Text="One per line: spoken phrase =&gt; text to insert" Style="{StaticResource FieldLabel}" Margin="0,16,0,7"/>
           <TextBox x:Name="Snippets" Tag="Example: my sign off =&gt; Best wishes, Alex" AutomationProperties.Name="Snippets" AcceptsReturn="True" MaxLength="10000" Height="100" VerticalScrollBarVisibility="Auto" TextWrapping="Wrap"/>
+          <CheckBox x:Name="SmartSnippetsEnabled" Content="Match snippets by meaning" Margin="0,14,0,0"/>
+          <TextBlock Text="Review the snippet names before enabling: those names are shared with Groq as descriptions, not the saved snippet text. Do not include passwords, account numbers, or other secrets in names. Smart matches are reviewed before insertion. Direct streaming is buffered while enabled; matching may affect latency. Requires AI polishing and snippets." TextWrapping="Wrap" Foreground="#AFC2B8" FontSize="12" Margin="20,6,0,0"/>
           <TextBlock Text="Saved encrypted with your words. Matching snippets skip AI formatting but still use insertion safety checks." TextWrapping="Wrap" Foreground="#AFC2B8" FontSize="12" Margin="0,8,0,0"/>
         </StackPanel></Border>
       </StackPanel></ScrollViewer></TabItem>

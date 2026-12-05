@@ -324,7 +324,12 @@ public partial class MainWindow : Window
             if (recordingVoiceCommand) { ExecuteVoiceCommand(raw, preferences.VoiceCommandsAutoOpen); return; }
             string corrected = preferences.UsePersonalization ? PersonalizationRules.Parse(personal.Corrections).Apply(raw) : raw;
             string? expansion = null;
-            bool isSnippet = preferences.UseSnippets && SnippetRules.Parse(personal.Snippets).TryMatch(raw, out expansion);
+            var snippetRules = preferences.UseSnippets ? SnippetRules.Parse(personal.Snippets) : null;
+            bool isSnippet = snippetRules != null && snippetRules.TryMatch(raw, out expansion);
+            var names = snippetRules?.Entries ?? Array.Empty<KeyValuePair<string, string>>();
+            bool smartEnabled = !isSnippet && !recordingQuickNote && preferences.Polish && preferences.SmartSnippets && names.Count > 0 && string.Join("\n", names.Select(x => x.Key)) == personal.ApprovedSnippetNames;
+            SmartSnippets? smartSnippets = smartEnabled ? new SmartSnippets(names) : null;
+            bool smartMatched = false;
             recoverableText = isSnippet ? expansion! : corrected;
             bool structured = System.Text.RegularExpressions.Regex.IsMatch(raw, @"^\s*(code|bullet|bullets)\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
             if (isSnippet || (preferences.Polish && preferences.FormattingMode == "structured")) structured = true; // Preserve the exact saved expansion.
@@ -339,7 +344,7 @@ public partial class MainWindow : Window
             if (preferences.Polish && !isSnippet)
             {
                 SetStatus("Thinking…", "Polishing your words");
-                bool direct = NearbyContext.CanStreamDirect(preferences.StreamDirect, allowUnsafeCopy, recordingQuickNote, guardedQuestion, sharedNearby);
+                bool direct = !smartEnabled && NearbyContext.CanStreamDirect(preferences.StreamDirect, allowUnsafeCopy, recordingQuickNote, guardedQuestion, sharedNearby);
                 bool directAttempted = false;
                 var streamed = new StringBuilder();
                 try
@@ -362,14 +367,14 @@ public partial class MainWindow : Window
                         session.Insert(text, target, targetControl, currentWordTimer.Observe, ValidateSettingsTarget);
                     });
                     string polished = await FormatterRouter.RunAsync(
-                        (model, callback, token) => session.FormatAsync(corrected, key, model, callback, token, appName, formatterVocabulary, preferences.FormattingMode, appStyle, sharedNearby),
+                        (model, callback, token) => session.FormatAsync(corrected, key, model, callback, token, appName, formatterVocabulary, preferences.FormattingMode, appStyle, sharedNearby, smartSnippets?.PromptData),
                         async fragment =>
                     {
                         firstDeltaTime ??= formattingTimer.Elapsed;
                         streamed.Append(fragment);
                         int start = Math.Max(0, streamed.Length - 90);
                         string preview = streamed.ToString(start, streamed.Length - start).Replace('\r', ' ').Replace('\n', ' ').Replace('\t', ' ');
-                        SetStatus(direct ? "Typing…" : "Polishing…", guardedQuestion ? "Checking your dictation" : preview);
+                        SetStatus(direct ? "Typing…" : "Polishing…", smartEnabled ? "Checking snippets" : guardedQuestion ? "Checking your dictation" : preview);
                         if (direct)
                         {
                             await directBuffer.AppendAsync(fragment);
@@ -384,6 +389,18 @@ public partial class MainWindow : Window
                     }, direct, sessionToken, formatterChoice.Model, model => formattingModel = model);
                     formattingTime = formattingTimer.Elapsed;
                     if (string.IsNullOrWhiteSpace(polished)) throw new InvalidOperationException("Formatting returned an empty result.");
+                    if (smartSnippets != null)
+                    {
+                        if (!smartSnippets.TryExpand(polished, out var expanded, out smartMatched))
+                        {
+                            SetStatus("Check your dictation", "Snippet matching could not be verified");
+                            SaveRecovery(corrected, "Snippet matching returned an invalid result. Nothing was inserted; review the transcript before copying.", allowUnsafeCopy);
+                            recoverableText = null;
+                            return;
+                        }
+                        polished = expanded;
+                        if (smartMatched) { isSnippet = true; expansion = expanded; structured = true; }
+                    }
                     if (direct) await directBuffer.FinishAsync();
                     if (direct && !structured && !char.IsWhiteSpace(polished[^1]))
                     {
@@ -462,8 +479,9 @@ public partial class MainWindow : Window
                 return;
             }
             // In unrestricted mode, skip the extra process lookup and optional review checks.
-            var (riskyTarget, targetUnknown) = allowUnsafeCopy ? (false, false) : Native.AssessTarget(target);
+            var (riskyTarget, targetUnknown) = allowUnsafeCopy && !smartMatched ? (false, false) : Native.AssessTarget(target);
             string? reviewReason = InsertionGuard.ReviewReason(recoverableText, riskyTarget, targetUnknown || targetControl == IntPtr.Zero, preferences.SecurityLevel);
+            if (smartMatched) reviewReason ??= "A possible snippet match was found. Check the text and approve before inserting.";
             if (reviewReason != null)
             {
                 SetStatus("Review before inserting", "Nothing typed automatically");
@@ -472,7 +490,7 @@ public partial class MainWindow : Window
                 IntPtr reviewTarget = target, reviewControl = targetControl;
                 uint reviewProcess = targetProcessId;
                 ShortcutBinding reviewShortcut = currentShortcut;
-                bool canInsert = preferences.SecurityLevel == "ReviewAll" && !riskyTarget && !targetUnknown && reviewTarget != IntPtr.Zero && reviewControl != IntPtr.Zero && reviewProcess != 0 && settingsTargetElement == null;
+                bool canInsert = (preferences.SecurityLevel == "ReviewAll" || smartMatched) && !riskyTarget && !targetUnknown && reviewTarget != IntPtr.Zero && reviewControl != IntPtr.Zero && reviewProcess != 0 && settingsTargetElement == null;
                 async Task<string?> InsertReviewed(string text, CancellationToken cancel)
                 {
                     // User explicitly returns focus to the original field. Do not force focus or paste.
