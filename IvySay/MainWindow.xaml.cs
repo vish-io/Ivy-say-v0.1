@@ -348,6 +348,12 @@ public partial class MainWindow : Window
                     var formattingTimer = Stopwatch.StartNew();
                     var currentWordTimer = new FirstWordTimer(() => formattingTimer.Elapsed);
                     firstWordTimer = currentWordTimer;
+                    var directBuffer = new DirectStreamBuffer(async text =>
+                    {
+                        await WaitForShortcutReleaseAsync(lifetime.Token);
+                        directAttempted = true; // Even a failed call can insert part of a submission.
+                        Native.TypeTextBatch(text, target, targetControl, currentWordTimer.Observe, ValidateSettingsTarget);
+                    });
                     string polished = await FormatterRouter.RunAsync(
                         (model, callback, token) => groq.PolishStreamingAsync(corrected, key, model, callback, token, appName, formatterVocabulary, preferences.FormattingMode, appStyle: appStyle, nearby: sharedNearby),
                         async fragment =>
@@ -359,9 +365,7 @@ public partial class MainWindow : Window
                         SetStatus(direct ? "Typing…" : "Polishing…", guardedQuestion ? "Checking your dictation" : preview);
                         if (direct)
                         {
-                            await WaitForShortcutReleaseAsync(lifetime.Token);
-                            directAttempted = true; // Even a failed call can insert part of a fragment.
-                            Native.TypeText(fragment, target, targetControl, currentWordTimer.Observe, ValidateSettingsTarget);
+                            await directBuffer.AppendAsync(fragment);
                         }
                     },
                     () =>
@@ -373,10 +377,12 @@ public partial class MainWindow : Window
                     }, direct, lifetime.Token, formatterChoice.Model, model => formattingModel = model);
                     formattingTime = formattingTimer.Elapsed;
                     if (string.IsNullOrWhiteSpace(polished)) throw new InvalidOperationException("Formatting returned an empty result.");
+                    if (direct) await directBuffer.FinishAsync();
                     if (direct && !structured && !char.IsWhiteSpace(polished[^1]))
                     {
                         await WaitForShortcutReleaseAsync(lifetime.Token);
-                        Native.TypeText(" ", target, targetControl, currentWordTimer.Observe, ValidateSettingsTarget);
+                        directAttempted = true;
+                        Native.TypeTextBatch(" ", target, targetControl, currentWordTimer.Observe, ValidateSettingsTarget);
                     }
                     if (direct) currentWordTimer.Complete();
                     directComplete = direct;
