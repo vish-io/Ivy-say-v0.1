@@ -77,6 +77,10 @@ internal static class Program
                 var recoveryText = (TextBox)recovery.FindName("ResultText"); recoveryText.ApplyTemplate();
                 if (recovery.WindowStyle != WindowStyle.None || recoveryText.Template.FindName("Shine", recoveryText) == null) throw new Exception("Recovery styling missing");
                 recovery.Close();
+                var review = new ReviewWindow("sample draft", "sample transcript", "Review", new byte[44], null);
+                review.Show(); review.UpdateLayout();
+                if (((TextBox)review.FindName("Draft")).Text != "sample draft" || ((TextBox)review.FindName("Transcript")).Text != "sample transcript" || ((Button)review.FindName("InsertButton")).IsEnabled) throw new Exception("Review window state incorrect");
+                review.Close();
                 var historyWindow = new HistoryWindow(); historyWindow.Show(); historyWindow.UpdateLayout(); historyWindow.Close();
                 if (((CheckBox)window.FindName("UseNearbyText")).IsChecked != false || ((CheckBox)window.FindName("ShareNearbyText")).IsChecked != false) throw new Exception("Nearby context must be opt-in");
                 if (((ComboBox)window.FindName("Model")).SelectedIndex != 1 || ((ComboBox)window.FindName("Compression")).SelectedIndex != 1 || ((TextBox)window.FindName("FormatterWordThreshold")).Text != "40" || ((CheckBox)window.FindName("UseAppContext")).IsChecked != true || ((CheckBox)window.FindName("StatusSounds")).IsChecked != true || window.FindName("WarmConnection") != null) throw new Exception("New installation advanced defaults are incorrect");

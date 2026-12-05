@@ -28,6 +28,7 @@
     <Compile Include="../IvySay/UsageStatistics.cs" Link="UsageStatistics.cs" />
     <Compile Include="../IvySay/StreamingCompletion.cs" Link="StreamingCompletion.cs" />
     <Compile Include="../IvySay/Preferences.cs" Link="Preferences.cs" />
+    <Compile Include="../IvySay/ReviewDifference.cs" Link="ReviewDifference.cs" />
     <Compile Include="../IvySay/InsertionGuard.cs" Link="InsertionGuard.cs" />
     <Compile Include="../IvySay/PersonalizationRules.cs" Link="PersonalizationRules.cs" />
     <Compile Include="../IvySay/ChunkedTranscription.cs" Link="ChunkedTranscription.cs" />

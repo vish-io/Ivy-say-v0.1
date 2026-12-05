@@ -27,6 +27,7 @@ public partial class MainWindow : Window
     private readonly DispatcherTimer chunkTimer = new() { Interval = TimeSpan.FromSeconds(1) };
     private IntPtr target;
     private IntPtr targetControl;
+    private uint targetProcessId;
     private string shortcutLabel = "Ctrl + Win + Space";
     private bool busy;
     private bool hotkeyRegistered;
@@ -210,6 +211,7 @@ public partial class MainWindow : Window
                 if (quickNote && (!settingsSnapshot.QuickNotesEnabled || string.IsNullOrWhiteSpace(settingsSnapshot.QuickNotesFolder))) { recordingQuickNote = false; ShowPill(); IvyDialog.Show("Enable Quick Notes and choose a folder in Advanced settings first.", "Ivy Say"); return; }
                 if (quickNote && !settingsSnapshot.Polish) { recordingQuickNote = false; ShowPill(); IvyDialog.Show("Enable AI formatting before recording a Quick Note.", "Ivy Say"); return; }
                 target = captured.Window;
+                targetProcessId = captured.ProcessId;
                 if (!quickNote && (target == IntPtr.Zero || target == source?.Handle)) throw new InvalidOperationException("Focus the app where you want to type first.");
                 targetControl = quickNote ? IntPtr.Zero : Native.FocusedControl(target);
                 // Record the user's target before showing the non-activating pill.
@@ -435,7 +437,32 @@ public partial class MainWindow : Window
             {
                 SetStatus("Review before inserting", "Nothing typed automatically");
                 if (preferences.LearnCorrections || preferences.LearnAppStyles) LearningFeedback.Finish("Learning skipped because the text was held for security review.");
-                new RecoveryWindow(recoverableText, (usedFallback && polishedText != null ? $"{ModelLabel(formattingModel)} fallback was used. " : "") + reviewReason + " Copying and pasting into a terminal can execute commands; verify the text and destination first.").Show();
+                // Freeze the original target; never use mutable fields from later recordings.
+                IntPtr reviewTarget = target, reviewControl = targetControl;
+                uint reviewProcess = targetProcessId;
+                ShortcutBinding reviewShortcut = currentShortcut;
+                bool canInsert = preferences.SecurityLevel == "ReviewAll" && !riskyTarget && !targetUnknown && reviewTarget != IntPtr.Zero && reviewControl != IntPtr.Zero && reviewProcess != 0 && settingsTargetElement == null;
+                async Task<string?> InsertReviewed(string text, CancellationToken cancel)
+                {
+                    // User explicitly returns focus to the original field. Do not force focus or paste.
+                    for (int i = 0; i < 150; i++)
+                    {
+                        cancel.ThrowIfCancellationRequested();
+                        if (busy || recorder != null) return "Another dictation is active. Nothing was sent; copy the text if needed.";
+                        var currentTarget = Native.CaptureForeground();
+                        if (currentTarget.Window == reviewTarget && currentTarget.ProcessId == reviewProcess && Native.FocusedControl(reviewTarget) == reviewControl && !Native.ShortcutHeld(reviewShortcut))
+                        {
+                            if (InsertionGuard.HasUnsafeCharacters(text)) return "Unsafe control characters were found; nothing was sent.";
+                            // No retry: Windows may accept only part, or the target may render incorrectly.
+                            try { Native.TypeTextBatch(text + (structured ? "" : " "), reviewTarget, reviewControl); }
+                            catch { return "Insertion may be incomplete. Check the target before copying; do not blindly retry."; }
+                            return null; // Accepted by Windows, not verified in the target.
+                        }
+                        await Task.Delay(100, cancel);
+                    }
+                    return "The original field was not focused in time. Nothing was sent; copy the text if needed.";
+                }
+                new ReviewWindow(recoverableText, raw, (usedFallback && polishedText != null ? $"{ModelLabel(formattingModel)} fallback was used. " : "") + reviewReason + " Review meaning before inserting. Windows accepting input does not prove it appeared correctly.", wav, canInsert ? InsertReviewed : null).Show();
                 recoverableText = null;
                 return;
             }
