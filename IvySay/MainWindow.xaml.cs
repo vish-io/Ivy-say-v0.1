@@ -480,7 +480,7 @@ public partial class MainWindow : Window
             }
             // In unrestricted mode, skip the extra process lookup and optional review checks.
             var (riskyTarget, targetUnknown) = allowUnsafeCopy && !smartMatched ? (false, false) : Native.AssessTarget(target);
-            string? reviewReason = InsertionGuard.ReviewReason(recoverableText, riskyTarget, targetUnknown || targetControl == IntPtr.Zero, preferences.SecurityLevel);
+            string? reviewReason = InsertionGuard.ReviewReason(recoverableText!, riskyTarget, targetUnknown || targetControl == IntPtr.Zero, preferences.SecurityLevel);
             if (smartMatched) reviewReason ??= "A possible snippet match was found. Check the text and approve before inserting.";
             if (reviewReason != null)
             {
