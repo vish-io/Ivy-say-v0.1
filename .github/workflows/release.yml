@@ -26,13 +26,8 @@ jobs:
           $version = $env:TAG.Substring(1)
           if (($version.Split('.') | Where-Object { [int]$_ -gt 65534 }).Count -gt 0) { throw 'Version components must be at most 65534.' }
           if ([string]::IsNullOrWhiteSpace($env:UPDATE_PUBLIC_KEY) -or [string]::IsNullOrWhiteSpace($env:UPDATE_PRIVATE_KEY)) { throw 'Configure update signing before publishing.' }
-          $private = [Convert]::FromBase64String($env:UPDATE_PRIVATE_KEY)
-          $public = [Convert]::FromBase64String($env:UPDATE_PUBLIC_KEY)
-          $key = [System.Security.Cryptography.ECDsa]::Create()
-          try {
-            $read = 0; $key.ImportPkcs8PrivateKey($private, [ref]$read)
-            if ($read -ne $private.Length -or $key.KeySize -ne 256 -or ![System.Security.Cryptography.CryptographicOperations]::FixedTimeEquals($key.ExportSubjectPublicKeyInfo(), $public)) { throw 'Update signing keys do not match.' }
-          } finally { $key.Dispose(); [Array]::Clear($private, 0, $private.Length) }
+          dotnet run --project tools/UpdateSigner -- validate
+          if ($LASTEXITCODE -ne 0) { throw 'Update signing configuration is invalid.' }
           "IVY_VERSION=$version" >> $env:GITHUB_ENV
       - name: Test
         run: dotnet test IvySay.Tests/IvySay.Tests.csproj -c Release
@@ -52,19 +47,10 @@ jobs:
         shell: pwsh
         env:
           UPDATE_PRIVATE_KEY: ${{ secrets.IVYSAY_UPDATE_PRIVATE_KEY }}
+          UPDATE_PUBLIC_KEY: ${{ vars.IVYSAY_UPDATE_PUBLIC_KEY }}
         run: |
-          $installer = 'installer/output/IvySay-Setup-x64.exe'
-          $hash = (Get-FileHash -Algorithm SHA256 $installer).Hash.ToLowerInvariant()
-          $json = [ordered]@{ version = $env:IVY_VERSION; sha256 = $hash; asset = 'IvySay-Setup-x64.exe' } | ConvertTo-Json -Compress
-          $bytes = [System.Text.UTF8Encoding]::new($false).GetBytes($json)
-          $private = [Convert]::FromBase64String($env:UPDATE_PRIVATE_KEY)
-          $key = [System.Security.Cryptography.ECDsa]::Create()
-          try {
-            $read = 0; $key.ImportPkcs8PrivateKey($private, [ref]$read)
-            $signature = $key.SignData($bytes, [System.Security.Cryptography.HashAlgorithmName]::SHA256, [System.Security.Cryptography.DSASignatureFormat]::Rfc3279DerSequence)
-            [IO.File]::WriteAllBytes("$pwd/installer/output/IvySay-update.json", $bytes)
-            [IO.File]::WriteAllBytes("$pwd/installer/output/IvySay-update.sig", $signature)
-          } finally { $key.Dispose(); [Array]::Clear($private, 0, $private.Length) }
+          dotnet run --project tools/UpdateSigner -- sign
+          if ($LASTEXITCODE -ne 0) { throw 'Update metadata signing failed.' }
       - name: Upload release assets
         shell: pwsh
         env:

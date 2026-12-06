@@ -79,14 +79,26 @@ internal sealed class AutomaticUpdates : IDisposable
     public static void DeleteStage(string directory) { try { Directory.Delete(directory, true); } catch { } }
     // Start a separate built-in Windows process which waits for Ivy to exit. It checks
     // the digest again while holding a read-only file lock and never elevates privileges.
-    public void Apply(Staged staged)
+    internal sealed record Helper(string CommitPath, string CancelPath)
+    {
+        public void Commit() => File.WriteAllText(CommitPath, "go");
+        public void Cancel() { try { File.WriteAllText(CancelPath, "cancel"); } catch { } }
+    }
+    public async Task<Helper> PrepareApplyAsync(Staged staged, CancellationToken token)
     {
         if (installDir == null || publicKey == null) throw new InvalidOperationException("Updates are not configured.");
         string powershell = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "WindowsPowerShell", "v1.0", "powershell.exe");
         const string script = """
             $ErrorActionPreference = 'Stop'
+            [IO.File]::WriteAllText($env:IVY_READY, 'ready')
             $p = Get-Process -Id ([int]$env:IVY_PARENT) -ErrorAction SilentlyContinue
-            if ($p -and !$p.WaitForExit(120000)) { exit 1 }
+            if ($p) {
+              $deadline = [DateTime]::UtcNow.AddSeconds(120)
+              while (!$p.WaitForExit(500)) {
+                if ((Test-Path -LiteralPath $env:IVY_CANCEL) -or [DateTime]::UtcNow -ge $deadline) { exit 1 }
+              }
+            }
+            if (!(Test-Path -LiteralPath $env:IVY_COMMIT)) { exit 1 }
             $mutex = [System.Threading.Mutex]::new($false, 'Local\IvySay.SingleInstance')
             $held = $false
             try {
@@ -107,12 +119,27 @@ internal sealed class AutomaticUpdates : IDisposable
               try { Remove-Item -LiteralPath $env:IVY_STAGE -Recurse -Force -ErrorAction SilentlyContinue } catch { }
             }
             """;
+        string id = Guid.NewGuid().ToString("N");
+        string ready = Path.Combine(staged.Directory, id + ".ready"), commit = Path.Combine(staged.Directory, id + ".commit"), cancel = Path.Combine(staged.Directory, id + ".cancel");
         var start = new ProcessStartInfo(powershell) { UseShellExecute = false, CreateNoWindow = true };
         start.ArgumentList.Add("-NoProfile"); start.ArgumentList.Add("-NonInteractive"); start.ArgumentList.Add("-EncodedCommand"); start.ArgumentList.Add(Convert.ToBase64String(Encoding.Unicode.GetBytes(script)));
         start.Environment["IVY_PARENT"] = Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture);
         start.Environment["IVY_INSTALLER"] = staged.Path; start.Environment["IVY_SHA256"] = staged.Sha256; start.Environment["IVY_DIR"] = installDir;
         start.Environment["IVY_EXE"] = Path.Combine(installDir, "IvySay.exe"); start.Environment["IVY_STAGE"] = staged.Directory;
+        start.Environment["IVY_READY"] = ready; start.Environment["IVY_COMMIT"] = commit; start.Environment["IVY_CANCEL"] = cancel;
         using var process = Process.Start(start) ?? throw new InvalidOperationException("Could not start updater.");
+        try
+        {
+            for (int i = 0; i < 50; i++)
+            {
+                token.ThrowIfCancellationRequested();
+                if (File.Exists(ready)) return new Helper(commit, cancel);
+                if (process.HasExited) throw new InvalidOperationException("Updater could not start.");
+                await Task.Delay(100, token);
+            }
+            throw new TimeoutException("Updater did not start.");
+        }
+        catch { try { File.WriteAllText(cancel, "cancel"); } catch { } throw; }
     }
     [StructLayout(LayoutKind.Sequential)] private struct LastInputInfo { public uint Size; public uint Tick; }
     [DllImport("user32.dll")] private static extern bool GetLastInputInfo(ref LastInputInfo info);

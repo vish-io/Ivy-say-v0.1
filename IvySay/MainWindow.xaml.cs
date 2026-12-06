@@ -56,7 +56,7 @@ public partial class MainWindow : Window
     private readonly DispatcherTimer historyCleanupTimer = new() { Interval = TimeSpan.FromHours(1) };
     private readonly AutomaticUpdates updater = new();
     private AutomaticUpdates.Staged? stagedUpdate;
-    private bool updateCheckRunning;
+    private bool updateCheckRunning, updateApplying;
     private readonly DispatcherTimer updateCheckTimer = new() { Interval = TimeSpan.FromMinutes(5) };
     private readonly DispatcherTimer updateInstallTimer = new() { Interval = TimeSpan.FromSeconds(15) };
     private readonly DispatcherTimer recordingTimer = new() { Interval = TimeSpan.FromSeconds(115) };
@@ -109,17 +109,25 @@ public partial class MainWindow : Window
         catch (Exception ex) when (ex is not OutOfMemoryException) { /* Retry next check; never disrupt dictation on network/signature failure. */ }
         finally { updateCheckRunning = false; }
     }
-    private void TryApplyUpdate()
+    private bool CanApplyUpdate() => UpdatePolicy.CanInstall(stagedUpdate != null && !updateApplying, busy, recorder != null, holdSession, shortcutCapture, pendingRecovery != null,
+        Application.Current.Windows.OfType<Window>().Any(w => w != this && w.IsVisible), AutomaticUpdates.UserIdle());
+    private async void TryApplyUpdate()
     {
-        if (!UpdatePolicy.CanInstall(stagedUpdate != null, busy, recorder != null, holdSession, shortcutCapture, pendingRecovery != null,
-            Application.Current.Windows.OfType<Window>().Any(w => w != this && w.IsVisible), AutomaticUpdates.UserIdle())) return;
+        if (!CanApplyUpdate()) return;
+        updateApplying = true;
+        AutomaticUpdates.Helper? helper = null;
         try
         {
-            updater.Apply(stagedUpdate!);
-            stagedUpdate = null; // The updater owns this staged file after launch.
+            helper = await updater.PrepareApplyAsync(stagedUpdate!, lifetime.Token);
+            updateApplying = false;
+            // A recording, window or user activity may have started during helper startup.
+            if (!CanApplyUpdate()) { helper.Cancel(); return; }
+            helper.Commit();
+            stagedUpdate = null; // The updater owns this staged file after commit.
             Application.Current.Shutdown();
         }
-        catch { /* Keep the running app and retry later. */ }
+        catch { helper?.Cancel(); /* Keep the running app and retry later. */ }
+        finally { updateApplying = false; }
     }
     private void OnSourceInitialized(object? sender, EventArgs e)
     {
