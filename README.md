@@ -77,7 +77,7 @@ WPF/.NET keeps the native Windows shell small and uses an OS-wide registered sho
 
 ## MVP limitations
 
-No signed installer, automatic updates, live audio streaming, persistent history, offline mode, or full Wispr Flow feature parity. This is not yet a production-validated release. The model may interpret a prefix differently than intended. Switching the foreground window or a detectable Win32 focused control cancels insertion rather than risking delivery to the wrong app; some applications expose only a top-level focus handle, so changes within those apps may not be detectable, and a focus change away and back cannot be detected; if focus changes during injection, part of the output may already have been inserted. Do not dictate secrets into untrusted target apps. Test with your actual microphone, keyboard layout, accessibility setup, and target applications before production deployment.
+No Authenticode-signed installer, live audio streaming, offline mode, or full Wispr Flow feature parity. Automatic updates require a configured signing key and updater-enabled installed release; see [Updates](docs/UPDATES.md). This is not yet a production-validated release. The model may interpret a prefix differently than intended. Switching the foreground window or a detectable Win32 focused control cancels insertion rather than risking delivery to the wrong app; some applications expose only a top-level focus handle, so changes within those apps may not be detectable, and a focus change away and back cannot be detected; if focus changes during injection, part of the output may already have been inserted. Do not dictate secrets into untrusted target apps. Test with your actual microphone, keyboard layout, accessibility setup, and target applications before production deployment.
 
 ## Optional Windows installer
 
@@ -88,7 +88,7 @@ dotnet publish IvySay/IvySay.csproj -c Release -r win-x64 --self-contained true 
 & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" installer/IvySay.iss
 ```
 
-The unsigned per-user installer is written to `installer/output`. Windows may warn about unsigned software. Uninstall removes application files, but intentionally leaves the encrypted key and preferences in `%LOCALAPPDATA%\IvySay`; remove the key in settings first or delete that directory if you want to erase local settings. Do not ship the installer to customers until it has been tested and code-signed.
+The unsigned per-user installer is written to `installer/output/IvySay-Setup-x64.exe`. Windows may warn about unsigned software. Uninstall removes application files, but intentionally leaves the encrypted key and preferences in `%LOCALAPPDATA%\IvySay`; remove the key in settings first or delete that directory if you want to erase local settings. Do not ship the installer to customers until it has been tested and code-signed.
 
 ### Long recordings and compression
 
