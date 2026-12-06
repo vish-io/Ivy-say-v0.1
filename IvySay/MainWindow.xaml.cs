@@ -702,7 +702,7 @@ public partial class MainWindow : Window
         StatusRing.Stroke = new SolidColorBrush(statusColor);
         StatusRing.Fill = done && !problem ? new SolidColorBrush(statusColor) : System.Windows.Media.Brushes.Transparent;
         if (done && !problem) StateGlyph.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#003825"));
-        PillSurface.BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(problem ? "#A47370" : listening || done ? "#4DAB83" : "#4B5B53"));
+        PillSurface.BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(problem ? "#E5A8A0" : listening || done ? "#65D6A3" : "#80968A"));
         StateDisc.Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString(listening ? "#34D399" : "#151E1A"));
         MicGlyph.Stroke = new SolidColorBrush((Color)ColorConverter.ConvertFromString(listening ? "#103D2D" : "#D9E7DD"));
         InputMeter.Visibility = listening ? Visibility.Visible : Visibility.Collapsed;
