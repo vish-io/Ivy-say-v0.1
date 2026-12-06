@@ -165,7 +165,7 @@ public partial class SettingsWindow : Window
         LearningStatus.Text = LearningFeedback.Message;
         LearnAppStyles.IsChecked = preferences.LearnAppStyles;
         using (var updates = new AutomaticUpdates())
-            UpdateStatus.Text = updates.Enabled ? "Checks GitHub for signed releases. Updates install when Ivy Say is idle and restart the app. The app does not send dictation or your key when checking." : "Automatic updates are not configured for this build or installation. Install an updater-enabled release to receive updates.";
+            UpdateStatus.Text = updates.Enabled && AutomaticUpdates.HasRecentFailure() ? "The last update installation failed. Ivy Say will retry after 24 hours; you can reinstall from the official release if needed." : updates.Enabled ? "Checks GitHub for signed releases. Updates install when Ivy Say is idle and restart the app. The app does not send dictation or your key when checking." : "Automatic updates are not configured for this build or installation. Install an updater-enabled release to receive updates.";
         UseSnippets.IsChecked = preferences.UseSnippets;
         SmartSnippetsEnabled.IsChecked = preferences.SmartSnippets;
         try { var data = PersonalizationStore.Load(); Vocabulary.Text = data.Vocabulary; LearnedWords.Text = data.LearnedWords; Corrections.Text = data.Corrections; Snippets.Text = data.Snippets; RefreshAppStyles(data); }

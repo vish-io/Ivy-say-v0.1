@@ -22,6 +22,12 @@ internal sealed class AutomaticUpdates : IDisposable
     private readonly Version current;
     private readonly string? installDir;
     public bool Enabled => publicKey != null && installDir != null;
+    private static string FailurePath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "IvySay", "update-failed");
+    public static bool HasRecentFailure()
+    {
+        try { return File.Exists(FailurePath) && File.GetLastWriteTimeUtc(FailurePath) > DateTime.UtcNow.AddHours(-24); }
+        catch { return true; } // Do not restart repeatedly if the state cannot be checked.
+    }
     public AutomaticUpdates()
     {
         client.DefaultRequestHeaders.UserAgent.ParseAdd("IvySay-Updater/1.0");
@@ -47,7 +53,7 @@ internal sealed class AutomaticUpdates : IDisposable
     }
     public async Task<Staged?> CheckAsync(CancellationToken token)
     {
-        if (!Enabled) return null;
+        if (!Enabled || HasRecentFailure()) return null;
         byte[] metadata = await ReadBoundedAsync(Api, 256 * 1024, token);
         using var document = JsonDocument.Parse(metadata);
         string? tag = document.RootElement.GetProperty("tag_name").GetString();
@@ -101,6 +107,7 @@ internal sealed class AutomaticUpdates : IDisposable
             if (!(Test-Path -LiteralPath $env:IVY_COMMIT)) { exit 1 }
             $mutex = [System.Threading.Mutex]::new($false, 'Local\IvySay.SingleInstance')
             $held = $false
+            $failed = $false
             try {
               try { $held = $mutex.WaitOne(0) } catch [System.Threading.AbandonedMutexException] { $held = $true }
               if (!$held) { exit 1 }
@@ -112,8 +119,10 @@ internal sealed class AutomaticUpdates : IDisposable
                 $args = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', ('/DIR="' + $env:IVY_DIR + '"'))
                 $setup = Start-Process -FilePath $env:IVY_INSTALLER -ArgumentList $args -Wait -PassThru
                 if ($setup.ExitCode -ne 0) { throw 'Installation failed.' }
+                Remove-Item -LiteralPath $env:IVY_FAILURE -Force -ErrorAction SilentlyContinue
               } finally { $file.Dispose() }
-            } catch { } finally {
+            } catch { $failed = $true } finally {
+              if ($failed) { try { [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($env:IVY_FAILURE)) | Out-Null; [IO.File]::WriteAllText($env:IVY_FAILURE, 'Installation failed; retry after 24 hours.') } catch { } }
               if ($held) { $mutex.ReleaseMutex() }; $mutex.Dispose()
               if ($held -and (Test-Path -LiteralPath $env:IVY_EXE)) { Start-Process -FilePath $env:IVY_EXE -ArgumentList '--startup' }
               try { Remove-Item -LiteralPath $env:IVY_STAGE -Recurse -Force -ErrorAction SilentlyContinue } catch { }
@@ -126,6 +135,7 @@ internal sealed class AutomaticUpdates : IDisposable
         start.Environment["IVY_PARENT"] = Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture);
         start.Environment["IVY_INSTALLER"] = staged.Path; start.Environment["IVY_SHA256"] = staged.Sha256; start.Environment["IVY_DIR"] = installDir;
         start.Environment["IVY_EXE"] = Path.Combine(installDir, "IvySay.exe"); start.Environment["IVY_STAGE"] = staged.Directory;
+        start.Environment["IVY_FAILURE"] = FailurePath;
         start.Environment["IVY_READY"] = ready; start.Environment["IVY_COMMIT"] = commit; start.Environment["IVY_CANCEL"] = cancel;
         using var process = Process.Start(start) ?? throw new InvalidOperationException("Could not start updater.");
         try
