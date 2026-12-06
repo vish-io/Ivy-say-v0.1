@@ -54,6 +54,11 @@ public partial class MainWindow : Window
     private HwndSource? source;
     private readonly DispatcherTimer idleHideTimer = new() { Interval = TimeSpan.FromSeconds(5) };
     private readonly DispatcherTimer historyCleanupTimer = new() { Interval = TimeSpan.FromHours(1) };
+    private readonly AutomaticUpdates updater = new();
+    private AutomaticUpdates.Staged? stagedUpdate;
+    private bool updateCheckRunning;
+    private readonly DispatcherTimer updateCheckTimer = new() { Interval = TimeSpan.FromMinutes(5) };
+    private readonly DispatcherTimer updateInstallTimer = new() { Interval = TimeSpan.FromSeconds(15) };
     private readonly DispatcherTimer recordingTimer = new() { Interval = TimeSpan.FromSeconds(115) };
     public MainWindow(bool startupLaunch = false) : this(startupLaunch, null, null, null) { }
     internal MainWindow(bool startupLaunch, ITranscriber? transcriber, IFormatter? formatter, ITextInserter? inserter)
@@ -79,14 +84,42 @@ public partial class MainWindow : Window
             idleHideTimer.Stop();
             if (PillVisibilityPolicy.ShouldHide(Preferences.Load().HidePillWhenIdle, hotkeyRegistered, recorder != null, busy, settings?.IsVisible == true, notificationArea != null)) Hide();
         };
+        updateCheckTimer.Tick += (_, _) => _ = CheckForUpdatesAsync();
+        updateInstallTimer.Tick += (_, _) => TryApplyUpdate();
         Loaded += (_, _) =>
         {
+            if (updater.Enabled) { updateCheckTimer.Start(); updateInstallTimer.Start(); _ = CheckForUpdatesAsync(); }
             if (!KeyStore.Exists) ShowSettings();
             else if (startupRegistrationFailed) ShowPill();
             else if (startupLaunch && hotkeyRegistered && notificationArea != null) Hide();
             else ScheduleIdleHide();
         };
-        Closed += (_, _) => { levelTimer.Stop(); notificationArea?.Dispose(); holdShortcut?.Dispose(); idleHideTimer.Stop(); recordingTimer.Stop(); chunkTimer.Stop(); historyCleanupTimer.Stop(); DictationHistory.Invalidate(); lifetime.Cancel(); recordingCancellation?.Cancel(); recorder?.Dispose(); if (hotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, hotkeyId); if (selectionHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, selectionHotkeyId); if (quickNoteHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, quickNoteHotkeyId); if (modeHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, modeHotkeyId); if (commandHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, commandHotkeyId); source?.RemoveHook(Hook); provider.Dispose(); lifetime.Dispose(); };
+        Closed += (_, _) => { updateCheckTimer.Stop(); updateInstallTimer.Stop(); if (stagedUpdate != null) AutomaticUpdates.DeleteStage(stagedUpdate.Directory); updater.Dispose(); levelTimer.Stop(); notificationArea?.Dispose(); holdShortcut?.Dispose(); idleHideTimer.Stop(); recordingTimer.Stop(); chunkTimer.Stop(); historyCleanupTimer.Stop(); DictationHistory.Invalidate(); lifetime.Cancel(); recordingCancellation?.Cancel(); recorder?.Dispose(); if (hotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, hotkeyId); if (selectionHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, selectionHotkeyId); if (quickNoteHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, quickNoteHotkeyId); if (modeHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, modeHotkeyId); if (commandHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, commandHotkeyId); source?.RemoveHook(Hook); provider.Dispose(); lifetime.Dispose(); };
+    }
+    private async Task CheckForUpdatesAsync()
+    {
+        if (updateCheckRunning || stagedUpdate != null || !updater.Enabled) return;
+        updateCheckRunning = true;
+        try
+        {
+            var staged = await Task.Run(() => updater.CheckAsync(lifetime.Token), lifetime.Token);
+            if (lifetime.IsCancellationRequested) { if (staged != null) AutomaticUpdates.DeleteStage(staged.Directory); return; }
+            stagedUpdate = staged;
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { /* Retry next check; never disrupt dictation on network/signature failure. */ }
+        finally { updateCheckRunning = false; }
+    }
+    private void TryApplyUpdate()
+    {
+        if (!UpdatePolicy.CanInstall(stagedUpdate != null, busy, recorder != null, holdSession, shortcutCapture, pendingRecovery != null,
+            Application.Current.Windows.OfType<Window>().Any(w => w != this && w.IsVisible), AutomaticUpdates.UserIdle())) return;
+        try
+        {
+            updater.Apply(stagedUpdate!);
+            stagedUpdate = null; // The updater owns this staged file after launch.
+            Application.Current.Shutdown();
+        }
+        catch { /* Keep the running app and retry later. */ }
     }
     private void OnSourceInitialized(object? sender, EventArgs e)
     {

@@ -5,7 +5,7 @@ using System.Text.RegularExpressions;
 
 namespace IvySay;
 
-// Verification primitive only; the application does not yet download or install updates.
+// The signed bytes bind the exact version and installer digest.
 // The public key must be pinned in the installed app, never obtained from the manifest.
 internal static class SignedUpdateManifest
 {

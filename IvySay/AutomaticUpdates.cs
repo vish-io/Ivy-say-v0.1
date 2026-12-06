@@ -1,0 +1,125 @@
+using System.Diagnostics;
+using System.IO;
+using System.Net;
+using System.Net.Http;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+
+namespace IvySay;
+
+// No credentials or dictated content are sent. A pinned key, not GitHub's response,
+// authorizes each installer. Development/portable builds without a key do nothing.
+internal sealed class AutomaticUpdates : IDisposable
+{
+    private const string Api = "https://api.github.com/repos/vish-io/Ivy-say-v0.1/releases/latest";
+    private const long MaxInstallerBytes = 200L * 1024 * 1024;
+    private readonly HttpClient client = new(new HttpClientHandler { AllowAutoRedirect = true, MaxAutomaticRedirections = 5 }) { Timeout = TimeSpan.FromMinutes(3) };
+    internal sealed record Staged(string Path, string Directory, string Sha256, Version Version);
+    private readonly byte[]? publicKey;
+    private readonly Version current;
+    private readonly string? installDir;
+    public bool Enabled => publicKey != null && installDir != null;
+    public AutomaticUpdates()
+    {
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("IvySay-Updater/1.0");
+        client.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
+        string? key = typeof(AutomaticUpdates).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>().FirstOrDefault(a => a.Key == "UpdatePublicKey")?.Value;
+        try { if (!string.IsNullOrWhiteSpace(key)) publicKey = Convert.FromBase64String(key); } catch (FormatException) { }
+        Version v = typeof(AutomaticUpdates).Assembly.GetName().Version ?? new Version(0, 0, 0);
+        current = new Version(v.Major, v.Minor, Math.Max(0, v.Build));
+        // Only the supported per-user installation is eligible. Do not replace portable builds.
+        string expected = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "Ivy Say");
+        string? executable = Environment.ProcessPath;
+        if (executable != null && string.Equals(Path.GetFullPath(executable), Path.Combine(expected, "IvySay.exe"), StringComparison.OrdinalIgnoreCase) && File.Exists(Path.Combine(expected, "unins000.exe"))) installDir = expected;
+    }
+    private async Task<byte[]> ReadBoundedAsync(string url, int max, CancellationToken token)
+    {
+        using var response = await client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, token);
+        response.EnsureSuccessStatusCode();
+        if (response.RequestMessage?.RequestUri?.Scheme != Uri.UriSchemeHttps || response.Content.Headers.ContentLength > max) throw new InvalidDataException("Invalid update response.");
+        await using var input = await response.Content.ReadAsStreamAsync(token);
+        using var output = new MemoryStream(); byte[] buffer = new byte[8192];
+        while (true) { int n = await input.ReadAsync(buffer, token); if (n == 0) break; if (output.Length + n > max) throw new InvalidDataException("Update response is too large."); output.Write(buffer, 0, n); }
+        return output.ToArray();
+    }
+    public async Task<Staged?> CheckAsync(CancellationToken token)
+    {
+        if (!Enabled) return null;
+        byte[] metadata = await ReadBoundedAsync(Api, 256 * 1024, token);
+        using var document = JsonDocument.Parse(metadata);
+        string? tag = document.RootElement.GetProperty("tag_name").GetString();
+        if (tag == null || !Regex.IsMatch(tag, @"^v(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})$", RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100))) return null;
+        string root = "https://github.com/vish-io/Ivy-say-v0.1/releases/download/" + tag + "/";
+        // Construct fixed URLs instead of trusting URLs from release metadata.
+        byte[] manifest = await ReadBoundedAsync(root + "IvySay-update.json", 4096, token);
+        byte[] signature = await ReadBoundedAsync(root + "IvySay-update.sig", 80, token);
+        var release = SignedUpdateManifest.Verify(manifest, signature, publicKey!, current);
+        if (release.Version.ToString() != tag[1..]) throw new InvalidDataException("Release version mismatch.");
+        string dir = Path.Combine(Path.GetTempPath(), "IvySay-update-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir); string file = Path.Combine(dir, "IvySay-Setup-x64.exe");
+        try
+        {
+            using var response = await client.GetAsync(root + "IvySay-Setup-x64.exe", HttpCompletionOption.ResponseHeadersRead, token);
+            response.EnsureSuccessStatusCode();
+            if (response.RequestMessage?.RequestUri?.Scheme != Uri.UriSchemeHttps || response.Content.Headers.ContentLength > MaxInstallerBytes) throw new InvalidDataException("Invalid installer response.");
+            await using var source = await response.Content.ReadAsStreamAsync(token);
+            await using (var target = new FileStream(file, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, true))
+            {
+                byte[] buffer = new byte[81920]; long length = 0;
+                while (true) { int n = await source.ReadAsync(buffer, token); if (n == 0) break; length += n; if (length > MaxInstallerBytes) throw new InvalidDataException("Installer too large."); await target.WriteAsync(buffer.AsMemory(0, n), token); }
+            }
+            using (var input = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read)) if (!SignedUpdateManifest.VerifyPayload(input, release)) throw new InvalidDataException("Installer hash mismatch.");
+            return new Staged(file, dir, release.Sha256, release.Version);
+        }
+        catch { DeleteStage(dir); throw; }
+    }
+    public static void DeleteStage(string directory) { try { Directory.Delete(directory, true); } catch { } }
+    // Start a separate built-in Windows process which waits for Ivy to exit. It checks
+    // the digest again while holding a read-only file lock and never elevates privileges.
+    public void Apply(Staged staged)
+    {
+        if (installDir == null || publicKey == null) throw new InvalidOperationException("Updates are not configured.");
+        string powershell = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "WindowsPowerShell", "v1.0", "powershell.exe");
+        const string script = """
+            $ErrorActionPreference = 'Stop'
+            $p = Get-Process -Id ([int]$env:IVY_PARENT) -ErrorAction SilentlyContinue
+            if ($p -and !$p.WaitForExit(120000)) { exit 1 }
+            $mutex = [System.Threading.Mutex]::new($false, 'Local\IvySay.SingleInstance')
+            $held = $false
+            try {
+              try { $held = $mutex.WaitOne(0) } catch [System.Threading.AbandonedMutexException] { $held = $true }
+              if (!$held) { exit 1 }
+              $file = [System.IO.File]::Open($env:IVY_INSTALLER, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::Read)
+              try {
+                $sha = [System.Security.Cryptography.SHA256]::Create()
+                try { $hash = [BitConverter]::ToString($sha.ComputeHash($file)).Replace('-', '').ToLowerInvariant() } finally { $sha.Dispose() }
+                if ($hash -ne $env:IVY_SHA256) { throw 'Installer verification failed.' }
+                $args = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', ('/DIR="' + $env:IVY_DIR + '"'))
+                $setup = Start-Process -FilePath $env:IVY_INSTALLER -ArgumentList $args -Wait -PassThru
+                if ($setup.ExitCode -ne 0) { throw 'Installation failed.' }
+              } finally { $file.Dispose() }
+            } catch { } finally {
+              if ($held) { $mutex.ReleaseMutex() }; $mutex.Dispose()
+              if ($held -and (Test-Path -LiteralPath $env:IVY_EXE)) { Start-Process -FilePath $env:IVY_EXE -ArgumentList '--startup' }
+              try { Remove-Item -LiteralPath $env:IVY_STAGE -Recurse -Force -ErrorAction SilentlyContinue } catch { }
+            }
+            """;
+        var start = new ProcessStartInfo(powershell) { UseShellExecute = false, CreateNoWindow = true };
+        start.ArgumentList.Add("-NoProfile"); start.ArgumentList.Add("-NonInteractive"); start.ArgumentList.Add("-EncodedCommand"); start.ArgumentList.Add(Convert.ToBase64String(Encoding.Unicode.GetBytes(script)));
+        start.Environment["IVY_PARENT"] = Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        start.Environment["IVY_INSTALLER"] = staged.Path; start.Environment["IVY_SHA256"] = staged.Sha256; start.Environment["IVY_DIR"] = installDir;
+        start.Environment["IVY_EXE"] = Path.Combine(installDir, "IvySay.exe"); start.Environment["IVY_STAGE"] = staged.Directory;
+        using var process = Process.Start(start) ?? throw new InvalidOperationException("Could not start updater.");
+    }
+    [StructLayout(LayoutKind.Sequential)] private struct LastInputInfo { public uint Size; public uint Tick; }
+    [DllImport("user32.dll")] private static extern bool GetLastInputInfo(ref LastInputInfo info);
+    public static bool UserIdle()
+    {
+        var info = new LastInputInfo { Size = (uint)Marshal.SizeOf<LastInputInfo>() };
+        return GetLastInputInfo(ref info) && unchecked((uint)Environment.TickCount - info.Tick) >= 60000;
+    }
+    public void Dispose() => client.Dispose();
+}

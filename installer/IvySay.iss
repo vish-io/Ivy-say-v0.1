@@ -1,5 +1,7 @@
 ; Build a self-contained app first (see README), then compile with Inno Setup 6.
+#ifndef AppVersion
 #define AppVersion "0.1.0"
+#endif
 [Setup]
 AppId={{A195A145-C0AC-4978-A216-4955E98DD021}
 AppName=Ivy Say
@@ -10,7 +12,7 @@ PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir=output
-OutputBaseFilename=IvySay-Setup-{#AppVersion}-x64
+OutputBaseFilename=IvySay-Setup-x64
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern

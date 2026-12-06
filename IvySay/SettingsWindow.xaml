@@ -30,6 +30,8 @@
           <TextBlock x:Name="StartupStatus" TextWrapping="Wrap" Foreground="#AFC2B8" FontSize="12" Margin="20,0,0,16"/>
           <CheckBox x:Name="HidePillWhenIdle" Content="Hide the pill when not in use" Margin="0,0,0,8"/>
           <TextBlock Text="Use the Ivy Say icon in the Windows notification area to open Settings or quit." TextWrapping="Wrap" Foreground="#AFC2B8" FontSize="12" Margin="20,0,0,20"/>
+          <TextBlock Text="Automatic updates" Style="{StaticResource SectionTitle}" Margin="0,0,0,8"/>
+          <TextBlock x:Name="UpdateStatus" TextWrapping="Wrap" Foreground="#C4D3C9" FontSize="12" Margin="0,0,0,20"/>
           <TextBlock Text="Your text" Style="{StaticResource SectionTitle}" Margin="0,0,0,16"/>
           <CheckBox x:Name="Polish" Content="Make my words clear and polished" VerticalContentAlignment="Center"/>
           <TextBlock Text="How should Ivy Say insert text?" Style="{StaticResource FieldLabel}" Margin="0,18,0,7"/>

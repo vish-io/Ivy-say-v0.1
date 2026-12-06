@@ -17,6 +17,7 @@
     <Compile Include="../IvySay/BatchInsertion.cs" Link="BatchInsertion.cs" />
     <Compile Include="../IvySay/FormattingModes.cs" Link="FormattingModes.cs" />
     <Compile Include="../IvySay/QuickNotes.cs" Link="QuickNotes.cs" />
+    <Compile Include="../IvySay/UpdatePolicy.cs" Link="UpdatePolicy.cs" />
     <Compile Include="../IvySay/SignedUpdateManifest.cs" Link="SignedUpdateManifest.cs" />
     <Compile Include="../IvySay/SmartSnippets.cs" Link="SmartSnippets.cs" />
     <Compile Include="../IvySay/SnippetRules.cs" Link="SnippetRules.cs" />
