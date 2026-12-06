@@ -478,9 +478,17 @@ public partial class MainWindow : Window
                     new ComparisonWindow(raw, corrected, polishedText, preferences.TranscriptionModel + (chunkSession!.UsedFullRecordingFallback ? " · full WAV retry" : chunkSession.ChunkCount > 0 ? " · chunked" : " · full recording"), transcriptionTimer.Elapsed, formattingTime, firstDeltaTime, formattingError, ModelLabel(formattingModel), usedFallback, preferences.Polish && !isSnippet, preferences.UsePersonalization, wav, preferences.Microphone ?? "Windows default (may change after restart)", formatterChoice.Reason, isSnippet ? expansion : null).Show();
                 return;
             }
+            // Never review, insert, or record a missing result. This also makes the
+            // non-null invariant explicit after the early-return streaming paths.
+            if (recoverableText is not string resultText)
+            {
+                SetStatus("Nothing to insert", "No completed text was available");
+                StatusSounds.Play(preferences.StatusSounds, 250);
+                return;
+            }
             // In unrestricted mode, skip the extra process lookup and optional review checks.
             var (riskyTarget, targetUnknown) = allowUnsafeCopy && !smartMatched ? (false, false) : Native.AssessTarget(target);
-            string? reviewReason = InsertionGuard.ReviewReason(recoverableText!, riskyTarget, targetUnknown || targetControl == IntPtr.Zero, preferences.SecurityLevel);
+            string? reviewReason = InsertionGuard.ReviewReason(resultText, riskyTarget, targetUnknown || targetControl == IntPtr.Zero, preferences.SecurityLevel);
             if (smartMatched) reviewReason ??= "A possible snippet match was found. Check the text and approve before inserting.";
             if (reviewReason != null)
             {
@@ -511,14 +519,14 @@ public partial class MainWindow : Window
                     }
                     return "The original field was not focused in time. Nothing was sent; copy the text if needed.";
                 }
-                new ReviewWindow(recoverableText, raw, (usedFallback && polishedText != null ? $"{ModelLabel(formattingModel)} fallback was used. " : "") + reviewReason + " Review meaning before inserting. Windows accepting input does not prove it appeared correctly.", wav, canInsert ? InsertReviewed : null).Show();
+                new ReviewWindow(resultText, raw, (usedFallback && polishedText != null ? $"{ModelLabel(formattingModel)} fallback was used. " : "") + reviewReason + " Review meaning before inserting. Windows accepting input does not prove it appeared correctly.", wav, canInsert ? InsertReviewed : null).Show();
                 recoverableText = null;
                 return;
             }
             // Do not inject while modifiers from the shortcut are still held.
             await WaitForShortcutReleaseAsync(sessionToken);
             // Separate consecutive prose dictations without adding trailing whitespace to code or lists.
-            string insertedText = recoverableText + (structured ? "" : " ");
+            string insertedText = resultText + (structured ? "" : " ");
             CorrectionReader.Snapshot? learningSnapshot = null;
             var learningTarget = Native.CaptureForeground();
             string? learningApp = recordingAppName is { IsCompletedSuccessfully: true } ? recordingAppName.Result : null;
@@ -537,8 +545,8 @@ public partial class MainWindow : Window
             else if (preferences.LearnCorrections || preferences.LearnAppStyles)
                 LearningFeedback.Finish("Learning skipped: this insertion or field was not eligible or could not be read safely.");
             if (polishedText != null) firstWordTimer?.Complete();
-            _ = UsageStatistics.Default.RecordAsync(recoverableText, recordingDuration, DateTime.Now);
-            if (preferences.HistoryEnabled && !isSnippet) _ = SaveHistoryAsync(raw, recoverableText, wav, preferences.HistoryAudioEnabled, recordingHistoryTarget, recordingHistoryGeneration, lifetime.Token);
+            _ = UsageStatistics.Default.RecordAsync(resultText, recordingDuration, DateTime.Now);
+            if (preferences.HistoryEnabled && !isSnippet) _ = SaveHistoryAsync(raw, resultText, wav, preferences.HistoryAudioEnabled, recordingHistoryTarget, recordingHistoryGeneration, lifetime.Token);
             recoverableText = null;
             StatusSounds.Play(preferences.StatusSounds, 900);
             if (formattingError != null) SetStatus(preferences.UsePersonalization ? "Personalized text inserted" : "Raw transcript inserted", usedFallback ? $"{formattingError} · {ModelLabel(formattingModel)} failed" : $"{formattingError} · formatting failed");
