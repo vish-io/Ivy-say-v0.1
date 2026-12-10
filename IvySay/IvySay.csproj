@@ -14,7 +14,7 @@
   <ItemGroup><Resource Include="IvySay.ico" /><Resource Include="arrow.cur" /><Resource Include="hand.cur" /><Content Include="../docs/THINKING-ORBS-LICENSE.txt" Link="THINKING-ORBS-LICENSE.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" /></ItemGroup>
   <ItemGroup>
     <PackageReference Include="Concentus.Oggfile" Version="1.0.7" />
-    <PackageReference Include="NAudio" Version="2.2.1" />
+    <PackageReference Include="NAudio" Version="2.4.0" />
     <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="8.0.0" />
   </ItemGroup>
 </Project>
