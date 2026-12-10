@@ -18,6 +18,9 @@ internal static partial class SpeechCommands
     [GeneratedRegex(@"^[\s,;:.-]+")]
     private static partial Regex LeadingJoiner();
 
+    [GeneratedRegex(@"[\s,;:.-]+$")]
+    private static partial Regex TrailingJoiner();
+
     private sealed record Phrase(string Words, Action<Builder> Apply);
 
     private sealed class Builder
@@ -32,6 +35,7 @@ internal static partial class SpeechCommands
     private static readonly Dictionary<string, Action<Builder>> Phrases = new(StringComparer.OrdinalIgnoreCase)
     {
         ["bullet point"] = b => b.Shape = Shape.Bullets,
+        ["bullet list"] = b => b.Shape = Shape.Bullets,
         ["bullet points"] = b => b.Shape = Shape.Bullets,
         ["make a bullet list"] = b => b.Shape = Shape.Bullets,
         ["numbered list"] = b => b.Shape = Shape.Numbered,
@@ -66,7 +70,7 @@ internal static partial class SpeechCommands
         if (builder.Applied.Count == 0) return null;
 
         // Pass-through rule: removing commands must leave real words behind.
-        text = LeadingJoiner().Replace(text.Trim(), "");
+        text = TrailingJoiner().Replace(LeadingJoiner().Replace(text.Trim(), ""), "");
         if (SpeechCleanup.IsEmpty(text)) return null;
         if (!text.Any(char.IsLetterOrDigit)) return null;
         return new Command(text, builder.Shape, builder.AllCaps, builder.NewLine, builder.SentenceEnd, string.Join(", ", builder.Applied));

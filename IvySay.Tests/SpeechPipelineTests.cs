@@ -53,7 +53,12 @@ public class SpeechCommandsTests
     {
         var command = Parse("send the report on Friday, new line");
         Assert.Equal("send the report on Friday", command.Remainder);
-        Assert.True(command.NewLine);
+    }
+
+    [Fact]
+    public void MarksNewLine()
+    {
+        Assert.True(Parse("first part, new line").NewLine);
     }
 
     [Fact]
@@ -100,7 +105,7 @@ public class SpeechCommandsTests
     [Fact]
     public void DoesNotSplitDecimals()
     {
-        var command = Parse("bullet list the version is 1.5 today");
+        var command = Parse("make a bullet list the version is 1.5 today");
         Assert.Contains("1.5", SpeechCommands.ApplyShape(command.Remainder, command));
     }
 }
@@ -134,13 +139,23 @@ public class FormatterEditsTests
     }
 
     [Fact]
-    public void AppliesOnlyUniqueMatches()
+    public void SkipsAmbiguousMatches()
     {
-        var edits = new List<FormatterEdits.Edit> { new("their", "there") };
-        var result = FormatterEdits.Apply("Their house and their car", edits);
-        Assert.Equal("Their house and their car", result.Text);
+        var edits = new List<FormatterEdits.Edit> { new("the cat", "the dog") };
+        var result = FormatterEdits.Apply("the cat and the cat", edits);
+        Assert.Equal("the cat and the cat", result.Text);
         Assert.Empty(result.Applied);
         Assert.Single(result.Skipped);
+    }
+
+    [Fact]
+    public void MatchesExactlyAsWritten()
+    {
+        // Case differs, so only the lowercase occurrence is a match.
+        var edits = new List<FormatterEdits.Edit> { new("their", "there") };
+        var result = FormatterEdits.Apply("Their house and their car", edits);
+        Assert.Equal("Their house and there car", result.Text);
+        Assert.Single(result.Applied);
     }
 
     [Fact]
