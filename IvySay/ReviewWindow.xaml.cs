@@ -1,0 +1,61 @@
+using System.IO;
+using System.Windows;
+using System.Windows.Input;
+using NAudio.Wave;
+
+namespace IvySay;
+public partial class ReviewWindow : Window
+{
+    private readonly Func<string, CancellationToken, Task<string?>>? insert;
+    private readonly CancellationTokenSource closing = new();
+    private byte[]? audio;
+    private WaveOutEvent? player;
+    private WaveFileReader? reader;
+    private bool inserting;
+    public ReviewWindow(string draft, string transcript, string explanation, byte[] wav, Func<string, CancellationToken, Task<string?>>? insert)
+    {
+        InitializeComponent(); Draft.Text = draft; Transcript.Text = transcript; Explanation.Text = explanation;
+        audio = wav; this.insert = insert;
+        InsertButton.IsEnabled = insert != null;
+        if (insert == null) Explanation.Text += " Insert is unavailable for this target; review and copy instead.";
+        Draft.TextChanged += (_, _) => { if (DiffExpander.IsExpanded) UpdateDiff(); };
+        Closed += (_, _) => { closing.Cancel(); StopPlayback(); audio = null; closing.Dispose(); };
+    }
+    private void RefreshDiff(object sender, RoutedEventArgs e) => UpdateDiff();
+    private void UpdateDiff()
+    {
+        var (removed, added) = ReviewDifference.Compare(Transcript.Text, Draft.Text);
+        Removed.Text = removed.Length == 0 ? "(none)" : removed;
+        Added.Text = added.Length == 0 ? "(none)" : added;
+    }
+    private async void Insert(object sender, RoutedEventArgs e)
+    {
+        if (inserting || insert == null || string.IsNullOrWhiteSpace(Draft.Text)) return;
+        if (InsertionGuard.HasUnsafeCharacters(Draft.Text)) { Explanation.Text = "Remove unsafe control characters before inserting."; return; }
+        inserting = true; InsertButton.IsEnabled = false; Draft.IsReadOnly = true;
+        CancellationToken token = closing.Token;
+        Explanation.Text = "Click the original text field within 15 seconds. Ivy Say will only send once to that field; close this window to cancel.";
+        try
+        {
+            string? error = await insert(Draft.Text, token);
+            if (token.IsCancellationRequested) return;
+            if (error == null) { Close(); return; }
+            Explanation.Text = error;
+            // The caller may have partially sent text. Never allow a second automatic insertion.
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch { if (!token.IsCancellationRequested) Explanation.Text = "Insertion could not be confirmed. Check the target before copying; some text may already be present."; }
+        finally { if (!token.IsCancellationRequested) { Draft.IsReadOnly = false; inserting = false; } }
+    }
+    private void CopyText(object sender, RoutedEventArgs e)
+    {
+        if (InsertionGuard.HasUnsafeCharacters(Draft.Text)) { Explanation.Text = "Remove unsafe control characters before copying."; return; }
+        try { if (!string.IsNullOrEmpty(Draft.Text)) Clipboard.SetText(Draft.Text); }
+        catch (System.Runtime.InteropServices.ExternalException) { Explanation.Text = "The clipboard is busy. Please try again."; }
+    }
+    private void PlayAudio(object sender, RoutedEventArgs e) { StopPlayback(); try { reader = new WaveFileReader(new MemoryStream(audio!, false)); player = new WaveOutEvent(); player.Init(reader); player.Play(); } catch { StopPlayback(); Explanation.Text = "Could not play the captured audio."; } }
+    private void StopAudio(object sender, RoutedEventArgs e) => StopPlayback();
+    private void StopPlayback() { player?.Stop(); player?.Dispose(); player = null; reader?.Dispose(); reader = null; }
+    private void DragHeader(object sender, MouseButtonEventArgs e) { if (e.ButtonState == MouseButtonState.Pressed) DragMove(); }
+    private void CloseWindow(object sender, RoutedEventArgs e) => Close();
+}

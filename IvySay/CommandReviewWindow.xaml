@@ -1,0 +1,10 @@
+<Window x:Class="IvySay.CommandReviewWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="Ivy Say · Review command" Width="620" Height="360" MinWidth="480" MinHeight="300" WindowStartupLocation="CenterScreen" Background="#171D1A" Foreground="#DEE4DE" FontFamily="Segoe UI Variable Text, Segoe UI">
+ <Window.Resources><ResourceDictionary><ResourceDictionary.MergedDictionaries><ResourceDictionary Source="NightGlowTheme.xaml"/></ResourceDictionary.MergedDictionaries></ResourceDictionary></Window.Resources>
+ <Grid Margin="24"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+ <TextBlock Text="Review command before running" FontSize="20" FontWeight="Medium"/>
+ <TextBlock Grid.Row="1" Text="Speech can be misheard. This runs in Windows Command Prompt with your account's permissions and can delete files or use the network. Edit it if necessary; never run a command you don't understand." TextWrapping="Wrap" Foreground="#FFCCAD" Margin="0,12,0,12"/>
+ <TextBox x:Name="CommandText" Grid.Row="2" AcceptsReturn="False" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" FontFamily="Consolas" FontSize="14"/>
+ <TextBlock x:Name="ErrorText" Grid.Row="3" Foreground="#FFB4AB" TextWrapping="Wrap" Margin="0,8,0,0"/>
+ <StackPanel Grid.Row="4" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0"><Button Content="Cancel" IsDefault="True" IsCancel="True" Click="Cancel"/><Button Content="Run command" Margin="8,0,0,0" Background="#34D399" Foreground="#003825" Click="Run"/></StackPanel>
+ </Grid>
+</Window>

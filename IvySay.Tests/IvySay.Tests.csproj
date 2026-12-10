@@ -1,0 +1,49 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><TargetFramework>net8.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable><IsPackable>false</IsPackable></PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Concentus.Oggfile" Version="1.0.7" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
+    <PackageReference Include="xunit" Version="2.9.2" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
+    <Compile Include="../IvySay/HistoryPolicy.cs" Link="HistoryPolicy.cs" />
+    <Compile Include="../IvySay/NearbyContext.cs" Link="NearbyContext.cs" />
+    <Compile Include="../IvySay/AppStyleProfiles.cs" Link="AppStyleProfiles.cs" />
+    <Compile Include="../IvySay/CorrectionLearning.cs" Link="CorrectionLearning.cs" />
+    <Compile Include="../IvySay/DictationGuard.cs" Link="DictationGuard.cs" />
+    <Compile Include="../IvySay/DictationPorts.cs" Link="DictationPorts.cs" />
+    <Compile Include="../IvySay/SessionCoordinator.cs" Link="SessionCoordinator.cs" />
+    <Compile Include="../IvySay/ShortcutReleaseWait.cs" Link="ShortcutReleaseWait.cs" />
+    <Compile Include="../IvySay/DirectStreamBuffer.cs" Link="DirectStreamBuffer.cs" />
+    <Compile Include="../IvySay/BatchInsertion.cs" Link="BatchInsertion.cs" />
+    <Compile Include="../IvySay/FormattingModes.cs" Link="FormattingModes.cs" />
+    <Compile Include="../IvySay/QuickNotes.cs" Link="QuickNotes.cs" />
+    <Compile Include="../IvySay/UpdatePolicy.cs" Link="UpdatePolicy.cs" />
+    <Compile Include="../IvySay/SignedUpdateManifest.cs" Link="SignedUpdateManifest.cs" />
+    <Compile Include="../IvySay/SmartSnippets.cs" Link="SmartSnippets.cs" />
+    <Compile Include="../IvySay/SnippetRules.cs" Link="SnippetRules.cs" />
+    <Compile Include="../IvySay/AppContextData.cs" Link="AppContextData.cs" />
+    <Compile Include="../IvySay/FailureDetails.cs" Link="FailureDetails.cs" />
+    <Compile Include="../IvySay/LearningFeedback.cs" Link="LearningFeedback.cs" />
+    <Compile Include="../IvySay/StartupCommand.cs" Link="StartupCommand.cs" />
+    <Compile Include="../IvySay/ShortcutReleasePolicy.cs" Link="ShortcutReleasePolicy.cs" />
+    <Compile Include="../IvySay/ShortcutBinding.cs" Link="ShortcutBinding.cs" />
+    <Compile Include="../IvySay/PillVisibilityPolicy.cs" Link="PillVisibilityPolicy.cs" />
+    <Compile Include="../IvySay/SettingsTargetGuard.cs" Link="SettingsTargetGuard.cs" />
+    <Compile Include="../IvySay/FormatterSelection.cs" Link="FormatterSelection.cs" />
+    <Compile Include="../IvySay/FormatterRouter.cs" Link="FormatterRouter.cs" />
+    <Compile Include="../IvySay/FirstWordTimer.cs" Link="FirstWordTimer.cs" />
+    <Compile Include="../IvySay/UsageStatistics.cs" Link="UsageStatistics.cs" />
+    <Compile Include="../IvySay/StreamingCompletion.cs" Link="StreamingCompletion.cs" />
+    <Compile Include="../IvySay/VoiceCommand.cs" Link="VoiceCommand.cs" />
+    <Compile Include="../IvySay/Preferences.cs" Link="Preferences.cs" />
+    <Compile Include="../IvySay/ReviewDifference.cs" Link="ReviewDifference.cs" />
+    <Compile Include="../IvySay/InsertionGuard.cs" Link="InsertionGuard.cs" />
+    <Compile Include="../IvySay/PersonalizationRules.cs" Link="PersonalizationRules.cs" />
+    <Compile Include="../IvySay/ChunkedTranscription.cs" Link="ChunkedTranscription.cs" />
+    <Compile Include="../IvySay/AudioSignal.cs" Link="AudioSignal.cs" />
+    <Compile Include="../IvySay/AudioPayload.cs" Link="AudioPayload.cs" />
+    <Compile Include="../IvySay/WavEncoder.cs" Link="WavEncoder.cs" />
+    <Compile Include="../IvySay/GroqConnectionPool.cs" Link="GroqConnectionPool.cs" />
+    <Compile Include="../IvySay/GroqClient.cs" Link="GroqClient.cs" />
+  </ItemGroup>
+</Project>

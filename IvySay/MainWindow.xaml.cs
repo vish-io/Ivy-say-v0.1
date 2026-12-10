@@ -1,0 +1,837 @@
+using System.Windows;
+using System.Windows.Input;
+using System.Windows.Controls.Primitives;
+using System.Windows.Interop;
+using System.Windows.Threading;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Diagnostics;
+using System.Net.Http;
+using System.Text.Json;
+using System.Text;
+
+namespace IvySay;
+public partial class MainWindow : Window
+{
+    private readonly GroqDictationProvider provider;
+    private readonly SessionCoordinator session;
+    private readonly CancellationTokenSource lifetime = new();
+    private AudioRecorder? recorder;
+    private ChunkedTranscription? chunkSession;
+    private CancellationTokenSource? recordingCancellation;
+    private Preferences? recordingPreferences;
+    private PersonalizationData? recordingPersonal;
+    private string? recordingKey;
+    private Task<string?>? recordingAppName;
+    private Task<NearbyContextReader.Snapshot?>? recordingNearby;
+    private Task<HistoryFieldSafety.Target?>? recordingHistoryTarget;
+    private long recordingHistoryGeneration;
+    private IInputElement? settingsTargetElement;
+    private readonly DispatcherTimer levelTimer = new() { Interval = TimeSpan.FromMilliseconds(80) };
+    private readonly DispatcherTimer chunkTimer = new() { Interval = TimeSpan.FromSeconds(1) };
+    private IntPtr target;
+    private IntPtr targetControl;
+    private uint targetProcessId;
+    private string? pillVisualState;
+    private string shortcutLabel = "Ctrl + Win + Space";
+    private bool busy => session.Busy;
+    private bool hotkeyRegistered;
+    private bool startupRegistrationFailed;
+    private bool selectionHotkeyRegistered;
+    private bool quickNoteHotkeyRegistered, modeHotkeyRegistered, commandHotkeyRegistered, recordingQuickNote, recordingVoiceCommand;
+    private const int quickNoteHotkeyId = 9193, modeHotkeyId = 9194, commandHotkeyId = 9195;
+    private const int selectionHotkeyId = 9192;
+    private int selectionLookupActive;
+    private int learningGeneration;
+    private int hotkeyId = 1;
+    private ShortcutBinding currentShortcut;
+    private HoldShortcut? holdShortcut;
+    private bool holdSession, holdReleased;
+    private bool shortcutCapture;
+    private SettingsWindow? settings;
+    private NotificationArea? notificationArea;
+    private (string Text, string Explanation, bool AllowUnsafeCopy)? pendingRecovery;
+    private HwndSource? source;
+    private readonly DispatcherTimer idleHideTimer = new() { Interval = TimeSpan.FromSeconds(5) };
+    private readonly DispatcherTimer historyCleanupTimer = new() { Interval = TimeSpan.FromHours(1) };
+    private readonly AutomaticUpdates updater = new();
+    private AutomaticUpdates.Staged? stagedUpdate;
+    private bool updateCheckRunning, updateApplying;
+    private readonly DispatcherTimer updateCheckTimer = new() { Interval = TimeSpan.FromMinutes(5) };
+    private readonly DispatcherTimer updateInstallTimer = new() { Interval = TimeSpan.FromSeconds(15) };
+    private readonly DispatcherTimer recordingTimer = new() { Interval = TimeSpan.FromSeconds(115) };
+    public MainWindow(bool startupLaunch = false) : this(startupLaunch, null, null, null) { }
+    internal MainWindow(bool startupLaunch, ITranscriber? transcriber, IFormatter? formatter, ITextInserter? inserter)
+    {
+        provider = new GroqDictationProvider();
+        session = new SessionCoordinator(transcriber ?? provider, formatter ?? provider, inserter ?? new WindowsTextInserter());
+        InitializeComponent();
+        try { notificationArea = new NotificationArea(ShowSettings, () => Application.Current.Shutdown(), RecoverLast, ChangeMode, () => pendingRecovery != null, () => FormattingModes.Label(Preferences.Load().FormattingMode)); }
+        catch { notificationArea = null; } // Do not hide the only UI if the tray icon cannot be created.
+        Left = SystemParameters.WorkArea.Right - Width - 32;
+        Top = SystemParameters.WorkArea.Bottom - Height - 32;
+        // Keep right-anchored state changes on screen without undoing a user drag.
+        SizeChanged += (_, e) => { if (IsVisible && e.WidthChanged && Left + e.NewSize.Width > SystemParameters.WorkArea.Right) Left = Math.Max(SystemParameters.WorkArea.Left, SystemParameters.WorkArea.Right - e.NewSize.Width); };
+        levelTimer.Tick += (_, _) => { if (recorder != null && InputMeter.IsVisible) InputMeter.Level = recorder.Level; };
+        chunkTimer.Tick += (_, _) => { if (recorder != null && recordingPreferences?.EnableChunking == true) chunkSession?.Update(recorder.SnapshotPcm()); };
+        recordingTimer.Tick += async (_, _) => { recordingTimer.Stop(); if (recorder != null) await ToggleAsync(); };
+        historyCleanupTimer.Tick += (_, _) => _ = CleanupHistoryAsync();
+        historyCleanupTimer.Start();
+        _ = CleanupHistoryAsync();
+        SourceInitialized += OnSourceInitialized;
+        idleHideTimer.Tick += (_, _) =>
+        {
+            idleHideTimer.Stop();
+            if (PillVisibilityPolicy.ShouldHide(Preferences.Load().HidePillWhenIdle, hotkeyRegistered, recorder != null, busy, settings?.IsVisible == true, notificationArea != null)) Hide();
+        };
+        updateCheckTimer.Tick += (_, _) => _ = CheckForUpdatesAsync();
+        updateInstallTimer.Tick += (_, _) => TryApplyUpdate();
+        Loaded += (_, _) =>
+        {
+            if (updater.Enabled) { updateCheckTimer.Start(); updateInstallTimer.Start(); _ = CheckForUpdatesAsync(); }
+            if (!KeyStore.Exists) ShowSettings();
+            else if (startupRegistrationFailed) ShowPill();
+            else if (startupLaunch && hotkeyRegistered && notificationArea != null) Hide();
+            else ScheduleIdleHide();
+        };
+        Closed += (_, _) => { updateCheckTimer.Stop(); updateInstallTimer.Stop(); if (stagedUpdate != null) AutomaticUpdates.DeleteStage(stagedUpdate.Directory); updater.Dispose(); levelTimer.Stop(); notificationArea?.Dispose(); holdShortcut?.Dispose(); idleHideTimer.Stop(); recordingTimer.Stop(); chunkTimer.Stop(); historyCleanupTimer.Stop(); DictationHistory.Invalidate(); lifetime.Cancel(); recordingCancellation?.Cancel(); recorder?.Dispose(); if (hotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, hotkeyId); if (selectionHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, selectionHotkeyId); if (quickNoteHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, quickNoteHotkeyId); if (modeHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, modeHotkeyId); if (commandHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, commandHotkeyId); source?.RemoveHook(Hook); provider.Dispose(); lifetime.Dispose(); };
+    }
+    private async Task CheckForUpdatesAsync()
+    {
+        if (updateCheckRunning || stagedUpdate != null || !updater.Enabled) return;
+        updateCheckRunning = true;
+        try
+        {
+            var staged = await Task.Run(() => updater.CheckAsync(lifetime.Token), lifetime.Token);
+            if (lifetime.IsCancellationRequested) { if (staged != null) AutomaticUpdates.DeleteStage(staged.Directory); return; }
+            stagedUpdate = staged;
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { /* Retry next check; never disrupt dictation on network/signature failure. */ }
+        finally { updateCheckRunning = false; }
+    }
+    private bool CanApplyUpdate() => UpdatePolicy.CanInstall(stagedUpdate != null && !updateApplying, busy, recorder != null, holdSession, shortcutCapture, pendingRecovery != null,
+        Application.Current.Windows.OfType<Window>().Any(w => w != this && w.IsVisible), AutomaticUpdates.UserIdle());
+    private async void TryApplyUpdate()
+    {
+        if (!CanApplyUpdate()) return;
+        updateApplying = true;
+        AutomaticUpdates.Helper? helper = null;
+        try
+        {
+            helper = await updater.PrepareApplyAsync(stagedUpdate!, lifetime.Token);
+            updateApplying = false;
+            // A recording, window or user activity may have started during helper startup.
+            if (!CanApplyUpdate()) { helper.Cancel(); return; }
+            helper.Commit();
+            stagedUpdate = null; // The updater owns this staged file after commit.
+            Application.Current.Shutdown();
+        }
+        catch { helper?.Cancel(); /* Keep the running app and retry later. */ }
+        finally { updateApplying = false; }
+    }
+    private void OnSourceInitialized(object? sender, EventArgs e)
+    {
+        source = HwndSource.FromHwnd(new WindowInteropHelper(this).Handle);
+        source.AddHook(Hook);
+        // Load once into the encrypted store's in-memory cache; failures are surfaced when used.
+        try { PersonalizationStore.Load(); } catch { }
+        selectionHotkeyRegistered = Native.RegisterHotKey(source.Handle, selectionHotkeyId, Native.MOD_CONTROL | Native.MOD_ALT | Native.MOD_WIN | Native.MOD_NOREPEAT, 0x44);
+        quickNoteHotkeyRegistered = Native.RegisterHotKey(source.Handle, quickNoteHotkeyId, Native.MOD_CONTROL | Native.MOD_ALT | Native.MOD_WIN | Native.MOD_NOREPEAT, 0x4E);
+        modeHotkeyRegistered = Native.RegisterHotKey(source.Handle, modeHotkeyId, Native.MOD_CONTROL | Native.MOD_ALT | Native.MOD_WIN | Native.MOD_NOREPEAT, 0x4D);
+        commandHotkeyRegistered = Native.RegisterHotKey(source.Handle, commandHotkeyId, Native.MOD_CONTROL | Native.MOD_ALT | Native.MOD_WIN | Native.MOD_NOREPEAT, 0x56);
+        bool preferencesReadable = Preferences.TryLoad(out var preferences);
+        if (preferencesReadable) { try { StartupRegistration.Set(preferences.StartOnLogin); } catch { startupRegistrationFailed = true; } }
+        else startupRegistrationFailed = true;
+        currentShortcut = ShortcutBinding.From(preferences);
+        string? error = ConfigureShortcut(currentShortcut, true);
+        if (error != null) SetStatus("Shortcut unavailable", "Open Settings and choose another shortcut");
+        else if (startupRegistrationFailed) SetStatus("Startup unavailable", "Windows startup could not be configured; open Settings");
+        else SetStatus("Ready to listen", !selectionHotkeyRegistered || !quickNoteHotkeyRegistered || !modeHotkeyRegistered || !commandHotkeyRegistered ? "A secondary shortcut is unavailable; check for conflicts" : shortcutLabel);
+    }
+    private string? ConfigureShortcut(ShortcutBinding next, bool force = false)
+    {
+        if (source == null || !next.Valid) return "Choose a valid key along with any desired modifiers.";
+        if (!force && (busy || recorder != null || holdSession)) return "Finish the current dictation before changing its shortcut.";
+        if (!force && next == currentShortcut && hotkeyRegistered) return null;
+        HoldShortcut? newHook = null;
+        int nextId = hotkeyId == 1 ? 2 : 1;
+        try
+        {
+            if (next.Hold)
+                newHook = new HoldShortcut(next, () => !busy && recorder == null && !holdSession && !shortcutCapture && !recordingQuickNote, () => { var captured = Native.CaptureForeground(); Dispatcher.BeginInvoke(new Action(() => HoldPressed(captured))); }, () => Dispatcher.BeginInvoke(new Action(HoldReleased)));
+            else if (!Native.RegisterHotKey(source.Handle, nextId, next.Modifiers | Native.MOD_NOREPEAT, (uint)next.Key))
+                return "Windows could not register this shortcut. It may be reserved or already in use; choose another. Your previous shortcut remains active.";
+        }
+        catch (Exception) { newHook?.Dispose(); return "Windows could not enable hold-to-speak. Your previous shortcut remains active."; }
+        if (hotkeyRegistered && !currentShortcut.Hold) Native.UnregisterHotKey(source.Handle, hotkeyId);
+        holdShortcut?.Dispose(); holdShortcut = newHook;
+        currentShortcut = next; hotkeyId = nextId; hotkeyRegistered = true;
+        shortcutLabel = SettingsWindow.ShortcutLabel(next);
+        return null;
+    }
+    private void CaptureChanged(bool capturing)
+    {
+        shortcutCapture = capturing;
+        if (capturing)
+        {
+            if (source != null && hotkeyRegistered && !currentShortcut.Hold) Native.UnregisterHotKey(source.Handle, hotkeyId);
+            holdShortcut?.Dispose(); holdShortcut = null; hotkeyRegistered = false;
+        }
+        else if (ConfigureShortcut(currentShortcut, true) != null)
+        {
+            hotkeyRegistered = false; ShowPill(); SetStatus("Shortcut unavailable", "Choose another shortcut in Settings");
+        }
+    }
+    private IntPtr Hook(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        if (msg == 0x0021) { handled = true; return new IntPtr(3); } // WM_MOUSEACTIVATE: interact without stealing the dictation target.
+        if (msg == Native.WM_HOTKEY && wParam.ToInt32() == commandHotkeyId && commandHotkeyRegistered && !shortcutCapture)
+        {
+            handled = true;
+            if (!busy && (recorder == null || recordingVoiceCommand)) _ = ToggleAsync(default, voiceCommand: true);
+            else if (recorder != null) SetStatus("Finish dictation first", "Voice commands use a separate recording");
+            return IntPtr.Zero;
+        }
+        if (msg == Native.WM_HOTKEY && wParam.ToInt32() == quickNoteHotkeyId && quickNoteHotkeyRegistered && !shortcutCapture)
+        {
+            handled = true;
+            if (!busy && (recorder == null || recordingQuickNote)) _ = ToggleAsync(default, true);
+            else if (recorder != null) SetStatus("Finish dictation first", "Quick Notes is a separate recording");
+            return IntPtr.Zero;
+        }
+        if (msg == Native.WM_HOTKEY && wParam.ToInt32() == modeHotkeyId && modeHotkeyRegistered && !shortcutCapture)
+        { handled = true; ChangeMode(); return IntPtr.Zero; }
+        if (msg == Native.WM_HOTKEY && wParam.ToInt32() == selectionHotkeyId && selectionHotkeyRegistered && !shortcutCapture)
+        {
+            handled = true;
+            if (!busy && recorder == null) _ = AddSelectionAsync(Native.CaptureForeground());
+            return IntPtr.Zero;
+        }
+        if (msg == Native.WM_HOTKEY && wParam.ToInt32() == hotkeyId && !currentShortcut.Hold && !shortcutCapture) { handled = true; if ((recordingQuickNote || recordingVoiceCommand) && recorder != null) { SetStatus("Finish current recording", recordingVoiceCommand ? "Press the voice-command shortcut again to finish" : "Press the Quick Note shortcut again to finish"); return IntPtr.Zero; } var captured = recorder == null && !busy ? Native.CaptureForeground() : default; _ = ToggleAsync(captured); }
+        return IntPtr.Zero;
+    }
+    private async Task AddSelectionAsync((IntPtr Window, uint ProcessId) captured)
+    {
+        if (settings?.IsVisible == true)
+        {
+            IvyDialog.Show("Close Settings before adding a selection, so unsaved edits are not overwritten.", "Ivy Say");
+            return;
+        }
+        if (Interlocked.Exchange(ref selectionLookupActive, 1) != 0) return;
+        string? value = null;
+        var lookup = Task.Run(() => { try { return SelectionReader.Read(captured); } finally { Interlocked.Exchange(ref selectionLookupActive, 0); } });
+        try { value = await lookup.WaitAsync(TimeSpan.FromSeconds(2)); }
+        catch (TimeoutException) { }
+        catch { }
+        if (settings?.IsVisible == true) { IvyDialog.Show("Close Settings before adding a selection, so unsaved edits are not overwritten.", "Ivy Say"); return; }
+        if (string.IsNullOrEmpty(value)) { IvyDialog.Show("Could not read a short text selection. Select a word or phrase in an accessible text field and try again.", "Ivy Say"); return; }
+        if (IvyDialog.Show($"Add this selection to your encrypted dictionary?\n\n{value}\n\nWhen personal words are enabled, it may be sent to Groq.", "Ivy Say", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+        try
+        {
+            var data = PersonalizationStore.Load();
+            var terms = data.Vocabulary.Split(new[] { '\r', '\n', ',' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            if (terms.Contains(value, StringComparer.OrdinalIgnoreCase)) { IvyDialog.Show("That word is already in your dictionary.", "Ivy Say"); return; }
+            data.Vocabulary = string.IsNullOrWhiteSpace(data.Vocabulary) ? value : data.Vocabulary.TrimEnd() + "\n" + value;
+            PersonalizationStore.Save(data);
+            IvyDialog.Show("Added. Enable personal words in Settings to use it for dictation.", "Ivy Say");
+        }
+        catch { IvyDialog.Show("Could not add the selection securely. Check that your dictionary is readable and has room.", "Ivy Say"); }
+    }
+    private async void HoldPressed((IntPtr Window, uint ProcessId) captured)
+    {
+        if (shortcutCapture || busy || recorder != null || holdSession) return;
+        holdSession = true; holdReleased = false;
+        await ToggleAsync(captured);
+        if (holdReleased && recorder != null && !busy) { holdSession = false; await ToggleAsync(); }
+        else if (recorder == null) holdSession = false;
+    }
+    private void HoldReleased()
+    {
+        if (!holdSession) return;
+        holdReleased = true;
+        if (!busy && recorder != null) { holdSession = false; _ = ToggleAsync(); }
+        else if (!busy) holdSession = false;
+    }
+
+    private async Task ToggleAsync((IntPtr Window, uint ProcessId) captured = default, bool quickNote = false, bool voiceCommand = false)
+    {
+        if (busy) return;
+        idleHideTimer.Stop();
+        if (recorder == null)
+        {
+            LearningFeedback.Cancel("Learning check stopped because a new dictation started.");
+            learningGeneration++; // A new dictation invalidates any pending edit observation.
+            if (!KeyStore.Exists) { ShowPill(); ShowSettings(); return; }
+            if (!session.TryBegin()) return;
+            string startStage = "Setup";
+            try
+            {
+                recordingQuickNote = quickNote;
+                recordingVoiceCommand = voiceCommand;
+                if (voiceCommand && (!Preferences.TryLoad(out var commandPreferences) || !commandPreferences.VoiceCommandsEnabled)) { recordingVoiceCommand = false; ShowPill(); IvyDialog.Show("Enable voice commands in Advanced settings first.", "Ivy Say · Voice commands"); return; }
+                var settingsSnapshot = Preferences.Load();
+                if (settingsSnapshot.LearnCorrections || settingsSnapshot.LearnAppStyles) LearningFeedback.Finish("No learning check has completed for the current dictation yet.");
+                if (quickNote && (!settingsSnapshot.QuickNotesEnabled || string.IsNullOrWhiteSpace(settingsSnapshot.QuickNotesFolder))) { recordingQuickNote = false; ShowPill(); IvyDialog.Show("Enable Quick Notes and choose a folder in Advanced settings first.", "Ivy Say"); return; }
+                if (quickNote && !settingsSnapshot.Polish) { recordingQuickNote = false; ShowPill(); IvyDialog.Show("Enable AI formatting before recording a Quick Note.", "Ivy Say"); return; }
+                target = captured.Window;
+                targetProcessId = captured.ProcessId;
+                if (!quickNote && !voiceCommand && (target == IntPtr.Zero || target == source?.Handle)) throw new InvalidOperationException("Focus the app where you want to type first.");
+                targetControl = quickNote || voiceCommand ? IntPtr.Zero : Native.FocusedControl(target);
+                // Record the user's target before showing the non-activating pill.
+                ShowPill();
+                settingsTargetElement = null;
+                if (!quickNote && !voiceCommand && settings?.IsVisible == true && new WindowInteropHelper(settings).Handle == target)
+                {
+                    // Win32 exposes only WPF's top-level HWND, not which WPF control has focus.
+                    // Do not dictate into buttons or secret-key fields, and remember the exact editor.
+                    if (Keyboard.FocusedElement is not TextBoxBase editor || !editor.IsEnabled || editor.IsReadOnly || settings.IsSecretEditor(editor))
+                        throw new InvalidOperationException("Click an editable text box before starting dictation. The API key field cannot be used for dictation.");
+                    settingsTargetElement = editor;
+                }
+                string keySnapshot = KeyStore.Load();
+                recordingKey = keySnapshot;
+                var personal = (!voiceCommand && (settingsSnapshot.UsePersonalization || settingsSnapshot.UseSnippets || settingsSnapshot.LearnCorrections || settingsSnapshot.LearnAppStyles)) ? PersonalizationStore.Load() : new PersonalizationData();
+                string vocabulary = string.Join("\n", new[] { settingsSnapshot.UsePersonalization ? personal.Vocabulary : "", settingsSnapshot.LearnCorrections ? personal.LearnedWords : "" }.Where(x => x.Length > 0));
+                string hints = voiceCommand ? "" : vocabulary.Length > 0 ? PersonalizationRules.BuildPrompt(vocabulary, settingsSnapshot.SpellingHints) : settingsSnapshot.SpellingHints;
+                recordingPreferences = settingsSnapshot;
+                recordingAppName = !voiceCommand && (settingsSnapshot.UseAppContext || settingsSnapshot.LearnAppStyles) && settingsSnapshot.Polish && captured.ProcessId != 0
+                    ? Task.Run(() => Native.ResolveProcessName(captured)) : null;
+                recordingPersonal = personal;
+                IntPtr contextControl = targetControl;
+                recordingNearby = settingsSnapshot.UseNearbyText && settingsSnapshot.Polish && !quickNote && !voiceCommand && settingsTargetElement == null && captured.ProcessId != 0 && targetControl != IntPtr.Zero
+                    ? CorrectionReader.TryAsync(() => NearbyContextReader.Read(captured, contextControl)) : null;
+                recordingHistoryGeneration = DictationHistory.Generation;
+                recordingHistoryTarget = settingsSnapshot.HistoryEnabled && !quickNote && !voiceCommand && settingsTargetElement == null && captured.ProcessId != 0 && contextControl != IntPtr.Zero
+                    ? HistoryFieldSafety.TryAsync(() => HistoryFieldSafety.Capture(captured, contextControl)) : null;
+                recordingCancellation = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+                chunkSession = new ChunkedTranscription(settingsSnapshot.ChunkThresholdSeconds, settingsSnapshot.CompressionKbps, hints,
+                    (audio, opus, prompt, token) => session.TranscribeAsync(audio, opus, keySnapshot, settingsSnapshot.TranscriptionModel, settingsSnapshot.Language, prompt, token), recordingCancellation.Token);
+                startStage = "Microphone";
+                recorder = new AudioRecorder(settingsSnapshot.Microphone);
+                SetStatus("Preparing microphone…", "Wait for Listening before speaking");
+                await recorder.StartAsync(lifetime.Token);
+                recordingTimer.Start();
+                chunkTimer.Start();
+                CancellationToken token = lifetime.Token;
+                _ = Task.Run(async () =>
+                {
+                    try { await session.WarmAsync(keySnapshot, token); }
+                    catch { /* Warmup is best-effort and must never prevent recording. */ }
+                });
+                SetStatus(voiceCommand ? "Command listening…" : quickNote ? "Note listening…" : "Listening…", voiceCommand ? "Press Ctrl + Alt + Win + V again to finish" : quickNote ? "Press Quick Note shortcut again to finish" : currentShortcut.Hold ? "Release your shortcut to finish" : "Press shortcut again to finish");
+                StatusSounds.Play(settingsSnapshot.StatusSounds, 680);
+            }
+            catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
+            catch (Exception ex) { StatusSounds.Play(recordingPreferences?.StatusSounds == true, 250); recordingQuickNote = false; recordingVoiceCommand = false; recordingCancellation?.Cancel(); recordingCancellation?.Dispose(); recordingCancellation = null; chunkSession = null; recordingPreferences = null; recordingPersonal = null; recordingKey = null; recordingAppName = null; recordingNearby = null; recordingHistoryTarget = null; settingsTargetElement = null; recorder?.Dispose(); recorder = null; ShowPill(); ShowError(ex, startStage); }
+            finally { session.Prepared(recorder != null); if (recorder == null) ScheduleIdleHide(); }
+            return;
+        }
+        recordingTimer.Stop();
+        chunkTimer.Stop();
+        session.BeginProcessing();
+        var current = recorder;
+        recorder = null;
+        string? recoverableText = null;
+        string? formattingError = null;
+        bool allowUnsafeCopy = false;
+        string stage = "Microphone";
+        CancellationToken sessionToken = recordingCancellation!.Token;
+        try
+        {
+            SetStatus("Thinking…", "Transcribing your voice");
+            var nearbyTarget = Native.CaptureForeground();
+            var nearbyControl = targetControl;
+            var capturedNearby = recordingNearby is { IsCompletedSuccessfully: true } ? recordingNearby.Result : null;
+            Task<string?>? verifiedNearby = capturedNearby != null && nearbyTarget.Window == target
+                ? CorrectionReader.TryAsync(() => NearbyContextReader.Verify(nearbyTarget, nearbyControl, capturedNearby)) : null;
+            byte[] wav = await current.StopAsync();
+            // Audio is 16 kHz, mono, 16-bit PCM with a 44-byte WAV header.
+            TimeSpan recordingDuration = TimeSpan.FromSeconds((wav.Length - 44) / 32000d);
+            var preferences = recordingPreferences!;
+            var personal = recordingPersonal!;
+            string formatterVocabulary = string.Join("\n", new[] { preferences.UsePersonalization ? personal.Vocabulary : "", preferences.LearnCorrections ? personal.LearnedWords : "" }.Where(x => x.Length > 0));
+            string key = recordingKey!;
+            allowUnsafeCopy = preferences.SecurityLevel == "Unrestricted";
+            stage = "Transcription";
+            var transcriptionTimer = Stopwatch.StartNew();
+            if (preferences.EnableChunking) chunkSession!.Update(wav[44..]);
+            string raw = await chunkSession!.FinishAsync(wav);
+            if (chunkSession.UsedFullRecordingFallback) SetStatus("Transcribed", "Full recording retry used");
+            transcriptionTimer.Stop();
+            TimeSpan? formattingTime = null;
+            TimeSpan? firstDeltaTime = null;
+            string? polishedText = null;
+            if (raw.Length == 0) { StatusSounds.Play(preferences.StatusSounds, 250); SetStatus("Nothing heard", "Try speaking a little louder"); return; }
+            if (recordingVoiceCommand) { ExecuteVoiceCommand(raw, preferences.VoiceCommandsAutoOpen); return; }
+            string corrected = preferences.UsePersonalization ? PersonalizationRules.Parse(personal.Corrections).Apply(raw) : raw;
+            string? expansion = null;
+            var snippetRules = preferences.UseSnippets ? SnippetRules.Parse(personal.Snippets) : null;
+            bool isSnippet = snippetRules != null && snippetRules.TryMatch(raw, out expansion);
+            var names = snippetRules?.Entries ?? Array.Empty<KeyValuePair<string, string>>();
+            bool smartEnabled = !isSnippet && !recordingQuickNote && preferences.Polish && preferences.SmartSnippets && names.Count > 0 && string.Join("\n", names.Select(x => x.Key)) == personal.ApprovedSnippetNames;
+            SmartSnippets? smartSnippets = smartEnabled ? new SmartSnippets(names) : null;
+            bool smartMatched = false;
+            recoverableText = isSnippet ? expansion! : corrected;
+            bool structured = System.Text.RegularExpressions.Regex.IsMatch(raw, @"^\s*(code|bullet|bullets)\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+            if (isSnippet || (preferences.Polish && preferences.FormattingMode == "structured")) structured = true; // Preserve the exact saved expansion.
+            string? nearby = preferences.UseNearbyText && verifiedNearby is { IsCompletedSuccessfully: true } && Native.GetForegroundWindow() == target && Native.FocusedControl(target) == targetControl ? verifiedNearby.Result : null;
+            string? sharedNearby = NearbyContext.ForSharing(preferences.UseNearbyText, preferences.ShareNearbyText, nearby);
+            bool guardedQuestion = DictationGuard.RequiresGuard(corrected);
+            bool directComplete = false;
+            var formatterChoice = FormatterSelection.Select(raw, preferences.SmartFormatterRouting, preferences.FormatterWordThreshold);
+            string formattingModel = formatterChoice.Model;
+            bool usedFallback = false;
+            FirstWordTimer? firstWordTimer = null;
+            if (preferences.Polish && !isSnippet)
+            {
+                SetStatus("Thinking…", "Polishing your words");
+                bool direct = !smartEnabled && NearbyContext.CanStreamDirect(preferences.StreamDirect, allowUnsafeCopy, recordingQuickNote, guardedQuestion, sharedNearby);
+                bool directAttempted = false;
+                var streamed = new StringBuilder();
+                try
+                {
+                    if (direct)
+                    {
+                        await WaitForShortcutReleaseAsync(sessionToken);
+                    }
+                    // Never wait for context lookup: omission is preferable to delaying dictation.
+                    string? appKey = recordingAppName is { IsCompletedSuccessfully: true } ? recordingAppName.Result : null;
+                    string? appName = preferences.UseAppContext ? appKey : null;
+                    string? appStyle = preferences.LearnAppStyles ? AppStyleProfiles.Hint(personal.AppStyles, appKey, corrected, preferences.FormattingMode) : null;
+                    var formattingTimer = Stopwatch.StartNew();
+                    var currentWordTimer = new FirstWordTimer(() => formattingTimer.Elapsed);
+                    firstWordTimer = currentWordTimer;
+                    var directBuffer = new DirectStreamBuffer(async text =>
+                    {
+                        await WaitForShortcutReleaseAsync(sessionToken);
+                        directAttempted = true; // Even a failed call can insert part of a submission.
+                        session.Insert(text, target, targetControl, currentWordTimer.Observe, ValidateSettingsTarget);
+                    });
+                    string polished = await FormatterRouter.RunAsync(
+                        (model, callback, token) => session.FormatAsync(corrected, key, model, callback, token, appName, formatterVocabulary, preferences.FormattingMode, appStyle, sharedNearby, smartSnippets?.PromptData),
+                        async fragment =>
+                    {
+                        firstDeltaTime ??= formattingTimer.Elapsed;
+                        streamed.Append(fragment);
+                        int start = Math.Max(0, streamed.Length - 90);
+                        string preview = streamed.ToString(start, streamed.Length - start).Replace('\r', ' ').Replace('\n', ' ').Replace('\t', ' ');
+                        SetStatus(direct ? "Typing…" : "Polishing…", smartEnabled ? "Checking snippets" : guardedQuestion ? "Checking your dictation" : preview);
+                        if (direct)
+                        {
+                            await directBuffer.AppendAsync(fragment);
+                        }
+                    },
+                    () =>
+                    {
+                        usedFallback = true;
+                        streamed.Clear();
+                        firstDeltaTime = null;
+                        SetStatus("Switching formatter…", "Trying another formatter");
+                    }, direct, sessionToken, formatterChoice.Model, model => formattingModel = model);
+                    formattingTime = formattingTimer.Elapsed;
+                    if (string.IsNullOrWhiteSpace(polished)) throw new InvalidOperationException("Formatting returned an empty result.");
+                    if (smartSnippets != null)
+                    {
+                        if (!smartSnippets.TryExpand(polished, out var expanded, out smartMatched))
+                        {
+                            SetStatus("Check your dictation", "Snippet matching could not be verified");
+                            SaveRecovery(corrected, "Snippet matching returned an invalid result. Nothing was inserted; review the transcript before copying.", allowUnsafeCopy);
+                            recoverableText = null;
+                            return;
+                        }
+                        polished = expanded;
+                        if (smartMatched) { isSnippet = true; expansion = expanded; structured = true; }
+                    }
+                    if (direct) await directBuffer.FinishAsync();
+                    if (direct && !structured && !char.IsWhiteSpace(polished[^1]))
+                    {
+                        await WaitForShortcutReleaseAsync(sessionToken);
+                        directAttempted = true;
+                        session.Insert(" ", target, targetControl, currentWordTimer.Observe, ValidateSettingsTarget);
+                    }
+                    if (direct) currentWordTimer.Complete();
+                    directComplete = direct;
+                    polishedText = direct ? polished : polished.Trim();
+                    if (!direct && !structured && nearby != null) polishedText = NearbyContext.ApplyCase(polishedText, nearby);
+                    recoverableText = polishedText;
+                }
+                catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { throw; }
+                catch (Exception ex)
+                {
+                    if (directAttempted)
+                    {
+                        StatusSounds.Play(preferences.StatusSounds, 250);
+                        SetStatus("Stream interrupted", "Check text already inserted");
+                        SaveRecovery(streamed.ToString(), "Streaming stopped before completion. Some or all of this partial text may already be in the original app. Check it before copying; do not blindly paste it again.", allowUnsafeCopy);
+                        recoverableText = null;
+                        return;
+                    }
+                    if (ex is TimeoutException || sessionToken.IsCancellationRequested) throw;
+                    // Never display or log the provider response, transcript, or API key.
+                    formattingError = ex switch
+                    {
+                        HttpRequestException { StatusCode: not null } httpError => $"Groq HTTP {(int)httpError.StatusCode.Value}",
+                        HttpRequestException => "Network error",
+                        OperationCanceledException => "Request timed out",
+                        System.IO.IOException => "Connection interrupted",
+                        JsonException or KeyNotFoundException => "Invalid Groq response",
+                        InvalidOperationException => "Empty or incomplete result",
+                        _ => "Formatting error"
+                    };
+                }
+            }
+            if (recordingQuickNote)
+            {
+                if (preferences.LearnCorrections || preferences.LearnAppStyles) LearningFeedback.Finish("Quick Notes do not use correction or app-style learning.");
+                if (formattingError != null)
+                {
+                    SetStatus("Note not saved", "Formatting failed; review your text");
+                    StatusSounds.Play(preferences.StatusSounds, 250);
+                    SaveRecovery(recoverableText!, "Quick Note formatting failed, so nothing was saved. Review and copy if needed.", allowUnsafeCopy);
+                    recoverableText = null;
+                    return;
+                }
+                try { await QuickNotes.AppendAsync(preferences.QuickNotesFolder, recoverableText!, DateTimeOffset.Now, lifetime.Token); }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    SetStatus("Note save failed", "Check your notes folder");
+                    StatusSounds.Play(preferences.StatusSounds, 250);
+                    SaveRecovery(recoverableText!, "Quick Note could not be saved completely. The file may contain a partial entry; check it before copying or retrying.", allowUnsafeCopy);
+                    recoverableText = null;
+                    return;
+                }
+                _ = UsageStatistics.Default.RecordAsync(recoverableText!, recordingDuration, DateTime.Now);
+                recoverableText = null;
+                SetStatus("Note saved", "Saved to inbox.md");
+                notificationArea?.ShowSavedNote();
+                StatusSounds.Play(preferences.StatusSounds, 900);
+                return;
+            }
+            if (directComplete)
+            {
+                if (preferences.LearnCorrections || preferences.LearnAppStyles) LearningFeedback.Finish("Direct streaming skips learning; choose Wait until the text is ready to learn from edits.");
+                _ = UsageStatistics.Default.RecordAsync(polishedText!, recordingDuration, DateTime.Now);
+                if (preferences.HistoryEnabled && !isSnippet) _ = SaveHistoryAsync(raw, polishedText!, wav, preferences.HistoryAudioEnabled, recordingHistoryTarget, recordingHistoryGeneration, lifetime.Token);
+                recoverableText = null;
+                SetCompletionStatus(firstWordTimer, formattingModel, usedFallback);
+                StatusSounds.Play(preferences.StatusSounds, 900);
+                if (preferences.ShowComparison)
+                    new ComparisonWindow(raw, corrected, polishedText, preferences.TranscriptionModel + (chunkSession!.UsedFullRecordingFallback ? " · full WAV retry" : chunkSession.ChunkCount > 0 ? " · chunked" : " · full recording"), transcriptionTimer.Elapsed, formattingTime, firstDeltaTime, formattingError, ModelLabel(formattingModel), usedFallback, preferences.Polish && !isSnippet, preferences.UsePersonalization, wav, preferences.Microphone ?? "Windows default (may change after restart)", formatterChoice.Reason, isSnippet ? expansion : null).Show();
+                return;
+            }
+            // Never review, insert, or record a missing result. This also makes the
+            // non-null invariant explicit after the early-return streaming paths.
+            if (recoverableText is not string resultText)
+            {
+                SetStatus("Nothing to insert", "No completed text was available");
+                StatusSounds.Play(preferences.StatusSounds, 250);
+                return;
+            }
+            // In unrestricted mode, skip the extra process lookup and optional review checks.
+            var (riskyTarget, targetUnknown) = allowUnsafeCopy && !smartMatched ? (false, false) : Native.AssessTarget(target);
+            string? reviewReason = InsertionGuard.ReviewReason(resultText, riskyTarget, targetUnknown || targetControl == IntPtr.Zero, preferences.SecurityLevel);
+            if (smartMatched) reviewReason ??= "A possible snippet match was found. Check the text and approve before inserting.";
+            if (reviewReason != null)
+            {
+                SetStatus("Review before inserting", "Nothing typed automatically");
+                if (preferences.LearnCorrections || preferences.LearnAppStyles) LearningFeedback.Finish("Learning skipped because the text was held for security review.");
+                // Freeze the original target; never use mutable fields from later recordings.
+                IntPtr reviewTarget = target, reviewControl = targetControl;
+                uint reviewProcess = targetProcessId;
+                ShortcutBinding reviewShortcut = currentShortcut;
+                bool canInsert = (preferences.SecurityLevel == "ReviewAll" || smartMatched) && !riskyTarget && !targetUnknown && reviewTarget != IntPtr.Zero && reviewControl != IntPtr.Zero && reviewProcess != 0 && settingsTargetElement == null;
+                async Task<string?> InsertReviewed(string text, CancellationToken cancel)
+                {
+                    // User explicitly returns focus to the original field. Do not force focus or paste.
+                    for (int i = 0; i < 150; i++)
+                    {
+                        cancel.ThrowIfCancellationRequested();
+                        if (busy || recorder != null) return "Another dictation is active. Nothing was sent; copy the text if needed.";
+                        var currentTarget = Native.CaptureForeground();
+                        if (currentTarget.Window == reviewTarget && currentTarget.ProcessId == reviewProcess && Native.FocusedControl(reviewTarget) == reviewControl && !Native.ShortcutHeld(reviewShortcut))
+                        {
+                            if (InsertionGuard.HasUnsafeCharacters(text)) return "Unsafe control characters were found; nothing was sent.";
+                            // No retry: Windows may accept only part, or the target may render incorrectly.
+                            try { session.Insert(text + (structured ? "" : " "), reviewTarget, reviewControl); }
+                            catch { return "Insertion may be incomplete. Check the target before copying; do not blindly retry."; }
+                            return null; // Accepted by Windows, not verified in the target.
+                        }
+                        await Task.Delay(100, cancel);
+                    }
+                    return "The original field was not focused in time. Nothing was sent; copy the text if needed.";
+                }
+                new ReviewWindow(resultText, raw, (usedFallback && polishedText != null ? $"{ModelLabel(formattingModel)} fallback was used. " : "") + reviewReason + " Review meaning before inserting. Windows accepting input does not prove it appeared correctly.", wav, canInsert ? InsertReviewed : null).Show();
+                recoverableText = null;
+                return;
+            }
+            // Do not inject while modifiers from the shortcut are still held.
+            await WaitForShortcutReleaseAsync(sessionToken);
+            // Separate consecutive prose dictations without adding trailing whitespace to code or lists.
+            string insertedText = resultText + (structured ? "" : " ");
+            CorrectionReader.Snapshot? learningSnapshot = null;
+            var learningTarget = Native.CaptureForeground();
+            string? learningApp = recordingAppName is { IsCompletedSuccessfully: true } ? recordingAppName.Result : null;
+            bool learnStyle = preferences.LearnAppStyles && preferences.Polish && learningApp != null && AppStyleProfiles.Eligible(corrected, preferences.FormattingMode);
+            if ((preferences.LearnCorrections || learnStyle) && !isSnippet && formattingError == null && settingsTargetElement == null && settings?.IsVisible != true && learningTarget.Window == target && insertedText.Length <= 160)
+            {
+                try { learningSnapshot = await CorrectionReader.TryAsync(() => CorrectionReader.Before(learningTarget.Window, learningTarget.ProcessId)).WaitAsync(TimeSpan.FromMilliseconds(150), lifetime.Token); }
+                catch (TimeoutException) { }
+            }
+            session.Insert(insertedText, target, targetControl, polishedText != null && firstWordTimer != null ? firstWordTimer.Observe : null, ValidateSettingsTarget);
+            if (learningSnapshot != null)
+            {
+                LearningFeedback.Start();
+                _ = ObserveCorrectionAsync(learningTarget, learningSnapshot, insertedText, learningGeneration, preferences.LearnCorrections, learnStyle ? learningApp : null, lifetime.Token);
+            }
+            else if (preferences.LearnCorrections || preferences.LearnAppStyles)
+                LearningFeedback.Finish("Learning skipped: this insertion or field was not eligible or could not be read safely.");
+            if (polishedText != null) firstWordTimer?.Complete();
+            _ = UsageStatistics.Default.RecordAsync(resultText, recordingDuration, DateTime.Now);
+            if (preferences.HistoryEnabled && !isSnippet) _ = SaveHistoryAsync(raw, resultText, wav, preferences.HistoryAudioEnabled, recordingHistoryTarget, recordingHistoryGeneration, lifetime.Token);
+            recoverableText = null;
+            StatusSounds.Play(preferences.StatusSounds, 900);
+            if (formattingError != null) SetStatus(preferences.UsePersonalization ? "Personalized text inserted" : "Raw transcript inserted", usedFallback ? $"{formattingError} · {ModelLabel(formattingModel)} failed" : $"{formattingError} · formatting failed");
+            else if (isSnippet) SetStatus("Snippet inserted", "AI formatting skipped");
+            else if (polishedText != null) SetCompletionStatus(firstWordTimer, formattingModel, usedFallback);
+            else SetStatus(preferences.UsePersonalization ? "Personalized text" : "Raw mode", shortcutLabel);
+            if (preferences.ShowComparison)
+                new ComparisonWindow(raw, corrected, polishedText, preferences.TranscriptionModel + (chunkSession!.UsedFullRecordingFallback ? " · full WAV retry" : chunkSession.ChunkCount > 0 ? " · chunked" : " · full recording"), transcriptionTimer.Elapsed, formattingTime, firstDeltaTime, formattingError, ModelLabel(formattingModel), usedFallback, preferences.Polish && !isSnippet, preferences.UsePersonalization, wav, preferences.Microphone ?? "Windows default (may change after restart)", formatterChoice.Reason, isSnippet ? expansion : null).Show();
+        }
+        catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
+        catch (Exception ex) when (ex is TimeoutException || (ex is OperationCanceledException && sessionToken.IsCancellationRequested))
+        {
+            if (recoverableText != null) { SaveRecovery(recoverableText, "Processing was cancelled or timed out. Check the target before copying; text may already have been sent.", allowUnsafeCopy); recoverableText = null; }
+            else SetStatus("Processing cancelled", "Nothing further was sent");
+        }
+        catch (Exception ex)
+        {
+            StatusSounds.Play(recordingPreferences?.StatusSounds == true, 250);
+            if (recoverableText != null)
+            {
+                if (recordingPreferences?.LearnCorrections == true || recordingPreferences?.LearnAppStyles == true) LearningFeedback.Finish("Learning skipped because insertion did not complete.");
+                SetStatus("Review dictation", "Text was not fully inserted");
+                SaveRecovery(recoverableText, "Text could not be fully inserted into the original window. Some text may already have been inserted.", allowUnsafeCopy);
+            }
+            else ShowError(ex, stage);
+        }
+        finally { recordingCancellation?.Cancel(); recordingCancellation?.Dispose(); recordingCancellation = null; chunkSession = null; recordingPreferences = null; recordingPersonal = null; recordingKey = null; recordingAppName = null; recordingNearby = null; recordingHistoryTarget = null; recordingQuickNote = false; recordingVoiceCommand = false; settingsTargetElement = null; current.Dispose(); session.Complete(); ScheduleIdleHide(); }
+    }
+
+    private void SaveRecovery(string text, string explanation, bool allowUnsafeCopy)
+    {
+        pendingRecovery = (text, explanation, allowUnsafeCopy);
+        ShowPill();
+        SetStatus("Text needs attention", "Right-click Ivy Say and choose Recover last dictation");
+        notificationArea?.ShowRecoveryAvailable();
+    }
+    private void PillMenuOpened(object sender, RoutedEventArgs e)
+    {
+        CancelProcessingMenu.Visibility = session.State == SessionCoordinator.Phase.Processing ? Visibility.Visible : Visibility.Collapsed;
+        RecoveryBadge.Visibility = pendingRecovery != null ? Visibility.Visible : Visibility.Collapsed;
+        StyleBadge.Text = FormattingModes.Label(Preferences.Load().FormattingMode);
+    }
+    private void RecoverLastClicked(object sender, RoutedEventArgs e) => RecoverLast();
+    private void RecoverLast()
+    {
+        if (pendingRecovery is not { } item) { ShowPill(); SetStatus("Nothing to recover", "No failed dictation is held in memory"); return; }
+        new RecoveryWindow(item.Text, item.Explanation, item.AllowUnsafeCopy).Show();
+    }
+
+    private Task WaitForShortcutReleaseAsync(CancellationToken token) => ShortcutReleaseWait.WaitAsync(
+        () => Native.ShortcutHeld(currentShortcut, currentShortcut.Hold ? holdShortcut?.TriggerHeld : null),
+        () => SetStatus("Release keys…", "Release your shortcut, or right-click to cancel processing"),
+        TimeSpan.FromSeconds(10), token);
+    private void CancelProcessing(object sender, RoutedEventArgs e)
+    {
+        if (session.State == SessionCoordinator.Phase.Processing) recordingCancellation?.Cancel();
+    }
+
+    private static async Task CleanupHistoryAsync()
+    {
+        try { await DictationHistory.CleanupAsync(Preferences.Load().HistoryDays); }
+        catch { /* Retention cleanup is retried later; never interrupt dictation. */ }
+    }
+    private async Task SaveHistoryAsync(string raw, string result, byte[] wav, bool includeAudio, Task<HistoryFieldSafety.Target?>? captured, long generation, CancellationToken token)
+    {
+        try
+        {
+            if (captured is not { IsCompletedSuccessfully: true } || captured.Result == null) return;
+            var target = await HistoryFieldSafety.TryAsync(() => HistoryFieldSafety.Verify(captured.Result)).WaitAsync(TimeSpan.FromSeconds(2), token);
+            if (target == null || token.IsCancellationRequested) return;
+            if (!await DictationHistory.RecordAsync(raw, result, wav, includeAudio, generation) && !token.IsCancellationRequested && recorder == null && !busy)
+                SetStatus("Dictation inserted", "Could not save history");
+        }
+        catch { if (!token.IsCancellationRequested && recorder == null && !busy) SetStatus("Dictation inserted", "Could not save history"); }
+    }
+
+    private void ValidateSettingsTarget()
+    {
+        if (settingsTargetElement != null)
+            SettingsTargetGuard.Validate(settingsTargetElement, Keyboard.FocusedElement, settings?.IsVisible == true, settings?.IsActive == true);
+    }
+
+    private async Task ObserveCorrectionAsync((IntPtr Window, uint ProcessId) captured, CorrectionReader.Snapshot snapshot, string inserted, int generation, bool learnWords, string? app, CancellationToken token)
+    {
+        try
+        {
+            // Confirm that the exact inserted text is present before considering any later edit.
+            await Task.Delay(TimeSpan.FromSeconds(1), token);
+            string? initial = await CorrectionReader.TryAsync(() => CorrectionReader.After(captured.Window, captured.ProcessId, snapshot)).WaitAsync(TimeSpan.FromSeconds(1), token);
+            if (generation != learningGeneration) return;
+            if (initial != inserted) { LearningFeedback.Finish("Learning skipped: Ivy Say could not verify the inserted text in the same field after one second."); return; }
+            await Task.Delay(TimeSpan.FromSeconds(24), token);
+            string? edited = await CorrectionReader.TryAsync(() => CorrectionReader.After(captured.Window, captured.ProcessId, snapshot)).WaitAsync(TimeSpan.FromSeconds(1), token);
+            if (generation != learningGeneration || settings?.IsVisible == true) return;
+            if (edited == null) { LearningFeedback.Finish("Learning skipped: the same text field or insertion could not be read at the final check."); return; }
+            var current = Preferences.Load();
+            bool useWords = learnWords && current.LearnCorrections;
+            bool useStyle = app != null && current.LearnAppStyles;
+            if (!useWords && !useStyle) { LearningFeedback.Finish("Learning was disabled before the check finished."); return; }
+            var data = PersonalizationStore.Load();
+            bool wordChanged = false;
+            string? candidate = useWords ? CorrectionLearning.Candidate(inserted, edited) : null;
+            if (candidate != null)
+            {
+                string next = CorrectionLearning.Add(data.LearnedWords, candidate);
+                wordChanged = next != data.LearnedWords;
+                data.LearnedWords = next;
+            }
+            bool styleChanged = useStyle && AppStyleProfiles.Observe(data.AppStyles, app, inserted, edited);
+            if (wordChanged || styleChanged)
+            {
+                PersonalizationStore.Save(data);
+                LearningFeedback.Finish(wordChanged && styleChanged ? "A word was saved and an app-style signal was recorded." : wordChanged ? "A word was saved. See Learned words below." : "An app-style signal was recorded. Several consistent changes are needed before it is used.");
+            }
+            else LearningFeedback.Finish(candidate != null ? "That word is already learned or the learned-word list is full." : "Check completed: no supported single-word spelling or app-style edit was found.");
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch { if (generation == learningGeneration) LearningFeedback.Finish("Learning check could not complete or save. Your dictation was not affected."); }
+    }
+    private static string ModelLabel(string model) => model == FormatterRouter.LastResort ? "Backup formatter" : model == FormatterRouter.Fallback ? "GPT-OSS 120B" : "GPT-OSS 20B";
+    private void SetCompletionStatus(FirstWordTimer? timer, string model, bool usedFallback)
+    {
+        string detail = (model == FormatterRouter.LastResort ? "Backup formatter" : model == FormatterRouter.Fallback ? "120B" : "20B") + (usedFallback ? " fallback" : "");
+        if (timer?.FirstWord is TimeSpan elapsed) SetStatus($"Sent · {elapsed.TotalSeconds:F1}s", $"{detail} · time from formatter request to first word accepted by Windows; target rendering is not verified");
+        else SetStatus("Sent to app", detail + " · Windows accepted input; target rendering is not verified");
+    }
+    private void SetStatus(string title, string detail)
+    {
+        StatusTitle.Text = title; StatusTitle.Tag = detail;
+        bool listening = title.Contains("listening", StringComparison.OrdinalIgnoreCase) || title == "Quick Note recording";
+        bool processing = title.Contains("Thinking", StringComparison.OrdinalIgnoreCase) || title.Contains("Polishing", StringComparison.OrdinalIgnoreCase) || title.Contains("Typing", StringComparison.OrdinalIgnoreCase) || title.Contains("Transcribed", StringComparison.OrdinalIgnoreCase) || title.Contains("Switching formatter", StringComparison.OrdinalIgnoreCase) || title.Contains("Preparing", StringComparison.OrdinalIgnoreCase);
+        bool problem = title.Contains("issue", StringComparison.OrdinalIgnoreCase) || title.Contains("unavailable", StringComparison.OrdinalIgnoreCase) || title.Contains("failed", StringComparison.OrdinalIgnoreCase) || title.Contains("interrupted", StringComparison.OrdinalIgnoreCase) || title.Contains("attention", StringComparison.OrdinalIgnoreCase) || title.Contains("Nothing heard", StringComparison.OrdinalIgnoreCase) || title.Contains("not saved", StringComparison.OrdinalIgnoreCase);
+        bool done = title.StartsWith("Sent", StringComparison.OrdinalIgnoreCase) || title.StartsWith("Done", StringComparison.OrdinalIgnoreCase) || title.Contains("inserted", StringComparison.OrdinalIgnoreCase) || title == "AI formatted" || title == "Note saved";
+        string visualState = problem ? "problem" : listening ? "listening" : processing ? "processing" : done ? "done" : "idle";
+        if (visualState != pillVisualState)
+        {
+            pillVisualState = visualState;
+            if (SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast)
+            {
+                var motion = new DoubleAnimation(0.96, 1, TimeSpan.FromMilliseconds(180)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } };
+                PillScale.BeginAnimation(ScaleTransform.ScaleXProperty, motion);
+                PillScale.BeginAnimation(ScaleTransform.ScaleYProperty, motion.Clone());
+            }
+        }
+        StatusTitle.Text = title == "Ready to listen" ? "Ready" : title == "Listening…" ? "Listening" : processing ? "Processing…" : done && title.Contains("inserted", StringComparison.OrdinalIgnoreCase) ? "Sent to app" : title;
+        StatusTitle.ToolTip = title + " · " + detail;
+        ProcessingDots.Visibility = processing ? Visibility.Visible : Visibility.Collapsed;
+        MicContainer.Visibility = !processing && !problem && !done ? Visibility.Visible : Visibility.Collapsed;
+        StatusIcon.Visibility = !processing && (problem || done) ? Visibility.Visible : Visibility.Collapsed;
+        StateGlyph.Text = problem ? "!" : "✓";
+        var statusColor = (Color)ColorConverter.ConvertFromString(problem ? "#FFB4AB" : "#5AF0B3");
+        StateGlyph.Foreground = new SolidColorBrush(statusColor);
+        StatusRing.Stroke = new SolidColorBrush(statusColor);
+        StatusRing.Fill = done && !problem ? new SolidColorBrush(statusColor) : System.Windows.Media.Brushes.Transparent;
+        if (done && !problem) StateGlyph.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#003825"));
+        PillSurface.BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(problem ? "#E5A8A0" : listening || done ? "#65D6A3" : "#80968A"));
+        StateDisc.Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString(listening ? "#34D399" : "#151E1A"));
+        MicGlyph.Stroke = new SolidColorBrush((Color)ColorConverter.ConvertFromString(listening ? "#103D2D" : "#D9E7DD"));
+        InputMeter.Visibility = listening ? Visibility.Visible : Visibility.Collapsed;
+        StopButton.Visibility = listening && (!currentShortcut.Hold || recordingQuickNote || recordingVoiceCommand) ? Visibility.Visible : Visibility.Collapsed;
+        RecoveryButton.Visibility = problem && pendingRecovery != null ? Visibility.Visible : Visibility.Collapsed;
+        if (listening && SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast) levelTimer.Start(); else { levelTimer.Stop(); InputMeter.Level = 0; }
+    }
+    private void ShowPill() { if (!IsVisible) Show(); }
+    private void ScheduleIdleHide()
+    {
+        idleHideTimer.Stop();
+        // Never hide an unavailable shortcut: the user needs the pill to reach Settings.
+        if (PillVisibilityPolicy.ShouldHide(Preferences.Load().HidePillWhenIdle, hotkeyRegistered, recorder != null, busy, settings?.IsVisible == true, notificationArea != null)) idleHideTimer.Start();
+    }
+    private void QuitPill(object sender, RoutedEventArgs e) => Application.Current.Shutdown();
+    private void ShowError(Exception ex, string stage)
+    {
+        string message = FailureDetails.Explain(ex, stage);
+        SetStatus(stage + " issue", message);
+        IvyDialog.Show(message, "Ivy Say · " + stage, MessageBoxButton.OK, MessageBoxImage.Warning);
+    }
+    private void CycleMode(object sender, RoutedEventArgs e) => ChangeMode();
+    private void ChangeMode()
+    {
+        if (busy || recorder != null) { ShowPill(); SetStatus("Finish dictation first", "Style applies to the next recording"); return; }
+        try
+        {
+            var preferences = Preferences.Load();
+            preferences.FormattingMode = FormattingModes.Next(preferences.FormattingMode);
+            preferences.Save();
+            ShowPill(); SetStatus("Style: " + FormattingModes.Label(preferences.FormattingMode), "Applies when AI formatting is enabled"); ScheduleIdleHide();
+        }
+        catch { IvyDialog.Show("Could not save formatting style.", "Ivy Say"); }
+    }
+    private void OpenSettings(object sender, RoutedEventArgs e) => ShowSettings();
+    private void ShowSettings()
+    {
+        if (recorder != null || busy) { ShowPill(); SetStatus("Finish dictation first", "Press shortcut to stop recording"); return; }
+        if (settings?.IsVisible == true) { settings.Activate(); return; }
+        LearningFeedback.Cancel("Learning check stopped because Settings opened before the 25-second check.");
+        learningGeneration++;
+        idleHideTimer.Stop();
+        settings = new SettingsWindow();
+        settings.CanCaptureShortcut = () => !busy && recorder == null && !holdSession;
+        settings.ShortcutCaptureChanged = CaptureChanged;
+        settings.ApplyShortcut = binding => ConfigureShortcut(binding);
+        settings.PreferencesSaved += (_, _) => { if (!Preferences.Load().HidePillWhenIdle) { idleHideTimer.Stop(); ShowPill(); } };
+        settings.Closed += (_, _) => Dispatcher.BeginInvoke(new Action(ScheduleIdleHide));
+        settings.Show();
+        settings.Activate();
+    }
+    private void ExecuteVoiceCommand(string raw, bool autoOpenAtStart)
+    {
+        if (!Preferences.TryLoad(out var currentPreferences) || !currentPreferences.VoiceCommandsEnabled) { SetStatus("Command cancelled", "Voice commands are disabled"); return; }
+        var action = VoiceCommand.Parse(raw);
+        if (action == null) { SetStatus("Command not recognized", "No action was run"); IvyDialog.Show("No supported command was recognized. Nothing was run.\n\nHeard: " + raw, "Ivy Say · Voice commands"); return; }
+        bool autoOpen = autoOpenAtStart && currentPreferences.VoiceCommandsAutoOpen;
+        if (VoiceCommand.RequiresConfirmation(action, autoOpen))
+        {
+            if (action.Type == VoiceCommand.Kind.Shell)
+            {
+                var review = new CommandReviewWindow(action.ShellText!) { Topmost = true };
+                if (review.ShowDialog() != true || review.ApprovedCommand == null) { SetStatus("Command cancelled", "Nothing was run"); return; }
+                action = action with { ShellText = review.ApprovedCommand };
+            }
+            else if (IvyDialog.Show(action.Description + "?\n\nHeard: " + raw, "Ivy Say · Confirm action", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) { SetStatus("Command cancelled", "Nothing was run"); return; }
+            if (!Preferences.TryLoad(out currentPreferences) || !currentPreferences.VoiceCommandsEnabled) { SetStatus("Command cancelled", "Voice commands are disabled"); return; }
+        }
+        try
+        {
+            switch (action.Type)
+            {
+                case VoiceCommand.Kind.OpenSettings: Dispatcher.BeginInvoke(new Action(ShowSettings)); break;
+                case VoiceCommand.Kind.OpenYouTube: Process.Start(new ProcessStartInfo("https://www.youtube.com/") { UseShellExecute = true }); break;
+                case VoiceCommand.Kind.OpenNotepad: Process.Start(new ProcessStartInfo(System.IO.Path.Combine(Environment.SystemDirectory, "notepad.exe")) { UseShellExecute = false }); break;
+                case VoiceCommand.Kind.OpenCalculator: Process.Start(new ProcessStartInfo(System.IO.Path.Combine(Environment.SystemDirectory, "calc.exe")) { UseShellExecute = false }); break;
+                case VoiceCommand.Kind.Shell:
+                    var start = new ProcessStartInfo(System.IO.Path.Combine(Environment.SystemDirectory, "cmd.exe")) { UseShellExecute = false, WorkingDirectory = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) };
+                    start.ArgumentList.Add("/d"); start.ArgumentList.Add("/s"); start.ArgumentList.Add("/c"); start.ArgumentList.Add(action.ShellText!);
+                    Process.Start(start); break;
+            }
+            SetStatus("Action started", "A started process may still fail; check its result.");
+        }
+        catch (Exception) { SetStatus("Command failed", "Could not start the requested action"); IvyDialog.Show("Could not start the requested action.", "Ivy Say · Voice commands"); }
+    }
+    private async void StopPillRecording(object sender, RoutedEventArgs e)
+    {
+        if (recorder != null && !busy && (!currentShortcut.Hold || recordingQuickNote || recordingVoiceCommand)) await ToggleAsync();
+    }
+    private void DragPill(object sender, MouseButtonEventArgs e) { if (e.ButtonState == MouseButtonState.Pressed) DragMove(); }
+}
