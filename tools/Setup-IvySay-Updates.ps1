@@ -44,8 +44,25 @@ try {
     $confirm = Read-Host "Set up a new update-signing key for $repo? Type YES to continue"
     if ($confirm -cne 'YES') { throw 'Setup cancelled; no key was created.' }
 
-    $key = [System.Security.Cryptography.ECDsa]::Create([System.Security.Cryptography.ECCurve]::NamedCurves.nistP256)
+    # Curve lookup APIs differ between PowerShell and .NET builds; try each.
+    $curve = $null
+    foreach ($lookup in @(
+            { $c = [System.Security.Cryptography.ECCurve]::CreateFromFriendlyName('nistP256'); if ($c.Oid.Value) { $c } },
+            { $c = [System.Security.Cryptography.ECCurve]::CreateFromValue('1.2.840.10045.3.1.7'); if ($c.Oid.Value) { $c } },
+            { $c = [System.Security.Cryptography.ECCurve]::NamedCurves.nistP256; if ($c.Oid.Value) { $c } })) {
+        try { $curve = & $lookup } catch { $curve = $null }
+        if ($curve) { break }
+    }
+    if ($curve) {
+        $key = [System.Security.Cryptography.ECDsa]::Create($curve)
+    }
+    else {
+        $key = [System.Security.Cryptography.ECDsa]::Create()
+        if ($key.KeySize -ne 256) { throw 'This Windows/.NET version cannot create a P-256 update key. Nothing was changed.' }
+    }
+    if (-not $key -or $key.KeySize -ne 256) { throw 'Could not create a P-256 update key. Nothing was changed.' }
     $privateBytes = $key.ExportPkcs8PrivateKey()
+    if (-not $privateBytes -or $privateBytes.Length -eq 0) { throw 'Could not export the update key. Nothing was changed.' }
     $private64 = [Convert]::ToBase64String($privateBytes)
     $public64 = [Convert]::ToBase64String($key.ExportSubjectPublicKeyInfo())
 
@@ -75,7 +92,7 @@ try {
 }
 catch {
     $exitCode = 1
-    Write-Host "Setup stopped: $($_.Exception.Message)" -ForegroundColor Red
+    Write-Host "Setup stopped at line $($_.InvocationInfo.ScriptLineNumber): $($_.Exception.Message)" -ForegroundColor Red
     if (Test-Path -LiteralPath $backup) {
         Write-Host "Keep this encrypted backup and do not rerun setup: $backup"
     }
