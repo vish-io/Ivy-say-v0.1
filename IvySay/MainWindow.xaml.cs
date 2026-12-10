@@ -412,7 +412,7 @@ public partial class MainWindow : Window
                         false, sessionToken, formatterChoice.Model, model => formattingModel = model);
                     formattingTime = editTimer.Elapsed;
                     var parsedEdits = FormatterEdits.Parse(editOutput);
-                    if (parsedEdits == null) throw new InvalidDataException("The formatter returned an invalid edit list.");
+                    if (parsedEdits == null) throw new System.IO.InvalidDataException("The formatter returned an invalid edit list.");
                     var edited = FormatterEdits.Apply(corrected, parsedEdits);
                     if (spokenCommand != null) edited = new FormatterEdits.Result(SpeechCommands.ApplyShape(edited.Text, spokenCommand), edited.Applied, edited.Skipped) { ChangedCharacters = edited.ChangedCharacters };
                     if (SpeechCleanup.IsEmpty(edited.Text)) throw new InvalidOperationException("Formatting returned an empty result.");
@@ -432,7 +432,7 @@ public partial class MainWindow : Window
                         OperationCanceledException => "Request timed out",
                         System.IO.IOException => "Connection interrupted",
                         JsonException or KeyNotFoundException => "Invalid Groq response",
-                        InvalidOperationException or InvalidDataException => "Invalid edit result",
+                        InvalidOperationException or System.IO.InvalidDataException => "Invalid edit result",
                         _ => "Formatting error"
                     };
                 }
