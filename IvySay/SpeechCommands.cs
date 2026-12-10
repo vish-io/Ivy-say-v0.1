@@ -18,7 +18,8 @@ internal static partial class SpeechCommands
     [GeneratedRegex(@"^[\s,;:.-]+")]
     private static partial Regex LeadingJoiner();
 
-    [GeneratedRegex(@"[\s,;:.-]+$")]
+    // Keep sentence-ending periods; only drop separators left by a removed command.
+    [GeneratedRegex(@"[\s,;:]+$")]
     private static partial Regex TrailingJoiner();
 
     private sealed record Phrase(string Words, Action<Builder> Apply);

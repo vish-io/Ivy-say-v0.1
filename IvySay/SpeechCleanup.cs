@@ -48,5 +48,5 @@ internal sealed partial class SpeechCleanup
     }
 
     // True when cleanup would leave nothing to insert.
-    public static bool IsEmpty(string text) => string.IsNullOrWhiteSpace(text) || text.Trim(' ', '\t', '\r', '\n', ',', ';', ':', '-').Length == 0;
+    public static bool IsEmpty(string text) => string.IsNullOrWhiteSpace(text) || !text.Any(char.IsLetterOrDigit);
 }
