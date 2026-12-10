@@ -41,24 +41,15 @@ try {
     if ($secretNames -contains $secretName -or $variableNames -contains $variableName) {
         throw 'A signing key or variable already exists on GitHub. Stop: do not replace it. Ask for recovery help.'
     }
-    $confirm = Read-Host "Set up a new update-signing key for $repo? Type YES to continue"
+    $confirm = Read-Host "Set up a new update-signing key for ${repo}? Type YES to continue"
     if ($confirm -cne 'YES') { throw 'Setup cancelled; no key was created.' }
 
-    # Curve lookup APIs differ between PowerShell and .NET builds; try each.
-    $curve = $null
-    foreach ($lookup in @(
-            { $c = [System.Security.Cryptography.ECCurve]::CreateFromFriendlyName('nistP256'); if ($c.Oid.Value) { $c } },
-            { $c = [System.Security.Cryptography.ECCurve]::CreateFromValue('1.2.840.10045.3.1.7'); if ($c.Oid.Value) { $c } },
-            { $c = [System.Security.Cryptography.ECCurve]::NamedCurves.nistP256; if ($c.Oid.Value) { $c } })) {
-        try { $curve = & $lookup } catch { $curve = $null }
-        if ($curve) { break }
-    }
-    if ($curve) {
-        $key = [System.Security.Cryptography.ECDsa]::Create($curve)
-    }
-    else {
+    Write-Host 'Creating a new P-256 signing key...'
+    $key = [System.Security.Cryptography.ECDsa]::Create(
+        [System.Security.Cryptography.ECCurve]::CreateFromFriendlyName('nistP256'))
+    if (-not $key -or $key.KeySize -ne 256) {
+        if ($key) { $key.Dispose() }
         $key = [System.Security.Cryptography.ECDsa]::Create()
-        if ($key.KeySize -ne 256) { throw 'This Windows/.NET version cannot create a P-256 update key. Nothing was changed.' }
     }
     if (-not $key -or $key.KeySize -ne 256) { throw 'Could not create a P-256 update key. Nothing was changed.' }
     $privateBytes = $key.ExportPkcs8PrivateKey()
