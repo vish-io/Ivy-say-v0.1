@@ -11,3 +11,12 @@ Before distributing the first updater-enabled build, generate an ECDSA P-256 key
 After merging the release workflow to the default branch, create an intentional non-prerelease GitHub Release with a `vMAJOR.MINOR.PATCH` tag pointing to a tested commit. Each version component must be at most 65534 and releases must increase monotonically. The workflow checks the matching key pair, runs tests, embeds the public key and version, builds an Inno Setup installer, signs metadata, and attaches `IvySay-Setup-x64.exe`, `IvySay-update.json`, and `IvySay-update.sig`. GitHub will show the release before assets are ready; clients retry on their next check. GitHub Actions artifacts are not update releases.
 
 The update signature does not provide Windows publisher identity. The installer is not Authenticode signed by this workflow; Windows SmartScreen may warn. A separate code-signing certificate and signing step are needed for Windows publisher identification. Review and test releases on real Windows machines before distribution, including install, active dictation, pending recovery, open settings, offline operation, corrupted or unsigned assets, interrupted installs, version upgrades, and restart. The signed metadata mechanism itself does not provide rollback, key rotation, or protection against a compromised signing key.
+
+## Verified so far
+
+- `v1.0.0` upgraded automatically to `v1.0.1` on a real Windows 11 machine after the idle wait, and Windows **Settings → Apps → Installed apps** reported `1.0.1` afterwards. The app closed and restarted without prompting.
+- Still unverified: updating while dictation is active, while Settings or another Ivy window is open, with pending recovery text, offline, or with corrupted or unsigned assets. Recovery from an interrupted installer and rollback also remain unimplemented.
+
+## Checking the installed version
+
+Windows **Settings → Apps → Installed apps → Ivy Say** shows the installed version for every release. Ivy's own Settings shows the running version from 1.0.1 onward.
