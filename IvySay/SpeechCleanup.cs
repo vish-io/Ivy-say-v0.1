@@ -14,6 +14,9 @@ internal sealed partial class SpeechCleanup
     [GeneratedRegex(@"[ \t]{2,}")]
     private static partial Regex RepeatedSpace();
 
+    [GeneratedRegex(@",[ \t]*,([ \t]*)")]
+    private static partial Regex CommaGap();
+
     [GeneratedRegex(@"\s+([.,;:!?])")]
     private static partial Regex SpaceBeforePunctuation();
 
@@ -35,6 +38,8 @@ internal sealed partial class SpeechCleanup
             if (removed > 0)
             {
                 result = RepeatedSpace().Replace(result, " ");
+                // A removed hesitation between commas leaves ", ," behind.
+                result = CommaGap().Replace(result, ", ");
                 result = SpaceBeforePunctuation().Replace(result, "$1");
             }
         }

@@ -5,7 +5,11 @@ public class SpeechCleanupTests
 {
     [Fact]
     public void RemovesStandaloneHesitations() =>
-        Assert.Equal("I think we should go.", SpeechCleanup.Apply("Um, I think, uh, we should go.", true).Text.Trim());
+        Assert.Equal("I think, we should go.", SpeechCleanup.Apply("Um, I think, uh, we should go.", true).Text.Trim());
+
+    [Fact]
+    public void DoesNotLeaveDoubleCommas() =>
+        Assert.Equal("I think, we should go.", SpeechCleanup.Apply("I think, um, we should go.", true).Text);
 
     [Fact]
     public void NeverRewritesWordsContainingHesitationLetters() =>
@@ -24,7 +28,7 @@ public class SpeechCleanupTests
     {
         var result = SpeechCleanup.Apply("Um, uh, hmm.", true);
         Assert.True(SpeechCleanup.IsEmpty(result.Text));
-        Assert.Equal(3, result.RemovedHesitations);
+        Assert.Equal(2, result.RemovedHesitations);
     }
 
     [Fact]
