@@ -56,7 +56,7 @@ public class SpeechCommandsTests
     public void StripsTrailingCommand()
     {
         var command = Parse("send the report on Friday, new line");
-        Assert.Equal("send the report on Friday", command.Remainder);
+        Assert.Equal("send the report on Friday.", command.Remainder);
     }
 
     [Fact]
@@ -93,9 +93,24 @@ public class SpeechCommandsTests
     [Fact]
     public void AppliesSentenceEndAndCaps()
     {
-        var command = Parse("all caps ship it period");
+        var command = Parse("all caps send the invoice today period");
         string shaped = SpeechCommands.ApplyShape(command.Remainder, command);
-        Assert.Equal("SHIP IT.", shaped);
+        Assert.Equal("SEND THE INVOICE TODAY.", shaped);
+    }
+
+    [Fact]
+    public void TreatsPeriodAsAWordInShortUtterances()
+    {
+        // "the period" is a normal noun here, so the trailing word must not be removed.
+        Assert.Null(SpeechCommands.Parse("open the period", true));
+        Assert.Null(SpeechCommands.Parse("the Victorian period", true));
+    }
+
+    [Fact]
+    public void NeverStripsTheWordMillimetres()
+    {
+        Assert.Equal("5 mm drill bit", SpeechCleanup.Apply("5 mm drill bit", true).Text);
+        Assert.Equal("ah that works", SpeechCleanup.Apply("ah that works", true).Text);
     }
 
     [Fact]

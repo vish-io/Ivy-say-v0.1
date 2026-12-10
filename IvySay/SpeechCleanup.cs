@@ -8,7 +8,7 @@ namespace IvySay;
 // never rewritten, so a rule cannot silently change what the user said.
 internal sealed partial class SpeechCleanup
 {
-    [GeneratedRegex(@"(?<![\p{L}\p{M}\p{N}_])(?:um|umm|uh|uhh|erm|eh|hmm|mmm|mm|ah)(?![\p{L}\p{M}\p{N}_])[\s,]*", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, 100)]
+    [GeneratedRegex(@"(?<![\p{L}\p{M}\p{N}_])(?:um|umm|uh|uhh|erm|hmm|mmm)(?![\p{L}\p{M}\p{N}_])[\s,]*", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, 100)]
     private static partial Regex Hesitation();
 
     [GeneratedRegex(@"[ \t]{2,}")]

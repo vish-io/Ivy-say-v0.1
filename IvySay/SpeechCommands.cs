@@ -45,8 +45,9 @@ internal static partial class SpeechCommands
         ["new line"] = b => b.NewLine = true,
         ["new paragraph"] = b => b.NewLine = true,
         ["all caps"] = b => b.AllCaps = true,
-        ["period"] = b => b.SentenceEnd = true,
-        ["full stop"] = b => b.SentenceEnd = true,
+        // Only applied when the sentence already looks complete; see Parse.
+        ["period"] = b => { },
+        ["full stop"] = b => { },
     };
 
     // Longest phrases first so "make a bullet list" wins over "bullet point".
@@ -69,6 +70,17 @@ internal static partial class SpeechCommands
             if (!TryStrip(ref text, leading: false, builder)) break;
         }
         if (builder.Applied.Count == 0) return null;
+
+        // "period" is an ordinary English word ("the Victorian period"). Treat it as a
+        // command only when the remaining text already reads like a complete sentence.
+        int sentenceEndCount = builder.Applied.Count(p => p is "period" or "full stop");
+        if (sentenceEndCount > 0)
+        {
+            string candidate = LeadingJoiner().Replace(text.Trim(), "").TrimEnd();
+            bool complete = candidate.Length >= 20 && candidate.Count(c => c == ' ') >= 3 && char.IsLetterOrDigit(candidate[^1]);
+            if (!complete) return null;
+            builder.SentenceEnd = true;
+        }
 
         // Pass-through rule: removing commands must leave real words behind.
         text = TrailingJoiner().Replace(LeadingJoiner().Replace(text.Trim(), ""), "");
