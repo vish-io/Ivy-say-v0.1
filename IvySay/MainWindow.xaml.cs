@@ -414,7 +414,7 @@ public partial class MainWindow : Window
                     var parsedEdits = FormatterEdits.Parse(editOutput);
                     if (parsedEdits == null) throw new InvalidDataException("The formatter returned an invalid edit list.");
                     var edited = FormatterEdits.Apply(corrected, parsedEdits);
-                    if (spokenCommand != null) edited = new FormatterEdits.Result(SpeechCommands.Shape(edited.Text, spokenCommand), edited.Applied, edited.Skipped) { ChangedCharacters = edited.ChangedCharacters };
+                    if (spokenCommand != null) edited = new FormatterEdits.Result(SpeechCommands.ApplyShape(edited.Text, spokenCommand), edited.Applied, edited.Skipped) { ChangedCharacters = edited.ChangedCharacters };
                     if (SpeechCleanup.IsEmpty(edited.Text)) throw new InvalidOperationException("Formatting returned an empty result.");
                     polishedText = edited.Text;
                     recoverableText = polishedText;

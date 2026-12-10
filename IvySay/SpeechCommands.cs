@@ -96,7 +96,7 @@ internal static partial class SpeechCommands
     private static bool IsWordCharacter(char c) => char.IsLetterOrDigit(c) || c == '_' || c == '\'';
 
     // Structure is applied to the finished text, never invented by the formatter.
-    public static string Shape(string text, Command command)
+    public static string ApplyShape(string text, Command command)
     {
         string result = text.Trim();
         if (command.SentenceEnd && result.Length > 0 && !".!?".Contains(result[^1])) result += ".";

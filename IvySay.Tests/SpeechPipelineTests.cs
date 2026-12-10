@@ -85,7 +85,7 @@ public class SpeechCommandsTests
     public void AppliesSentenceEndAndCaps()
     {
         var command = Parse("all caps ship it period");
-        string shaped = SpeechCommands.Shape(command.Remainder, command);
+        string shaped = SpeechCommands.ApplyShape(command.Remainder, command);
         Assert.Equal("SHIP IT.", shaped);
     }
 
@@ -93,7 +93,7 @@ public class SpeechCommandsTests
     public void NumbersSentences()
     {
         var command = Parse("numbered list first item. second item. third item.");
-        string shaped = SpeechCommands.Shape(command.Remainder, command);
+        string shaped = SpeechCommands.ApplyShape(command.Remainder, command);
         Assert.Equal("1. first item.\n2. second item.\n3. third item.".Replace("\n", Environment.NewLine), shaped);
     }
 
@@ -101,7 +101,7 @@ public class SpeechCommandsTests
     public void DoesNotSplitDecimals()
     {
         var command = Parse("bullet list the version is 1.5 today");
-        Assert.Contains("1.5", SpeechCommands.Shape(command.Remainder, command));
+        Assert.Contains("1.5", SpeechCommands.ApplyShape(command.Remainder, command));
     }
 }
 
