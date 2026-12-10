@@ -363,7 +363,19 @@ public partial class MainWindow : Window
             string? polishedText = null;
             if (raw.Length == 0) { StatusSounds.Play(preferences.StatusSounds, 250); SetStatus("Nothing heard", "Try speaking a little louder"); return; }
             if (recordingVoiceCommand) { ExecuteVoiceCommand(raw, preferences.VoiceCommandsAutoOpen); return; }
-            string corrected = preferences.UsePersonalization ? PersonalizationRules.Parse(personal.Corrections).Apply(raw) : raw;
+            // Layer I: explicit spoken formatting controls, only at the start or end.
+            var spokenCommand = SpeechCommands.Parse(raw, preferences.VoiceCommandsEnabled && preferences.Polish);
+            string commandSource = spokenCommand?.Remainder ?? raw;
+            // Layer B: conservative deterministic cleanup. Never rewrites ordinary words.
+            var cleaned = SpeechCleanup.Apply(commandSource, preferences.CleanHesitations);
+            if (preferences.CleanHesitations && cleaned.RemovedHesitations > 0 && SpeechCleanup.IsEmpty(cleaned.Text))
+            {
+                StatusSounds.Play(preferences.StatusSounds, 250);
+                SetStatus("Nothing heard", "Only filler words were captured");
+                return;
+            }
+            string cleanedText = cleaned.Text;
+            string corrected = preferences.UsePersonalization ? PersonalizationRules.Parse(personal.Corrections).Apply(cleanedText) : cleanedText;
             string? expansion = null;
             var snippetRules = preferences.UseSnippets ? SnippetRules.Parse(personal.Snippets) : null;
             bool isSnippet = snippetRules != null && snippetRules.TryMatch(raw, out expansion);
@@ -382,7 +394,50 @@ public partial class MainWindow : Window
             string formattingModel = formatterChoice.Model;
             bool usedFallback = false;
             FirstWordTimer? firstWordTimer = null;
-            if (preferences.Polish && !isSnippet)
+            string? editSummary = null;
+            if (preferences.Polish && preferences.EditBasedFormatting && !isSnippet && smartSnippets == null)
+            {
+                SetStatus("Thinking…", "Checking your words");
+                try
+                {
+                    // Never wait for context lookup; omission beats delaying dictation.
+                    string? editAppKey = recordingAppName is { IsCompletedSuccessfully: true } ? recordingAppName.Result : null;
+                    string? editAppName = preferences.UseAppContext ? editAppKey : null;
+                    string? editStyle = preferences.LearnAppStyles ? AppStyleProfiles.Hint(personal.AppStyles, editAppKey, corrected, preferences.FormattingMode) : null;
+                    var editTimer = Stopwatch.StartNew();
+                    string editOutput = await FormatterRouter.RunAsync(
+                        (model, callback, token) => session.FormatEditsAsync(corrected, key, model, callback, token, editAppName, formatterVocabulary, preferences.FormattingMode, editStyle, sharedNearby),
+                        _ => Task.CompletedTask,
+                        () => { usedFallback = true; },
+                        false, sessionToken, formatterChoice.Model, model => formattingModel = model);
+                    formattingTime = editTimer.Elapsed;
+                    var parsedEdits = FormatterEdits.Parse(editOutput);
+                    if (parsedEdits == null) throw new InvalidDataException("The formatter returned an invalid edit list.");
+                    var edited = FormatterEdits.Apply(corrected, parsedEdits);
+                    if (spokenCommand != null) edited = new FormatterEdits.Result(SpeechCommands.Shape(edited.Text, spokenCommand), edited.Applied, edited.Skipped) { ChangedCharacters = edited.ChangedCharacters };
+                    if (SpeechCleanup.IsEmpty(edited.Text)) throw new InvalidOperationException("Formatting returned an empty result.");
+                    polishedText = edited.Text;
+                    recoverableText = polishedText;
+                    editSummary = FormatterEdits.Describe(edited.Applied, edited.Skipped);
+                    structured = spokenCommand is { Shape: SpeechCommands.Shape.Bullets or SpeechCommands.Shape.Numbered } || edited.Text.Contains('\n');
+                }
+                catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { throw; }
+                catch (Exception ex)
+                {
+                    if (ex is TimeoutException || sessionToken.IsCancellationRequested) throw;
+                    formattingError = ex switch
+                    {
+                        HttpRequestException { StatusCode: not null } httpError => $"Groq HTTP {(int)httpError.StatusCode.Value}",
+                        HttpRequestException => "Network error",
+                        OperationCanceledException => "Request timed out",
+                        System.IO.IOException => "Connection interrupted",
+                        JsonException or KeyNotFoundException => "Invalid Groq response",
+                        InvalidOperationException or InvalidDataException => "Invalid edit result",
+                        _ => "Formatting error"
+                    };
+                }
+            }
+            if (preferences.Polish && !isSnippet && !preferences.EditBasedFormatting)
             {
                 SetStatus("Thinking…", "Polishing your words");
                 bool direct = !smartEnabled && NearbyContext.CanStreamDirect(preferences.StreamDirect, allowUnsafeCopy, recordingQuickNote, guardedQuestion, sharedNearby);
@@ -560,7 +615,8 @@ public partial class MainWindow : Window
                     }
                     return "The original field was not focused in time. Nothing was sent; copy the text if needed.";
                 }
-                new ReviewWindow(resultText, raw, (usedFallback && polishedText != null ? $"{ModelLabel(formattingModel)} fallback was used. " : "") + reviewReason + " Review meaning before inserting. Windows accepting input does not prove it appeared correctly.", wav, canInsert ? InsertReviewed : null).Show();
+                string editNote = editSummary != null ? $" Edits applied to your words: {editSummary}." : "";
+                new ReviewWindow(resultText, raw, (usedFallback && polishedText != null ? $"{ModelLabel(formattingModel)} fallback was used. " : "") + reviewReason + editNote + " Review meaning before inserting. Windows accepting input does not prove it appeared correctly.", wav, canInsert ? InsertReviewed : null).Show();
                 recoverableText = null;
                 return;
             }

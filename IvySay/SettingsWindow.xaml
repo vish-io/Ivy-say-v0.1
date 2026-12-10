@@ -106,7 +106,11 @@
         </StackPanel></Border>
         <Border Style="{StaticResource Card}"><StackPanel>
           <TextBlock Text="Formatting &amp; speed" Style="{StaticResource SectionTitle}" Margin="0,0,0,16"/>
-          <CheckBox x:Name="SmartFormatterRouting" Content="Choose the formatter automatically (experimental)"/>
+          <CheckBox x:Name="EditBasedFormatting" Content="Keep my exact wording and only fix mistakes (experimental)"/>
+          <TextBlock Text="The formatter suggests small corrections instead of rewriting your sentence. Only corrections that match your transcribed words are applied; unmatched ones are ignored. Nothing is typed while it works, so this option cannot type as words appear." TextWrapping="Wrap" Foreground="#AFC2B8" FontSize="12" Margin="20,7,0,0"/>
+          <CheckBox x:Name="CleanHesitations" Content="Remove filler sounds like um and uh" Margin="0,16,0,0"/>
+          <TextBlock Text="Done on this device before formatting. Only standalone hesitation sounds are removed; ordinary words are never changed." TextWrapping="Wrap" Foreground="#AFC2B8" FontSize="12" Margin="20,7,0,0"/>
+          <CheckBox x:Name="SmartFormatterRouting" Content="Choose the formatter automatically (experimental)" Margin="0,16,0,0"/>
           <TextBlock Text="May use a slower, more expensive model for longer speech or some English corrections." TextWrapping="Wrap" Foreground="#AFC2B8" FontSize="12" Margin="20,7,0,0"/>
           <TextBlock Text="Use the larger model at this many words (20–500)" Style="{StaticResource FieldLabel}" Margin="0,16,0,7" TextWrapping="Wrap"/>
           <TextBox x:Name="FormatterWordThreshold" MaxLength="3"/>
@@ -129,6 +133,7 @@
           <Button Content="View or delete saved history" Click="OpenHistory" HorizontalAlignment="Left" Margin="20,10,0,0"/>
           <CheckBox x:Name="StatusSounds" Content="Play listening, completion and error sounds" Margin="0,16,0,0"/>
           <CheckBox x:Name="VoiceCommandsEnabled" Content="Enable separate voice commands" Margin="0,16,0,0"/>
+          <TextBlock Text="Also recognizes a few spoken formatting controls at the start or end of dictation, such as bullet point, numbered list, new line, all caps or period. They only apply as whole phrases at the edges of what you say; anywhere else the words are kept and sent normally." TextWrapping="Wrap" Foreground="#AFC2B8" FontSize="12" Margin="20,7,0,0"/>
           <TextBlock Text="Ctrl + Alt + Win + V starts and stops a separate command recording. Speech is sent to Groq for transcription; command matching runs locally. Ordinary dictation never runs commands. Supported: open YouTube, Notepad, Calculator or Ivy settings; say run command followed by a Command Prompt command. Commands can change or delete files. Check each transcription carefully before approval." TextWrapping="Wrap" Foreground="#AFC2B8" FontSize="12" Margin="0,7,0,0"/>
           <CheckBox x:Name="VoiceCommandsAutoOpen" Content="Open the four built-in destinations without asking" Margin="0,12,0,0"/>
           <TextBlock Text="Off by default. Arbitrary Command Prompt commands always require confirmation; speech recognition may make mistakes." TextWrapping="Wrap" Foreground="#AFC2B8" FontSize="12" Margin="0,7,0,0"/>

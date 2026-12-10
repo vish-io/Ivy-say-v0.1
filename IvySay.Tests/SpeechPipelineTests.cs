@@ -1,0 +1,179 @@
+using IvySay;
+using Xunit;
+
+public class SpeechCleanupTests
+{
+    [Fact]
+    public void RemovesStandaloneHesitations() =>
+        Assert.Equal("I think we should go.", SpeechCleanup.Apply("Um, I think, uh, we should go.", true).Text.Trim());
+
+    [Fact]
+    public void NeverRewritesWordsContainingHesitationLetters() =>
+        Assert.Equal("The umbrella is in the hummer.", SpeechCleanup.Apply("The umbrella is in the hummer.", true).Text);
+
+    [Fact]
+    public void KeepsTextWhenDisabled() =>
+        Assert.Equal("Um, hello.", SpeechCleanup.Apply("Um, hello.", false).Text);
+
+    [Fact]
+    public void CollapsesRepeatedPunctuation() =>
+        Assert.Equal("Wait.", SpeechCleanup.Apply("Wait...", false).Text);
+
+    [Fact]
+    public void ReportsFillerOnlySpeechAsEmpty()
+    {
+        var result = SpeechCleanup.Apply("Um, uh, hmm.", true);
+        Assert.True(SpeechCleanup.IsEmpty(result.Text));
+        Assert.Equal(3, result.RemovedHesitations);
+    }
+
+    [Fact]
+    public void LeavesEmptyInputAlone()
+    {
+        Assert.Equal("", SpeechCleanup.Apply(null, true).Text);
+        Assert.True(SpeechCleanup.IsEmpty(""));
+    }
+}
+
+public class SpeechCommandsTests
+{
+    private static SpeechCommands.Command Parse(string text, bool enabled = true) =>
+        SpeechCommands.Parse(text, enabled) ?? throw new Xunit.Sdk.XunitException("Expected a command for: " + text);
+
+    [Fact]
+    public void StripsLeadingBulletCommand()
+    {
+        var command = Parse("bullet point buy milk");
+        Assert.Equal("buy milk", command.Remainder);
+        Assert.Equal(SpeechCommands.Shape.Bullets, command.Shape);
+    }
+
+    [Fact]
+    public void StripsTrailingCommand()
+    {
+        var command = Parse("send the report on Friday, new line");
+        Assert.Equal("send the report on Friday", command.Remainder);
+        Assert.True(command.NewLine);
+    }
+
+    [Fact]
+    public void IgnoresCommandsInTheMiddle()
+    {
+        Assert.Null(SpeechCommands.Parse("I said bullet point earlier and it was wrong", true));
+    }
+
+    [Fact]
+    public void IgnoresCommandsWhenDisabled()
+    {
+        Assert.Null(SpeechCommands.Parse("bullet point buy milk", false));
+    }
+
+    [Fact]
+    public void PassesThroughWhenNothingRemains()
+    {
+        Assert.Null(SpeechCommands.Parse("new line", true));
+        Assert.Null(SpeechCommands.Parse("bullet point, all caps", true));
+    }
+
+    [Fact]
+    public void DoesNotMatchPartOfALongerWord()
+    {
+        Assert.Null(SpeechCommands.Parse("periodic table of elements", true));
+    }
+
+    [Fact]
+    public void AppliesSentenceEndAndCaps()
+    {
+        var command = Parse("all caps ship it period");
+        string shaped = SpeechCommands.Shape(command.Remainder, command);
+        Assert.Equal("SHIP IT.", shaped);
+    }
+
+    [Fact]
+    public void NumbersSentences()
+    {
+        var command = Parse("numbered list first item. second item. third item.");
+        string shaped = SpeechCommands.Shape(command.Remainder, command);
+        Assert.Equal("1. first item.\n2. second item.\n3. third item.".Replace("\n", Environment.NewLine), shaped);
+    }
+
+    [Fact]
+    public void DoesNotSplitDecimals()
+    {
+        var command = Parse("bullet list the version is 1.5 today");
+        Assert.Contains("1.5", SpeechCommands.Shape(command.Remainder, command));
+    }
+}
+
+public class FormatterEditsTests
+{
+    [Fact]
+    public void ParsesAValidList()
+    {
+        var edits = FormatterEdits.Parse("[{\"find\":\"their\",\"replace\":\"there\"}]");
+        Assert.NotNull(edits);
+        Assert.Single(edits!);
+        Assert.Equal("there", edits![0].Replace);
+    }
+
+    [Fact]
+    public void RejectsProseAndExtraFields()
+    {
+        Assert.Null(FormatterEdits.Parse("Sure! Here is the fixed text."));
+        Assert.Null(FormatterEdits.Parse("[{\"find\":\"a\",\"replace\":\"b\",\"why\":\"x\"}]"));
+        Assert.Null(FormatterEdits.Parse("[{\"find\":\"\",\"replace\":\"b\"}]"));
+        Assert.Null(FormatterEdits.Parse("- find: a"));
+    }
+
+    [Fact]
+    public void AcceptsAnEmptyList()
+    {
+        var edits = FormatterEdits.Parse("[]");
+        Assert.NotNull(edits);
+        Assert.Empty(edits!);
+    }
+
+    [Fact]
+    public void AppliesOnlyUniqueMatches()
+    {
+        var edits = new List<FormatterEdits.Edit> { new("their", "there") };
+        var result = FormatterEdits.Apply("Their house and their car", edits);
+        Assert.Equal("Their house and their car", result.Text);
+        Assert.Empty(result.Applied);
+        Assert.Single(result.Skipped);
+    }
+
+    [Fact]
+    public void RespectsWordBoundaries()
+    {
+        var edits = new List<FormatterEdits.Edit> { new("cat", "dog") };
+        var result = FormatterEdits.Apply("the cat sat", edits);
+        Assert.Equal("the dog sat", result.Text);
+    }
+
+    [Fact]
+    public void CannotAddUnrelatedContent()
+    {
+        var edits = new List<FormatterEdits.Edit> { new("hello", "hello") };
+        var result = FormatterEdits.Apply("hello there", edits);
+        Assert.Equal("hello there", result.Text);
+    }
+
+    [Fact]
+    public void BoundsTotalChange()
+    {
+        var edits = Enumerable.Range(0, 40).Select(i => new FormatterEdits.Edit("w" + i, "x" + i)).ToList();
+        string source = string.Join(" ", Enumerable.Range(0, 40).Select(i => "w" + i));
+        var result = FormatterEdits.Apply(source, edits);
+        Assert.True(result.Applied.Count <= 40);
+        Assert.True(result.ChangedCharacters <= FormatterEdits.MaxChangedCharacters);
+    }
+
+    [Fact]
+    public void DescribesAppliedAndSkipped()
+    {
+        var text = FormatterEdits.Describe(new[] { new FormatterEdits.Edit("a", "b") }, new[] { new FormatterEdits.Edit("zz", "y") });
+        Assert.Contains("\"a\" → \"b\"", text);
+        Assert.Contains("\"zz\"", text);
+    }
+}
