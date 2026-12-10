@@ -17,8 +17,12 @@ jobs:
       - run: dotnet build IvySay/IvySay.csproj -c Release --no-restore
       - name: Test release signing tool
         run: dotnet run --project tools/UpdateSigner -- self-test
-      - name: Run unit tests
+      - name: Test portable update-key backup tool
         shell: pwsh
+        run: |
+          ./tools/Backup-IvySay-UpdateKey.ps1 -SelfTest
+          if ($LASTEXITCODE -ne 0) { throw 'Backup self-test failed.' }
+      - name: Run unit tests
         run: |
           dotnet test IvySay.Tests/IvySay.Tests.csproj -c Release *> test-output.log
           $result = $LASTEXITCODE

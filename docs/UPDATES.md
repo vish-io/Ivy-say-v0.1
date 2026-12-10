@@ -20,3 +20,9 @@ The update signature does not provide Windows publisher identity. The installer 
 ## Checking the installed version
 
 Windows **Settings → Apps → Installed apps → Ivy Say** shows the installed version for every release. Ivy's own Settings shows the running version from 1.0.1 onward.
+
+## Portable backup and restore
+
+The setup script stores one encrypted local backup tied to your Windows account. Run `tools/Backup-IvySay-UpdateKey.ps1` in PowerShell 7 to export a portable `.ivykey` file protected by a passphrase you choose. The script verifies the new file decrypts before reporting success, and prints the public-key fingerprint so you can compare it with a record made earlier.
+
+To recover on a fresh Windows profile, run the same script with `-Restore -Path <file>` before running setup again. A restore recreates only the local encrypted backup; the GitHub secret and variable must still exist. Never keep the passphrase next to the file. Losing both the portable file and the passphrase means future releases cannot be trusted by installed copies, and key rotation is not implemented.
