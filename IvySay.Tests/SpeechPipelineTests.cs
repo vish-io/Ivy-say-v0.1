@@ -56,7 +56,9 @@ public class SpeechCommandsTests
     public void StripsTrailingCommand()
     {
         var command = Parse("send the report on Friday, new line");
-        Assert.Equal("send the report on Friday.", command.Remainder);
+        Assert.Equal("send the report on Friday", command.Remainder);
+        // An existing sentence period must survive command removal.
+        Assert.Equal("send the report on Friday.", Parse("send the report on Friday. new line").Remainder);
     }
 
     [Fact]
