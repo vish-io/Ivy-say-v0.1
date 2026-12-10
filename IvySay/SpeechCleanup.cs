@@ -17,7 +17,8 @@ internal sealed partial class SpeechCleanup
     [GeneratedRegex(@"\s+([.,;:!?])")]
     private static partial Regex SpaceBeforePunctuation();
 
-    [GeneratedRegex(@"([,;:])\1+")]
+    // Same character only: "..." and "!!!" collapse; ",;" and "o'clock" do not.
+    [GeneratedRegex(@"([!?.,:;])\1+")]
     private static partial Regex RepeatedPunctuation();
 
     internal sealed record Result(string Text, int RemovedHesitations);
