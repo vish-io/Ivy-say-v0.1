@@ -57,7 +57,7 @@ public partial class MainWindow : Window
     private readonly AutomaticUpdates updater = new();
     private AutomaticUpdates.Staged? stagedUpdate;
     private bool updateCheckRunning, updateApplying;
-    private readonly DispatcherTimer updateCheckTimer = new() { Interval = TimeSpan.FromMinutes(5) };
+    private readonly DispatcherTimer updateCheckTimer = new() { Interval = TimeSpan.FromMinutes(3) };
     private readonly DispatcherTimer updateInstallTimer = new() { Interval = TimeSpan.FromSeconds(15) };
     private readonly DispatcherTimer recordingTimer = new() { Interval = TimeSpan.FromSeconds(115) };
     public MainWindow(bool startupLaunch = false) : this(startupLaunch, null, null, null) { }
@@ -96,12 +96,13 @@ public partial class MainWindow : Window
         };
         Closed += (_, _) => { updateCheckTimer.Stop(); updateInstallTimer.Stop(); if (stagedUpdate != null) AutomaticUpdates.DeleteStage(stagedUpdate.Directory); updater.Dispose(); levelTimer.Stop(); notificationArea?.Dispose(); holdShortcut?.Dispose(); idleHideTimer.Stop(); recordingTimer.Stop(); chunkTimer.Stop(); historyCleanupTimer.Stop(); DictationHistory.Invalidate(); lifetime.Cancel(); recordingCancellation?.Cancel(); recorder?.Dispose(); if (hotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, hotkeyId); if (selectionHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, selectionHotkeyId); if (quickNoteHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, quickNoteHotkeyId); if (modeHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, modeHotkeyId); if (commandHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, commandHotkeyId); source?.RemoveHook(Hook); provider.Dispose(); lifetime.Dispose(); };
     }
-    private async Task CheckForUpdatesAsync()
+    private async Task CheckForUpdatesAsync(bool manual = false)
     {
         if (updateCheckRunning || stagedUpdate != null || !updater.Enabled) return;
         updateCheckRunning = true;
         try
         {
+            if (manual) AutomaticUpdates.ClearFailure();
             var staged = await Task.Run(() => updater.CheckAsync(lifetime.Token), lifetime.Token);
             if (lifetime.IsCancellationRequested) { if (staged != null) AutomaticUpdates.DeleteStage(staged.Directory); return; }
             stagedUpdate = staged;
@@ -109,8 +110,25 @@ public partial class MainWindow : Window
         catch (Exception ex) when (ex is not OutOfMemoryException) { /* Retry next check; never disrupt dictation on network/signature failure. */ }
         finally { updateCheckRunning = false; }
     }
+    // Returns true when the check completed and a signed newer version is staged.
+    private async Task<bool> CheckForUpdatesFromSettingsAsync()
+    {
+        if (!updater.Enabled) return false;
+        if (stagedUpdate == null) await CheckForUpdatesAsync(manual: true);
+        return stagedUpdate != null;
+    }
+    private async Task<bool> DownloadUpdateFromSettingsAsync()
+    {
+        if (!updater.Enabled) return false;
+        if (stagedUpdate == null) await CheckForUpdatesAsync(manual: true);
+        if (stagedUpdate == null) return false;
+        // Installation waits until Settings closes, because Ivy only restarts when no
+        // other window is open. That is stated in the settings text.
+        return true;
+    }
+    private bool AnyOtherIvyWindowOpen() => Application.Current.Windows.OfType<Window>().Any(w => w != this && w.IsVisible);
     private bool CanApplyUpdate() => UpdatePolicy.CanInstall(stagedUpdate != null && !updateApplying, busy, recorder != null, holdSession, shortcutCapture, pendingRecovery != null,
-        Application.Current.Windows.OfType<Window>().Any(w => w != this && w.IsVisible), AutomaticUpdates.UserIdle());
+        AnyOtherIvyWindowOpen(), AutomaticUpdates.UserIdle());
     private async void TryApplyUpdate()
     {
         if (!CanApplyUpdate()) return;
@@ -847,6 +865,8 @@ public partial class MainWindow : Window
         settings.ShortcutCaptureChanged = CaptureChanged;
         settings.ApplyShortcut = binding => ConfigureShortcut(binding);
         settings.PreferencesSaved += (_, _) => { if (!Preferences.Load().HidePillWhenIdle) { idleHideTimer.Stop(); ShowPill(); } };
+        settings.CheckForUpdates = () => CheckForUpdatesFromSettingsAsync();
+        settings.DownloadLatestUpdate = () => DownloadUpdateFromSettingsAsync();
         settings.Closed += (_, _) => Dispatcher.BeginInvoke(new Action(ScheduleIdleHide));
         settings.Show();
         settings.Activate();

@@ -114,7 +114,7 @@ public partial class SettingsWindow : Window
     private sealed record MicrophoneOption(string Label, string? DeviceName) { public override string ToString() => Label; }
     public SettingsWindow()
     {
-        InitializeComponent(); RefreshStatus(); RefreshStats(); KeySection.IsExpanded = !KeyStore.Exists;
+        InitializeComponent(); RefreshStatus(); RefreshStats(); KeySection.IsExpanded = !KeyStore.Exists; RefreshUpdateStatus();
         var preferences = Preferences.Load();
         SpokenLanguage.SelectedIndex = preferences.Language switch { "en" => 1, "hi" => 2, "pa" => 3, _ => 0 };
         SpellingHints.Text = preferences.SpellingHints;
@@ -164,9 +164,8 @@ public partial class SettingsWindow : Window
         LearnCorrections.IsChecked = preferences.LearnCorrections;
         LearningStatus.Text = LearningFeedback.Message;
         LearnAppStyles.IsChecked = preferences.LearnAppStyles;
-        string running = typeof(SettingsWindow).Assembly.GetName().Version?.ToString(3) ?? "";
         using (var updates = new AutomaticUpdates())
-            UpdateStatus.Text = $"Version {running}. " + (updates.Enabled && AutomaticUpdates.HasRecentFailure() ? "The last update installation failed. Ivy Say will retry after 24 hours; you can reinstall from the official release if needed." : updates.Enabled ? "Checks GitHub for signed releases. Updates install when Ivy Say is idle and restart the app. The app does not send dictation or your key when checking." : "Automatic updates are not configured for this build or installation. Install an updater-enabled release to receive updates.");
+            UpdateStatus.Text = UpdateDescription(updates);
         UseSnippets.IsChecked = preferences.UseSnippets;
         SmartSnippetsEnabled.IsChecked = preferences.SmartSnippets;
         EditBasedFormatting.IsChecked = preferences.EditBasedFormatting;
@@ -457,4 +456,92 @@ public partial class SettingsWindow : Window
         catch { IvyDialog.Show("Could not remove the saved key.", "Ivy Say"); }
     }
     private void Quit(object sender, RoutedEventArgs e) => Application.Current.Shutdown();
+
+    private DateTime? lastUpdateCheck;
+    private string? updateResult;
+    private bool updateBusy;
+
+    internal Func<Task<bool>>? CheckForUpdates { get; set; }
+    internal Func<Task<bool>>? DownloadLatestUpdate { get; set; }
+
+    private static string VersionText() => typeof(SettingsWindow).Assembly.GetName().Version?.ToString(3) ?? "";
+
+    private string UpdateDescription(AutomaticUpdates updates)
+    {
+        var sb = new System.Text.StringBuilder();
+        sb.Append("Version ").Append(VersionText()).Append(". ");
+        sb.Append(updates.Enabled
+            ? "Checks for signed releases about every 3 minutes and installs them when Ivy Say is idle; the app restarts to finish. Dictation and your key are never sent when checking."
+            : "Automatic updates are not configured for this build or installation. Install an updater-enabled release to receive updates.");
+        sb.Append(" Last checked: ").Append(lastUpdateCheck.HasValue ? lastUpdateCheck.Value.ToString("t", System.Globalization.CultureInfo.CurrentCulture) : "on startup").Append('.');
+        if (DownloadUpdateButton.Visibility == Visibility.Visible)
+            sb.Append(" An update is ready. Close this window and leave Ivy Say idle so it can install and restart.");
+        if (AutomaticUpdates.HasRecentFailure()) sb.Append(" The last installation failed; automatic retries resume after 24 hours. You can reinstall from the official release.");
+        return sb.ToString();
+    }
+
+    private void RefreshUpdateStatus()
+    {
+        using var updates = new AutomaticUpdates();
+        UpdateStatus.Text = UpdateDescription(updates);
+    }
+
+    private void StartUpdateCheck()
+    {
+        if (updateBusy) return;
+        updateBusy = true;
+        CheckUpdatesButton.IsEnabled = false;
+        CheckUpdatesButton.Content = "Checking…";
+        UpdateActionStatus.Text = "Checking GitHub for a signed release…";
+    }
+
+    private async void CheckForUpdatesNow(object sender, RoutedEventArgs e)
+    {
+        if (updateBusy) return;
+        if (CheckForUpdates == null) { UpdateActionStatus.Text = "This build cannot check for updates."; return; }
+        StartUpdateCheck();
+        try
+        {
+            bool found = await CheckForUpdates();
+            lastUpdateCheck = DateTime.Now;
+            updateResult = found ? "A newer version is available." : "You have the latest version.";
+            DownloadUpdateButton.Visibility = found ? Visibility.Visible : Visibility.Collapsed;
+            UpdateActionStatus.Text = updateResult;
+        }
+        catch { lastUpdateCheck = DateTime.Now; UpdateActionStatus.Text = "Could not check for updates. Check your connection and try again; your app is unchanged."; }
+        finally
+        {
+            updateBusy = false;
+            CheckUpdatesButton.IsEnabled = true;
+            CheckUpdatesButton.Content = "Check for updates";
+            RefreshUpdateStatus();
+        }
+    }
+
+    private async void DownloadUpdateNow(object sender, RoutedEventArgs e)
+    {
+        if (updateBusy) return;
+        if (DownloadLatestUpdate == null) { UpdateActionStatus.Text = "This build cannot install updates."; return; }
+        StartUpdateCheck();
+        DownloadUpdateButton.IsEnabled = false;
+        UpdateActionStatus.Text = "Downloading the signed update…";
+        try
+        {
+            bool ready = await DownloadLatestUpdate();
+            lastUpdateCheck = DateTime.Now;
+            UpdateActionStatus.Text = ready
+                ? "Update ready. Close this window and leave Ivy Say idle; it installs and restarts without further prompts."
+                : "Could not prepare the update. Your app is unchanged; try again later.";
+            DownloadUpdateButton.Visibility = ready ? Visibility.Visible : DownloadUpdateButton.Visibility;
+        }
+        catch { UpdateActionStatus.Text = "Could not prepare the update. Your app is unchanged; try again later."; }
+        finally
+        {
+            updateBusy = false;
+            DownloadUpdateButton.IsEnabled = true;
+            CheckUpdatesButton.IsEnabled = true;
+            CheckUpdatesButton.Content = "Check for updates";
+            RefreshUpdateStatus();
+        }
+    }
 }
