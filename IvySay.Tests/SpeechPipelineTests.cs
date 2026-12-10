@@ -28,7 +28,7 @@ public class SpeechCleanupTests
     {
         var result = SpeechCleanup.Apply("Um, uh, hmm.", true);
         Assert.True(SpeechCleanup.IsEmpty(result.Text));
-        Assert.Equal(2, result.RemovedHesitations);
+        Assert.Equal(3, result.RemovedHesitations);
     }
 
     [Fact]
