@@ -124,7 +124,10 @@ internal sealed class AutomaticUpdates : IDisposable
             } catch { $failed = $true } finally {
               if ($failed) { try { [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($env:IVY_FAILURE)) | Out-Null; [IO.File]::WriteAllText($env:IVY_FAILURE, 'Installation failed; retry after 24 hours.') } catch { } }
               if ($held) { $mutex.ReleaseMutex() }; $mutex.Dispose()
-              if ($held -and (Test-Path -LiteralPath $env:IVY_EXE)) { Start-Process -FilePath $env:IVY_EXE -ArgumentList '--startup' }
+              # Always bring Ivy back: a failed install must never leave it closed.
+              # If another instance already started, it holds the mutex and we exit quietly.
+              if (!$held) { exit 1 }
+              if (Test-Path -LiteralPath $env:IVY_EXE) { Start-Process -FilePath $env:IVY_EXE -ArgumentList '--startup' }
               try { Remove-Item -LiteralPath $env:IVY_STAGE -Recurse -Force -ErrorAction SilentlyContinue } catch { }
             }
             """;
