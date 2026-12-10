@@ -24,6 +24,7 @@ public class SessionCoordinatorTests
         var ports = new FakePorts(); var s = new SessionCoordinator(ports, ports, ports);
         Assert.Equal("heard", await s.TranscribeAsync(Array.Empty<byte>(), false, "", "", "", "", CancellationToken.None));
         Assert.Equal("formatted", await s.FormatAsync("heard", "", "", _ => Task.CompletedTask, CancellationToken.None, null, null, null, null, null));
+        Assert.Equal("[{\"find\":\"heard\",\"replace\":\"formatted\"}]", await s.FormatEditsAsync("heard", "", "", _ => Task.CompletedTask, CancellationToken.None, null, null, null, null, null));
         s.Insert("formatted", IntPtr.Zero, IntPtr.Zero); Assert.Equal("formatted", ports.Inserted);
     }
     private sealed class FakePorts : ITranscriber, IFormatter, ITextInserter
@@ -32,6 +33,7 @@ public class SessionCoordinatorTests
         public Task<string> TranscribeAsync(byte[] a, bool b, string c, string d, string e, string f, CancellationToken t) => Task.FromResult("heard");
         public Task WarmAsync(string key, CancellationToken token) => Task.CompletedTask;
         public Task<string> FormatAsync(string text, string key, string model, Func<string, Task> delta, CancellationToken token, string? app, string? vocabulary, string? mode, string? style, string? nearby, string? snippetData = null) => Task.FromResult("formatted");
+        public Task<string> FormatEditsAsync(string text, string key, string model, Func<string, Task> delta, CancellationToken token, string? app, string? vocabulary, string? mode, string? style, string? nearby) => Task.FromResult("[{\"find\":\"heard\",\"replace\":\"formatted\"}]");
         public void Insert(string text, IntPtr window, IntPtr control, Action<char>? accepted = null, Action? validate = null) { validate?.Invoke(); Inserted = text; }
     }
 }
