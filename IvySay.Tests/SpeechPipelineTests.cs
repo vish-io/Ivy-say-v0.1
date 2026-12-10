@@ -115,6 +115,29 @@ public class SpeechCommandsTests
         Assert.Equal("ah that works", SpeechCleanup.Apply("ah that works", true).Text);
     }
 
+    // Reported cases from real dictation.
+    [Fact]
+    public void KeepsPeriodInAShortCommandSentenceWithComma()
+    {
+        var command = Parse("Send the invoice today, period.");
+        Assert.Equal("Send the invoice today.", SpeechCommands.ApplyShape(command.Remainder, command));
+    }
+
+    [Fact]
+    public void DoesNotTreatPeriodAsACommandWhenNoCommandIsSpoken()
+    {
+        // Without the word "period" at the very end there is no command at all.
+        Assert.Null(SpeechCommands.Parse("Deploy today.", true));
+        Assert.Null(SpeechCommands.Parse("Wait, wait, and it's the 1990s O'Brien's book.", true));
+    }
+
+    [Fact]
+    public void KeepsApostrophesAndRepeatedWords()
+    {
+        const string input = "Wait, wait, and it's the 1990s O'Brien's book.";
+        Assert.Equal(input, SpeechCleanup.Apply(input, true).Text);
+    }
+
     [Fact]
     public void NumbersSentences()
     {

@@ -71,21 +71,26 @@ internal static partial class SpeechCommands
         }
         if (builder.Applied.Count == 0) return null;
 
-        // "period" is an ordinary English word ("the Victorian period"). Treat it as a
-        // command only when the remaining text already reads like a complete sentence.
-        int sentenceEndCount = builder.Applied.Count(p => p is "period" or "full stop");
-        if (sentenceEndCount > 0)
+        // Remove separators left by stripped commands before judging the sentence, so
+        // "Send the invoice today, period." is not rejected for ending in a comma.
+        text = TrailingJoiner().Replace(LeadingJoiner().Replace(text.Trim(), ""), "");
+        if (SpeechCleanup.IsEmpty(text) || !text.Any(char.IsLetterOrDigit)) return null;
+
+        // "period" is an ordinary English word ("the Victorian period", "in that period").
+        // Treat it as a command only when the remaining text reads like a finished
+        // sentence: it already ends a sentence, or it is long enough and does not end in
+        // a determiner or a proper noun that "period" would belong to.
+        if (builder.Applied.Any(p => p is "period" or "full stop"))
         {
-            string candidate = LeadingJoiner().Replace(text.Trim(), "").TrimEnd();
-            bool complete = candidate.Length >= 20 && candidate.Count(c => c == ' ') >= 3 && char.IsLetterOrDigit(candidate[^1]);
-            if (!complete) return null;
+            string candidate = text.TrimEnd();
+            bool endsSentence = candidate.Length > 0 && candidate[^1] is '.' or '!' or '?';
+            string[] words = candidate.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            string last = words.Length > 0 ? words[^1].Trim(',', ';', ':') : "";
+            bool nounPhrase = Determiners.Contains(last) || (last.Length > 0 && char.IsUpper(last[0]) && words.Length < 6);
+            bool accept = endsSentence || (words.Length >= 3 && !nounPhrase);
+            if (!accept) return null;
             builder.SentenceEnd = true;
         }
-
-        // Pass-through rule: removing commands must leave real words behind.
-        text = TrailingJoiner().Replace(LeadingJoiner().Replace(text.Trim(), ""), "");
-        if (SpeechCleanup.IsEmpty(text)) return null;
-        if (!text.Any(char.IsLetterOrDigit)) return null;
         return new Command(text, builder.Shape, builder.AllCaps, builder.NewLine, builder.SentenceEnd, string.Join(", ", builder.Applied));
     }
 
@@ -109,6 +114,13 @@ internal static partial class SpeechCommands
         }
         return false;
     }
+
+    private static readonly HashSet<string> Determiners = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "the", "a", "an", "this", "that", "these", "those", "my", "your", "our", "their",
+        "its", "his", "her", "next", "last", "current", "same", "whole", "entire", "long",
+        "short", "brief", "such", "another", "each", "every", "no", "any"
+    };
 
     private static bool IsWordCharacter(char c) => char.IsLetterOrDigit(c) || c == '_' || c == '\'';
 
