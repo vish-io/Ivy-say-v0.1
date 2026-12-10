@@ -4,18 +4,18 @@
     <TabControl x:Name="SettingsTabs" SelectionChanged="SettingsTabChanged" Grid.Row="0" Background="Transparent" BorderThickness="0" Padding="0">
       <TabItem Header="General"><ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel MaxWidth="760" Margin="24,24,24,12">
         <Border x:Name="ConnectionCard" Style="{StaticResource Card}"><StackPanel>
-          <TextBlock Text="Groq Connection" Style="{StaticResource SectionTitle}"/>
+          <TextBlock Text="Your Groq connection" Style="{StaticResource SectionTitle}"/>
           <TextBlock x:Name="KeyStatus" TextWrapping="Wrap" Foreground="#AFC2B8" FontSize="12" Margin="0,8,0,8"/>
           <Expander x:Name="KeySection" Header="Manage key" Foreground="#F4F6FA">
             <StackPanel Margin="0,10,0,0">
               <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><PasswordBox x:Name="ApiKey" ToolTip="Groq API key"/><TextBox x:Name="VisibleApiKey" Visibility="Collapsed" ToolTip="Groq API key (visible)"/><Button x:Name="KeyVisibility" Grid.Column="1" Content="Show" Click="ToggleKeyVisibility" Margin="8,0,0,0"/></Grid>
-              <WrapPanel Margin="0,10,0,0"><Button Content="Save key" Click="SaveKey"/><Button Content="Remove key" Click="RemoveKey" Background="#1A1D27" Foreground="#F4F6FA" Margin="8,0,0,0"/></WrapPanel>
+              <WrapPanel Margin="0,10,0,0"><Button Content="Save key" Click="SaveKey"/><Button Content="Remove key" Click="RemoveKey" Style="{StaticResource SecondaryButton}" Margin="8,0,0,0"/></WrapPanel>
             </StackPanel>
           </Expander>
         </StackPanel></Border>
         <Border Style="{StaticResource Card}"><StackPanel>
-          <TextBlock Text="Speech &amp; Input" Style="{StaticResource SectionTitle}" Margin="0,0,0,18"/>
-          <TextBlock Text="Configure your spoken language, audio device, and dictation shortcut." Foreground="#BBCAC0" Margin="0,0,0,16" TextWrapping="Wrap"/>
+          <TextBlock Text="Speech and input" Style="{StaticResource SectionTitle}"/>
+          <TextBlock Text="Choose the language you speak, the microphone to listen with, and the keys that start dictation." Style="{StaticResource CardLead}"/>
           <Grid><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="16"/><ColumnDefinition/></Grid.ColumnDefinitions><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
             <StackPanel><TextBlock Text="Spoken language" Style="{StaticResource FieldLabel}"/><ComboBox x:Name="SpokenLanguage" SelectedIndex="1"><ComboBoxItem Content="Detect automatically"/><ComboBoxItem Content="English"/><ComboBoxItem Content="Hindi"/><ComboBoxItem Content="Punjabi"/></ComboBox></StackPanel>
             <StackPanel Grid.Column="2"><TextBlock Text="Microphone" Style="{StaticResource FieldLabel}"/><ComboBox x:Name="Microphone" DisplayMemberPath="Label"/></StackPanel>
@@ -25,23 +25,33 @@
           <TextBlock Text="Choose a shortcut with a non-modifier key. In hold mode, Ivy Say consumes the chosen key while recording; modifier keys may still affect other apps. Windows may reserve some shortcuts." TextWrapping="Wrap" Foreground="#AFC2B8" FontSize="12" Margin="0,8,0,0"/>
         </StackPanel></Border>
         <Border Style="{StaticResource Card}"><StackPanel>
-          <TextBlock Text="Behavior &amp; Polishing" Style="{StaticResource SectionTitle}" Margin="0,0,0,16"/>
+          <TextBlock Text="Startup and the pill" Style="{StaticResource SectionTitle}" Margin="0,0,0,16"/>
           <CheckBox x:Name="StartOnLogin" Content="Start Ivy Say when I sign in to Windows" Margin="0,0,0,8"/>
           <TextBlock x:Name="StartupStatus" TextWrapping="Wrap" Foreground="#AFC2B8" FontSize="12" Margin="20,0,0,16"/>
           <CheckBox x:Name="HidePillWhenIdle" Content="Hide the pill when not in use" Margin="0,0,0,8"/>
           <TextBlock Text="Use the Ivy Say icon in the Windows notification area to open Settings or quit." TextWrapping="Wrap" Foreground="#AFC2B8" FontSize="12" Margin="20,0,0,20"/>
-          <TextBlock Text="Automatic updates" Style="{StaticResource SectionTitle}" Margin="0,0,0,8"/>
+        </StackPanel></Border>
+      </StackPanel></ScrollViewer></TabItem>
+      <TabItem Header="Writing"><ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel MaxWidth="760" Margin="24,24,24,12">
+        <Border Style="{StaticResource Card}"><StackPanel>
+          <TextBlock Text="How your words are written" Style="{StaticResource SectionTitle}"/>
+          <TextBlock Text="Polishing is the part that turns speech into clean text. Everything else on this tab only changes how that text is delivered." Style="{StaticResource CardLead}"/>
+          <CheckBox x:Name="Polish" Content="Make my words clear and polished" VerticalContentAlignment="Center"/>
+          <TextBlock Text="How should Ivy Say insert text?" Style="{StaticResource FieldLabel}" Margin="0,18,0,7"/>
+          <ComboBox x:Name="SecurityLevel" SelectedIndex="0" SelectionChanged="SecurityLevelChanged"><ComboBoxItem Content="Type automatically · no safety checks"/><ComboBoxItem Content="Type with safety checks · recommended"/><ComboBoxItem Content="Review every dictation"/></ComboBox>
+          <TextBlock x:Name="SecurityDescription" Style="{StaticResource HintText}" Margin="0,8,0,0"/>
+        </StackPanel></Border>
+      </StackPanel></ScrollViewer></TabItem>
+      <TabItem Header="Updates"><ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel MaxWidth="760" Margin="24,24,24,12">
+        <Border Style="{StaticResource Card}"><StackPanel>
+          <TextBlock Text="Version and updates" Style="{StaticResource SectionTitle}"/>
+          <TextBlock Text="Ivy Say updates itself from releases you publish. Every download is signed and checked before it is installed." Style="{StaticResource CardLead}"/>
           <TextBlock x:Name="UpdateStatus" TextWrapping="Wrap" Foreground="#C4D3C9" FontSize="12" Margin="0,0,0,10"/>
           <WrapPanel>
             <Button x:Name="CheckUpdatesButton" Content="Check for updates" Click="CheckForUpdatesNow" Margin="0,0,8,0"/>
             <Button x:Name="DownloadUpdateButton" Content="Download latest" Click="DownloadUpdateNow" Visibility="Collapsed"/>
           </WrapPanel>
-          <TextBlock x:Name="UpdateActionStatus" TextWrapping="Wrap" Foreground="#AFC2B8" FontSize="12" Margin="0,8,0,20"/>
-          <TextBlock Text="Your text" Style="{StaticResource SectionTitle}" Margin="0,0,0,16"/>
-          <CheckBox x:Name="Polish" Content="Make my words clear and polished" VerticalContentAlignment="Center"/>
-          <TextBlock Text="How should Ivy Say insert text?" Style="{StaticResource FieldLabel}" Margin="0,18,0,7"/>
-          <ComboBox x:Name="SecurityLevel" SelectedIndex="0" SelectionChanged="SecurityLevelChanged"><ComboBoxItem Content="Type automatically · no safety checks"/><ComboBoxItem Content="Type with safety checks · recommended"/><ComboBoxItem Content="Review every dictation"/></ComboBox>
-          <TextBlock x:Name="SecurityDescription" TextWrapping="Wrap" Foreground="#AFC2B8" FontSize="12" Margin="0,8,0,0"/>
+          <TextBlock x:Name="UpdateActionStatus" Style="{StaticResource HintText}" Margin="0,10,0,0"/>
         </StackPanel></Border>
       </StackPanel></ScrollViewer></TabItem>
       <TabItem Header="My words"><ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel MaxWidth="760" Margin="24,24,24,12">
@@ -94,7 +104,11 @@
       </StackPanel></ScrollViewer></TabItem>
       <TabItem Header="Advanced"><ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel MaxWidth="760" Margin="24,24,24,12">
         <TextBlock Text="Advanced" FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="27" FontWeight="Normal" Foreground="#F4F6FA"/>
-        <TextBlock Text="Optional controls for speed, quality and testing." Foreground="#AFC2B8" Margin="0,5,0,18" TextWrapping="Wrap"/>
+        <TextBlock Text="Optional controls for speed and quality. Change these only if you know what they do." Foreground="#AFC2B8" Margin="0,5,0,18" TextWrapping="Wrap"/>
+        <Border Style="{StaticResource Card}"><StackPanel>
+          <CheckBox x:Name="ShowTestingTools" Content="Show testing and diagnostic tools" FontWeight="Medium" Checked="TestingToolsToggled" Unchecked="TestingToolsToggled"/>
+          <TextBlock Text="Adds comparison details and diagnostic controls that most people never need." Style="{StaticResource IndentedHint}"/>
+        </StackPanel></Border>
         <Border Style="{StaticResource Card}"><StackPanel>
           <TextBlock Text="Voice recognition" Style="{StaticResource SectionTitle}" Margin="0,0,0,16"/>
           <TextBlock Text="Recognition model" Style="{StaticResource FieldLabel}"/>
@@ -146,7 +160,10 @@
           <TextBlock Text="Ctrl + Alt + Win + N starts or stops a Quick Note. Notes are saved unencrypted in inbox.md in your chosen folder; audio and text are sent to Groq." TextWrapping="Wrap" Foreground="#AFC2B8" FontSize="12" Margin="20,7,0,0"/>
           <TextBox x:Name="QuickNotesFolder" IsReadOnly="True" Margin="0,8,0,0" ToolTip="Quick Notes folder"/>
           <Button Content="Choose notes folder" Click="ChooseNotesFolder" HorizontalAlignment="Left" Margin="0,8,0,0"/>
-          <CheckBox x:Name="ShowComparison" Content="Show transcription and formatting details" Margin="0,16,0,0" ToolTip="Shows text and allows local audio playback after insertion."/>
+          <StackPanel x:Name="TestingTools" Visibility="Collapsed">
+            <CheckBox x:Name="ShowComparison" Content="Show transcription and formatting details after each dictation" Margin="0,16,0,0" ToolTip="Shows text and allows local audio playback after insertion."/>
+            <TextBlock Text="Opens a comparison window with the raw transcript, the corrected text and the final output, plus local audio playback. Each window remembers its own size and position." Style="{StaticResource IndentedHint}"/>
+          </StackPanel>
         </StackPanel></Border>
       </StackPanel></ScrollViewer></TabItem>
     </TabControl>

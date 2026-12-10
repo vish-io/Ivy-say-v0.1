@@ -148,6 +148,8 @@ public partial class SettingsWindow : Window
         SecurityLevel.SelectedIndex = preferences.SecurityLevel switch { "Unrestricted" => 0, "ReviewAll" => 2, _ => 1 };
         SecurityLevelChanged(SecurityLevel, null!);
         ShowComparison.IsChecked = preferences.ShowComparison;
+        ShowTestingTools.IsChecked = preferences.ShowTestingTools;
+        TestingTools.Visibility = preferences.ShowTestingTools ? Visibility.Visible : Visibility.Collapsed;
         StreamingMode.SelectedIndex = preferences.StreamDirect ? 1 : 0;
         StatusSounds.IsChecked = preferences.StatusSounds;
         VoiceCommandsEnabled.IsChecked = preferences.VoiceCommandsEnabled;
@@ -238,7 +240,7 @@ public partial class SettingsWindow : Window
                 }
             }
             DictationHistory.Invalidate();
-            try { new Preferences { ShortcutKey = proposed.Key, ShortcutModifiers = proposed.Modifiers, ShortcutMode = proposed.Hold ? "Hold" : "Toggle", HidePillWhenIdle = HidePillWhenIdle.IsChecked == true, StartOnLogin = startOnLogin, SmartFormatterRouting = SmartFormatterRouting.IsChecked == true, FormatterWordThreshold = formatterThreshold, CompressionKbps = Compression.SelectedIndex switch { 1 => 24, 2 => 32, 3 => 48, _ => 0 }, EnableChunking = EnableChunking.IsChecked == true, ChunkThresholdSeconds = threshold, StreamDirect = StreamingMode.SelectedIndex == 1, SecurityLevel = security, UsePersonalization = existing.UsePersonalization, LearnCorrections = existing.LearnCorrections, LearnAppStyles = existing.LearnAppStyles, UseSnippets = existing.UseSnippets, SmartSnippets = existing.SmartSnippets, EditBasedFormatting = EditBasedFormatting.IsChecked == true, CleanHesitations = CleanHesitations.IsChecked == true, FormattingMode = existing.FormattingMode, StatusSounds = StatusSounds.IsChecked == true, VoiceCommandsEnabled = VoiceCommandsEnabled.IsChecked == true, VoiceCommandsAutoOpen = VoiceCommandsAutoOpen.IsChecked == true && VoiceCommandsEnabled.IsChecked == true, QuickNotesEnabled = QuickNotesEnabled.IsChecked == true, QuickNotesFolder = QuickNotesFolder.Text, Language = SpokenLanguage.SelectedIndex switch { 1 => "en", 2 => "hi", 3 => "pa", _ => "auto" }, SpellingHints = SpellingHints.Text.Trim(), TranscriptionModel = Model.SelectedIndex == 1 ? "whisper-large-v3-turbo" : "whisper-large-v3", Microphone = (Microphone.SelectedItem as MicrophoneOption)?.DeviceName, Polish = Polish.IsChecked == true, ShowComparison = ShowComparison.IsChecked == true, UseAppContext = UseAppContext.IsChecked == true, UseNearbyText = UseNearbyText.IsChecked == true, ShareNearbyText = ShareNearbyText.IsChecked == true && UseNearbyText.IsChecked == true, HistoryEnabled = HistoryEnabled.IsChecked == true, HistoryAudioEnabled = HistoryAudioEnabled.IsChecked == true && HistoryEnabled.IsChecked == true, HistoryDays = HistoryDays.SelectedIndex switch { 0 => 7, 2 => 90, _ => 30 }, Shortcut = existing.Shortcut }.Save(); }
+            try { new Preferences { ShortcutKey = proposed.Key, ShortcutModifiers = proposed.Modifiers, ShortcutMode = proposed.Hold ? "Hold" : "Toggle", HidePillWhenIdle = HidePillWhenIdle.IsChecked == true, StartOnLogin = startOnLogin, SmartFormatterRouting = SmartFormatterRouting.IsChecked == true, FormatterWordThreshold = formatterThreshold, CompressionKbps = Compression.SelectedIndex switch { 1 => 24, 2 => 32, 3 => 48, _ => 0 }, EnableChunking = EnableChunking.IsChecked == true, ChunkThresholdSeconds = threshold, StreamDirect = StreamingMode.SelectedIndex == 1, SecurityLevel = security, UsePersonalization = existing.UsePersonalization, LearnCorrections = existing.LearnCorrections, LearnAppStyles = existing.LearnAppStyles, UseSnippets = existing.UseSnippets, SmartSnippets = existing.SmartSnippets, EditBasedFormatting = EditBasedFormatting.IsChecked == true, CleanHesitations = CleanHesitations.IsChecked == true, FormattingMode = existing.FormattingMode, StatusSounds = StatusSounds.IsChecked == true, VoiceCommandsEnabled = VoiceCommandsEnabled.IsChecked == true, VoiceCommandsAutoOpen = VoiceCommandsAutoOpen.IsChecked == true && VoiceCommandsEnabled.IsChecked == true, QuickNotesEnabled = QuickNotesEnabled.IsChecked == true, QuickNotesFolder = QuickNotesFolder.Text, Language = SpokenLanguage.SelectedIndex switch { 1 => "en", 2 => "hi", 3 => "pa", _ => "auto" }, SpellingHints = SpellingHints.Text.Trim(), TranscriptionModel = Model.SelectedIndex == 1 ? "whisper-large-v3-turbo" : "whisper-large-v3", Microphone = (Microphone.SelectedItem as MicrophoneOption)?.DeviceName, Polish = Polish.IsChecked == true, ShowComparison = ShowComparison.IsChecked == true, ShowTestingTools = ShowTestingTools.IsChecked == true, UseAppContext = UseAppContext.IsChecked == true, UseNearbyText = UseNearbyText.IsChecked == true, ShareNearbyText = ShareNearbyText.IsChecked == true && UseNearbyText.IsChecked == true, HistoryEnabled = HistoryEnabled.IsChecked == true, HistoryAudioEnabled = HistoryAudioEnabled.IsChecked == true && HistoryEnabled.IsChecked == true, HistoryDays = HistoryDays.SelectedIndex switch { 0 => 7, 2 => 90, _ => 30 }, Shortcut = existing.Shortcut }.Save(); }
             catch
             {
                 if (proposed != oldShortcut) ApplyShortcut?.Invoke(oldShortcut);
@@ -282,6 +284,12 @@ public partial class SettingsWindow : Window
         using var dialog = new System.Windows.Forms.FolderBrowserDialog { Description = "Choose where unencrypted Quick Notes are saved", UseDescriptionForTitle = true };
         if (dialog.ShowDialog() == System.Windows.Forms.DialogResult.OK) QuickNotesFolder.Text = dialog.SelectedPath;
     }
+    private void TestingToolsToggled(object sender, RoutedEventArgs e)
+    {
+        if (TestingTools == null) return;
+        TestingTools.Visibility = ShowTestingTools.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+    }
+
     private void SecurityLevelChanged(object sender, SelectionChangedEventArgs e)
     {
         if (SecurityDescription == null) return;

@@ -634,7 +634,7 @@ public partial class MainWindow : Window
                     return "The original field was not focused in time. Nothing was sent; copy the text if needed.";
                 }
                 string editNote = editSummary != null ? $" Edits applied to your words: {editSummary}." : "";
-                new ReviewWindow(resultText, raw, (usedFallback && polishedText != null ? $"{ModelLabel(formattingModel)} fallback was used. " : "") + reviewReason + editNote + " Review meaning before inserting. Windows accepting input does not prove it appeared correctly.", wav, canInsert ? InsertReviewed : null).Show();
+                new ReviewWindow(resultText, raw, (usedFallback && polishedText != null ? $"{ModelLabel(formattingModel)} fallback was used. " : "") + reviewReason + editNote + " Review meaning before inserting. Windows accepting input does not prove it appeared correctly.", wav, canInsert ? InsertReviewed : null, preferences.EditBasedFormatting).Show();
                 recoverableText = null;
                 return;
             }

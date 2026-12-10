@@ -12,13 +12,21 @@ public partial class ReviewWindow : Window
     private WaveOutEvent? player;
     private WaveFileReader? reader;
     private bool inserting;
-    public ReviewWindow(string draft, string transcript, string explanation, byte[] wav, Func<string, CancellationToken, Task<string?>>? insert)
+    public ReviewWindow(string draft, string transcript, string explanation, byte[] wav, Func<string, CancellationToken, Task<string?>>? insert, bool editBased = false)
     {
         InitializeComponent(); Draft.Text = draft; Transcript.Text = transcript; Explanation.Text = explanation;
         audio = wav; this.insert = insert;
         InsertButton.IsEnabled = insert != null;
         if (insert == null) Explanation.Text += " Insert is unavailable for this target; review and copy instead.";
         Draft.TextChanged += (_, _) => { if (DiffExpander.IsExpanded) UpdateDiff(); };
+        if (editBased)
+        {
+            // Edit mode exists so the user can see exactly what changed; lead with that.
+            EditBadge.Text = "EDIT MODE";
+            EditBadge.Visibility = Visibility.Visible;
+            DiffExpander.IsExpanded = true;
+            DiffExpander.Header = "Every change made to your words";
+        }
         Closed += (_, _) => { closing.Cancel(); StopPlayback(); audio = null; closing.Dispose(); };
     }
     private void RefreshDiff(object sender, RoutedEventArgs e) => UpdateDiff();
