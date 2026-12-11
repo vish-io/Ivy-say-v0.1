@@ -32,6 +32,15 @@ public class IslandGeometryTests
     }
 
     [Fact]
+    public void WindowStartsExpandedSoTheVersionIsReadable()
+    {
+        // The app opens as the full pill and rests down to the bar; if this flips, a fresh
+        // launch would greet the user with the bar and no visible version.
+        Assert.True(IslandGeometry.StartsExpanded);
+        Assert.True(IslandGeometry.ExpandedHeight > IslandGeometry.CollapsedHeight);
+    }
+
+    [Fact]
     public void BarIsSmallerThanItWas()
     {
         // Regression guard: the bar must stay a small handle, not grow back into a pill.

@@ -58,6 +58,9 @@ public partial class MainWindow : Window
     private readonly DispatcherTimer idleHideTimer = new() { Interval = TimeSpan.FromSeconds(5) };
     private readonly DispatcherTimer historyCleanupTimer = new() { Interval = TimeSpan.FromHours(1) };
     private readonly AutomaticUpdates updater = new();
+    // The last update problem, shown in Settings. A failed check must never be reported as
+    // "up to date": that is what hid five broken releases.
+    internal string? LastUpdateProblem => updater.LastProblem;
     private AutomaticUpdates.Staged? stagedUpdate;
     private bool updateCheckRunning, updateApplying;
     private readonly DispatcherTimer updateCheckTimer = new() { Interval = TimeSpan.FromMinutes(3) };
@@ -84,14 +87,20 @@ public partial class MainWindow : Window
         idleHideTimer.Tick += (_, _) =>
         {
             idleHideTimer.Stop();
-            if (PillVisibilityPolicy.ShouldHide(Preferences.Load().HidePillWhenIdle, hotkeyRegistered, recorder != null, busy, settings?.IsVisible == true, notificationArea != null)) Hide();
+            if (recorder != null || busy) return; // Still working: the status path reschedules.
+            if (PillVisibilityPolicy.ShouldHide(Preferences.Load().HidePillWhenIdle, hotkeyRegistered, recorder != null, busy, settings?.IsVisible == true, notificationArea != null)) { Hide(); return; }
+            // Back to the resting bar. Every finished dictation ends here, which is what
+            // makes "it stays big" impossible.
+            if (islandExpanded) ApplyIslandShape(false, animate: true);
         };
         updateCheckTimer.Tick += (_, _) => _ = CheckForUpdatesAsync();
         updateInstallTimer.Tick += (_, _) => TryApplyUpdate();
         Loaded += (_, _) =>
         {
             PillSurface.UpdateLayout();
-            ApplyIslandShape(!PillVisibilityPolicy.IsCollapsed(pillVisualState ?? "idle", Preferences.Load().HidePillWhenIdle, hotkeyRegistered, notificationArea != null), animate: false);
+            // Always appear expanded for a moment on every launch, so the version and build
+            // are readable even if the user hides the bar. Then rest in the natural shape.
+            ApplyIslandShape(true, animate: false);
             // Shortcut registration happens in OnSourceInitialized; settle the shape after it.
             Dispatcher.BeginInvoke(new Action(() => UpdateIslandShape(animate: false)), DispatcherPriority.Loaded);
             if (updater.Enabled) { updateCheckTimer.Start(); updateInstallTimer.Start(); _ = CheckForUpdatesAsync(); }
@@ -719,6 +728,8 @@ public partial class MainWindow : Window
         CancelProcessingMenu.Visibility = session.State == SessionCoordinator.Phase.Processing ? Visibility.Visible : Visibility.Collapsed;
         RecoveryBadge.Visibility = pendingRecovery != null ? Visibility.Visible : Visibility.Collapsed;
         StyleBadge.Text = FormattingModes.Label(Preferences.Load().FormattingMode);
+        // The running version is always reachable here, even when the bar never shows.
+        VersionBadge.Text = "Ivy Say " + AppVersion.Stamp;
     }
     private void RecoverLastClicked(object sender, RoutedEventArgs e) => RecoverLast();
     private void RecoverLast()
@@ -840,6 +851,8 @@ public partial class MainWindow : Window
         StopButton.Visibility = listening && (!currentShortcut.Hold || recordingQuickNote || recordingVoiceCommand) ? Visibility.Visible : Visibility.Collapsed;
         RecoveryButton.Visibility = problem && pendingRecovery != null ? Visibility.Visible : Visibility.Collapsed;
         if (listening && SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast) levelTimer.Start(); else { levelTimer.Stop(); InputMeter.Level = 0; }
+        // A finished or failed dictation is exactly the moment the bar must shrink back.
+        if (done || problem) ScheduleIdleHide(); else if (listening || processing) idleHideTimer.Stop();
         // Collapse to the bar when idle and healthy, expand for anything the user must see.
         // Layout runs first so the collapsed version can measure the expanded content.
         PillSurface.UpdateLayout();
@@ -849,15 +862,18 @@ public partial class MainWindow : Window
     private void ShowPill()
     {
         if (IsVisible) return;
+        // Coming back from hidden is a user-visible moment; start from the full pill so the
+        // status and version are readable, then let the idle timer rest it again.
         Show();
-        // Idle and healthy stays collapsed; everything else opens at once, unanimated.
-        ApplyIslandShape(!PillVisibilityPolicy.IsCollapsed(pillVisualState ?? "idle", Preferences.Load().HidePillWhenIdle, hotkeyRegistered, notificationArea != null), animate: false);
+        ApplyIslandShape(true, animate: false);
+        ScheduleIdleHide();
     }
     private void ScheduleIdleHide()
     {
         idleHideTimer.Stop();
-        // Never hide an unavailable shortcut: the user needs the pill to reach Settings.
-        if (PillVisibilityPolicy.ShouldHide(Preferences.Load().HidePillWhenIdle, hotkeyRegistered, recorder != null, busy, settings?.IsVisible == true, notificationArea != null)) idleHideTimer.Start();
+        // Resting applies even when the bar is never hidden; "hide when not in use" only
+        // decides whether the bar disappears entirely instead of shrinking.
+        if (recorder == null && !busy && settings?.IsVisible != true && notificationArea != null) idleHideTimer.Start();
     }
     private void QuitPill(object sender, RoutedEventArgs e) => Application.Current.Shutdown();
     private void ShowError(Exception ex, string stage)
@@ -896,6 +912,7 @@ public partial class MainWindow : Window
         settings.PreferencesSaved += (_, _) => { if (!Preferences.Load().HidePillWhenIdle) { idleHideTimer.Stop(); ShowPill(); } };
         settings.CheckForUpdates = () => CheckForUpdatesFromSettingsAsync();
         settings.DownloadLatestUpdate = () => DownloadUpdateFromSettingsAsync();
+        settings.LastUpdateProblem = () => LastUpdateProblem;
         settings.Closed += (_, _) => Dispatcher.BeginInvoke(new Action(ScheduleIdleHide));
         settings.Show();
         settings.Activate();
@@ -1036,67 +1053,96 @@ public partial class MainWindow : Window
         double width = Math.Max(PillContent.ActualWidth, PillContent.DesiredSize.Width);
         return width > 0 ? width + 28 : 150;
     }
+    // One place decides what the surface looks like. "Settle" is the state the island must
+    // converge to for the current pillVisualState; the animated path is only a transition
+    // towards it, and every animation ends by re-applying it. That makes a stuck or
+    // half-faded pill impossible: whatever interrupts a morph, the next layout pass or
+    // state change lands back on a fully consistent shape, opacity and visibility.
     private void ApplyIslandShape(bool expanded, bool animate)
     {
         islandExpanded = expanded;
-        PillSurface.Cursor = expanded ? AppCursors.Hand : AppCursors.Arrow;
+        settleTimer?.Stop();
+        if (animate && IslandMotionAllowed && IsVisible && PillSurface.IsLoaded) AnimateToIsland(expanded);
+        SettleIsland();
+    }
+    private void AnimateToIsland(bool expanded)
+    {
         double width = expanded ? IslandGeometry.ExpandedWidth(IslandContentWidth()) : IslandGeometry.CollapsedWidth;
         double height = expanded ? IslandGeometry.ExpandedHeight : IslandGeometry.CollapsedHeight;
         double radius = IslandGeometry.RadiusFor(expanded, width, height);
         double left = IslandGeometry.LeftFor(width);
-        // Re-anchor so the window's edge never drifts off screen as the surface grows.
-        if (!double.IsNaN(islandAnchorX) && IsLoaded) PinToTopEdge(islandAnchorX);
-        if (!animate || !IslandMotionAllowed || !IsVisible)
-        {
-            settleTimer?.Stop();
-            PillSurface.BeginAnimation(FrameworkElement.WidthProperty, null);
-            PillSurface.BeginAnimation(FrameworkElement.HeightProperty, null);
-            PillSurface.BeginAnimation(Border.CornerRadiusProperty, null);
-            SurfaceShift.BeginAnimation(TranslateTransform.XProperty, null);
-            PillSurface.Width = width; PillSurface.Height = height;
-            PillSurface.CornerRadius = new CornerRadius(radius);
-            SurfaceShift.X = left;
-            PillContent.BeginAnimation(UIElement.OpacityProperty, null);
-            IslandDots.BeginAnimation(UIElement.OpacityProperty, null);
-            TopBand.BeginAnimation(UIElement.OpacityProperty, null);
-            PillContent.Opacity = expanded ? 1 : 0;
-            IslandDots.Opacity = expanded ? 0 : 1;
-            PillContent.Visibility = expanded ? Visibility.Visible : Visibility.Collapsed;
-            IslandDots.Visibility = expanded ? Visibility.Collapsed : Visibility.Visible;
-            TopBand.Opacity = expanded ? 0 : 1;
-            return;
-        }
-        // Opening uses a soft overshoot on the shape only; the content never overshoots.
         IEasingFunction bounds = new BackEase { Amplitude = 0.22, EasingMode = EasingMode.EaseOut };
         var easing = new CubicEase { EasingMode = EasingMode.EaseOut };
         var duration = TimeSpan.FromMilliseconds(expanded ? 360 : 240);
         var shapeEase = expanded ? bounds : easing;
-        PillSurface.BeginAnimation(FrameworkElement.WidthProperty, new DoubleAnimation(width, duration) { EasingFunction = shapeEase });
+        // The animation's own completion reasserts the resting state, so even an animation
+        // clock that stops early can never leave the pill half-open.
+        var shape = new DoubleAnimation(width, duration) { EasingFunction = shapeEase };
+        shape.Completed += (_, _) => SettleIsland();
+        PillSurface.BeginAnimation(FrameworkElement.WidthProperty, shape);
         PillSurface.BeginAnimation(FrameworkElement.HeightProperty, new DoubleAnimation(height, duration) { EasingFunction = shapeEase });
         PillSurface.BeginAnimation(Border.CornerRadiusProperty, new DoubleAnimation(radius, duration) { EasingFunction = shapeEase });
         SurfaceShift.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(left, duration) { EasingFunction = shapeEase });
+        // A half-faded layer must never take a click meant for the other, so only the layer
+        // that is arriving is hit-testable while the transition runs.
         if (expanded)
         {
-            PillContent.Visibility = Visibility.Visible; IslandDots.Visibility = Visibility.Visible;
+            PillContent.Visibility = Visibility.Visible; PillContent.IsHitTestVisible = true;
+            IslandDots.Visibility = Visibility.Visible; IslandDots.IsHitTestVisible = false;
             PillContent.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(1, TimeSpan.FromMilliseconds(200)) { BeginTime = TimeSpan.FromMilliseconds(110), EasingFunction = easing });
             IslandDots.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, TimeSpan.FromMilliseconds(90)));
             TopBand.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, TimeSpan.FromMilliseconds(240)));
         }
         else
         {
+            PillContent.Visibility = Visibility.Visible; PillContent.IsHitTestVisible = false;
+            IslandDots.Visibility = Visibility.Visible; IslandDots.IsHitTestVisible = false;
             PillContent.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, TimeSpan.FromMilliseconds(130)) { EasingFunction = easing });
             IslandDots.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(1, TimeSpan.FromMilliseconds(200)) { BeginTime = TimeSpan.FromMilliseconds(140) });
             TopBand.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(1, TimeSpan.FromMilliseconds(240)));
         }
-        // Swap which layer can hit-test only once the fade has finished, so a half-faded
-        // layer never swallows a click meant for the other. One timer is reused so rapid
-        // state changes cannot leave an older swap running against a newer shape.
         settleTimer ??= new DispatcherTimer();
         settleTimer.Stop();
-        settleTimer.Interval = duration + TimeSpan.FromMilliseconds(60);
-        settleTimer.Tick -= SettleIsland;
-        settleTimer.Tick += SettleIsland;
+        settleTimer.Interval = duration + TimeSpan.FromMilliseconds(40);
+        settleTimer.Tick -= SettleIslandTick;
+        settleTimer.Tick += SettleIslandTick;
         settleTimer.Start();
+    }
+    private DispatcherTimer? settleTimer;
+    private void SettleIslandTick(object? sender, EventArgs e) => SettleIsland();
+    // The single source of truth for the resting appearance. Safe to call at any time,
+    // including in the middle of a morph.
+    private void SettleIsland()
+    {
+        settleTimer?.Stop();
+        bool expanded = islandExpanded;
+        double width = expanded ? IslandGeometry.ExpandedWidth(IslandContentWidth()) : IslandGeometry.CollapsedWidth;
+        double height = expanded ? IslandGeometry.ExpandedHeight : IslandGeometry.CollapsedHeight;
+        double radius = IslandGeometry.RadiusFor(expanded, width, height);
+        double left = IslandGeometry.LeftFor(width);
+        PillSurface.BeginAnimation(FrameworkElement.WidthProperty, null);
+        PillSurface.BeginAnimation(FrameworkElement.HeightProperty, null);
+        PillSurface.BeginAnimation(Border.CornerRadiusProperty, null);
+        SurfaceShift.BeginAnimation(TranslateTransform.XProperty, null);
+        PillSurface.Width = width; PillSurface.Height = height;
+        PillSurface.CornerRadius = new CornerRadius(radius);
+        SurfaceShift.X = left;
+        PillSurface.Cursor = expanded ? AppCursors.Hand : AppCursors.Arrow;
+        PillContent.BeginAnimation(UIElement.OpacityProperty, null);
+        IslandDots.BeginAnimation(UIElement.OpacityProperty, null);
+        TopBand.BeginAnimation(UIElement.OpacityProperty, null);
+        // The idle bar shows only its dots; every active state shows only the pill content.
+        // Both are never visible at once, which is what produced an empty bar inside a big
+        // pill when a state change interrupted a transition.
+        PillContent.Opacity = expanded ? 1 : 0;
+        PillContent.Visibility = expanded ? Visibility.Visible : Visibility.Collapsed;
+        PillContent.IsHitTestVisible = true;
+        IslandDots.Opacity = expanded ? 0 : 1;
+        IslandDots.Visibility = expanded ? Visibility.Collapsed : Visibility.Visible;
+        IslandDots.IsHitTestVisible = false;
+        TopBand.Opacity = expanded ? 0 : 1;
+        // Re-anchor so the window's edge never drifts off screen as the surface grows.
+        if (!double.IsNaN(islandAnchorX) && IsLoaded) PinToTopEdge(islandAnchorX);
     }
     // Called after every status change. A status swap inside the open island only re-measures
     // and nudges the width; only a collapsed <-> expanded flip runs the morph.
@@ -1106,18 +1152,13 @@ public partial class MainWindow : Window
         if (!IsVisible) { ApplyIslandShape(shouldExpand, animate: false); return; }
         if (shouldExpand == islandExpanded)
         {
-            // Same shape: an open island may still need to widen for a longer status.
+            // Same shape: an open island may still need to widen for a longer status, and a
+            // resting pill must still be fully consistent.
             if (shouldExpand && PillSurface.IsLoaded) RefreshIslandWidth();
+            if (!animate) SettleIsland();
             return;
         }
         ApplyIslandShape(shouldExpand, animate);
-    }
-    private DispatcherTimer? settleTimer;
-    private void SettleIsland(object? sender, EventArgs e)
-    {
-        settleTimer?.Stop();
-        PillContent.Visibility = islandExpanded ? Visibility.Visible : Visibility.Collapsed;
-        IslandDots.Visibility = islandExpanded ? Visibility.Collapsed : Visibility.Visible;
     }
     // A longer status text widens the open island without re-running the entrance.
     private void RefreshIslandWidth()

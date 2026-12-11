@@ -25,6 +25,10 @@ internal static class IslandGeometry
     public const double BandHeight = 18;
 
 
+    // Expanded every time the window is created, so a fresh start is always the full pill;
+    // the bar is the resting shape the app animates down to once it has welcomed the user.
+    public const bool StartsExpanded = true;
+
     public static double ExpandedWidth(double contentWidth) =>
         Math.Clamp(Math.Ceiling(contentWidth), 132, WindowWidth - WindowPadding * 2);
 
