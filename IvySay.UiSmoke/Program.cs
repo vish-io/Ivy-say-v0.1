@@ -1,4 +1,4 @@
-using System.Windows;
+﻿using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -285,11 +285,15 @@ internal static class Program
     private static void CheckNotificationArea()
     {
         var type = typeof(SettingsWindow).Assembly.GetType("IvySay.NotificationArea") ?? throw new Exception("Notification area is missing");
-        bool opened = false, quit = false;
-        using var tray = (IDisposable)(Activator.CreateInstance(type, new Action(() => opened = true), new Action(() => quit = true)) ?? throw new Exception("Notification area could not be constructed"));
+        bool opened = false, quit = false, clocked = false, menuOpened = false;
+        // The tray icon is the fallback when the bar is unreachable, so every route through
+        // it must work: opening the pill menu, opening Settings and quitting.
+        using var tray = (IDisposable)(Activator.CreateInstance(type, new Action(() => opened = true), new Action(() => quit = true), new Action(() => clocked = true), new Action(() => { }), new Func<bool>(() => false), new Func<string>(() => "Clean"), new Action(() => menuOpened = true)) ?? throw new Exception("Notification area could not be constructed"));
         var menu = (System.Windows.Forms.ContextMenuStrip)(type.GetField("menu", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)?.GetValue(tray) ?? throw new Exception("Notification menu missing"));
-        menu.Items[0].PerformClick(); menu.Items[4].PerformClick();
-        if (!opened || !quit) throw new Exception("Notification area actions did not fire");
+        menu.Items[0].PerformClick(); // Ivy Say menu…
+        menu.Items[1].PerformClick(); // Settings
+        menu.Items[5].PerformClick(); // Quit
+        if (!menuOpened || !opened || !quit) throw new Exception("Notification area actions did not fire");
     }
     private static void CheckOrb()
     {
