@@ -1,12 +1,12 @@
-﻿<Window Icon="/IvySay;component/IvySay.ico" x:Class="IvySay.SettingsWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:IvySay" Cursor="{x:Static local:AppCursors.Arrow}" Title="Ivy Say · Settings" Width="900" Height="760" MinWidth="520" MinHeight="540" WindowStartupLocation="CenterScreen" Background="{DynamicResource SettingsBackdrop}" Foreground="#F4F6FA" FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="13" UseLayoutRounding="True" SnapsToDevicePixels="True">
-  <Window.Resources><ResourceDictionary><ResourceDictionary.MergedDictionaries><ResourceDictionary Source="NightGlowTheme.xaml"/></ResourceDictionary.MergedDictionaries></ResourceDictionary></Window.Resources>
+﻿<Window Icon="/IvySay;component/IvySay.ico" x:Class="IvySay.SettingsWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:IvySay" Cursor="{x:Static local:AppCursors.Arrow}" Title="Ivy Say · Settings" Width="900" Height="760" MinWidth="520" MinHeight="540" WindowStartupLocation="CenterScreen" Background="{DynamicResource background}" Foreground="{DynamicResource foreground}" FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="13" UseLayoutRounding="True" SnapsToDevicePixels="True">
+  <Window.Resources><ResourceDictionary><ResourceDictionary.MergedDictionaries><ResourceDictionary Source="ObsidianTheme.xaml"/></ResourceDictionary.MergedDictionaries></ResourceDictionary></Window.Resources>
   <Grid><Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
     <TabControl x:Name="SettingsTabs" SelectionChanged="SettingsTabChanged" Grid.Row="0" Background="Transparent" BorderThickness="0" Padding="0">
       <TabItem Header="General"><ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel MaxWidth="760" Margin="24,24,24,12">
         <Border x:Name="ConnectionCard" Style="{StaticResource Card}"><StackPanel>
           <TextBlock Text="Your Groq connection" Style="{StaticResource SectionTitle}"/>
-          <TextBlock x:Name="KeyStatus" TextWrapping="Wrap" Foreground="#AFC2B8" FontSize="12" Margin="0,8,0,8"/>
-          <Expander x:Name="KeySection" Header="Manage key" Foreground="#F4F6FA">
+          <TextBlock x:Name="KeyStatus" TextWrapping="Wrap" Foreground="{StaticResource mutedForeground}" FontSize="12" Margin="0,8,0,8"/>
+          <Expander x:Name="KeySection" Header="Manage key" Foreground="{StaticResource foreground}">
             <StackPanel Margin="0,10,0,0">
               <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><PasswordBox x:Name="ApiKey" ToolTip="Groq API key"/><TextBox x:Name="VisibleApiKey" Visibility="Collapsed" ToolTip="Groq API key (visible)"/><Button x:Name="KeyVisibility" Grid.Column="1" Content="Show" Click="ToggleKeyVisibility" Margin="8,0,0,0"/></Grid>
               <WrapPanel Margin="0,10,0,0"><Button Content="Save key" Click="SaveKey"/><Button Content="Remove key" Click="RemoveKey" Style="{StaticResource SecondaryButton}" Margin="8,0,0,0"/></WrapPanel>
@@ -22,22 +22,22 @@
             <StackPanel Grid.Row="1" Margin="0,16,0,0"><TextBlock Text="Dictation shortcut" Style="{StaticResource FieldLabel}"/><Button x:Name="ShortcutCapture" Click="CaptureShortcut" PreviewKeyDown="ShortcutKeyDown" LostKeyboardFocus="ShortcutCaptureLostFocus" HorizontalAlignment="Stretch" ToolTip="Click, then press your shortcut"/></StackPanel>
             <StackPanel Grid.Row="1" Grid.Column="2" Margin="0,16,0,0"><TextBlock Text="Trigger mode" Style="{StaticResource FieldLabel}"/><ComboBox x:Name="ShortcutMode" SelectedIndex="0"><ComboBoxItem Content="Press once to start and again to finish"/><ComboBoxItem Content="Hold to speak, release to finish"/></ComboBox></StackPanel>
           </Grid>
-          <TextBlock Text="Choose a shortcut with a non-modifier key. In hold mode, Ivy Say consumes the chosen key while recording; modifier keys may still affect other apps. Windows may reserve some shortcuts." TextWrapping="Wrap" Foreground="#AFC2B8" FontSize="12" Margin="0,8,0,0"/>
+          <TextBlock Text="Choose a shortcut with a non-modifier key. In hold mode, Ivy Say consumes the chosen key while recording; modifier keys may still affect other apps. Windows may reserve some shortcuts." TextWrapping="Wrap" Foreground="{StaticResource mutedForeground}" FontSize="12" Margin="0,8,0,0"/>
         </StackPanel></Border>
         <Border Style="{StaticResource Card}"><StackPanel>
           <TextBlock Text="Startup and the pill" Style="{StaticResource SectionTitle}" Margin="0,0,0,16"/>
           <CheckBox x:Name="StartOnLogin" Content="Start Ivy Say when I sign in to Windows" Margin="0,0,0,8"/>
-          <TextBlock x:Name="StartupStatus" TextWrapping="Wrap" Foreground="#AFC2B8" FontSize="12" Margin="20,0,0,16"/>
+          <TextBlock x:Name="StartupStatus" TextWrapping="Wrap" Foreground="{StaticResource mutedForeground}" FontSize="12" Margin="20,0,0,16"/>
           <CheckBox x:Name="HidePillWhenIdle" Content="Hide the bar completely when not in use" Margin="0,0,0,8"/>
-          <TextBlock Text="Ivy Say sits as a small bar on the top edge of your screen. It opens into the full pill when you record or when it needs your attention, then closes again. Drag it sideways to reposition it; double-click to put it back in the middle." TextWrapping="Wrap" Foreground="#AFC2B8" FontSize="12" Margin="20,0,0,8"/>
-          <TextBlock Text="Use the Ivy Say icon in the Windows notification area to open Settings or quit. That icon does not depend on the bar, and it comes back by itself if Windows Explorer restarts." TextWrapping="Wrap" Foreground="#AFC2B8" FontSize="12" Margin="20,0,0,8"/>
-          <Border Background="#1B211E" CornerRadius="8" Padding="14,11" Margin="20,0,0,16">
+          <TextBlock Text="Ivy Say sits as a small bar on the top edge of your screen. It opens into the full pill when you record or when it needs your attention, then closes again. Drag it sideways to reposition it; double-click to put it back in the middle." TextWrapping="Wrap" Foreground="{StaticResource mutedForeground}" FontSize="12" Margin="20,0,0,8"/>
+          <TextBlock Text="Use the Ivy Say icon in the Windows notification area to open Settings or quit. That icon does not depend on the bar, and it comes back by itself if Windows Explorer restarts." TextWrapping="Wrap" Foreground="{StaticResource mutedForeground}" FontSize="12" Margin="20,0,0,8"/>
+          <Border Background="{StaticResource card}" CornerRadius="8" Padding="14,11" Margin="20,0,0,16">
             <StackPanel>
-              <TextBlock Text="If the bar is hidden, off screen, or not drawing" Foreground="#DCE7E0" FontSize="12" FontWeight="SemiBold" TextWrapping="Wrap"/>
-              <TextBlock Text="Press Ctrl + Alt + Win + I anywhere to open Ivy Say's menu — Settings, Session Recovery, Formatting Style and Quit. Ivy Say also moves the bar back to the top of your screen whenever a display is plugged in or removed, and at startup." TextWrapping="Wrap" Foreground="#AFC2B8" FontSize="12" Margin="0,6,0,0"/>
+              <TextBlock Text="If the bar is hidden, off screen, or not drawing" Foreground="{StaticResource foreground}" FontSize="12" FontWeight="SemiBold" TextWrapping="Wrap"/>
+              <TextBlock Text="Press Ctrl + Alt + Win + I anywhere to open Ivy Say's menu — Settings, Session Recovery, Formatting Style and Quit. Ivy Say also moves the bar back to the top of your screen whenever a display is plugged in or removed, and at startup." TextWrapping="Wrap" Foreground="{StaticResource mutedForeground}" FontSize="12" Margin="0,6,0,0"/>
             </StackPanel>
           </Border>
-          <TextBlock Text="If none of that responds, right-click the notification-area icon and choose Exit, then start Ivy Say again from the Start menu." TextWrapping="Wrap" Foreground="#AFC2B8" FontSize="12" Margin="20,0,0,20"/>
+          <TextBlock Text="If none of that responds, right-click the notification-area icon and choose Exit, then start Ivy Say again from the Start menu." TextWrapping="Wrap" Foreground="{StaticResource mutedForeground}" FontSize="12" Margin="20,0,0,20"/>
         </StackPanel></Border>
       </StackPanel></ScrollViewer></TabItem>
       <TabItem Header="Writing"><ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel MaxWidth="760" Margin="24,24,24,12">
@@ -54,7 +54,7 @@
         <Border Style="{StaticResource Card}"><StackPanel>
           <TextBlock Text="Version and updates" Style="{StaticResource SectionTitle}"/>
           <TextBlock Text="Ivy Say updates itself from releases you publish. Every download is signed and checked before it is installed." Style="{StaticResource CardLead}"/>
-          <TextBlock x:Name="UpdateStatus" TextWrapping="Wrap" Foreground="#C4D3C9" FontSize="12" Margin="0,0,0,10"/>
+          <TextBlock x:Name="UpdateStatus" TextWrapping="Wrap" Foreground="{StaticResource mutedForeground}" FontSize="12" Margin="0,0,0,10"/>
           <WrapPanel>
             <Button x:Name="CheckUpdatesButton" Content="Check for updates" Click="CheckForUpdatesNow" Margin="0,0,8,0"/>
             <Button x:Name="DownloadUpdateButton" Content="Download latest" Click="DownloadUpdateNow" Visibility="Collapsed"/>
@@ -66,27 +66,27 @@
         <Border Style="{StaticResource Card}"><StackPanel>
           <TextBlock Text="Personal Words &amp; Corrections" Style="{StaticResource SectionTitle}"/>
           <CheckBox x:Name="UsePersonalization" Content="Use my words and corrections" Margin="0,16,0,0"/>
-          <TextBlock Text="Select text in an app and press Ctrl + Alt + Win + D to add it. Some apps do not expose selections; the shortcut may conflict with another app." TextWrapping="Wrap" Foreground="#AFC2B8" FontSize="12" Margin="0,10,0,0"/>
+          <TextBlock Text="Select text in an app and press Ctrl + Alt + Win + D to add it. Some apps do not expose selections; the shortcut may conflict with another app." TextWrapping="Wrap" Foreground="{StaticResource mutedForeground}" FontSize="12" Margin="0,10,0,0"/>
           <TextBlock Text="Names and words · one per line" Style="{StaticResource FieldLabel}" Margin="0,20,0,7"/>
           <TextBox x:Name="Vocabulary" Tag="Example: a name, place, or product you say often" AutomationProperties.Name="Personal names and words, one per line" AcceptsReturn="True" MaxLength="1000" Height="100" VerticalScrollBarVisibility="Auto" TextWrapping="Wrap"/>
           <TextBlock Text="Your corrections" Style="{StaticResource FieldLabel}" Margin="0,20,0,7"/>
-          <TextBlock Text="Turn a phrase you say into the spelling you prefer. Add, edit or remove entries, then save." TextWrapping="Wrap" Foreground="#AFC2B8" FontSize="12" Margin="0,0,0,10"/>
-          <Grid><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="8"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBox x:Name="HeardInput" TextChanged="CorrectionDraftChanged" Tag="Heard · e.g. ivy say" AutomationProperties.Name="Spoken phrase" MaxLength="80"/><TextBox x:Name="WrittenInput" Grid.Column="2" TextChanged="CorrectionDraftChanged" Tag="Written · e.g. Ivy Say" AutomationProperties.Name="Preferred written phrase" MaxLength="80"/><Button x:Name="AddCorrectionButton" Grid.Column="3" Content="Add" Click="AddCorrection" Margin="8,0,0,0" Background="#34D399" Foreground="#003825"/></Grid>
+          <TextBlock Text="Turn a phrase you say into the spelling you prefer. Add, edit or remove entries, then save." TextWrapping="Wrap" Foreground="{StaticResource mutedForeground}" FontSize="12" Margin="0,0,0,10"/>
+          <Grid><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="8"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBox x:Name="HeardInput" TextChanged="CorrectionDraftChanged" Tag="Heard · e.g. ivy say" AutomationProperties.Name="Spoken phrase" MaxLength="80"/><TextBox x:Name="WrittenInput" Grid.Column="2" TextChanged="CorrectionDraftChanged" Tag="Written · e.g. Ivy Say" AutomationProperties.Name="Preferred written phrase" MaxLength="80"/><Button x:Name="AddCorrectionButton" Grid.Column="3" Content="Add" Click="AddCorrection" Margin="8,0,0,0" Background="{StaticResource foreground}" Foreground="{StaticResource card}"/></Grid>
           <Button x:Name="CancelCorrectionEdit" Content="Clear entry" Click="CancelCorrectionDraft" Visibility="Collapsed" HorizontalAlignment="Left" Height="32" Margin="0,8,0,0"/>
-          <TextBlock x:Name="CorrectionMessage" Foreground="#FFCCAD" TextWrapping="Wrap" Margin="0,6,0,0"/>
-          <TextBlock x:Name="CorrectionCount" Foreground="#AFC2B8" FontSize="12" Margin="0,10,0,4"/>
+          <TextBlock x:Name="CorrectionMessage" Foreground="{StaticResource StatusWarning}" TextWrapping="Wrap" Margin="0,6,0,0"/>
+          <TextBlock x:Name="CorrectionCount" Foreground="{StaticResource mutedForeground}" FontSize="12" Margin="0,10,0,4"/>
           <StackPanel x:Name="CorrectionCards"/>
-          <Expander Header="Edit all corrections as text" Foreground="#BBCAC0" Margin="0,10,0,0"><StackPanel><TextBlock Text="One per line: heard phrase =&gt; preferred spelling" Foreground="#BBCAC0" FontSize="12" Margin="0,8,0,6"/><TextBox x:Name="Corrections" Tag="Example: ivy say =&gt; Ivy Say" AutomationProperties.Name="Corrections, one per line" TextChanged="CorrectionsChanged" AcceptsReturn="True" MaxLength="4500" Height="120" VerticalScrollBarVisibility="Auto" TextWrapping="Wrap"/></StackPanel></Expander>
-          <TextBlock Text="Your words are encrypted on this device. When enabled, relevant words and corrected text are sent to Groq. Don't add secrets." TextWrapping="Wrap" Foreground="#AFC2B8" FontSize="12" Margin="0,14,0,0"/>
-          <WrapPanel Margin="0,16,0,0"><Button Content="Save words and snippets" Click="SavePersonalization"/><Button Content="Delete my words" Click="DeletePersonalization" Background="#1A1D27" Foreground="#F4F6FA" Margin="8,0,0,0"/></WrapPanel>
+          <Expander Header="Edit all corrections as text" Foreground="{StaticResource mutedForeground}" Margin="0,10,0,0"><StackPanel><TextBlock Text="One per line: heard phrase =&gt; preferred spelling" Foreground="{StaticResource mutedForeground}" FontSize="12" Margin="0,8,0,6"/><TextBox x:Name="Corrections" Tag="Example: ivy say =&gt; Ivy Say" AutomationProperties.Name="Corrections, one per line" TextChanged="CorrectionsChanged" AcceptsReturn="True" MaxLength="4500" Height="120" VerticalScrollBarVisibility="Auto" TextWrapping="Wrap"/></StackPanel></Expander>
+          <TextBlock Text="Your words are encrypted on this device. When enabled, relevant words and corrected text are sent to Groq. Don't add secrets." TextWrapping="Wrap" Foreground="{StaticResource mutedForeground}" FontSize="12" Margin="0,14,0,0"/>
+          <WrapPanel Margin="0,16,0,0"><Button Content="Save words and snippets" Click="SavePersonalization"/><Button Content="Delete my words" Click="DeletePersonalization" Background="{StaticResource secondary}" Foreground="{StaticResource foreground}" Margin="8,0,0,0"/></WrapPanel>
         </StackPanel></Border>
-        <Border x:Name="StatsCard" Style="{StaticResource Card}"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><StackPanel><TextBlock Text="YOUR LAST 7 DAYS" Foreground="#AFC2B8" FontSize="11" FontWeight="Bold"/><TextBlock x:Name="StatsValue" Text="— WPM" FontWeight="Light" FontSize="30" Foreground="#F4F6FA" Margin="0,6,0,2"/><TextBlock x:Name="StatsDetail" TextWrapping="Wrap" Foreground="#AFC2B8" FontSize="12"/></StackPanel><Button Grid.Column="1" Content="Clear stats" Click="ClearStats" Background="#252834" Foreground="#F4F6FA" VerticalAlignment="Center" Margin="12,0,0,0"/></Grid></Border>
+        <Border x:Name="StatsCard" Style="{StaticResource Card}"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><StackPanel><TextBlock Text="YOUR LAST 7 DAYS" Foreground="{StaticResource mutedForeground}" FontSize="11" FontWeight="Bold"/><TextBlock x:Name="StatsValue" Text="— WPM" FontWeight="Light" FontSize="30" Foreground="{StaticResource foreground}" Margin="0,6,0,2"/><TextBlock x:Name="StatsDetail" TextWrapping="Wrap" Foreground="{StaticResource mutedForeground}" FontSize="12"/></StackPanel><Button Grid.Column="1" Content="Clear stats" Click="ClearStats" Background="{StaticResource secondary}" Foreground="{StaticResource foreground}" VerticalAlignment="Center" Margin="12,0,0,0"/></Grid></Border>
         <Border Style="{StaticResource Card}"><StackPanel>
           <TextBlock Text="Optional Learning" Style="{StaticResource SectionTitle}"/>
           <CheckBox x:Name="LearnCorrections" Content="Learn words from my edits" Margin="0,16,0,0"/>
-          <TextBlock Text="When enabled, Ivy Say briefly reads a small area around its recent insertion in supported text fields to detect spelling edits. Learned words are encrypted on this device and may be sent to Groq as hints. Password fields are excluded. This works only for some fields, not direct streaming or Quick Notes." TextWrapping="Wrap" Foreground="#AFC2B8" FontSize="12" Margin="0,10,0,0"/>
+          <TextBlock Text="When enabled, Ivy Say briefly reads a small area around its recent insertion in supported text fields to detect spelling edits. Learned words are encrypted on this device and may be sent to Groq as hints. Password fields are excluded. This works only for some fields, not direct streaming or Quick Notes." TextWrapping="Wrap" Foreground="{StaticResource mutedForeground}" FontSize="12" Margin="0,10,0,0"/>
           <TextBlock Text="Latest learning check" Style="{StaticResource FieldLabel}" Margin="0,16,0,7"/>
-          <TextBlock x:Name="LearningStatus" TextWrapping="Wrap" Foreground="#B9CFC6" FontSize="12" LineHeight="18"/>
+          <TextBlock x:Name="LearningStatus" TextWrapping="Wrap" Foreground="{StaticResource mutedForeground}" FontSize="12" LineHeight="18"/>
           <TextBlock Text="Learned words · remove any you don't want" Style="{StaticResource FieldLabel}" Margin="0,16,0,7"/>
           <TextBox x:Name="LearnedWords" Tag="Words learned from eligible edits will appear here" AutomationProperties.Name="Learned words" AcceptsReturn="True" MaxLength="1000" Height="100" VerticalScrollBarVisibility="Auto" TextWrapping="Wrap"/>
           <Button Content="Save learning settings and words" Click="SavePersonalization" HorizontalAlignment="Left" Margin="0,16,0,0"/>
@@ -94,10 +94,10 @@
         <Border Style="{StaticResource Card}"><StackPanel>
           <TextBlock Text="Style for each app" Style="{StaticResource SectionTitle}"/>
           <CheckBox x:Name="LearnAppStyles" Content="Learn formatting preferences for each app" Margin="0,16,0,0"/>
-          <TextBlock Text="Ivy Say checks small edits to its recent insertion in supported text fields. Repeated changes to final periods or list layout can shape a local app profile. Profiles are encrypted on this device; the resulting style hint may be sent to Groq. No window titles or documents are saved. Password fields are excluded. Save below to apply." TextWrapping="Wrap" Foreground="#AFC2B8" FontSize="12" Margin="0,10,0,0"/>
+          <TextBlock Text="Ivy Say checks small edits to its recent insertion in supported text fields. Repeated changes to final periods or list layout can shape a local app profile. Profiles are encrypted on this device; the resulting style hint may be sent to Groq. No window titles or documents are saved. Password fields are excluded. Save below to apply." TextWrapping="Wrap" Foreground="{StaticResource mutedForeground}" FontSize="12" Margin="0,10,0,0"/>
           <TextBlock Text="Saved app profiles" Style="{StaticResource FieldLabel}" Margin="0,16,0,7"/>
           <ComboBox x:Name="AppStyleList" MinWidth="200"/>
-          <WrapPanel Margin="0,12,0,0"><Button Content="Remove selected" Click="RemoveAppStyle"/><Button Content="Clear all profiles" Click="ClearAppStyles" Background="#1A1D27" Foreground="#F4F6FA" Margin="8,0,0,0"/></WrapPanel>
+          <WrapPanel Margin="0,12,0,0"><Button Content="Remove selected" Click="RemoveAppStyle"/><Button Content="Clear all profiles" Click="ClearAppStyles" Background="{StaticResource secondary}" Foreground="{StaticResource foreground}" Margin="8,0,0,0"/></WrapPanel>
           <Button Content="Save learning settings and words" Click="SavePersonalization" HorizontalAlignment="Left" Margin="0,16,0,0"/>
         </StackPanel></Border>
         <Border Style="{StaticResource Card}"><StackPanel>
@@ -106,13 +106,13 @@
           <TextBlock Text="One per line: spoken phrase =&gt; text to insert" Style="{StaticResource FieldLabel}" Margin="0,16,0,7"/>
           <TextBox x:Name="Snippets" Tag="Example: my sign off =&gt; Best wishes, Alex" AutomationProperties.Name="Snippets" AcceptsReturn="True" MaxLength="10000" Height="100" VerticalScrollBarVisibility="Auto" TextWrapping="Wrap"/>
           <CheckBox x:Name="SmartSnippetsEnabled" Content="Match snippets by meaning" Margin="0,14,0,0"/>
-          <TextBlock Text="Review the snippet names before enabling: those names are shared with Groq as descriptions, not the saved snippet text. Do not include passwords, account numbers, or other secrets in names. Smart matches are reviewed before insertion. Direct streaming is buffered while enabled; matching may affect latency. Requires AI polishing and snippets." TextWrapping="Wrap" Foreground="#AFC2B8" FontSize="12" Margin="20,6,0,0"/>
-          <TextBlock Text="Saved encrypted with your words. Matching snippets skip AI formatting but still use insertion safety checks." TextWrapping="Wrap" Foreground="#AFC2B8" FontSize="12" Margin="0,8,0,0"/>
+          <TextBlock Text="Review the snippet names before enabling: those names are shared with Groq as descriptions, not the saved snippet text. Do not include passwords, account numbers, or other secrets in names. Smart matches are reviewed before insertion. Direct streaming is buffered while enabled; matching may affect latency. Requires AI polishing and snippets." TextWrapping="Wrap" Foreground="{StaticResource mutedForeground}" FontSize="12" Margin="20,6,0,0"/>
+          <TextBlock Text="Saved encrypted with your words. Matching snippets skip AI formatting but still use insertion safety checks." TextWrapping="Wrap" Foreground="{StaticResource mutedForeground}" FontSize="12" Margin="0,8,0,0"/>
         </StackPanel></Border>
       </StackPanel></ScrollViewer></TabItem>
       <TabItem Header="Advanced"><ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel MaxWidth="760" Margin="24,24,24,12">
-        <TextBlock Text="Advanced" FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="27" FontWeight="Normal" Foreground="#F4F6FA"/>
-        <TextBlock Text="These controls change how Ivy Say listens, formats and stores text. The defaults are chosen for everyday use; change them only if you know what they do." Foreground="#AFC2B8" Margin="0,5,0,18" TextWrapping="Wrap"/>
+        <TextBlock Text="Advanced" FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="27" FontWeight="Normal" Foreground="{StaticResource foreground}"/>
+        <TextBlock Text="These controls change how Ivy Say listens, formats and stores text. The defaults are chosen for everyday use; change them only if you know what they do." Foreground="{StaticResource mutedForeground}" Margin="0,5,0,18" TextWrapping="Wrap"/>
 
         <Border Style="{StaticResource Card}"><StackPanel>
           <CheckBox x:Name="ShowTestingTools" Content="Show testing and diagnostic tools" FontWeight="Medium" Checked="TestingToolsToggled" Unchecked="TestingToolsToggled"/>
@@ -208,12 +208,12 @@
         </StackPanel></Border>
       </StackPanel></ScrollViewer></TabItem>
     </TabControl>
-    <Grid Grid.Row="1" Background="#171D1A" Margin="0"><Grid.Resources><Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}"><Setter Property="Margin" Value="8,12,0,12"/></Style></Grid.Resources><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-      <TextBlock x:Name="SaveState" Text="Settings saved" Margin="24,0,0,0" TextWrapping="Wrap" Foreground="#90A99C" FontSize="11" VerticalAlignment="Center"/>
-      <Button x:Name="GeneralSettingsSave" Grid.Column="1" Content="Save" Background="#34D399" Foreground="#003825" Click="SavePreferences" Margin="8,12,0,12"/>
-      <Button x:Name="PersonalSettingsSave" Grid.Column="1" Content="Save my words" Background="#34D399" Foreground="#003825" Click="SavePersonalization" Margin="8,12,0,12" Visibility="Collapsed"/>
-      <Button Grid.Column="2" Content="Quit" Click="Quit" Background="Transparent" Foreground="#AFC2B8" Margin="8,12,0,12"/>
-      <Button Grid.Column="3" Content="Close" Click="CloseSettings" Background="#1A1D27" Foreground="#F4F6FA" Margin="8,12,24,12"/>
-    </Grid>
+        <Border Grid.Row="1" Background="{StaticResource background}" BorderBrush="{StaticResource border}" BorderThickness="0,1,0,0"><Grid><Grid.Resources><Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}"><Setter Property="Margin" Value="8,12,0,12"/></Style></Grid.Resources><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+      <TextBlock x:Name="SaveState" Text="Settings saved" Margin="24,0,0,0" TextWrapping="Wrap" Foreground="{StaticResource mutedForeground}" FontSize="11" VerticalAlignment="Center"/>
+      <Button x:Name="GeneralSettingsSave" Grid.Column="1" Content="Save" Background="{StaticResource foreground}" Foreground="{StaticResource card}" Click="SavePreferences" Margin="8,12,0,12"/>
+      <Button x:Name="PersonalSettingsSave" Grid.Column="1" Content="Save my words" Background="{StaticResource foreground}" Foreground="{StaticResource card}" Click="SavePersonalization" Margin="8,12,0,12" Visibility="Collapsed"/>
+      <Button Grid.Column="2" Content="Quit" Click="Quit" Background="Transparent" Foreground="{StaticResource mutedForeground}" Margin="8,12,0,12"/>
+      <Button Grid.Column="3" Content="Close" Click="CloseSettings" Background="{StaticResource secondary}" Foreground="{StaticResource foreground}" Margin="8,12,24,12"/>
+    </Grid></Border>
   </Grid>
 </Window>

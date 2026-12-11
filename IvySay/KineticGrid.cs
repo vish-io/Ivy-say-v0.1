@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -18,10 +18,10 @@ public sealed class KineticGrid : FrameworkElement
     private Window? host;
     private Point mouse = new(-9999, -9999), target = new(-9999, -9999);
     private bool inside;
-    private static readonly Brush BackgroundInk = FrozenBrush(Color.FromRgb(22, 22, 24));
-    private static readonly Brush TextureInk = FrozenBrush(Color.FromArgb(13, 255, 255, 255));
+    private static readonly Brush BackgroundInk = FrozenBrush(Color.FromRgb(0, 0, 0));
+    private static readonly Brush TextureInk = FrozenBrush(Color.FromArgb(10, 255, 255, 255));
     private static readonly Pen[] LinePens = Enumerable.Range(0, Levels + 1).Select(i => LinePen(i / (double)Levels)).ToArray();
-    private static readonly Brush[] NodeBrushes = Enumerable.Range(0, Levels + 1).Select(i => FrozenBrush(Blend(Color.FromArgb(51, 255, 255, 255), Color.FromArgb(255, 74, 158, 255), i / (double)Levels))).ToArray();
+    private static readonly Brush[] NodeBrushes = Enumerable.Range(0, Levels + 1).Select(i => FrozenBrush(Blend(Color.FromArgb(28, 255, 255, 255), Color.FromArgb(190, 250, 250, 250), i / (double)Levels))).ToArray();
     private static Brush FrozenBrush(Color color) { var brush = new SolidColorBrush(color); brush.Freeze(); return brush; }
     private static Color Blend(Color a, Color b, double t) => Color.FromArgb(
         (byte)Math.Clamp((int)Math.Round(a.A + (b.A - a.A) * t), 0, 255),
@@ -30,7 +30,7 @@ public sealed class KineticGrid : FrameworkElement
         (byte)Math.Clamp((int)Math.Round(a.B + (b.B - a.B) * t), 0, 255));
     private static Pen LinePen(double t)
     {
-        var pen = new Pen(FrozenBrush(Blend(Color.FromArgb(33, 255, 255, 255), Color.FromArgb(230, 74, 158, 255), t)), 0.8 + 0.7 * t);
+        var pen = new Pen(FrozenBrush(Blend(Color.FromArgb(24, 255, 255, 255), Color.FromArgb(170, 250, 250, 250), t)), 0.8 + 0.6 * t);
         pen.Freeze(); return pen;
     }
     private static int Level(double t) => Math.Clamp((int)Math.Round(t * Levels), 0, Levels);
@@ -151,8 +151,9 @@ public sealed class KineticGrid : FrameworkElement
             Point p = points[r, c];
             if (amount > 0.3)
             {
-                double glowRadius = radius + 6 * (amount - 0.3) / 0.7;
-                var glow = new RadialGradientBrush(Color.FromArgb((byte)(amount * 76), 74, 158, 255), Color.FromArgb(0, 74, 158, 255));
+                // Monochrome halo: shadcn restraint, no coloured bloom.
+                double glowRadius = radius + 5 * (amount - 0.3) / 0.7;
+                var glow = new RadialGradientBrush(Color.FromArgb((byte)(amount * 44), 250, 250, 250), Color.FromArgb(0, 250, 250, 250));
                 dc.DrawEllipse(glow, null, p, glowRadius, glowRadius);
             }
             dc.DrawEllipse(NodeBrushes[Level(amount)], null, p, radius, radius);
@@ -161,7 +162,7 @@ public sealed class KineticGrid : FrameworkElement
             foreach (var ripple in ripples)
             {
                 double age = Math.Max(0, now - ripple.Born), opacity = Math.Max(0, 1 - age * 1.2);
-                var pen = new Pen(FrozenBrush(Color.FromArgb((byte)(opacity * 71), 100, 180, 255)), 1.5);
+                var pen = new Pen(FrozenBrush(Color.FromArgb((byte)(opacity * 60), 250, 250, 250)), 1.2);
                 dc.DrawEllipse(null, pen, ripple.Origin, age * 400, age * 400);
             }
     }

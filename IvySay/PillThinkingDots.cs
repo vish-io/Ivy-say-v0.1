@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.Windows;
 using System.Windows.Media;
 
@@ -32,7 +32,7 @@ public sealed class PillThinkingDots : FrameworkElement
             double phase = (clock.Elapsed.TotalSeconds / 1.2 - i * .15 + 100) % 1;
             double pulse = subscribed ? Math.Max(0, 1 - Math.Abs(phase - .4) / .4) : .65;
             byte alpha = (byte)(95 + 160 * pulse);
-            var brush = new SolidColorBrush(Color.FromArgb(alpha, 226, 235, 229)); brush.Freeze();
+            var brush = new SolidColorBrush(Color.FromArgb(alpha, 250, 250, 250)); brush.Freeze();
             dc.DrawEllipse(brush, null, new Point(4 + i * 13, ActualHeight / 2), 2.8 + pulse, 2.8 + pulse);
         }
     }

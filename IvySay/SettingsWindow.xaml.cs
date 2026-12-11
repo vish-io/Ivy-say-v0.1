@@ -71,10 +71,8 @@ public partial class SettingsWindow : Window
         RefreshSaveState();
         if (personal) return;
         saveVersion++;
+        // Changed state is shown by the label only; shadcn has no glow affordance.
         GeneralSettingsSave.Content = "Save";
-        var glow = new System.Windows.Media.Effects.DropShadowEffect { Color = (Color)ColorConverter.ConvertFromString("#5B7BFF"), BlurRadius = 14, ShadowDepth = 0 };
-        GeneralSettingsSave.Effect = glow;
-        glow.BeginAnimation(System.Windows.Media.Effects.DropShadowEffect.OpacityProperty, new DoubleAnimation(0.25, 0.7, TimeSpan.FromSeconds(1.2)) { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever });
     }
     private async void SavedFeedback()
     {
@@ -331,7 +329,7 @@ public partial class SettingsWindow : Window
             2 => "Review and copy each result yourself. Unsafe characters are blocked from copying.",
             _ => "Some text and destinations are held for review. These checks can miss risks."
         };
-        SecurityDescription.Foreground = new System.Windows.Media.SolidColorBrush((System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString(SecurityLevel.SelectedIndex == 0 ? "#F59E7A" : "#9CA3B5"));
+        SecurityDescription.Foreground = Palette.Brush(SecurityLevel.SelectedIndex == 0 ? Palette.Warning : Palette.MutedForeground);
     }
     private void SettingsTabChanged(object sender, SelectionChangedEventArgs e)
     {
@@ -397,7 +395,7 @@ public partial class SettingsWindow : Window
             edit.Click += (_, _) => { editingHeard = heard; HeardInput.Text = heard; WrittenInput.Text = written; AddCorrectionButton.Content = "Update"; CorrectionMessage.Text = "Editing this correction. Update it or use Clear entry to cancel."; HeardInput.Focus(); };
             remove.Click += (_, _) => { var current = Corrections.Text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Where(x => !string.Equals(x, line, StringComparison.Ordinal)).ToArray(); Corrections.Text = string.Join("\n", current); if (editingHeard == heard) ClearCorrectionDraft(); };
             Grid.SetColumn(edit, 1); Grid.SetColumn(remove, 2); row.Children.Add(label); row.Children.Add(edit); row.Children.Add(remove);
-            CorrectionCards.Children.Add(new Border { Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#141A17")), BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#3C4A42")), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Padding = new Thickness(4), Child = row, Margin = new Thickness(0, 0, 0, 6) });
+            CorrectionCards.Children.Add(new Border { Background = Palette.Brush(Palette.Card), BorderBrush = Palette.Brush(Palette.Secondary), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Padding = new Thickness(4), Child = row, Margin = new Thickness(0, 0, 0, 6) });
         }
     }
     private void ClearCorrectionDraft() { editingHeard = null; HeardInput.Clear(); WrittenInput.Clear(); AddCorrectionButton.Content = "Add"; CancelCorrectionEdit.Visibility = Visibility.Collapsed; CorrectionMessage.Text = ""; RefreshSaveState(); }
