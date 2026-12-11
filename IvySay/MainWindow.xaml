@@ -6,9 +6,9 @@
  -->
  <Grid x:Name="IslandRoot">
   <!-- Dark band behind the collapsed bar: a white document must never swallow the pill. -->
-  <Border x:Name="TopBand" Height="22" VerticalAlignment="Top" Background="#10100E0C" CornerRadius="0,0,11,11" IsHitTestVisible="False" Opacity="0"/>
+  <Border x:Name="TopBand" Height="18" VerticalAlignment="Top" Background="#10100E0C" CornerRadius="0,0,9,9" IsHitTestVisible="False" Opacity="0"/>
   <Canvas Background="{x:Null}">
-   <Border x:Name="PillSurface" Canvas.Left="116" Canvas.Top="10" Width="68" Height="16" CornerRadius="8" BorderThickness="1" BorderBrush="#80968A" MouseLeftButtonDown="DragPill" Cursor="{x:Static local:AppCursors.Hand}" ToolTip="Drag to move · right-click for recovery, style and Settings">
+   <Border x:Name="PillSurface" Canvas.Left="127" Canvas.Top="10" Width="46" Height="12" CornerRadius="4" BorderThickness="1" BorderBrush="#80968A" MouseLeftButtonDown="DragPill" Cursor="{x:Static local:AppCursors.Hand}" ToolTip="Drag to move · right-click for recovery, style and Settings">
     <Border.RenderTransform><TranslateTransform x:Name="SurfaceShift"/></Border.RenderTransform>
 
   <Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#343D38" Offset="0"/><GradientStop Color="#2A322E" Offset="0.42"/><GradientStop Color="#202723" Offset="1"/></LinearGradientBrush></Border.Background>
@@ -31,8 +31,8 @@
     <Grid>
     <!-- Collapsed bar: drag dots plus one live dot, shown while the island is closed. -->
     <StackPanel x:Name="IslandDots" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" Visibility="Collapsed">
-     <TextBlock Text="⠿" FontSize="11" Foreground="#BFD3C7" VerticalAlignment="Center" Margin="0,0,5,0"/>
-     <Ellipse x:Name="IslandDot" Width="6" Height="6" Fill="#5AF0B3" VerticalAlignment="Center"/>
+     <TextBlock Text="⠿" FontSize="9" Foreground="#BFD3C7" VerticalAlignment="Center" Margin="0,0,4,0"/>
+     <Ellipse Width="4" Height="4" Fill="#5AF0B3" VerticalAlignment="Center"/>
     </StackPanel>
     <StackPanel x:Name="PillContent" Orientation="Horizontal" Margin="14,0" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5"><StackPanel.RenderTransform><ScaleTransform x:Name="PillScale" ScaleX="1" ScaleY="1"/></StackPanel.RenderTransform>
    <TextBlock Text="⠿" FontSize="18" Foreground="#DCEBE1" VerticalAlignment="Center" Margin="0,0,10,0" ToolTip="Drag to move"/>
