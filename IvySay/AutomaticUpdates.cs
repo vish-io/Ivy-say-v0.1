@@ -78,11 +78,11 @@ internal sealed class AutomaticUpdates : IDisposable
         using var document = JsonDocument.Parse(metadata);
         if (document.RootElement.ValueKind != JsonValueKind.Array) { LastProblem = "GitHub returned an unexpected response."; return null; }
         string? tag = null;
-        foreach (var release in document.RootElement.EnumerateArray())
+        foreach (var entry in document.RootElement.EnumerateArray())
         {
-            if (release.TryGetProperty("prerelease", out var pre) && pre.ValueKind == JsonValueKind.True) continue;
-            if (release.TryGetProperty("draft", out var draft) && draft.ValueKind == JsonValueKind.True) continue;
-            if (release.TryGetProperty("tag_name", out var name) && name.GetString() is { } value) { tag = value; break; }
+            if (entry.TryGetProperty("prerelease", out var pre) && pre.ValueKind == JsonValueKind.True) continue;
+            if (entry.TryGetProperty("draft", out var draft) && draft.ValueKind == JsonValueKind.True) continue;
+            if (entry.TryGetProperty("tag_name", out var name) && name.GetString() is { } value) { tag = value; break; }
         }
         if (tag == null || !Regex.IsMatch(tag, @"^v(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})$", RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100)))
         {
