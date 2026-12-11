@@ -14,4 +14,20 @@ public class PillVisibilityPolicyTests
         Assert.False(PillVisibilityPolicy.ShouldHide(true, true, false, false, false, false));
     }
     [Fact] public void HidePreferenceDefaultsOff() => Assert.False(new Preferences().HidePillWhenIdle);
+    [Fact] public void IdleBarCollapsesOnlyWhenHealthy()
+    {
+        Assert.True(PillVisibilityPolicy.IsCollapsed("idle", false, true, true));
+        // Never a dead bar with no way back to Settings.
+        Assert.False(PillVisibilityPolicy.IsCollapsed("idle", false, false, true));
+        Assert.False(PillVisibilityPolicy.IsCollapsed("idle", false, true, false));
+        // Hidden entirely, so nothing to collapse.
+        Assert.False(PillVisibilityPolicy.IsCollapsed("idle", true, true, true));
+    }
+    [Theory]
+    [InlineData("listening")]
+    [InlineData("processing")]
+    [InlineData("problem")]
+    [InlineData("done")]
+    public void EveryActiveStateExpands(string state) =>
+        Assert.False(PillVisibilityPolicy.IsCollapsed(state, false, true, true));
 }

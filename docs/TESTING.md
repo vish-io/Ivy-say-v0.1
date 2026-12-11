@@ -1,4 +1,4 @@
-# Windows acceptance checklist
+﻿# Windows acceptance checklist
 
 Use a test Groq account and non-sensitive sample text. Automated tests cover WAV, Ogg encoding, chunk logic and mocked provider requests, not OS integration or the live provider. Check current Groq model availability and costs before testing.
 
@@ -172,7 +172,7 @@ Commands are a separate mode: enable in Advanced, save, then press Ctrl+Alt+Win+
 
 ## Opaque pill and menu
 
-Check the pill against the five supplied states over a bright and dark desktop: its interior must be opaque, corners rounded, processing dots animated, and microphone meter responsive. Right-click the pill and tray icon to verify Settings, Session Recovery, Formatting Style and Quit in that order; the recovery badge means only one in-memory item is available, not saved audio, and the style badge must reflect the current mode. Test each action, keyboard menu navigation, mouse hover, high DPI, narrow/edge positions and hold-to-speak. Context menus and actual rendering need interactive Windows verification.
+Check the pill against the five supplied states over a bright and dark desktop: its interior must be opaque, corners rounded, processing dots animated, and microphone meter responsive. Verify the top-edge bar first: idle it is a small capsule with a dark band behind it, it opens with a single liquid shape that keeps fully rounded corners at every frame, content arrives just after the shape, and it closes again a few seconds after the dictation finishes. Click, drag sideways, double-click to recentre, and right-click must all work over both the bar and the open pill, and the bar must stay fully on screen at 100–200% scaling and with a taskbar left, top, or right. Right-click the pill and tray icon to verify Settings, Session Recovery, Formatting Style and Quit in that order; the recovery badge means only one in-memory item is available, not saved audio, and the style badge must reflect the current mode. Test each action, keyboard menu navigation, mouse hover, high DPI, narrow/edge positions and hold-to-speak. Context menus and actual rendering need interactive Windows verification.
 
 ## Direct streaming insertion investigation
 

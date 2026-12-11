@@ -28,6 +28,7 @@
     <Compile Include="../IvySay/ShortcutReleasePolicy.cs" Link="ShortcutReleasePolicy.cs" />
     <Compile Include="../IvySay/ShortcutBinding.cs" Link="ShortcutBinding.cs" />
     <Compile Include="../IvySay/PillVisibilityPolicy.cs" Link="PillVisibilityPolicy.cs" />
+    <Compile Include="../IvySay/IslandGeometry.cs" Link="IslandGeometry.cs" />
     <Compile Include="../IvySay/SettingsTargetGuard.cs" Link="SettingsTargetGuard.cs" />
     <Compile Include="../IvySay/FormatterSelection.cs" Link="FormatterSelection.cs" />
     <Compile Include="../IvySay/FormatterRouter.cs" Link="FormatterRouter.cs" />

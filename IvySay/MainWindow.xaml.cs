@@ -1,4 +1,4 @@
-using System.Windows;
+﻿using System.Windows;
 using System.Windows.Input;
 using System.Windows.Controls.Primitives;
 using System.Windows.Interop;
@@ -68,10 +68,7 @@ public partial class MainWindow : Window
         InitializeComponent();
         try { notificationArea = new NotificationArea(ShowSettings, () => Application.Current.Shutdown(), RecoverLast, ChangeMode, () => pendingRecovery != null, () => FormattingModes.Label(Preferences.Load().FormattingMode)); }
         catch { notificationArea = null; } // Do not hide the only UI if the tray icon cannot be created.
-        Left = SystemParameters.WorkArea.Right - Width - 32;
-        Top = SystemParameters.WorkArea.Bottom - Height - 32;
-        // Keep right-anchored state changes on screen without undoing a user drag.
-        SizeChanged += (_, e) => { if (IsVisible && e.WidthChanged && Left + e.NewSize.Width > SystemParameters.WorkArea.Right) Left = Math.Max(SystemParameters.WorkArea.Left, SystemParameters.WorkArea.Right - e.NewSize.Width); };
+        PinToTopEdge(SystemParameters.WorkArea.Left + SystemParameters.WorkArea.Width / 2);
         levelTimer.Tick += (_, _) => { if (recorder != null && InputMeter.IsVisible) InputMeter.Level = recorder.Level; };
         chunkTimer.Tick += (_, _) => { if (recorder != null && recordingPreferences?.EnableChunking == true) chunkSession?.Update(recorder.SnapshotPcm()); };
         recordingTimer.Tick += async (_, _) => { recordingTimer.Stop(); if (recorder != null) await ToggleAsync(); };
@@ -88,6 +85,10 @@ public partial class MainWindow : Window
         updateInstallTimer.Tick += (_, _) => TryApplyUpdate();
         Loaded += (_, _) =>
         {
+            PillSurface.UpdateLayout();
+            ApplyIslandShape(!PillVisibilityPolicy.IsCollapsed(pillVisualState ?? "idle", Preferences.Load().HidePillWhenIdle, hotkeyRegistered, notificationArea != null), animate: false);
+            // Shortcut registration happens in OnSourceInitialized; settle the shape after it.
+            Dispatcher.BeginInvoke(new Action(() => UpdateIslandShape(animate: false)), DispatcherPriority.Loaded);
             if (updater.Enabled) { updateCheckTimer.Start(); updateInstallTimer.Start(); _ = CheckForUpdatesAsync(); }
             if (!KeyStore.Exists) ShowSettings();
             else if (startupRegistrationFailed) ShowPill();
@@ -824,8 +825,19 @@ public partial class MainWindow : Window
         StopButton.Visibility = listening && (!currentShortcut.Hold || recordingQuickNote || recordingVoiceCommand) ? Visibility.Visible : Visibility.Collapsed;
         RecoveryButton.Visibility = problem && pendingRecovery != null ? Visibility.Visible : Visibility.Collapsed;
         if (listening && SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast) levelTimer.Start(); else { levelTimer.Stop(); InputMeter.Level = 0; }
+        // Collapse to the bar when idle and healthy, expand for anything the user must see.
+        // Layout runs first so the collapsed version can measure the expanded content.
+        PillSurface.UpdateLayout();
+        RefreshIslandWidth();
+        UpdateIslandShape();
     }
-    private void ShowPill() { if (!IsVisible) Show(); }
+    private void ShowPill()
+    {
+        if (IsVisible) return;
+        Show();
+        // Idle and healthy stays collapsed; everything else opens at once, unanimated.
+        ApplyIslandShape(!PillVisibilityPolicy.IsCollapsed(pillVisualState ?? "idle", Preferences.Load().HidePillWhenIdle, hotkeyRegistered, notificationArea != null), animate: false);
+    }
     private void ScheduleIdleHide()
     {
         idleHideTimer.Stop();
@@ -909,5 +921,131 @@ public partial class MainWindow : Window
     {
         if (recorder != null && !busy && (!currentShortcut.Hold || recordingQuickNote || recordingVoiceCommand)) await ToggleAsync();
     }
-    private void DragPill(object sender, MouseButtonEventArgs e) { if (e.ButtonState == MouseButtonState.Pressed) DragMove(); }
+    // The window is a fixed box; only its horizontal position is meaningful. It is always
+    // flush with the top of the working area, like the system's own top-edge surfaces.
+    private double islandAnchorX = double.NaN;
+    private void PinToTopEdge(double anchorCenterX)
+    {
+        var area = SystemParameters.WorkArea;
+        Left = IslandGeometry.LeftForAnchor(anchorCenterX, area.Left, area.Right);
+        islandAnchorX = Left + IslandGeometry.WindowWidth / 2;
+        Top = IslandGeometry.TopFor(area.Top);
+    }
+    private void DragPill(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ButtonState != MouseButtonState.Pressed) return;
+        if (e.ClickCount == 2) { PinToTopEdge(SystemParameters.WorkArea.Left + SystemParameters.WorkArea.Width / 2); return; }
+        try { DragMove(); }
+        catch (InvalidOperationException) { return; } // Button released between press and drag.
+        PinToTopEdge(Left + IslandGeometry.WindowWidth / 2);
+    }
+
+    // Dynamic Island style morph. The surface's bounds are the real animated property, so
+    // the shape itself grows rather than a scaled copy of it. Content cross-fades, and when
+    // the island opens it arrives just after the shape, the way content is revealed once the
+    // island has opened. Everything is skipped for reduced motion or high contrast.
+    private bool islandExpanded;
+    private static bool IslandMotionAllowed => SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast;
+    private double IslandContentWidth()
+    {
+        // Measure even while collapsed, so the island opens to the right size in one motion
+        // instead of opening narrow and then widening.
+        PillContent.Measure(new Size(double.PositiveInfinity, IslandGeometry.ExpandedHeight));
+        double width = Math.Max(PillContent.ActualWidth, PillContent.DesiredSize.Width);
+        return width > 0 ? width + 28 : 150;
+    }
+    private void ApplyIslandShape(bool expanded, bool animate)
+    {
+        islandExpanded = expanded;
+        PillSurface.Cursor = expanded ? AppCursors.Hand : AppCursors.Arrow;
+        double width = expanded ? IslandGeometry.ExpandedWidth(IslandContentWidth()) : IslandGeometry.CollapsedWidth;
+        double height = expanded ? IslandGeometry.ExpandedHeight : IslandGeometry.CollapsedHeight;
+        double radius = IslandGeometry.CornerRadius(width, height);
+        double left = IslandGeometry.LeftFor(width);
+        // Re-anchor so the window's edge never drifts off screen as the surface grows.
+        if (!double.IsNaN(islandAnchorX) && IsLoaded) PinToTopEdge(islandAnchorX);
+        if (!animate || !IslandMotionAllowed || !IsVisible)
+        {
+            settleTimer?.Stop();
+            PillSurface.BeginAnimation(FrameworkElement.WidthProperty, null);
+            PillSurface.BeginAnimation(FrameworkElement.HeightProperty, null);
+            PillSurface.BeginAnimation(Border.CornerRadiusProperty, null);
+            SurfaceShift.BeginAnimation(TranslateTransform.XProperty, null);
+            PillSurface.Width = width; PillSurface.Height = height;
+            PillSurface.CornerRadius = new CornerRadius(radius);
+            SurfaceShift.X = left;
+            PillContent.BeginAnimation(UIElement.OpacityProperty, null);
+            IslandDots.BeginAnimation(UIElement.OpacityProperty, null);
+            TopBand.BeginAnimation(UIElement.OpacityProperty, null);
+            PillContent.Opacity = expanded ? 1 : 0;
+            IslandDots.Opacity = expanded ? 0 : 1;
+            PillContent.Visibility = expanded ? Visibility.Visible : Visibility.Collapsed;
+            IslandDots.Visibility = expanded ? Visibility.Collapsed : Visibility.Visible;
+            TopBand.Opacity = expanded ? 0 : 1;
+            return;
+        }
+        // Opening uses a soft overshoot on the shape only; the content never overshoots.
+        IEasingFunction bounds = new BackEase { Amplitude = 0.22, EasingMode = EasingMode.EaseOut };
+        var easing = new CubicEase { EasingMode = EasingMode.EaseOut };
+        var duration = TimeSpan.FromMilliseconds(expanded ? 360 : 240);
+        var shapeEase = expanded ? bounds : easing;
+        PillSurface.BeginAnimation(FrameworkElement.WidthProperty, new DoubleAnimation(width, duration) { EasingFunction = shapeEase });
+        PillSurface.BeginAnimation(FrameworkElement.HeightProperty, new DoubleAnimation(height, duration) { EasingFunction = shapeEase });
+        PillSurface.BeginAnimation(Border.CornerRadiusProperty, new DoubleAnimation(radius, duration) { EasingFunction = shapeEase });
+        SurfaceShift.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(left, duration) { EasingFunction = shapeEase });
+        if (expanded)
+        {
+            PillContent.Visibility = Visibility.Visible; IslandDots.Visibility = Visibility.Visible;
+            PillContent.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(1, TimeSpan.FromMilliseconds(200)) { BeginTime = TimeSpan.FromMilliseconds(110), EasingFunction = easing });
+            IslandDots.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, TimeSpan.FromMilliseconds(90)));
+            TopBand.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, TimeSpan.FromMilliseconds(240)));
+        }
+        else
+        {
+            PillContent.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, TimeSpan.FromMilliseconds(130)) { EasingFunction = easing });
+            IslandDots.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(1, TimeSpan.FromMilliseconds(200)) { BeginTime = TimeSpan.FromMilliseconds(140) });
+            TopBand.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(1, TimeSpan.FromMilliseconds(240)));
+        }
+        // Swap which layer can hit-test only once the fade has finished, so a half-faded
+        // layer never swallows a click meant for the other. One timer is reused so rapid
+        // state changes cannot leave an older swap running against a newer shape.
+        settleTimer ??= new DispatcherTimer();
+        settleTimer.Stop();
+        settleTimer.Interval = duration + TimeSpan.FromMilliseconds(60);
+        settleTimer.Tick -= SettleIsland;
+        settleTimer.Tick += SettleIsland;
+        settleTimer.Start();
+    }
+    // Called after every status change. A status swap inside the open island only re-measures
+    // and nudges the width; only a collapsed <-> expanded flip runs the morph.
+    private void UpdateIslandShape(bool animate = true)
+    {
+        bool shouldExpand = !PillVisibilityPolicy.IsCollapsed(pillVisualState ?? "idle", Preferences.Load().HidePillWhenIdle, hotkeyRegistered, notificationArea != null);
+        if (!IsVisible) { ApplyIslandShape(shouldExpand, animate: false); return; }
+        if (shouldExpand == islandExpanded)
+        {
+            // Same shape: an open island may still need to widen for a longer status.
+            if (shouldExpand && PillSurface.IsLoaded) RefreshIslandWidth();
+            return;
+        }
+        ApplyIslandShape(shouldExpand, animate);
+    }
+    private DispatcherTimer? settleTimer;
+    private void SettleIsland(object? sender, EventArgs e)
+    {
+        settleTimer?.Stop();
+        PillContent.Visibility = islandExpanded ? Visibility.Visible : Visibility.Collapsed;
+        IslandDots.Visibility = islandExpanded ? Visibility.Collapsed : Visibility.Visible;
+    }
+    // A longer status text widens the open island without re-running the entrance.
+    private void RefreshIslandWidth()
+    {
+        if (!islandExpanded || !IslandMotionAllowed) return;
+        double width = IslandGeometry.ExpandedWidth(IslandContentWidth());
+        if (Math.Abs(width - PillSurface.ActualWidth) < 2) return;
+        var duration = TimeSpan.FromMilliseconds(220);
+        var easing = new CubicEase { EasingMode = EasingMode.EaseOut };
+        PillSurface.BeginAnimation(FrameworkElement.WidthProperty, new DoubleAnimation(width, duration) { EasingFunction = easing });
+        SurfaceShift.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(IslandGeometry.LeftFor(width), duration) { EasingFunction = easing });
+    }
 }
