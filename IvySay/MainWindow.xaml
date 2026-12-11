@@ -27,7 +27,9 @@
     <MenuItem Click="QuitPill"><MenuItem.Header><Grid Width="264"><Grid.ColumnDefinitions><ColumnDefinition Width="30"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><TextBlock Text="⏻" Foreground="#BBCAC0" FontSize="18"/><TextBlock Grid.Column="1" Text="Quit Ivy Say" VerticalAlignment="Center"/></Grid></MenuItem.Header></MenuItem>
    </ContextMenu>
   </Border.ContextMenu>
-  <!-- Collapsed bar: the DragDots plus one live dot. Revealed by FadeIn when idle. -->
+    <!-- One child only: a Border accepts a single child, so both layers live in one grid. -->
+    <Grid>
+    <!-- Collapsed bar: drag dots plus one live dot, shown while the island is closed. -->
     <StackPanel x:Name="IslandDots" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" Visibility="Collapsed">
      <TextBlock Text="⠿" FontSize="11" Foreground="#BFD3C7" VerticalAlignment="Center" Margin="0,0,5,0"/>
      <Ellipse x:Name="IslandDot" Width="6" Height="6" Fill="#5AF0B3" VerticalAlignment="Center"/>
@@ -45,6 +47,7 @@
    <Button x:Name="StopButton" Visibility="Collapsed" Click="StopPillRecording" Focusable="False" Background="Transparent" BorderThickness="0" Padding="0" Margin="10,0,0,0" Width="18" Height="18" ToolTip="Stop recording" AutomationProperties.Name="Stop recording"><Button.Template><ControlTemplate TargetType="Button"><Grid><Ellipse Stroke="#BCCFC3" StrokeThickness="1.4"/><Rectangle Fill="#BCCFC3" Width="7" Height="7" RadiusX="1" RadiusY="1"/></Grid></ControlTemplate></Button.Template></Button>
    <Button x:Name="RecoveryButton" Visibility="Collapsed" Click="RecoverLastClicked" Focusable="False" Margin="10,0,0,0" Padding="9,2" Background="#A62331" Foreground="White" FontSize="11" ToolTip="View recoverable text"><Button.Template><ControlTemplate TargetType="Button"><Border Background="{TemplateBinding Background}" CornerRadius="12" Padding="{TemplateBinding Padding}"><ContentPresenter/></Border></ControlTemplate></Button.Template>View</Button>
   </StackPanel>
+    </Grid>
    </Border>
   </Canvas>
  </Grid>
