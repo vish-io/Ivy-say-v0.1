@@ -37,14 +37,14 @@ internal sealed class Preferences
     public bool ShowComparison { get; set; }
     // Test-only surfaces stay hidden for ordinary users unless they opt in.
     public bool ShowTestingTools { get; set; }
-    public bool HistoryEnabled { get; set; }
-    public bool HistoryAudioEnabled { get; set; }
-    public int HistoryDays { get; set; } = 30;
+    public bool HistoryEnabled { get; set; } = true;
+    public bool HistoryAudioEnabled { get; set; } = true;
+    public int HistoryDays { get; set; } = 7;
     public bool HidePillWhenIdle { get; set; }
     public bool StartOnLogin { get; set; } = true;
     public int CompressionKbps { get; set; } = 24;
     public int ChunkThresholdSeconds { get; set; } = 14;
-    public bool EnableChunking { get; set; } = true;
+    public bool EnableChunking { get; set; }
     public bool SmartFormatterRouting { get; set; } = true;
     public int FormatterWordThreshold { get; set; } = 40;
     public bool Polish { get; set; } = true;
@@ -75,7 +75,7 @@ internal sealed class Preferences
         if (!root.TryGetProperty(nameof(Shortcut), out _)) value.Shortcut = "CtrlWinSpace";
         if (!root.TryGetProperty(nameof(SecurityLevel), out _)) value.SecurityLevel = null;
         if (!root.TryGetProperty(nameof(CompressionKbps), out _)) value.CompressionKbps = 0;
-        if (!root.TryGetProperty(nameof(FormatterWordThreshold), out _)) value.FormatterWordThreshold = 120;
+        if (!root.TryGetProperty(nameof(FormatterWordThreshold), out _)) value.FormatterWordThreshold = 40;
         if (!root.TryGetProperty(nameof(StatusSounds), out _)) value.StatusSounds = false;
         if (!root.TryGetProperty(nameof(UseAppContext), out _)) value.UseAppContext = false;
         if (value.TranscriptionModel is not ("whisper-large-v3" or "whisper-large-v3-turbo")) value.TranscriptionModel = "whisper-large-v3";
@@ -86,7 +86,7 @@ internal sealed class Preferences
         if (value.SpellingHints is null || value.SpellingHints.Length > 160) value.SpellingHints = "";
         if (value.CompressionKbps is not (0 or 24 or 32 or 48)) value.CompressionKbps = 0;
         if (value.ChunkThresholdSeconds < 14 || value.ChunkThresholdSeconds > 120) value.ChunkThresholdSeconds = 14;
-        if (value.FormatterWordThreshold is < 20 or > 500) value.FormatterWordThreshold = 120;
+        if (value.FormatterWordThreshold is < 20 or > 500) value.FormatterWordThreshold = 40;
         value.SecurityLevel = NormalizeSecurityLevel(value.SecurityLevel, value.AlwaysReview);
         value.AlwaysReview = false;
         if (value.Shortcut is not ("Oem3" or "CtrlWinSpace" or "CtrlShiftSpace" or "AltShiftSpace")) value.Shortcut = "CtrlWinSpace";

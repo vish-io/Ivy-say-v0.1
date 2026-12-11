@@ -194,6 +194,7 @@ public partial class SettingsWindow : Window
             if (initialized && (settingsDirty || personalDirty || HasCorrectionDraft()) && IvyDialog.Show("You have unsaved changes. Close without saving?", "Ivy Say", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) e.Cancel = true;
         };
         Closed += (_, _) => { EndCapture(); ClearKeyEditors(); };
+        HookOptionDependencies();
         initialized = true;
     }
     private void SavePreferences(object sender, RoutedEventArgs e)
@@ -284,6 +285,37 @@ public partial class SettingsWindow : Window
         using var dialog = new System.Windows.Forms.FolderBrowserDialog { Description = "Choose where unencrypted Quick Notes are saved", UseDescriptionForTitle = true };
         if (dialog.ShowDialog() == System.Windows.Forms.DialogResult.OK) QuickNotesFolder.Text = dialog.SelectedPath;
     }
+    // Sub-options that only make sense with their parent switch are disabled rather than
+    // hidden, so the layout does not jump and the relationship stays visible.
+    private void HookOptionDependencies()
+    {
+        foreach (var parent in new[] { EnableChunking, UseNearbyText, HistoryEnabled, VoiceCommandsEnabled, QuickNotesEnabled, SmartFormatterRouting })
+        {
+            parent.Checked += (_, _) => ApplyDependencies();
+            parent.Unchecked += (_, _) => ApplyDependencies();
+        }
+        ApplyDependencies();
+    }
+
+    private void ApplyDependencies()
+    {
+        if (ChunkOptions == null) return;
+        SetEnabled(ChunkOptions, EnableChunking.IsChecked == true);
+        SetEnabled(NearbyOptions, UseNearbyText.IsChecked == true);
+        SetEnabled(HistoryOptions, HistoryEnabled.IsChecked == true);
+        SetEnabled(VoiceCommandOptions, VoiceCommandsEnabled.IsChecked == true);
+        SetEnabled(QuickNoteOptions, QuickNotesEnabled.IsChecked == true);
+        SetEnabled(ThresholdOptions, SmartFormatterRouting.IsChecked == true);
+        // The history length and delete controls still need history to be on.
+        HistoryDays.IsEnabled = HistoryEnabled.IsChecked == true;
+        if (HistoryEnabled.IsChecked != true) HistoryAudioEnabled.IsEnabled = false;
+    }
+
+    private static void SetEnabled(DependencyObject root, bool enabled)
+    {
+        root.SetValue(UIElement.IsEnabledProperty, enabled);
+    }
+
     private void TestingToolsToggled(object sender, RoutedEventArgs e)
     {
         if (TestingTools == null) return;

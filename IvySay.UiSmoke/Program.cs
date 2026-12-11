@@ -84,7 +84,9 @@ internal static class Program
                 ((CheckBox)window.FindName("ShowTestingTools")).IsChecked = true;
                 window.UpdateLayout();
                 if (((StackPanel)window.FindName("TestingTools")).Visibility != Visibility.Visible) throw new Exception("Diagnostic controls did not appear");
-                if (((CheckBox)window.FindName("HistoryEnabled")).IsChecked != false || ((CheckBox)window.FindName("HistoryAudioEnabled")).IsChecked != false) throw new Exception("History must be opt-in");
+                // History defaults on: it is encrypted on this device and is the only way
+                // to recover a dictation that failed to insert.
+                if (((CheckBox)window.FindName("HistoryEnabled")).IsChecked != true || ((CheckBox)window.FindName("HistoryAudioEnabled")).IsChecked != true) throw new Exception("History defaults are incorrect");
                 CheckHistoryStorage();
                 var recovery = new RecoveryWindow("sample", "Test"); recovery.Show(); recovery.UpdateLayout();
                 var recoveryText = (TextBox)recovery.FindName("ResultText"); recoveryText.ApplyTemplate();
@@ -114,6 +116,19 @@ internal static class Program
                 var historyWindow = new HistoryWindow(); historyWindow.Show(); historyWindow.UpdateLayout(); historyWindow.Close();
                 if (((CheckBox)window.FindName("UseNearbyText")).IsChecked != false || ((CheckBox)window.FindName("ShareNearbyText")).IsChecked != false) throw new Exception("Nearby context must be opt-in");
                 if (((ComboBox)window.FindName("Model")).SelectedIndex != 1 || ((ComboBox)window.FindName("Compression")).SelectedIndex != 1 || ((TextBox)window.FindName("FormatterWordThreshold")).Text != "40" || ((CheckBox)window.FindName("UseAppContext")).IsChecked != true || ((CheckBox)window.FindName("StatusSounds")).IsChecked != true || window.FindName("WarmConnection") != null) throw new Exception("New installation advanced defaults are incorrect");
+                if (((CheckBox)window.FindName("EnableChunking")).IsChecked != false) throw new Exception("Chunking should be off by default");
+                if (((StackPanel)window.FindName("ChunkOptions")).IsEnabled) throw new Exception("Chunk options must be disabled while chunking is off");
+                ((CheckBox)window.FindName("EnableChunking")).IsChecked = true;
+                window.UpdateLayout();
+                if (!((StackPanel)window.FindName("ChunkOptions")).IsEnabled) throw new Exception("Chunk options did not enable");
+                ((CheckBox)window.FindName("EnableChunking")).IsChecked = false;
+                ((CheckBox)window.FindName("HistoryEnabled")).IsChecked = false;
+                window.UpdateLayout();
+                if (((StackPanel)window.FindName("HistoryOptions")).IsEnabled) throw new Exception("History options must be disabled while history is off");
+                ((CheckBox)window.FindName("HistoryEnabled")).IsChecked = true;
+                window.UpdateLayout();
+                if (!((StackPanel)window.FindName("HistoryOptions")).IsEnabled) throw new Exception("History options did not enable");
+                if (((ComboBox)window.FindName("HistoryDays")).SelectedIndex != 0) throw new Exception("History should default to 7 days");
                 var meter = new PillMeter { Width = 26, Height = 22, Level = 0.5 }; meter.Measure(new Size(26, 22)); meter.Arrange(new Rect(0, 0, 26, 22));
                 var meterBitmap = new RenderTargetBitmap(26, 22, 96, 96, PixelFormats.Pbgra32); meterBitmap.Render(meter);
                 if (meter.Level != 0.5) throw new Exception("Pill meter level incorrect");

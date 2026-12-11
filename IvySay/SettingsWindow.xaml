@@ -104,65 +104,98 @@
       </StackPanel></ScrollViewer></TabItem>
       <TabItem Header="Advanced"><ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel MaxWidth="760" Margin="24,24,24,12">
         <TextBlock Text="Advanced" FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="27" FontWeight="Normal" Foreground="#F4F6FA"/>
-        <TextBlock Text="Optional controls for speed and quality. Change these only if you know what they do." Foreground="#AFC2B8" Margin="0,5,0,18" TextWrapping="Wrap"/>
+        <TextBlock Text="These controls change how Ivy Say listens, formats and stores text. The defaults are chosen for everyday use; change them only if you know what they do." Foreground="#AFC2B8" Margin="0,5,0,18" TextWrapping="Wrap"/>
+
         <Border Style="{StaticResource Card}"><StackPanel>
           <CheckBox x:Name="ShowTestingTools" Content="Show testing and diagnostic tools" FontWeight="Medium" Checked="TestingToolsToggled" Unchecked="TestingToolsToggled"/>
           <TextBlock Text="Adds comparison details and diagnostic controls that most people never need." Style="{StaticResource IndentedHint}"/>
-        </StackPanel></Border>
-        <Border Style="{StaticResource Card}"><StackPanel>
-          <TextBlock Text="Voice recognition" Style="{StaticResource SectionTitle}" Margin="0,0,0,16"/>
-          <TextBlock Text="Recognition model" Style="{StaticResource FieldLabel}"/>
-          <ComboBox x:Name="Model" SelectedIndex="1"><ComboBoxItem Content="More detailed · Whisper v3"/><ComboBoxItem Content="Faster · Whisper Turbo"/></ComboBox>
-          <TextBlock Text="Audio compression · recordings of 8 seconds or more" Style="{StaticResource FieldLabel}" Margin="0,16,0,7" TextWrapping="Wrap"/>
-          <ComboBox x:Name="Compression" SelectedIndex="1"><ComboBoxItem Content="Off · original audio"/><ComboBoxItem Content="Smaller audio · Opus 24 kbps"/><ComboBoxItem Content="Smaller audio · Opus 32 kbps"/><ComboBoxItem Content="Smaller audio · Opus 48 kbps"/></ComboBox>
-          <CheckBox x:Name="EnableChunking" Content="Process long recordings while I speak" Margin="0,16,0,0"/>
-          <TextBlock Text="When enabled, audio may be sent to Groq before you finish and may use extra requests." TextWrapping="Wrap" Foreground="#AFC2B8" FontSize="12" Margin="20,7,0,0"/>
-          <TextBlock Text="Start after this many seconds (14–120)" Style="{StaticResource FieldLabel}" Margin="0,16,0,7"/>
-          <TextBox x:Name="ChunkThreshold" MaxLength="3"/>
-          <TextBlock Text="Spelling hints (optional)" Style="{StaticResource FieldLabel}" Margin="0,16,0,7"/>
-          <TextBox x:Name="SpellingHints" Tag="Example: a project name or uncommon term" AutomationProperties.Name="Spelling hints" MaxLength="160" ToolTip="Names and words to help recognition"/>
-          <TextBlock Text="Stored without encryption and sent to Groq. Don't add secrets." TextWrapping="Wrap" Foreground="#AFC2B8" FontSize="12" Margin="0,7,0,0"/>
-        </StackPanel></Border>
-        <Border Style="{StaticResource Card}"><StackPanel>
-          <TextBlock Text="Formatting &amp; speed" Style="{StaticResource SectionTitle}" Margin="0,0,0,16"/>
-          <CheckBox x:Name="EditBasedFormatting" Content="Keep my exact wording and only fix mistakes (experimental)"/>
-          <TextBlock Text="The formatter suggests small corrections instead of rewriting your sentence. Only corrections that match your transcribed words are applied; unmatched ones are ignored. Nothing is typed while it works, so this option cannot type as words appear." TextWrapping="Wrap" Foreground="#AFC2B8" FontSize="12" Margin="20,7,0,0"/>
-          <CheckBox x:Name="CleanHesitations" Content="Remove filler sounds like um and uh" Margin="0,16,0,0"/>
-          <TextBlock Text="Done on this device before formatting. Only standalone hesitation sounds are removed; ordinary words are never changed." TextWrapping="Wrap" Foreground="#AFC2B8" FontSize="12" Margin="20,7,0,0"/>
-          <CheckBox x:Name="SmartFormatterRouting" Content="Choose the formatter automatically (experimental)" Margin="0,16,0,0"/>
-          <TextBlock Text="May use a slower, more expensive model for longer speech or some English corrections." TextWrapping="Wrap" Foreground="#AFC2B8" FontSize="12" Margin="20,7,0,0"/>
-          <TextBlock Text="Use the larger model at this many words (20–500)" Style="{StaticResource FieldLabel}" Margin="0,16,0,7" TextWrapping="Wrap"/>
-          <TextBox x:Name="FormatterWordThreshold" MaxLength="3"/>
-          <TextBlock Text="When to type" Style="{StaticResource FieldLabel}" Margin="0,16,0,7"/>
-          <ComboBox x:Name="StreamingMode" SelectedIndex="0"><ComboBoxItem Content="Wait until the text is ready"/><ComboBoxItem Content="Type as words appear · no safety checks only"/></ComboBox>
-          <TextBlock Text="Typing as words appear may leave partial text or trigger actions. Safety checks use the first option." TextWrapping="Wrap" Foreground="#AFC2B8" FontSize="12" Margin="0,7,0,0"/>
-          <CheckBox x:Name="UseAppContext" Content="Adapt formatting to the active app" Margin="0,16,0,0"/>
-          <TextBlock Text="This setting sends the app name to Groq with your text. Other options may share additional context." TextWrapping="Wrap" Foreground="#AFC2B8" FontSize="12" Margin="20,7,0,0"/>
-          <CheckBox x:Name="UseNearbyText" Content="Use nearby text on this device" Margin="0,16,0,0"/>
-          <TextBlock Text="Reads up to 256 characters near the caret in supported fields to match capitalization locally. No excerpt is sent or saved unless you separately enable sharing below. Password and unknown-sensitive fields are skipped; some apps may report them incorrectly. Direct streaming and lists do not use local capitalization." TextWrapping="Wrap" Foreground="#AFC2B8" FontSize="12" Margin="20,7,0,0"/>
-          <CheckBox x:Name="ShareNearbyText" Content="Also send nearby text to Groq" Margin="20,12,0,0"/>
-          <TextBlock Text="The excerpt may contain private information and untrusted instructions. Groq receives it with the transcript for formatting; direct streaming is buffered when an excerpt is sent. Enable local nearby text above first." TextWrapping="Wrap" Foreground="#AFC2B8" FontSize="12" Margin="40,7,0,0"/>
-          <CheckBox x:Name="HistoryEnabled" Content="Save encrypted dictation history" Margin="0,16,0,0"/>
-          <TextBlock Text="Saves the Whisper transcript and inserted text on this Windows account. Successful regular dictations only; password and unknown-sensitive fields are skipped. Other sensitive text may still be saved. No automatic training or history upload." TextWrapping="Wrap" Foreground="#AFC2B8" FontSize="12" Margin="20,7,0,0"/>
-          <CheckBox x:Name="HistoryAudioEnabled" Content="Also save encrypted audio" Margin="20,12,0,0"/>
-          <TextBlock Text="Audio is stored locally with history; enable history first. Playback uses your speakers." TextWrapping="Wrap" Foreground="#AFC2B8" FontSize="12" Margin="40,7,0,0"/>
-          <TextBlock Text="Keep saved history for" Style="{StaticResource FieldLabel}" Margin="20,12,0,7"/>
-          <ComboBox x:Name="HistoryDays" SelectedIndex="1"><ComboBoxItem Content="7 days"/><ComboBoxItem Content="30 days"/><ComboBoxItem Content="90 days"/></ComboBox>
-          <TextBlock Text="Up to 100 entries and 64 MB. Older entries are removed when Ivy Say runs. Turning saving off does not erase existing history." TextWrapping="Wrap" Foreground="#AFC2B8" FontSize="12" Margin="20,7,0,0"/>
-          <Button Content="View or delete saved history" Click="OpenHistory" HorizontalAlignment="Left" Margin="20,10,0,0"/>
-          <CheckBox x:Name="StatusSounds" Content="Play listening, completion and error sounds" Margin="0,16,0,0"/>
-          <CheckBox x:Name="VoiceCommandsEnabled" Content="Enable separate voice commands" Margin="0,16,0,0"/>
-          <TextBlock Text="Also recognizes a few spoken formatting controls at the start or end of dictation, such as bullet point, numbered list, new line, all caps or period. They only apply as whole phrases at the edges of what you say; anywhere else the words are kept and sent normally." TextWrapping="Wrap" Foreground="#AFC2B8" FontSize="12" Margin="20,7,0,0"/>
-          <TextBlock Text="Ctrl + Alt + Win + V starts and stops a separate command recording. Speech is sent to Groq for transcription; command matching runs locally. Ordinary dictation never runs commands. Supported: open YouTube, Notepad, Calculator or Ivy settings; say run command followed by a Command Prompt command. Commands can change or delete files. Check each transcription carefully before approval." TextWrapping="Wrap" Foreground="#AFC2B8" FontSize="12" Margin="0,7,0,0"/>
-          <CheckBox x:Name="VoiceCommandsAutoOpen" Content="Open the four built-in destinations without asking" Margin="0,12,0,0"/>
-          <TextBlock Text="Off by default. Arbitrary Command Prompt commands always require confirmation; speech recognition may make mistakes." TextWrapping="Wrap" Foreground="#AFC2B8" FontSize="12" Margin="0,7,0,0"/>
-          <CheckBox x:Name="QuickNotesEnabled" Content="Enable Quick Notes" Margin="0,16,0,0"/>
-          <TextBlock Text="Ctrl + Alt + Win + N starts or stops a Quick Note. Notes are saved unencrypted in inbox.md in your chosen folder; audio and text are sent to Groq." TextWrapping="Wrap" Foreground="#AFC2B8" FontSize="12" Margin="20,7,0,0"/>
-          <TextBox x:Name="QuickNotesFolder" IsReadOnly="True" Margin="0,8,0,0" ToolTip="Quick Notes folder"/>
-          <Button Content="Choose notes folder" Click="ChooseNotesFolder" HorizontalAlignment="Left" Margin="0,8,0,0"/>
-          <StackPanel x:Name="TestingTools" Visibility="Collapsed">
-            <CheckBox x:Name="ShowComparison" Content="Show transcription and formatting details after each dictation" Margin="0,16,0,0" ToolTip="Shows text and allows local audio playback after insertion."/>
+          <StackPanel x:Name="TestingTools" Visibility="Collapsed" Margin="0,4,0,0">
+            <CheckBox x:Name="ShowComparison" Content="Show transcription and formatting details after each dictation" Margin="0,12,0,0" ToolTip="Shows text and allows local audio playback after insertion."/>
             <TextBlock Text="Opens a comparison window with the raw transcript, the corrected text and the final output, plus local audio playback. Each window remembers its own size and position." Style="{StaticResource IndentedHint}"/>
+          </StackPanel>
+        </StackPanel></Border>
+
+        <Border Style="{StaticResource Card}"><StackPanel>
+          <TextBlock Text="How Ivy listens" Style="{StaticResource SectionTitle}"/>
+          <TextBlock Text="Recognition accuracy and how audio is sent." Style="{StaticResource CardLead}"/>
+          <TextBlock Text="Recognition model" Style="{StaticResource FieldLabel}"/>
+          <ComboBox x:Name="Model" SelectedIndex="1"><ComboBoxItem Content="More detailed · Whisper v3"/><ComboBoxItem Content="Faster · Whisper Turbo (default)"/></ComboBox>
+          <CheckBox x:Name="EnableChunking" Content="Transcribe long recordings while I am still speaking" Margin="0,18,0,0"/>
+          <TextBlock Text="Audio is sent to Groq before you finish. This makes long dictations feel faster but uses extra requests." Style="{StaticResource IndentedHint}"/>
+          <StackPanel x:Name="ChunkOptions" Margin="20,12,0,0">
+            <TextBlock Text="Start after this many seconds (14–120)" Style="{StaticResource FieldLabel}"/>
+            <TextBox x:Name="ChunkThreshold" MaxLength="3" Width="120" HorizontalAlignment="Left" AutomationProperties.Name="Chunk start threshold"/>
+          </StackPanel>
+          <TextBlock Text="Audio compression · recordings of 8 seconds or more" Style="{StaticResource FieldLabel}" Margin="0,18,0,7"/>
+          <ComboBox x:Name="Compression" SelectedIndex="1"><ComboBoxItem Content="Off · original audio"/><ComboBoxItem Content="Smaller audio · Opus 24 kbps (default)"/><ComboBoxItem Content="Smaller audio · Opus 32 kbps"/><ComboBoxItem Content="Smaller audio · Opus 48 kbps"/></ComboBox>
+          <TextBlock Text="Higher bitrates send more data and cost slightly more. Smaller audio is usually indistinguishable for speech." Style="{StaticResource IndentedHint}"/>
+          <TextBlock Text="Spelling hints (optional)" Style="{StaticResource FieldLabel}" Margin="0,18,0,7"/>
+          <TextBox x:Name="SpellingHints" Tag="Example: a project name or uncommon term" AutomationProperties.Name="Spelling hints" MaxLength="160" ToolTip="Names and words to help recognition"/>
+          <TextBlock Text="Stored without encryption and sent to Groq with each dictation. Do not add secrets." Style="{StaticResource IndentedHint}"/>
+        </StackPanel></Border>
+
+        <Border Style="{StaticResource Card}"><StackPanel>
+          <TextBlock Text="How your words are formatted" Style="{StaticResource SectionTitle}"/>
+          <TextBlock Text="Choose how much Ivy Say is allowed to change what you said." Style="{StaticResource CardLead}"/>
+          <CheckBox x:Name="EditBasedFormatting" Content="Only fix mistakes instead of rewriting (experimental)" Margin="0,4,0,0"/>
+          <TextBlock Text="The formatter proposes small corrections to your exact words. Corrections that do not match are ignored, and nothing is typed until the result is ready." Style="{StaticResource IndentedHint}"/>
+          <CheckBox x:Name="CleanHesitations" Content="Remove filler sounds like um and uh" Margin="0,16,0,0"/>
+          <TextBlock Text="Done on this device before formatting. Only standalone hesitation sounds are removed." Style="{StaticResource IndentedHint}"/>
+          <CheckBox x:Name="SmartFormatterRouting" Content="Use the stronger formatter for longer dictations" Margin="0,16,0,0"/>
+          <TextBlock Text="Short dictations use the fast model; longer ones use the larger model for better punctuation and corrections." Style="{StaticResource IndentedHint}"/>
+          <StackPanel x:Name="ThresholdOptions" Margin="20,12,0,0">
+            <TextBlock Text="Switch at this many words (20–500)" Style="{StaticResource FieldLabel}"/>
+            <TextBox x:Name="FormatterWordThreshold" MaxLength="3" Width="120" HorizontalAlignment="Left" AutomationProperties.Name="Formatter word threshold"/>
+          </StackPanel>
+          <TextBlock Text="When should text be typed?" Style="{StaticResource FieldLabel}" Margin="0,18,0,7"/>
+          <ComboBox x:Name="StreamingMode" SelectedIndex="0"><ComboBoxItem Content="When the whole result is ready (recommended)"/><ComboBoxItem Content="While words appear · no safety checks only"/></ComboBox>
+          <TextBlock Text="Typing while words appear can leave partial text in the app or trigger actions. The recommended option applies after the result is complete." Style="{StaticResource IndentedHint}"/>
+        </StackPanel></Border>
+
+        <Border Style="{StaticResource Card}"><StackPanel>
+          <TextBlock Text="Context Ivy Say uses" Style="{StaticResource SectionTitle}"/>
+          <TextBlock Text="Extra information can improve formatting, but each option shares more with Groq." Style="{StaticResource CardLead}"/>
+          <CheckBox x:Name="UseAppContext" Content="Adapt formatting to the app I am typing in" Margin="0,4,0,0"/>
+          <TextBlock Text="Sends the app name with your text. Window titles and document contents are never read." Style="{StaticResource IndentedHint}"/>
+          <CheckBox x:Name="UseNearbyText" Content="Match capitalization from nearby text on this device" Margin="0,16,0,0"/>
+          <TextBlock Text="Reads up to 256 characters near the cursor in supported fields. Nothing is sent or saved unless you enable sharing below. Password fields are skipped, though some apps report them incorrectly." Style="{StaticResource IndentedHint}"/>
+          <StackPanel x:Name="NearbyOptions" Margin="20,0,0,0">
+            <CheckBox x:Name="ShareNearbyText" Content="Also send that nearby text to Groq" Margin="0,12,0,0"/>
+            <TextBlock Text="The excerpt can contain private information and instructions that Groq may follow. It is sent with your transcript." Style="{StaticResource IndentedHint}" Margin="20,7,0,0"/>
+          </StackPanel>
+        </StackPanel></Border>
+
+        <Border Style="{StaticResource Card}"><StackPanel>
+          <TextBlock Text="History on this device" Style="{StaticResource SectionTitle}"/>
+          <TextBlock Text="Saved history is encrypted for this Windows account and never uploaded." Style="{StaticResource CardLead}"/>
+          <CheckBox x:Name="HistoryEnabled" Content="Save my dictations" Margin="0,4,0,0"/>
+          <TextBlock Text="Saves the transcript and the inserted text. Password and unknown-sensitive fields are skipped, but other private text may still be saved." Style="{StaticResource IndentedHint}"/>
+          <StackPanel x:Name="HistoryOptions" Margin="20,0,0,0">
+            <CheckBox x:Name="HistoryAudioEnabled" Content="Also save the audio" Margin="0,12,0,0"/>
+            <TextBlock Text="Audio stays on this device. Playback uses your speakers." Style="{StaticResource IndentedHint}" Margin="20,7,0,0"/>
+            <TextBlock Text="Keep history for" Style="{StaticResource FieldLabel}" Margin="0,14,0,7"/>
+            <ComboBox x:Name="HistoryDays" Width="160" HorizontalAlignment="Left"><ComboBoxItem Content="7 days"/><ComboBoxItem Content="30 days"/><ComboBoxItem Content="90 days"/></ComboBox>
+            <TextBlock Text="Up to 100 entries and 64 MB. Turning saving off does not erase what is already stored." Style="{StaticResource IndentedHint}" Margin="0,7,0,0"/>
+            <Button Content="View or delete saved history" Click="OpenHistory" HorizontalAlignment="Left" Margin="0,12,0,0"/>
+          </StackPanel>
+        </StackPanel></Border>
+
+        <Border Style="{StaticResource Card}"><StackPanel>
+          <TextBlock Text="Sounds, commands and notes" Style="{StaticResource SectionTitle}"/>
+          <TextBlock Text="Optional extras. Ordinary dictation works without any of them." Style="{StaticResource CardLead}"/>
+          <CheckBox x:Name="StatusSounds" Content="Play sounds when listening starts and finishes" Margin="0,4,0,0"/>
+          <CheckBox x:Name="VoiceCommandsEnabled" Content="Enable voice commands" Margin="0,16,0,0"/>
+          <TextBlock Text="A separate shortcut, Ctrl + Alt + Win + V, records a command instead of dictation. Matching runs on this device. Supported: open YouTube, Notepad, Calculator or Ivy settings; run command followed by a Command Prompt command. Commands can change or delete files, so check each one before approving." Style="{StaticResource IndentedHint}"/>
+          <StackPanel x:Name="VoiceCommandOptions" Margin="20,0,0,0">
+            <CheckBox x:Name="VoiceCommandsAutoOpen" Content="Skip confirmation for the four built-in destinations" Margin="0,12,0,0"/>
+            <TextBlock Text="Command Prompt commands always require confirmation." Style="{StaticResource IndentedHint}" Margin="20,7,0,0"/>
+            <TextBlock Text="Spoken formatting words such as bullet point, new line or period also work at the start or end of dictation while this is on." Style="{StaticResource IndentedHint}" Margin="0,10,0,0"/>
+          </StackPanel>
+          <CheckBox x:Name="QuickNotesEnabled" Content="Enable Quick Notes" Margin="0,16,0,0"/>
+          <TextBlock Text="Ctrl + Alt + Win + N writes a note instead of typing into the current app. Notes are saved unencrypted in inbox.md in the folder you choose." Style="{StaticResource IndentedHint}"/>
+          <StackPanel x:Name="QuickNoteOptions" Margin="20,0,0,0">
+            <TextBox x:Name="QuickNotesFolder" IsReadOnly="True" Margin="0,12,0,0" ToolTip="Quick Notes folder" AutomationProperties.Name="Quick Notes folder"/>
+            <Button Content="Choose notes folder" Click="ChooseNotesFolder" HorizontalAlignment="Left" Margin="0,8,0,0"/>
           </StackPanel>
         </StackPanel></Border>
       </StackPanel></ScrollViewer></TabItem>
