@@ -32,7 +32,13 @@ internal static class Program
                 if (((Border)window.FindName("ConnectionCard")).Background == null) throw new Exception("Connection surface missing");
                 var save = (Button)window.FindName("GeneralSettingsSave");
                 save.ApplyTemplate();
-                if (save.Template.FindName("Shine", save) is not Border) throw new Exception("Button glow missing");
+                static bool IsObsidianPrimary(Border? surface) =>
+                    surface is { BorderThickness.Left: 1 } &&
+                    surface.CornerRadius.BottomLeft == 8 &&
+                    surface.Background is SolidColorBrush { Color.R: 250, Color.G: 250, Color.B: 250 };
+                if (!IsObsidianPrimary(save.Template.FindName("Surface", save) as Border) ||
+                    save.Template.FindName("Shine", save) != null)
+                    throw new Exception("Primary button is not the flat obsidian shadcn surface");
                 CheckNotificationArea();
                 var language = (ComboBox)window.FindName("SpokenLanguage");
                 language.IsDropDownOpen = true;
@@ -77,8 +83,11 @@ internal static class Program
                 storeType.GetMethod("Delete")!.Invoke(null, null);
                 var vocabulary = (TextBox)window.FindName("Vocabulary");
                 vocabulary.ApplyTemplate();
-                if (vocabulary.Template.FindName("PART_ContentHost", vocabulary) == null || vocabulary.Template.FindName("Shine", vocabulary) == null) throw new Exception("Text field template missing content host or glow");
-                if (((Border)window.FindName("StatsCard")).ActualWidth < 100) throw new Exception("Stats surface did not lay out");
+                if (vocabulary.Template.FindName("PART_ContentHost", vocabulary) == null || vocabulary.Template.FindName("Shine", vocabulary) != null)
+                    throw new Exception("Text field must host its content with no gradient shine layer");
+                var statsCard = (Border)window.FindName("StatsCard");
+                if (statsCard.ActualWidth < 100) throw new Exception("Stats surface did not lay out");
+                CheckCardSurface(statsCard);
                 tabs.SelectedIndex = 4;
                 window.UpdateLayout();
                 Check(window, "Advanced");
@@ -89,7 +98,8 @@ internal static class Program
                 CheckHistoryStorage();
                 var recovery = new RecoveryWindow("sample", "Test"); recovery.Show(); recovery.UpdateLayout();
                 var recoveryText = (TextBox)recovery.FindName("ResultText"); recoveryText.ApplyTemplate();
-                if (recovery.WindowStyle != WindowStyle.None || recoveryText.Template.FindName("Shine", recoveryText) == null) throw new Exception("Recovery styling missing");
+                if (recovery.WindowStyle != WindowStyle.None || recoveryText.Template.FindName("Surface", recoveryText) is not Border { BorderBrush: SolidColorBrush { Color: var inputRim } } || inputRim != Color.FromRgb(63, 63, 70))
+                    throw new Exception("Recovery styling must use the neutral obsidian hairline");
                 recovery.Close();
                 var review = new ReviewWindow("sample draft", "sample transcript", "Review", new byte[44], null);
                 review.Show(); review.UpdateLayout();
@@ -227,12 +237,13 @@ internal static class Program
         int background = 0, lines = 0, blue = 0;
         for (int i = 0; i < bytes.Length; i += 4)
         {
-            if (bytes[i] == 24 && bytes[i + 1] == 22 && bytes[i + 2] == 22) background++;
+            if (bytes[i] == 0 && bytes[i + 1] == 0 && bytes[i + 2] == 0) background++;
             if (bytes[i] > 35 && Math.Abs(bytes[i + 1] - bytes[i + 2]) < 3 && Math.Abs(bytes[i] - bytes[i + 1]) < 3) lines++;
-            if (bytes[i] > bytes[i + 1] + 25 && bytes[i + 1] > bytes[i + 2] + 20) blue++;
+            // Any tinted pixel is a failure: the obsidian grid is pure greyscale.
+            if (bytes[i + 3] > 8 && (Math.Abs(bytes[i] - bytes[i + 1]) > 6 || Math.Abs(bytes[i + 1] - bytes[i + 2]) > 6)) blue++;
         }
         if (background < 1000 || lines < 100) throw new Exception($"Kinetic grid backdrop or lines missing: {background}/{lines}");
-        if (SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast && blue < 30) throw new Exception($"Kinetic grid active blue nodes missing: {blue}");
+        if (blue > 0) throw new Exception($"Kinetic grid must be monochrome, found {blue} tinted pixels");
     }
     private static void CheckHoldEvents()
     {
@@ -275,24 +286,31 @@ internal static class Program
         }
         finally { System.Runtime.InteropServices.Marshal.FreeHGlobal(data); }
     }
-    private static void CheckCardMotion(Border card)
+    // shadcn cards are flat: one solid fill, one 1px border, nothing that animates.
+    private static void CheckCardSurface(Border card)
     {
-        if (!SystemParameters.ClientAreaAnimation || SystemParameters.HighContrast) return;
-        if (card.Background is not DrawingBrush { Drawing: DrawingGroup group } ||
-            group.Children[1] is not GeometryDrawing { Brush: RadialGradientBrush glow } || !glow.HasAnimatedProperties)
-            throw new Exception("Card glow animation was not started");
+        if (card.Background is not SolidColorBrush fill || fill.Color != Color.FromRgb(9, 9, 11))
+            throw new Exception("Card must be a flat #09090B surface");
+        if (card.BorderBrush is not SolidColorBrush { Color: var rim } || rim != Color.FromRgb(39, 39, 42) || card.BorderThickness.Left != 1)
+            throw new Exception("Card must have a single neutral hairline border");
+        if (card.Effect != null) throw new Exception("Card must not carry a shadow or glow effect");
+        if (Math.Abs(card.CornerRadius.TopLeft - 12) > 0.01) throw new Exception("Card radius must be 12");
     }
-    private static void CheckNotificationArea()
+        private static void CheckNotificationArea()
     {
         var type = typeof(SettingsWindow).Assembly.GetType("IvySay.NotificationArea") ?? throw new Exception("Notification area is missing");
-        bool opened = false, quit = false, clocked = false, menuOpened = false;
+        bool opened = false, quit = false, menuOpened = false;
         // The tray icon is the fallback when the bar is unreachable, so every route through
         // it must work: opening the pill menu, opening Settings and quitting.
-        using var tray = (IDisposable)(Activator.CreateInstance(type, new Action(() => opened = true), new Action(() => quit = true), new Action(() => clocked = true), new Action(() => { }), new Func<bool>(() => false), new Func<string>(() => "Clean"), new Action(() => menuOpened = true)) ?? throw new Exception("Notification area could not be constructed"));
+        using var tray = (IDisposable)(Activator.CreateInstance(type, new Action(() => opened = true), new Action(() => quit = true), new Action(() => { }), new Action(() => { }), new Func<bool>(() => false), new Func<string>(() => "Clean"), new Action(() => menuOpened = true)) ?? throw new Exception("Notification area could not be constructed"));
         var menu = (System.Windows.Forms.ContextMenuStrip)(type.GetField("menu", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)?.GetValue(tray) ?? throw new Exception("Notification menu missing"));
         menu.Items[0].PerformClick(); // Ivy Say menu…
         menu.Items[1].PerformClick(); // Settings
         menu.Items[5].PerformClick(); // Quit
+        // The tray is WinForms, so the obsidian palette has to be asserted here rather than in the theme tests.
+        if (menu.BackColor != System.Drawing.Color.FromArgb(9, 9, 11) || menu.ForeColor != System.Drawing.Color.FromArgb(250, 250, 250))
+            throw new Exception("Tray menu is not using the obsidian surface colours");
+        if (menu.Renderer.GetType().Name != "MenuRenderer") throw new Exception("Tray menu lost its custom renderer");
         if (!menuOpened || !opened || !quit) throw new Exception("Notification area actions did not fire");
     }
     private static void CheckOrb()
@@ -308,19 +326,6 @@ internal static class Program
         int visible = 0;
         for (int i = 0; i < bytes.Length; i += 4) if (bytes[i + 3] > 15) visible++;
         if (visible < 100) throw new Exception("Thinking orb failed to render");
-    }
-    private static void CheckGreenCard(Border card)
-    {
-        if (card.ActualWidth < 100 || card.ActualHeight < 60) throw new Exception("Stats card did not lay out");
-        var bitmap = new RenderTargetBitmap((int)card.ActualWidth, (int)card.ActualHeight, 96, 96, PixelFormats.Pbgra32);
-        bitmap.Render(card);
-        var bytes = new byte[bitmap.PixelWidth * bitmap.PixelHeight * 4];
-        bitmap.CopyPixels(bytes, bitmap.PixelWidth * 4, 0);
-        int green = 0;
-        for (int i = 0; i < bytes.Length; i += 4)
-            if (bytes[i + 3] > 0 && bytes[i + 1] > bytes[i + 2] + 8 && bytes[i + 1] > bytes[i] + 2) green++;
-        Console.WriteLine($"Stats card: {green} green pixels");
-        if (green < 100) throw new Exception("Stats card green glow was not rendered");
     }
     private static void CheckDialog(MessageBoxResult expected, string buttonName)
     {

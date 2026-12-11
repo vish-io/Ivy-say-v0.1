@@ -1,4 +1,4 @@
-using System.Windows;
+﻿using System.Windows;
 using System.Windows.Media;
 
 namespace IvySay;
@@ -10,7 +10,8 @@ public sealed class PillMeter : FrameworkElement
     protected override void OnRender(DrawingContext dc)
     {
         base.OnRender(dc);
-        var brush = new SolidColorBrush(Color.FromRgb(90, 240, 179)); brush.Freeze();
+        // Monochrome obsidian: the meter is white, never mint.
+        var brush = new SolidColorBrush(Palette.Foreground); brush.Freeze();
         double level = Math.Clamp(Level, 0, 1);
         double[] profile = { .38, .7, 1, .65, .35 };
         double width = ActualWidth / 9;

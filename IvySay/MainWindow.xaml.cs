@@ -849,14 +849,16 @@ public partial class MainWindow : Window
         MicContainer.Visibility = !processing && !problem && !done ? Visibility.Visible : Visibility.Collapsed;
         StatusIcon.Visibility = !processing && (problem || done) ? Visibility.Visible : Visibility.Collapsed;
         StateGlyph.Text = problem ? "!" : "✓";
-        var statusColor = (Color)ColorConverter.ConvertFromString(problem ? "#FFB4AB" : "#5AF0B3");
-        StateGlyph.Foreground = new SolidColorBrush(statusColor);
-        StatusRing.Stroke = new SolidColorBrush(statusColor);
-        StatusRing.Fill = done && !problem ? new SolidColorBrush(statusColor) : System.Windows.Media.Brushes.Transparent;
-        if (done && !problem) StateGlyph.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#003825"));
-        PillSurface.BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(problem ? "#E5A8A0" : listening || done ? "#65D6A3" : "#80968A"));
-        StateDisc.Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString(listening ? "#34D399" : "#151E1A"));
-        MicGlyph.Stroke = new SolidColorBrush((Color)ColorConverter.ConvertFromString(listening ? "#103D2D" : "#D9E7DD"));
+        // Obsidian semantic states: red for failure, green reserved for a completed dictation,
+        // white for the neutral/idle surface. No neon.
+        var statusColor = problem ? Palette.Destructive : Palette.Success;
+        StateGlyph.Foreground = Palette.Brush(statusColor);
+        StatusRing.Stroke = Palette.Brush(statusColor);
+        StatusRing.Fill = done && !problem ? Palette.Brush(statusColor) : System.Windows.Media.Brushes.Transparent;
+        if (done && !problem) StateGlyph.Foreground = Palette.Brush(Palette.Card);
+        PillSurface.BorderBrush = Palette.Brush(problem ? Palette.Destructive : listening || done ? Palette.Ring : Palette.Input);
+        StateDisc.Background = Palette.Brush(listening ? Palette.Foreground : Palette.Muted);
+        MicGlyph.Stroke = Palette.Brush(listening ? Palette.Card : Palette.Foreground);
         InputMeter.Visibility = listening ? Visibility.Visible : Visibility.Collapsed;
         StopButton.Visibility = listening && (!currentShortcut.Hold || recordingQuickNote || recordingVoiceCommand) ? Visibility.Visible : Visibility.Collapsed;
         RecoveryButton.Visibility = problem && pendingRecovery != null ? Visibility.Visible : Visibility.Collapsed;

@@ -21,7 +21,7 @@ internal sealed class NotificationArea : IDisposable
             ?? throw new InvalidOperationException("Ivy Say notification icon is missing.");
         using (resource.Stream)
         using (var loaded = new Drawing.Icon(resource.Stream)) image = (Drawing.Icon)loaded.Clone();
-        menu = new Forms.ContextMenuStrip { Renderer = new MenuRenderer(), ShowImageMargin = false, ShowCheckMargin = false, Padding = new Forms.Padding(8), BackColor = Drawing.Color.FromArgb(37, 43, 40), ForeColor = Drawing.Color.FromArgb(222, 228, 222), Font = new Drawing.Font("Segoe UI", 10.5f) };
+        menu = new Forms.ContextMenuStrip { Renderer = new MenuRenderer(), ShowImageMargin = false, ShowCheckMargin = false, Padding = new Forms.Padding(4), BackColor = Drawing.Color.FromArgb(9, 9, 11), ForeColor = Drawing.Color.FromArgb(250, 250, 250), Font = new Drawing.Font("Segoe UI", 10.5f) };
         // First item opens the same menu the pill shows, without depending on the pill.
         var openPillMenu = Item("Ivy Say menu…", "▤", openMenu);
         openPillMenu.ToolTipText = "Run everything the pill menu offers, even if the bar is hidden or off screen";
@@ -53,6 +53,16 @@ internal sealed class NotificationArea : IDisposable
     private sealed record MenuInfo(string Glyph, string Badge, bool Green);
     private sealed class MenuRenderer : Forms.ToolStripProfessionalRenderer
     {
+        // Obsidian tray palette. Kept in one place so the WinForms menu cannot drift from the WPF theme:
+        // surface #09090B, hairline #27272A, item hover #27272A, glyph #A1A1AA, badge = shadcn secondary.
+        private static readonly Drawing.Color Surface = Drawing.Color.FromArgb(9, 9, 11);
+        private static readonly Drawing.Color Hairline = Drawing.Color.FromArgb(39, 39, 42);
+        private static readonly Drawing.Color Hover = Drawing.Color.FromArgb(39, 39, 42);
+        private static readonly Drawing.Color Glyph = Drawing.Color.FromArgb(161, 161, 170);
+        private static readonly Drawing.Color BadgePrimary = Drawing.Color.FromArgb(250, 250, 250);
+        private static readonly Drawing.Color BadgePrimaryText = Drawing.Color.FromArgb(9, 9, 11);
+        private static readonly Drawing.Color BadgeMuted = Drawing.Color.FromArgb(39, 39, 42);
+        private static readonly Drawing.Color BadgeMutedText = Drawing.Color.FromArgb(250, 250, 250);
         private static GraphicsPath Rounded(Drawing.Rectangle rect, int radius)
         {
             var path = new GraphicsPath(); int d = radius * 2;
@@ -61,41 +71,41 @@ internal sealed class NotificationArea : IDisposable
         protected override void OnRenderToolStripBackground(Forms.ToolStripRenderEventArgs e)
         {
             e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-            e.Graphics.Clear(Drawing.Color.FromArgb(37, 43, 40));
+            e.Graphics.Clear(Surface);
         }
         protected override void OnRenderToolStripBorder(Forms.ToolStripRenderEventArgs e)
         {
-            using var pen = new Drawing.Pen(Drawing.Color.FromArgb(60, 74, 66));
-            using var path = Rounded(new Drawing.Rectangle(0, 0, e.ToolStrip.Width - 1, e.ToolStrip.Height - 1), 12);
+            using var pen = new Drawing.Pen(Hairline);
+            using var path = Rounded(new Drawing.Rectangle(0, 0, e.ToolStrip.Width - 1, e.ToolStrip.Height - 1), 8);
             e.Graphics.SmoothingMode = SmoothingMode.AntiAlias; e.Graphics.DrawPath(pen, path);
         }
         protected override void OnRenderMenuItemBackground(Forms.ToolStripItemRenderEventArgs e)
         {
             if (!e.Item.Selected) return;
             e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-            using var brush = new Drawing.SolidBrush(Drawing.Color.FromArgb(52, 59, 55));
-            using var path = Rounded(new Drawing.Rectangle(0, 0, e.Item.Width - 1, e.Item.Height - 1), 8);
+            using var brush = new Drawing.SolidBrush(Hover);
+            using var path = Rounded(new Drawing.Rectangle(0, 0, e.Item.Width - 1, e.Item.Height - 1), 6);
             e.Graphics.FillPath(brush, path);
         }
         protected override void OnRenderItemText(Forms.ToolStripItemTextRenderEventArgs e)
         {
             if (e.Item.Tag is not MenuInfo info) { base.OnRenderItemText(e); return; }
             var flags = Forms.TextFormatFlags.VerticalCenter | Forms.TextFormatFlags.NoPadding | Forms.TextFormatFlags.SingleLine;
-            Forms.TextRenderer.DrawText(e.Graphics, info.Glyph, e.TextFont, new Drawing.Rectangle(12, 0, 27, e.Item.Height), Drawing.Color.FromArgb(187, 202, 192), flags);
+            Forms.TextRenderer.DrawText(e.Graphics, info.Glyph, e.TextFont, new Drawing.Rectangle(12, 0, 27, e.Item.Height), Glyph, flags);
             Forms.TextRenderer.DrawText(e.Graphics, e.Text, e.TextFont, new Drawing.Rectangle(42, 0, e.Item.Width - 115, e.Item.Height), e.TextColor, flags | Forms.TextFormatFlags.EndEllipsis);
             if (string.IsNullOrEmpty(info.Badge)) return;
             using var font = new Drawing.Font("Segoe UI", 8f, Drawing.FontStyle.Bold);
             var size = Forms.TextRenderer.MeasureText(info.Badge, font, Drawing.Size.Empty, flags);
             var rect = new Drawing.Rectangle(e.Item.Width - size.Width - 25, (e.Item.Height - 22) / 2, size.Width + 14, 22);
             e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-            using var path = Rounded(rect, 11);
-            using var brush = new Drawing.SolidBrush(info.Green ? Drawing.Color.FromArgb(52, 211, 153) : Drawing.Color.FromArgb(21, 29, 25));
+            using var path = Rounded(rect, 6);
+            using var brush = new Drawing.SolidBrush(info.Green ? BadgePrimary : BadgeMuted);
             e.Graphics.FillPath(brush, path);
-            Forms.TextRenderer.DrawText(e.Graphics, info.Badge, font, rect, info.Green ? Drawing.Color.FromArgb(0, 56, 37) : Drawing.Color.FromArgb(90, 240, 179), flags | Forms.TextFormatFlags.HorizontalCenter);
+            Forms.TextRenderer.DrawText(e.Graphics, info.Badge, font, rect, info.Green ? BadgePrimaryText : BadgeMutedText, flags | Forms.TextFormatFlags.HorizontalCenter);
         }
         protected override void OnRenderSeparator(Forms.ToolStripSeparatorRenderEventArgs e)
         {
-            using var pen = new Drawing.Pen(Drawing.Color.FromArgb(60, 74, 66));
+            using var pen = new Drawing.Pen(Hairline);
             e.Graphics.DrawLine(pen, 8, e.Item.Height / 2, e.Item.Width - 8, e.Item.Height / 2);
         }
     }
