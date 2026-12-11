@@ -20,13 +20,24 @@ public class IslandGeometryTests
     }
 
     [Fact]
-    public void CornerRadiusStaysFullyRoundedAtEveryFrame()
+    public void OpenPillIsACapsuleAndBarIsSubtlyRounded()
     {
-        // Half the height is a capsule; width never forces a larger radius than that.
-        Assert.Equal(IslandGeometry.CollapsedHeight / 2, IslandGeometry.CornerRadius(IslandGeometry.CollapsedWidth, IslandGeometry.CollapsedHeight), 3);
-        Assert.Equal(IslandGeometry.ExpandedHeight / 2, IslandGeometry.CornerRadius(IslandGeometry.ExpandedWidth(200), IslandGeometry.ExpandedHeight), 3);
-        Assert.Equal(4, IslandGeometry.CornerRadius(8, 40), 3);
-        Assert.Equal(0, IslandGeometry.CornerRadius(-10, 20), 3);
+        // The open pill hugs its height at every frame, so it never shows a squared corner.
+        Assert.Equal(IslandGeometry.ExpandedHeight / 2, IslandGeometry.RadiusFor(true, IslandGeometry.ExpandedWidth(200), IslandGeometry.ExpandedHeight), 3);
+        Assert.Equal(4, IslandGeometry.RadiusFor(true, 8, 40), 3);
+        Assert.Equal(0, IslandGeometry.RadiusFor(true, -10, 20), 3);
+        // The collapsed bar is smaller with softened corners.
+        Assert.Equal(IslandGeometry.CollapsedRadius, IslandGeometry.RadiusFor(false, IslandGeometry.CollapsedWidth, IslandGeometry.CollapsedHeight), 3);
+        Assert.True(IslandGeometry.CollapsedRadius < IslandGeometry.CollapsedHeight);
+    }
+
+    [Fact]
+    public void BarIsSmallerThanItWas()
+    {
+        // Regression guard: the bar must stay a small handle, not grow back into a pill.
+        Assert.True(IslandGeometry.CollapsedWidth <= 50);
+        Assert.True(IslandGeometry.CollapsedHeight <= 13);
+        Assert.True(IslandGeometry.CollapsedWidth > IslandGeometry.CollapsedHeight * 2);
     }
 
     [Fact]

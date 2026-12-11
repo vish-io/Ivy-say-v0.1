@@ -30,7 +30,14 @@
           <TextBlock x:Name="StartupStatus" TextWrapping="Wrap" Foreground="#AFC2B8" FontSize="12" Margin="20,0,0,16"/>
           <CheckBox x:Name="HidePillWhenIdle" Content="Hide the bar completely when not in use" Margin="0,0,0,8"/>
           <TextBlock Text="Ivy Say sits as a small bar on the top edge of your screen. It opens into the full pill when you record or when it needs your attention, then closes again. Drag it sideways to reposition it; double-click to put it back in the middle." TextWrapping="Wrap" Foreground="#AFC2B8" FontSize="12" Margin="20,0,0,8"/>
-          <TextBlock Text="Use the Ivy Say icon in the Windows notification area to open Settings or quit." TextWrapping="Wrap" Foreground="#AFC2B8" FontSize="12" Margin="20,0,0,20"/>
+          <TextBlock Text="Use the Ivy Say icon in the Windows notification area to open Settings or quit. That icon does not depend on the bar, and it comes back by itself if Windows Explorer restarts." TextWrapping="Wrap" Foreground="#AFC2B8" FontSize="12" Margin="20,0,0,8"/>
+          <Border Background="#1B211E" CornerRadius="8" Padding="14,11" Margin="20,0,0,16">
+            <StackPanel>
+              <TextBlock Text="If the bar is hidden, off screen, or not drawing" Foreground="#DCE7E0" FontSize="12" FontWeight="SemiBold" TextWrapping="Wrap"/>
+              <TextBlock Text="Press Ctrl + Alt + Win + I anywhere to open Ivy Say's menu — Settings, Session Recovery, Formatting Style and Quit. Ivy Say also moves the bar back to the top of your screen whenever a display is plugged in or removed, and at startup." TextWrapping="Wrap" Foreground="#AFC2B8" FontSize="12" Margin="0,6,0,0"/>
+            </StackPanel>
+          </Border>
+          <TextBlock Text="If none of that responds, right-click the notification-area icon and choose Exit, then start Ivy Say again from the Start menu." TextWrapping="Wrap" Foreground="#AFC2B8" FontSize="12" Margin="20,0,0,20"/>
         </StackPanel></Border>
       </StackPanel></ScrollViewer></TabItem>
       <TabItem Header="Writing"><ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel MaxWidth="760" Margin="24,24,24,12">

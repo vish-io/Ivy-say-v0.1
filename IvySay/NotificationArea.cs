@@ -1,4 +1,4 @@
-using Forms = System.Windows.Forms;
+﻿using Forms = System.Windows.Forms;
 using Drawing = System.Drawing;
 using System.Drawing.Drawing2D;
 
@@ -12,21 +12,35 @@ internal sealed class NotificationArea : IDisposable
     private readonly Drawing.Icon image;
     public NotificationArea(Action openSettings, Action quit) : this(openSettings, quit, () => { }) { }
     public NotificationArea(Action openSettings, Action quit, Action recover) : this(openSettings, quit, recover, () => { }, () => false, () => "Clean") { }
-    public NotificationArea(Action openSettings, Action quit, Action recover, Action cycleStyle, Func<bool> hasRecovery, Func<string> styleLabel)
+    private readonly Action openMenu;
+    public NotificationArea(Action openSettings, Action quit, Action recover, Action cycleStyle, Func<bool> hasRecovery, Func<string> styleLabel) : this(openSettings, quit, recover, cycleStyle, hasRecovery, styleLabel, openSettings) { }
+    public NotificationArea(Action openSettings, Action quit, Action recover, Action cycleStyle, Func<bool> hasRecovery, Func<string> styleLabel, Action openMenu)
     {
+        this.openMenu = openMenu;
         var resource = System.Windows.Application.GetResourceStream(new Uri("pack://application:,,,/IvySay;component/IvySay.ico"))
             ?? throw new InvalidOperationException("Ivy Say notification icon is missing.");
         using (resource.Stream)
         using (var loaded = new Drawing.Icon(resource.Stream)) image = (Drawing.Icon)loaded.Clone();
         menu = new Forms.ContextMenuStrip { Renderer = new MenuRenderer(), ShowImageMargin = false, ShowCheckMargin = false, Padding = new Forms.Padding(8), BackColor = Drawing.Color.FromArgb(37, 43, 40), ForeColor = Drawing.Color.FromArgb(222, 228, 222), Font = new Drawing.Font("Segoe UI", 10.5f) };
+        // First item opens the same menu the pill shows, without depending on the pill.
+        var openPillMenu = Item("Ivy Say menu…", "▤", openMenu);
+        openPillMenu.ToolTipText = "Run everything the pill menu offers, even if the bar is hidden or off screen";
         var settings = Item("Settings", "⚙", openSettings);
+        settings.ToolTipText = "Open Ivy Say Settings";
         var recovery = Item("Session Recovery", "↶", recover);
         var style = Item("Formatting Style", "❞", cycleStyle);
         var exit = Item("Quit Ivy Say", "⏻", quit);
-        menu.Items.AddRange(new Forms.ToolStripItem[] { settings, recovery, style, new Forms.ToolStripSeparator(), exit });
+        menu.Items.AddRange(new Forms.ToolStripItem[] { openPillMenu, settings, recovery, style, new Forms.ToolStripSeparator(), exit });
         menu.Opening += (_, _) => { recovery.Tag = new MenuInfo("↶", hasRecovery() ? "1 available" : "", false); style.Tag = new MenuInfo("❞", styleLabel(), true); };
-        icon = new Forms.NotifyIcon { Icon = image, Text = "Ivy Say — click for settings", ContextMenuStrip = menu, Visible = true };
+        // The tray icon is the fallback that does not depend on the pill window at all.
+        // Its tooltip and its first menu item both say how to reach the menu from the
+        // keyboard, and it is never removed while the app runs.
+        icon = new Forms.NotifyIcon { Icon = image, Text = "Ivy Say — click for settings, or press Ctrl+Alt+Win+I", ContextMenuStrip = menu, Visible = true };
         icon.MouseClick += (_, e) => { if (e.Button == Forms.MouseButtons.Left) openSettings(); };
+        // Explorer restarts (crash, update, sign-out of the shell) silently drop tray icons.
+        // Windows raises this once the new taskbar exists, so the way back in is re-created.
+        Forms.Application.AddMessageFilter(TaskbarCreatedFilter.Instance);
+        TaskbarCreatedFilter.Instance.TaskbarCreated += RestoreAfterExplorerRestart;
     }
     private static Forms.ToolStripMenuItem Item(string label, string glyph, Action action)
     {
@@ -83,7 +97,37 @@ internal sealed class NotificationArea : IDisposable
             e.Graphics.DrawLine(pen, 8, e.Item.Height / 2, e.Item.Width - 8, e.Item.Height / 2);
         }
     }
+    private void RestoreAfterExplorerRestart()
+    {
+        try
+        {
+            icon.Visible = false;
+            icon.Visible = true;
+            ShowBalloonTip("Ivy Say", $"Ivy Say is still running. Click this icon or press {RecoveryAccess.MenuShortcutLabel} for its menu.");
+        }
+        catch { }
+    }
+    public void ShowBalloonTip(string title, string text) { try { icon.ShowBalloonTip(5000, title, text, Forms.ToolTipIcon.Info); } catch { } }
     public void ShowRecoveryAvailable() { try { icon.ShowBalloonTip(4000, "Ivy Say", "Text needs attention. Right-click Ivy Say and choose Session Recovery.", Forms.ToolTipIcon.Info); } catch { } }
     public void ShowSavedNote() { try { icon.ShowBalloonTip(3000, "Ivy Say", "Saved to Quick Notes", Forms.ToolTipIcon.Info); } catch { } }
-    public void Dispose() { icon.Visible = false; icon.Dispose(); menu.Dispose(); image.Dispose(); }
+    public void Dispose()
+    {
+        TaskbarCreatedFilter.Instance.TaskbarCreated -= RestoreAfterExplorerRestart;
+        Forms.Application.RemoveMessageFilter(TaskbarCreatedFilter.Instance);
+        icon.Visible = false; icon.Dispose(); menu.Dispose(); image.Dispose();
+    }
+
+    // "TaskbarCreated" is broadcast by the shell; its numeric message id must be looked up
+    // by name, because it is allocated at runtime rather than being a documented constant.
+    private sealed class TaskbarCreatedFilter : Forms.IMessageFilter
+    {
+        public static readonly TaskbarCreatedFilter Instance = new();
+        private static readonly int TaskbarCreatedMessage = (int)Native.RegisterWindowMessage("TaskbarCreated");
+        public event Action? TaskbarCreated;
+        public bool PreFilterMessage(ref Forms.Message m)
+        {
+            if (m.Msg == TaskbarCreatedMessage) { try { TaskbarCreated?.Invoke(); } catch { } }
+            return false;
+        }
+    }
 }

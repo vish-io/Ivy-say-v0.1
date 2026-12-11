@@ -6,6 +6,8 @@ using System.Windows.Interop;
 using System.Windows.Threading;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using Microsoft.Win32;
+using Forms = System.Windows.Forms;
 using System.Diagnostics;
 using System.Net.Http;
 using System.Text.Json;
@@ -38,10 +40,10 @@ public partial class MainWindow : Window
     private bool busy => session.Busy;
     private bool hotkeyRegistered;
     private bool startupRegistrationFailed;
-    private bool selectionHotkeyRegistered;
+    private bool selectionHotkeyRegistered, menuHotkeyRegistered;
     private bool quickNoteHotkeyRegistered, modeHotkeyRegistered, commandHotkeyRegistered, recordingQuickNote, recordingVoiceCommand;
     private const int quickNoteHotkeyId = 9193, modeHotkeyId = 9194, commandHotkeyId = 9195;
-    private const int selectionHotkeyId = 9192;
+    private const int selectionHotkeyId = 9192, menuHotkeyId = 9196;
     private int selectionLookupActive;
     private int learningGeneration;
     private int hotkeyId = 1;
@@ -67,7 +69,9 @@ public partial class MainWindow : Window
         provider = new GroqDictationProvider();
         session = new SessionCoordinator(transcriber ?? provider, formatter ?? provider, inserter ?? new WindowsTextInserter());
         InitializeComponent();
-        try { notificationArea = new NotificationArea(ShowSettings, () => Application.Current.Shutdown(), RecoverLast, ChangeMode, () => pendingRecovery != null, () => FormattingModes.Label(Preferences.Load().FormattingMode)); }
+        // The tray icon must exist before anything that can be slow or throw, and the pill
+        // fallback is wired into it so a broken pill never strands the user.
+        try { notificationArea = new NotificationArea(ShowSettings, () => Application.Current.Shutdown(), RecoverLast, ChangeMode, () => pendingRecovery != null, () => FormattingModes.Label(Preferences.Load().FormattingMode), ShowRecoveryMenu); }
         catch { notificationArea = null; } // Do not hide the only UI if the tray icon cannot be created.
         PinToTopEdge(SystemParameters.WorkArea.Left + SystemParameters.WorkArea.Width / 2);
         levelTimer.Tick += (_, _) => { if (recorder != null && InputMeter.IsVisible) InputMeter.Level = recorder.Level; };
@@ -96,7 +100,7 @@ public partial class MainWindow : Window
             else if (startupLaunch && hotkeyRegistered && notificationArea != null) Hide();
             else ScheduleIdleHide();
         };
-        Closed += (_, _) => { updateCheckTimer.Stop(); updateInstallTimer.Stop(); if (stagedUpdate != null) AutomaticUpdates.DeleteStage(stagedUpdate.Directory); updater.Dispose(); levelTimer.Stop(); notificationArea?.Dispose(); holdShortcut?.Dispose(); idleHideTimer.Stop(); recordingTimer.Stop(); chunkTimer.Stop(); historyCleanupTimer.Stop(); DictationHistory.Invalidate(); lifetime.Cancel(); recordingCancellation?.Cancel(); recorder?.Dispose(); if (hotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, hotkeyId); if (selectionHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, selectionHotkeyId); if (quickNoteHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, quickNoteHotkeyId); if (modeHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, modeHotkeyId); if (commandHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, commandHotkeyId); source?.RemoveHook(Hook); provider.Dispose(); lifetime.Dispose(); };
+        Closed += (_, _) => { updateCheckTimer.Stop(); updateInstallTimer.Stop(); if (stagedUpdate != null) AutomaticUpdates.DeleteStage(stagedUpdate.Directory); updater.Dispose(); levelTimer.Stop(); notificationArea?.Dispose(); holdShortcut?.Dispose(); idleHideTimer.Stop(); recordingTimer.Stop(); chunkTimer.Stop(); historyCleanupTimer.Stop(); DictationHistory.Invalidate(); lifetime.Cancel(); recordingCancellation?.Cancel(); recorder?.Dispose(); if (hotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, hotkeyId); if (selectionHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, selectionHotkeyId); if (quickNoteHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, quickNoteHotkeyId); if (modeHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, modeHotkeyId); if (commandHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, commandHotkeyId); if (menuHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, menuHotkeyId); SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged; source?.RemoveHook(Hook); provider.Dispose(); lifetime.Dispose(); };
     }
     private async Task CheckForUpdatesAsync(bool manual = false)
     {
@@ -159,6 +163,8 @@ public partial class MainWindow : Window
         quickNoteHotkeyRegistered = Native.RegisterHotKey(source.Handle, quickNoteHotkeyId, Native.MOD_CONTROL | Native.MOD_ALT | Native.MOD_WIN | Native.MOD_NOREPEAT, 0x4E);
         modeHotkeyRegistered = Native.RegisterHotKey(source.Handle, modeHotkeyId, Native.MOD_CONTROL | Native.MOD_ALT | Native.MOD_WIN | Native.MOD_NOREPEAT, 0x4D);
         commandHotkeyRegistered = Native.RegisterHotKey(source.Handle, commandHotkeyId, Native.MOD_CONTROL | Native.MOD_ALT | Native.MOD_WIN | Native.MOD_NOREPEAT, 0x56);
+        // The way back in when the pill is hidden, off screen or not rendering at all.
+        menuHotkeyRegistered = Native.RegisterHotKey(source.Handle, menuHotkeyId, RecoveryAccess.MenuModifiers, RecoveryAccess.MenuKey);
         bool preferencesReadable = Preferences.TryLoad(out var preferences);
         if (preferencesReadable) { try { StartupRegistration.Set(preferences.StartOnLogin); } catch { startupRegistrationFailed = true; } }
         else startupRegistrationFailed = true;
@@ -167,6 +173,8 @@ public partial class MainWindow : Window
         if (error != null) SetStatus("Shortcut unavailable", "Open Settings and choose another shortcut");
         else if (startupRegistrationFailed) SetStatus("Startup unavailable", "Windows startup could not be configured; open Settings");
         else SetStatus("Ready to listen", !selectionHotkeyRegistered || !quickNoteHotkeyRegistered || !modeHotkeyRegistered || !commandHotkeyRegistered ? "A secondary shortcut is unavailable; check for conflicts" : shortcutLabel);
+        EnsurePillReachable();
+        SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
     }
     private string? ConfigureShortcut(ShortcutBinding next, bool force = false)
     {
@@ -217,6 +225,12 @@ public partial class MainWindow : Window
             handled = true;
             if (!busy && (recorder == null || recordingQuickNote)) _ = ToggleAsync(default, true);
             else if (recorder != null) SetStatus("Finish dictation first", "Quick Notes is a separate recording");
+            return IntPtr.Zero;
+        }
+        if (msg == Native.WM_HOTKEY && wParam.ToInt32() == menuHotkeyId && menuHotkeyRegistered)
+        {
+            handled = true;
+            Dispatcher.BeginInvoke(new Action(ShowRecoveryMenu));
             return IntPtr.Zero;
         }
         if (msg == Native.WM_HOTKEY && wParam.ToInt32() == modeHotkeyId && modeHotkeyRegistered && !shortcutCapture)
@@ -869,6 +883,8 @@ public partial class MainWindow : Window
     private void ShowSettings()
     {
         if (recorder != null || busy) { ShowPill(); SetStatus("Finish dictation first", "Press shortcut to stop recording"); return; }
+        // Recover the pill first so a broken window cannot hide the only route to Settings.
+        EnsurePillReachable();
         if (settings?.IsVisible == true) { settings.Activate(); return; }
         LearningFeedback.Cancel("Learning check stopped because Settings opened before the 25-second check.");
         learningGeneration++;
@@ -922,15 +938,80 @@ public partial class MainWindow : Window
     {
         if (recorder != null && !busy && (!currentShortcut.Hold || recordingQuickNote || recordingVoiceCommand)) await ToggleAsync();
     }
+    // The pill's own context menu, opened from the keyboard shortcut or the tray icon. Works
+    // whether or not the pill window is visible, on screen, or rendering correctly.
+    private void ShowRecoveryMenu()
+    {
+        try
+        {
+            // Come back on screen first: a menu attached to an off-screen window is useless.
+            EnsurePillReachable();
+            ShowPill();
+            // Placement must not depend on where the window is, only on the user's pointer.
+            PillMenu.PlacementTarget = null;
+            PillMenu.Placement = PlacementMode.MousePoint;
+            PillMenu.HorizontalOffset = 0;
+            PillMenu.VerticalOffset = 0;
+            PillMenu.IsOpen = true;
+            SetStatus("Menu opened", $"Settings, recovery, formatting style and quit. This menu also opens with {RecoveryAccess.MenuShortcutLabel}");
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or System.Runtime.InteropServices.COMException or System.ArgumentException)
+        {
+            // A context menu cannot open without a live window; Settings still must open.
+            try { ShowSettings(); }
+            catch (Exception inner) when (inner is not OutOfMemoryException) { IvyDialog.Show("Ivy Say is running, but its menu and Settings could not be opened. Quit Ivy Say from the notification area and start it again.", "Ivy Say"); }
+        }
+    }
+    private Forms.Screen? CurrentScreen()
+    {
+        try
+        {
+            return Forms.Screen.FromPoint(Forms.Cursor.Position) ?? Forms.Screen.PrimaryScreen;
+        }
+        catch { return null; }
+    }
+    // Bring the pill back from anywhere: wrong monitor, changed display layout, or a window
+    // that ended up zero-sized. Called on startup, after the shortcut is registered, from
+    // the menu, and whenever the display configuration changes.
+    private void EnsurePillReachable()
+    {
+        var screen = CurrentScreen();
+        if (screen == null || !IsLoaded) return;
+        var area = screen.WorkingArea;
+        var bounds = new RecoveryAccess.Rect((int)Math.Round(Left), (int)Math.Round(Top), (int)Math.Round(Width), (int)Math.Round(Height));
+        var screens = Forms.Screen.AllScreens
+            .Select(s => new RecoveryAccess.Rect(s.WorkingArea.X, s.WorkingArea.Y, s.WorkingArea.Width, s.WorkingArea.Height))
+            .ToArray();
+        if (RecoveryAccess.IsUsablePosition(bounds, screens))
+        {
+            // Keep the user's horizontal position, but snap to the edge of the monitor the
+            // pointer is on, so the bar cannot be left on a display that is gone.
+            double center = Math.Clamp(Left + Width / 2, area.Left + IslandGeometry.WindowWidth / 2.0, Math.Max(area.Left + IslandGeometry.WindowWidth / 2.0, area.Right - IslandGeometry.WindowWidth / 2.0));
+            PinToTopEdge(center, area.Left, area.Top, area.Right);
+            return;
+        }
+        // Position is on no monitor at all: come back to the top edge of the active screen.
+        PinToTopEdge(area.X + area.Width / 2.0, area.Left, area.Top, area.Right);
+        SetStatus("Bar restored", $"Moved back to the top of your screen. Press {RecoveryAccess.MenuShortcutLabel} for the menu");
+    }
+    private void OnDisplaySettingsChanged(object? sender, EventArgs e)
+    {
+        if (!IsLoaded) return;
+        EnsurePillReachable();
+        // A display change can leave the surface mid-morph; settle it without animating.
+        ApplyIslandShape(islandExpanded, animate: false);
+    }
     // The window is a fixed box; only its horizontal position is meaningful. It is always
     // flush with the top of the working area, like the system's own top-edge surfaces.
     private double islandAnchorX = double.NaN;
-    private void PinToTopEdge(double anchorCenterX)
+    private void PinToTopEdge(double anchorCenterX) => PinToTopEdge(anchorCenterX, SystemParameters.WorkArea);
+    private void PinToTopEdge(double anchorCenterX, System.Windows.Rect area) => PinToTopEdge(anchorCenterX, area.Left, area.Top, area.Right);
+    // Takes plain numbers so both the WPF work area and a WinForms screen area can be used.
+    private void PinToTopEdge(double anchorCenterX, double left, double top, double right)
     {
-        var area = SystemParameters.WorkArea;
-        Left = IslandGeometry.LeftForAnchor(anchorCenterX, area.Left, area.Right);
+        Left = IslandGeometry.LeftForAnchor(anchorCenterX, left, right);
         islandAnchorX = Left + IslandGeometry.WindowWidth / 2;
-        Top = IslandGeometry.TopFor(area.Top);
+        Top = IslandGeometry.TopFor(top);
     }
     private void DragPill(object sender, MouseButtonEventArgs e)
     {
@@ -961,7 +1042,7 @@ public partial class MainWindow : Window
         PillSurface.Cursor = expanded ? AppCursors.Hand : AppCursors.Arrow;
         double width = expanded ? IslandGeometry.ExpandedWidth(IslandContentWidth()) : IslandGeometry.CollapsedWidth;
         double height = expanded ? IslandGeometry.ExpandedHeight : IslandGeometry.CollapsedHeight;
-        double radius = IslandGeometry.CornerRadius(width, height);
+        double radius = IslandGeometry.RadiusFor(expanded, width, height);
         double left = IslandGeometry.LeftFor(width);
         // Re-anchor so the window's edge never drifts off screen as the surface grows.
         if (!double.IsNaN(islandAnchorX) && IsLoaded) PinToTopEdge(islandAnchorX);

@@ -1,4 +1,4 @@
-using System.Runtime.InteropServices;
+﻿using System.Runtime.InteropServices;
 using System.Diagnostics;
 
 namespace IvySay;
@@ -9,6 +9,9 @@ internal static class Native
     [DllImport("user32.dll", SetLastError = true)] public static extern bool RegisterHotKey(IntPtr hWnd, int id, uint modifiers, uint key);
     [DllImport("user32.dll")] public static extern bool UnregisterHotKey(IntPtr hWnd, int id);
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    // Shell broadcasts such as "TaskbarCreated" have no fixed message number; they are
+    // registered by name so a restarted Explorer can be detected.
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern uint RegisterWindowMessage(string message);
     [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int key);
     public static bool KeyHeld(int key) => (GetAsyncKeyState(key) & 0x8000) != 0;
     public static bool ShortcutHeld(ShortcutBinding shortcut, bool? hookTriggerHeld = null) => ShortcutReleasePolicy.IsHeld(

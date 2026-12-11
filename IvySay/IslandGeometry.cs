@@ -10,8 +10,9 @@ namespace IvySay;
 internal static class IslandGeometry
 {
     // Surface sizes in device independent pixels at 100% scaling.
-    public const double CollapsedWidth = 68;
-    public const double CollapsedHeight = 16;
+    public const double CollapsedWidth = 46;
+    public const double CollapsedHeight = 12;
+    public const double CollapsedRadius = 4;
     public const double ExpandedHeight = 46;
 
     // The window is a fixed box around the largest surface, with room for the soft shadow
@@ -21,15 +22,16 @@ internal static class IslandGeometry
     public const double WindowHeight = ExpandedHeight + WindowPadding * 2;
 
     // Dark band behind collapsed bars, so a white desktop never swallows a small pill.
-    public const double BandHeight = 22;
+    public const double BandHeight = 18;
 
-    public const double CollapsedCornerRadius = CollapsedHeight / 2;
 
     public static double ExpandedWidth(double contentWidth) =>
         Math.Clamp(Math.Ceiling(contentWidth), 132, WindowWidth - WindowPadding * 2);
 
-    public static double CornerRadius(double width, double height) =>
-        Math.Min(height / 2, Math.Max(0, width / 2));
+    // The open pill is a capsule. The collapsed bar is smaller still, with softened rather
+    // than fully rounded corners so it reads as a handle rather than a second pill.
+    public static double RadiusFor(bool expanded, double width, double height) =>
+        expanded ? Math.Min(height / 2, Math.Max(0, width / 2)) : CollapsedRadius;
 
     // Left origin of a surface of this width, centred in the fixed window.
     public static double LeftFor(double width) => (WindowWidth - Math.Max(0, width)) / 2;
