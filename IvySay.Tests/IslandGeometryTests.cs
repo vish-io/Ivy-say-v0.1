@@ -32,6 +32,16 @@ public class IslandGeometryTests
     }
 
     [Fact]
+    public void SurfaceOffsetIsCentredForEveryWidth()
+    {
+        // The offset is measured from a zero Canvas.Left, so its centre must land on the
+        // window's centre for the bar and for every expanded width.
+        foreach (var width in new[] { IslandGeometry.CollapsedWidth, 150, 220, IslandGeometry.WindowWidth - 20 })
+            Assert.Equal(IslandGeometry.WindowWidth / 2, IslandGeometry.LeftFor(width) + width / 2, 3);
+        Assert.Equal(0, IslandGeometry.LeftFor(IslandGeometry.WindowWidth), 3);
+    }
+
+    [Fact]
     public void WindowStartsExpandedSoTheVersionIsReadable()
     {
         // The app opens as the full pill and rests down to the bar; if this flips, a fresh

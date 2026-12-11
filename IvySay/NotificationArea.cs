@@ -36,7 +36,7 @@ internal sealed class NotificationArea : IDisposable
         // Its tooltip and its first menu item both say how to reach the menu from the
         // keyboard, and it is never removed while the app runs.
         icon = new Forms.NotifyIcon { Icon = image, Text = "Ivy Say — click for settings, or press Ctrl+Alt+Win+I", ContextMenuStrip = menu, Visible = true };
-        icon.MouseClick += (_, e) => { if (e.Button == Forms.MouseButtons.Left) openSettings(); };
+        icon.MouseClick += (_, e) => { if (e.Button != Forms.MouseButtons.Left) return; try { openSettings(); } catch (Exception exception) { CrashGuard.Report(exception, "a tray click"); } };
         // Explorer restarts (crash, update, sign-out of the shell) silently drop tray icons.
         // Windows raises this once the new taskbar exists, so the way back in is re-created.
         Forms.Application.AddMessageFilter(TaskbarCreatedFilter.Instance);
@@ -45,7 +45,9 @@ internal sealed class NotificationArea : IDisposable
     private static Forms.ToolStripMenuItem Item(string label, string glyph, Action action)
     {
         var item = new Forms.ToolStripMenuItem(label) { AutoSize = false, Width = 292, Height = 42, Tag = new MenuInfo(glyph, "", false) };
-        item.Click += (_, _) => action();
+        // A throw inside a WinForms callback unwinds into message dispatch; contain it so a
+        // failed menu action cannot take the process down.
+        item.Click += (_, _) => { try { action(); } catch (Exception exception) { CrashGuard.Report(exception, "a menu action"); } };
         return item;
     }
     private sealed record MenuInfo(string Glyph, string Badge, bool Green);

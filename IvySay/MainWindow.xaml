@@ -8,13 +8,16 @@
   <!-- Dark band behind the collapsed bar: a white document must never swallow the pill. -->
   <Border x:Name="TopBand" Height="18" VerticalAlignment="Top" Background="#10100E0C" CornerRadius="0,0,9,9" IsHitTestVisible="False" Opacity="0"/>
   <Canvas Background="{x:Null}">
-   <Border x:Name="PillSurface" Canvas.Left="127" Canvas.Top="10" Width="46" Height="12" CornerRadius="4" BorderThickness="1" BorderBrush="#80968A" MouseLeftButtonDown="DragPill" Cursor="{x:Static local:AppCursors.Hand}" ToolTip="Drag to move · right-click for recovery, style and Settings">
+   <!-- Canvas.Left must stay 0: SurfaceShift is the only horizontal offset, and it is
+      computed as "(WindowWidth - width) / 2" to centre the surface. A static Left here
+      would be added on top and push the pill right of centre. -->
+   <Border x:Name="PillSurface" Canvas.Left="0" Canvas.Top="10" Width="46" Height="12" CornerRadius="4" BorderThickness="1" BorderBrush="#80968A" MouseLeftButtonDown="DragPill" Cursor="{x:Static local:AppCursors.Hand}" ToolTip="Drag to move · right-click for recovery, style and Settings">
     <Border.RenderTransform><TranslateTransform x:Name="SurfaceShift"/></Border.RenderTransform>
 
   <Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#343D38" Offset="0"/><GradientStop Color="#2A322E" Offset="0.42"/><GradientStop Color="#202723" Offset="1"/></LinearGradientBrush></Border.Background>
   <Border.Effect><DropShadowEffect Color="#000000" BlurRadius="14" ShadowDepth="3" Direction="270" Opacity="0.46"/></Border.Effect>
   <Border.ContextMenu>
-   <ContextMenu x:Name="PillMenu" Opened="PillMenuOpened" Background="#252B28" Foreground="#DEE4DE" BorderBrush="#3C4A42" BorderThickness="1" Padding="8" HasDropShadow="True" MinWidth="300">
+   <ContextMenu x:Name="PillMenu" Opened="PillMenuOpened" Closed="PillMenuClosed" Background="#252B28" Foreground="#DEE4DE" BorderBrush="#3C4A42" BorderThickness="1" Padding="8" HasDropShadow="True" MinWidth="300">
     <ContextMenu.Resources>
      <Style TargetType="MenuItem"><Setter Property="Foreground" Value="#DEE4DE"/><Setter Property="Padding" Value="14,11"/><Setter Property="FontSize" Value="14"/><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="MenuItem"><Border x:Name="Surface" Background="Transparent" CornerRadius="8" Padding="{TemplateBinding Padding}"><ContentPresenter ContentSource="Header"/></Border><ControlTemplate.Triggers><Trigger Property="IsHighlighted" Value="True"><Setter TargetName="Surface" Property="Background" Value="#343B37"/></Trigger><Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Surface" Property="Background" Value="#343B37"/></Trigger><Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.5"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>
     </ContextMenu.Resources>
