@@ -89,12 +89,13 @@ public class ThemeTests
     [Fact]
     public void EveryRadiusStaysInTheObsidianScale()
     {
+        // shadcn radii are small. Anything rounded past 14px reads as a bubble, not a control.
+        var offenders = new List<string>();
         foreach (var window in Windows)
-            foreach (Match radius in Regex.Matches(Read("IvySay/" + window), "CornerRadius=\"(\\d+)\"")
-                         .Concat(Regex.Matches(Read("IvySay/" + window), "CornerRadius=\"(\\d+),(\\d+),(\\d+),(\\d+)\""))
-                         .SelectMany(m => m.Groups.Values.Skip(1)))
-                if (int.TryParse(radius.Value, out var value))
-                    Assert.True(value is <= 14, $"Corner radius {value} is outside the obsidian scale (<=14)");
+            foreach (Match radius in Regex.Matches(Read("IvySay/" + window), "CornerRadius=\"([0-9,]+)\""))
+                foreach (var part in radius.Groups[1].Value.Split(','))
+                    if (int.Parse(part) > 14) offenders.Add($"{window}:{radius.Groups[1].Value}");
+        Assert.True(offenders.Count == 0, "Corner radii outside the obsidian scale: " + string.Join(", ", offenders));
     }
 
     [Fact]
