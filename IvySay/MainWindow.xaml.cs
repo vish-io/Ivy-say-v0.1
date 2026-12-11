@@ -143,7 +143,7 @@ public partial class MainWindow : Window
     }
     private bool AnyOtherIvyWindowOpen() => Application.Current.Windows.OfType<Window>().Any(w => w != this && w.IsVisible);
     private bool CanApplyUpdate() => UpdatePolicy.CanInstall(stagedUpdate != null && !updateApplying, busy, recorder != null, holdSession, shortcutCapture, pendingRecovery != null,
-        AnyOtherIvyWindowOpen(), AutomaticUpdates.UserIdle());
+        AnyOtherIvyWindowOpen() || MenuOpen(), AutomaticUpdates.UserIdle());
     private async void TryApplyUpdate()
     {
         if (!CanApplyUpdate()) return;
@@ -723,13 +723,23 @@ public partial class MainWindow : Window
         SetStatus("Text needs attention", "Right-click Ivy Say and choose Recover last dictation");
         notificationArea?.ShowRecoveryAvailable();
     }
+    // Runs on every right-click. Anything thrown here used to propagate on the UI thread and
+    // close the app, which is why opening the menu could look like Ivy Say quitting.
+    // A WPF context menu is not a Window, so AnyOtherIvyWindowOpen cannot see it.
+    private bool MenuOpen() => PillMenu.IsOpen || System.Windows.Controls.ContextMenuService.GetContextMenu(this)?.IsOpen == true;
+    private void PillMenuClosed(object sender, RoutedEventArgs e) { updateInstallTimer.Start(); ScheduleIdleHide(); }
     private void PillMenuOpened(object sender, RoutedEventArgs e)
     {
-        CancelProcessingMenu.Visibility = session.State == SessionCoordinator.Phase.Processing ? Visibility.Visible : Visibility.Collapsed;
+        try { CancelProcessingMenu.Visibility = session.State == SessionCoordinator.Phase.Processing ? Visibility.Visible : Visibility.Collapsed; }
+        catch { CancelProcessingMenu.Visibility = Visibility.Collapsed; }
         RecoveryBadge.Visibility = pendingRecovery != null ? Visibility.Visible : Visibility.Collapsed;
-        StyleBadge.Text = FormattingModes.Label(Preferences.Load().FormattingMode);
+        try { StyleBadge.Text = FormattingModes.Label(Preferences.Load().FormattingMode); }
+        catch { StyleBadge.Text = "Clean"; }
         // The running version is always reachable here, even when the bar never shows.
         VersionBadge.Text = "Ivy Say " + AppVersion.Stamp;
+        // Opening the menu is user activity, so an idle update must not start under it. The
+        // install is also blocked while a menu is open (see CanApplyUpdate).
+        updateInstallTimer.Stop();
     }
     private void RecoverLastClicked(object sender, RoutedEventArgs e) => RecoverLast();
     private void RecoverLast()

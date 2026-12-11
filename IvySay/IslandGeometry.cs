@@ -37,7 +37,9 @@ internal static class IslandGeometry
     public static double RadiusFor(bool expanded, double width, double height) =>
         expanded ? Math.Min(height / 2, Math.Max(0, width / 2)) : CollapsedRadius;
 
-    // Left origin of a surface of this width, centred in the fixed window.
+    // Horizontal offset of a surface of this width inside the fixed window. This is the whole
+    // offset: the surface's Canvas.Left must stay 0, or the static value is added to this one
+    // and the pill sits right of centre (the bug that put the bar off-centre in 1.0.10).
     public static double LeftFor(double width) => (WindowWidth - Math.Max(0, width)) / 2;
 
     // A bar pinned to the top of the working area, centred horizontally. The fixed window
