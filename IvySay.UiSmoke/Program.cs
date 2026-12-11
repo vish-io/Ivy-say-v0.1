@@ -98,7 +98,7 @@ internal static class Program
                 CheckHistoryStorage();
                 var recovery = new RecoveryWindow("sample", "Test"); recovery.Show(); recovery.UpdateLayout();
                 var recoveryText = (TextBox)recovery.FindName("ResultText"); recoveryText.ApplyTemplate();
-                if (recovery.WindowStyle != WindowStyle.None || recoveryText.Template.FindName("Surface", recoveryText) is not Border { BorderBrush: SolidColorBrush { Color: var rim } } || !IsNeutral(rim))
+                if (recovery.WindowStyle != WindowStyle.None || recoveryText.Template.FindName("Surface", recoveryText) is not Border { BorderBrush: SolidColorBrush { Color: var inputRim } } || inputRim != Color.FromRgb(63, 63, 70))
                     throw new Exception("Recovery styling must use the neutral obsidian hairline");
                 recovery.Close();
                 var review = new ReviewWindow("sample draft", "sample transcript", "Review", new byte[44], null);
@@ -291,13 +291,12 @@ internal static class Program
     {
         if (card.Background is not SolidColorBrush fill || fill.Color != Color.FromRgb(9, 9, 11))
             throw new Exception("Card must be a flat #09090B surface");
-        if (card.BorderBrush is not SolidColorBrush rim || !IsNeutral(rim.Color) || card.BorderThickness.Left != 1)
+        if (card.BorderBrush is not SolidColorBrush { Color: var rim } || rim != Color.FromRgb(39, 39, 42) || card.BorderThickness.Left != 1)
             throw new Exception("Card must have a single neutral hairline border");
         if (card.Effect != null) throw new Exception("Card must not carry a shadow or glow effect");
         if (Math.Abs(card.CornerRadius.TopLeft - 12) > 0.01) throw new Exception("Card radius must be 12");
     }
-    private static bool IsNeutral(Color color) => Math.Abs(color.R - color.G) < 3 && Math.Abs(color.G - color.B) < 3;
-    private static void CheckNotificationArea()
+        private static void CheckNotificationArea()
     {
         var type = typeof(SettingsWindow).Assembly.GetType("IvySay.NotificationArea") ?? throw new Exception("Notification area is missing");
         bool opened = false, quit = false, menuOpened = false;
