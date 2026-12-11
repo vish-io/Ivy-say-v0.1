@@ -3,11 +3,19 @@ using Xunit;
 
 public class HistoryPolicyTests
 {
-    [Fact] public void HistoryAndAudioAreOffByDefaultForOldAndNewPreferences()
+    [Fact] public void HistoryDefaultsToOneWeekAndStaysOnForOldPreferences()
     {
+        // History is encrypted per Windows account and is the only recovery path for a
+        // dictation that failed to insert, so it ships enabled with the shortest retention.
         foreach (var p in new[] { new Preferences(), Preferences.ParseExisting("{}") })
-        { Assert.False(p.HistoryEnabled); Assert.False(p.HistoryAudioEnabled); Assert.Equal(30, p.HistoryDays); }
+        { Assert.True(p.HistoryEnabled); Assert.True(p.HistoryAudioEnabled); Assert.Equal(7, p.HistoryDays); }
         Assert.Equal(30, Preferences.ParseExisting("{\"HistoryDays\":999}").HistoryDays);
+    }
+
+    [Fact] public void SavedHistoryChoicesSurvive()
+    {
+        var p = Preferences.ParseExisting("{\"HistoryEnabled\":false,\"HistoryAudioEnabled\":false,\"HistoryDays\":90}");
+        Assert.False(p.HistoryEnabled); Assert.False(p.HistoryAudioEnabled); Assert.Equal(90, p.HistoryDays);
     }
     [Fact] public void RetentionBoundsAndEligibility()
     {
