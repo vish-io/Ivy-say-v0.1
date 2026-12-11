@@ -48,7 +48,7 @@ jobs:
             Get-Content smoke-err.log | ForEach-Object { Write-Output "::error::$_" }
             throw "Settings UI smoke test failed: $($proc.ExitCode)"
           }
-      - run: dotnet publish IvySay/IvySay.csproj -c Release -r win-x64 --self-contained true -o publish
+      - run: dotnet publish IvySay/IvySay.csproj -c Release -r win-x64 --self-contained true -o publish "-p:BuildCommit=${{ github.sha }}"
       - name: Verify executable is included
         shell: pwsh
         run: |

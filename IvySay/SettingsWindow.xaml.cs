@@ -506,10 +506,18 @@ public partial class SettingsWindow : Window
 
     private static string VersionText() => typeof(SettingsWindow).Assembly.GetName().Version?.ToString(3) ?? "";
 
+    private static string BuildText()
+    {
+        string? commit = typeof(SettingsWindow).Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyMetadataAttribute), false)
+            .Cast<System.Reflection.AssemblyMetadataAttribute>()
+            .FirstOrDefault(a => a.Key == "BuildCommit")?.Value;
+        return commit is null || commit.Length == 0 || commit == "unknown" ? "" : $" (build {commit[..Math.Min(8, commit.Length)]})";
+    }
+
     private string UpdateDescription(AutomaticUpdates updates)
     {
         var sb = new System.Text.StringBuilder();
-        sb.Append("Version ").Append(VersionText()).Append(". ");
+        sb.Append("Version ").Append(VersionText()).Append(BuildText()).Append(". ");
         sb.Append(updates.Enabled
             ? "Checks for signed releases about every 3 minutes and installs them when Ivy Say is idle; the app restarts to finish. Dictation and your key are never sent when checking."
             : "Automatic updates are not configured for this build or installation. Install an updater-enabled release to receive updates.");

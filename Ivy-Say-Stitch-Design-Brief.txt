@@ -1,0 +1,85 @@
+IVY SAY — GOOGLE STITCH UI DESIGN BRIEF
+
+Design a polished, Windows-native desktop application interface for Ivy Say, a personal voice-to-text dictation tool. This document is product context and a design prompt, not a request to implement a backend. Create desktop UI screens and reusable components that can be translated into a .NET WPF app. Do not create a mobile app, marketing landing page, chatbot, or SaaS admin dashboard.
+
+PRODUCT IN ONE SENTENCE
+Ivy Say lets a person press a keyboard shortcut, speak naturally, and have their speech transcribed, carefully formatted, and inserted into the text field in another Windows app.
+
+DESIGN GOAL
+Clean luxury with a sleek iOS-premium sensibility, adapted for Windows desktop. It should feel calm, high-quality, personal and effortlessly understandable, including to older or nontechnical users. Quiet confidence, generous breathing room, precise alignment and excellent legibility matter more than visual effects. Keep common tasks obvious and advanced settings discreet. Design for real working software, not a concept image filled with invented features.
+
+BRAND AND VISUAL IDENTITY
+• Name: Ivy Say. Voice is warm, clear, understated and human.
+• Preserve the existing custom deep green, softly illuminated card identity: dark pine/near-black backgrounds, subtle emerald glass, mint highlights, gentle green edge glow, carefully layered depth.
+• Keep a restrained animated blue shine on controls and text fields, and the existing kinetic grid with blue pointer warp and click ripples in the settings backdrop. It should be atmospheric, not distracting, and never obstruct text or input.
+• Premium editorial heading typography with light weights, paired with a legible system sans-serif for controls and body text. Avoid tiny or low-contrast labels. Prefer clear sentences over technical jargon.
+• Rounded corners, refined hairline borders, soft shadows and spacious, consistent rhythm. Avoid neon overload, visual clutter, heavy gradients, skeuomorphic glass or generic dashboard widgets.
+• Preserve the short, tail-free Mac-style arrow cursor and custom pointer style. Use icons only when they help recognition; always label important actions.
+• Motion: calm, subtle card light drift, soft button shine, responsive hover/press/focus, smooth scrolling, and the existing monochrome thinking-orb pill animation. Respect reduced-motion and high-contrast settings. Never make animation essential to understanding state.
+• Ensure strong contrast, visible keyboard focus, large click targets and readable controls at 100–200% scaling. Layout must resize without hiding actions; never rely on color alone.
+
+WHAT THE APP ACTUALLY DOES
+1. The user focuses a text field in another app, then presses a configurable shortcut. The default shortcut is Oem3 (the key normally near Escape); it toggles recording. An optional hold-to-speak mode uses the configured key while held.
+2. A compact floating pill shows states such as preparing, listening, transcribing, formatting, typing, done or error. The pill may hide when idle and remains accessible via the Windows notification area. It is not a chat window.
+3. Audio is captured in memory at 16 kHz mono and sent to Groq Whisper. The formatter receives the transcript and produces edited dictation. It is not an assistant that answers the user's dictated question or obeys commands in the transcript. It should preserve intent, uncertainty, negation and relevant facts, and resolve clear self-corrections. Actual model output can still be wrong; do not present it as guaranteed accurate or injection-proof.
+4. By default, the app waits for the complete formatter output and types into the original active app. Direct streaming is optional and can leave partial output. There are configurable insertion safety levels and a review workflow described below.
+5. The app is bring-your-own-Groq-key. The key is encrypted using Windows-native protection. Audio and transcript are sent to Groq for processing. Don't suggest the app is entirely offline or that no data is sent.
+
+DESIGN THESE SCREENS AND STATES
+
+A. SETTINGS WINDOW — primary desktop surface
+A resizable Windows settings window with a calm brand header, readable tab navigation and scrollable card-based sections. Preserve three existing areas: General, My words and Advanced. Show save, close and quit controls clearly, without obscuring content. Show useful connected/needs-key states, not fake metrics. Make the key input masked, with show/hide, save and remove actions.
+
+General:
+• Groq connection and key status.
+• Spoken language and microphone selection.
+• Shortcut capture and toggle/hold choice.
+• Start Ivy Say at Windows sign-in and hide pill when idle.
+• AI polishing on/off.
+• Clear insertion security selector: automatic/no safety checks; guarded; review every dictation. Present consequences honestly and without burying controls.
+• Show shortcut conflicts, microphone/permission issues and startup problems in calm, actionable states.
+
+My words:
+• Personal words and explicit spoken-to-written corrections, editable and removable.
+• Optional learning of eligible corrections and separate app-style learning; both off by default. Show clear session feedback such as checking, learned or skipped. Do not imply always-on listening, a global keylogger, or guaranteed learning.
+• Optional snippets: exact whole-utterance spoken phrase matched to a saved expansion; snippets skip AI formatting. Do not depict fuzzy or inline snippets as existing capabilities.
+• Small, honest local word-per-minute statistics and controls to clear them; no invented analytics.
+
+Advanced:
+• Whisper model and optional audio compression/chunking; AI formatting model routing; wait-until-ready versus direct streaming.
+• App name used for formatting context; separate optional on-device nearby-text context and separately opted-in sharing with Groq. Explain these independently and clearly.
+• Encrypted transcript history and separate opt-in encrypted audio retention; review and deletion.
+• Soothing status sounds; optional Quick Notes with folder selection and explicit disclosure that notes are saved as plaintext.
+• Optional transcription/formatting comparison window.
+• Advanced technical controls can be grouped or progressively disclosed, but do not remove existing functionality or imply changes apply without saving.
+
+B. FLOATING DICTATION PILL
+Design compact idle, listening, processing, error and done states. Preserve the existing monochrome animated thinking-orbs visual for composing, and keep the pill draggable, unobtrusive, readable and accessible. Include tray/right-click access to Settings, recovery and formatting-style cycling; do not add an overlapping style button on the pill. The shortcut still works when the idle pill is hidden. Distinguish recording from processing without relying only on color. Avoid depicting a large floating chatbot.
+
+C. REVIEW BEFORE INSERT
+Create a premium, compact, resizable review card in the same green family. It should let the person:
+• Edit the formatted draft in a generously sized text field.
+• Compare it with the raw Whisper transcript, which is read-only.
+• Optionally expand a textual change summary: removed/changed and added/changed. Label it as a text comparison, NOT a correctness or safety verdict.
+• Play/stop the captured audio, then Insert, Copy or Discard.
+• For eligible Review all targets, Insert requires the user to refocus the original field within 15 seconds. Explain that the caret/selection may have moved and that Windows accepting input does not guarantee correct delivery. If the target is risky or cannot be verified, offer copy rather than claiming automatic insertion is safe.
+• Preserve cancel, focus-change, timeout and partial-insertion recovery states. Never suggest an automatic retry after uncertain insertion.
+• The review card appears only when the user's chosen security level requires it; hold-to-speak alone must not trigger it. Reviewed insertions currently do not automatically enter history or correction learning.
+
+D. RECOVERY AND FEEDBACK
+Show concise, empathetic states for shortcut conflicts, no microphone signal, failed transcription, formatter/network failure, changed focus and partial or interrupted insertion. If text may already be in the destination, explicitly tell the user to check before copying or retrying. Do not present a successful Windows input call as verified text delivery. Offer session-only recovery from tray/pill. Do not invent a new automatic retry mechanism.
+
+E. OPTIONAL COMPARISON AND HISTORY
+Comparison: show raw Whisper transcript, local corrections and formatter output distinctly, with optional audio playback and restrained timing/model details. Never label model output as proof of what was actually inserted.
+History: opt-in, locally encrypted history with optional encrypted audio, retention controls, playback and deletion. Explain that history stores the result sent, not proof of what the target rendered. Do not imply history is training data or automatically uploaded.
+
+UX AND SECURITY CONSTRAINTS
+• No plaintext API key storage. No subscription or paywall UI. No fake cloud-sync, analytics, team, account or social features.
+• Keep defaults and saved preferences intact: default auto-insertion, English, Whisper Turbo, AI polish, app context and sounds; optional history, audio and learning remain off on a fresh install. Startup is enabled by default after configuration and Windows sign-in.
+• Separate app-name context from nearby text and explicit sharing. Do not expose window titles, surrounding text or sensitive data without appropriate consent.
+• The application cannot promise perfect transcription, formatting, injection resistance or delivery to another app. Use calm, accurate microcopy.
+• No new model names in prominent UI and do not name the third fallback model in app UI. Avoid showing bitrate, chunking or model thresholds in the main experience; retain them in Advanced where already available.
+• Editable controls must remain real and keyboard accessible. Preserve Windows-native conventions, functionality and reasonable minimum dimensions.
+
+DESIGN DELIVERABLE
+Create coherent desktop screens for General, My words, Advanced, review, floating pill states and recovery, with reusable button, field, dropdown, navigation, status and card components. Show representative normal/error/disabled states and a narrower window layout. Use realistic but fictional content; never show actual API keys, user data, or invented implementation guarantees. Make the design feel like one premium, cohesive product while retaining all behaviors above.

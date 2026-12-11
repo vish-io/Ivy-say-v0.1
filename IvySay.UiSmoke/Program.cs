@@ -51,6 +51,7 @@ internal static class Program
                 window.UpdateLayout();
                 Check(window, "Updates");
                 if (((TextBlock)window.FindName("UpdateStatus")).Text.Length == 0) throw new Exception("Update status missing");
+                if (!((TextBlock)window.FindName("UpdateStatus")).Text.StartsWith("Version ")) throw new Exception("Update status must lead with the running version");
                 tabs.SelectedIndex = 3;
                 window.UpdateLayout();
                 Check(window, "My words");

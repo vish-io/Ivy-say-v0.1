@@ -15,15 +15,16 @@ The update signature does not provide Windows publisher identity. The installer 
 ## Verified so far
 
 - `v1.0.0` upgraded automatically to `v1.0.1` on a real Windows 11 machine after the idle wait, and Windows **Settings → Apps → Installed apps** reported `1.0.1` afterwards. The app closed and restarted without prompting.
+- Defect found and fixed in the pipeline for `v1.0.7`: releases `v1.0.2`–`v1.0.6` were built from the release tag, and every one of those tags pointed at the same old commit, so five releases shipped identical pre-1.0.2 code while the version number advanced. The workflow now builds the default branch tip, asserts the checked-out commit equals the remote branch tip, stamps the commit into the assembly, and fails the release if the published files do not carry that stamp. `v1.0.7` is the first release that must pass these checks.
 - Still unverified: updating while dictation is active, while Settings or another Ivy window is open, with pending recovery text, offline, or with corrupted or unsigned assets. Recovery from an interrupted installer and rollback also remain unimplemented.
 
 ## Manually checking and downloading
 
-Settings → **Your text → Automatic updates** shows the running version, when the last check happened, and whether an update is ready. **Check for updates** runs a signed check immediately, ignoring the 24-hour failure back-off. **Download latest** appears only when a newer signed version exists; it downloads and verifies it, then installs as soon as Settings is closed and Ivy is idle.
+Settings → **Updates** shows the running version, the source build stamp, when the last check happened, and whether an update is ready. **Check for updates** runs a signed check immediately, ignoring the 24-hour failure back-off. **Download latest** appears only when a newer signed version exists; it downloads and verifies it, then installs as soon as Settings is closed and Ivy is idle.
 
 ## Checking the installed version
 
-Windows **Settings → Apps → Installed apps → Ivy Say** shows the installed version for every release. Ivy's own Settings shows the running version from 1.0.1 onward.
+Windows **Settings → Apps → Installed apps → Ivy Say** shows the installed version for every release. Ivy's own Settings shows the running version from 1.0.1 onward and, from 1.0.7 onward, the short commit the build came from — so an installed copy can be matched against the commit a release was built from.
 
 ## Portable backup and restore
 
