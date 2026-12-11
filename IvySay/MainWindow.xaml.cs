@@ -57,7 +57,7 @@ public partial class MainWindow : Window
     private readonly AutomaticUpdates updater = new();
     private AutomaticUpdates.Staged? stagedUpdate;
     private bool updateCheckRunning, updateApplying;
-    private readonly DispatcherTimer updateCheckTimer = new() { Interval = TimeSpan.FromMinutes(5) };
+    private readonly DispatcherTimer updateCheckTimer = new() { Interval = TimeSpan.FromMinutes(3) };
     private readonly DispatcherTimer updateInstallTimer = new() { Interval = TimeSpan.FromSeconds(15) };
     private readonly DispatcherTimer recordingTimer = new() { Interval = TimeSpan.FromSeconds(115) };
     public MainWindow(bool startupLaunch = false) : this(startupLaunch, null, null, null) { }
@@ -96,12 +96,13 @@ public partial class MainWindow : Window
         };
         Closed += (_, _) => { updateCheckTimer.Stop(); updateInstallTimer.Stop(); if (stagedUpdate != null) AutomaticUpdates.DeleteStage(stagedUpdate.Directory); updater.Dispose(); levelTimer.Stop(); notificationArea?.Dispose(); holdShortcut?.Dispose(); idleHideTimer.Stop(); recordingTimer.Stop(); chunkTimer.Stop(); historyCleanupTimer.Stop(); DictationHistory.Invalidate(); lifetime.Cancel(); recordingCancellation?.Cancel(); recorder?.Dispose(); if (hotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, hotkeyId); if (selectionHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, selectionHotkeyId); if (quickNoteHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, quickNoteHotkeyId); if (modeHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, modeHotkeyId); if (commandHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, commandHotkeyId); source?.RemoveHook(Hook); provider.Dispose(); lifetime.Dispose(); };
     }
-    private async Task CheckForUpdatesAsync()
+    private async Task CheckForUpdatesAsync(bool manual = false)
     {
         if (updateCheckRunning || stagedUpdate != null || !updater.Enabled) return;
         updateCheckRunning = true;
         try
         {
+            if (manual) AutomaticUpdates.ClearFailure();
             var staged = await Task.Run(() => updater.CheckAsync(lifetime.Token), lifetime.Token);
             if (lifetime.IsCancellationRequested) { if (staged != null) AutomaticUpdates.DeleteStage(staged.Directory); return; }
             stagedUpdate = staged;
@@ -109,8 +110,25 @@ public partial class MainWindow : Window
         catch (Exception ex) when (ex is not OutOfMemoryException) { /* Retry next check; never disrupt dictation on network/signature failure. */ }
         finally { updateCheckRunning = false; }
     }
+    // Returns true when the check completed and a signed newer version is staged.
+    private async Task<bool> CheckForUpdatesFromSettingsAsync()
+    {
+        if (!updater.Enabled) return false;
+        if (stagedUpdate == null) await CheckForUpdatesAsync(manual: true);
+        return stagedUpdate != null;
+    }
+    private async Task<bool> DownloadUpdateFromSettingsAsync()
+    {
+        if (!updater.Enabled) return false;
+        if (stagedUpdate == null) await CheckForUpdatesAsync(manual: true);
+        if (stagedUpdate == null) return false;
+        // Installation waits until Settings closes, because Ivy only restarts when no
+        // other window is open. That is stated in the settings text.
+        return true;
+    }
+    private bool AnyOtherIvyWindowOpen() => Application.Current.Windows.OfType<Window>().Any(w => w != this && w.IsVisible);
     private bool CanApplyUpdate() => UpdatePolicy.CanInstall(stagedUpdate != null && !updateApplying, busy, recorder != null, holdSession, shortcutCapture, pendingRecovery != null,
-        Application.Current.Windows.OfType<Window>().Any(w => w != this && w.IsVisible), AutomaticUpdates.UserIdle());
+        AnyOtherIvyWindowOpen(), AutomaticUpdates.UserIdle());
     private async void TryApplyUpdate()
     {
         if (!CanApplyUpdate()) return;
@@ -363,7 +381,19 @@ public partial class MainWindow : Window
             string? polishedText = null;
             if (raw.Length == 0) { StatusSounds.Play(preferences.StatusSounds, 250); SetStatus("Nothing heard", "Try speaking a little louder"); return; }
             if (recordingVoiceCommand) { ExecuteVoiceCommand(raw, preferences.VoiceCommandsAutoOpen); return; }
-            string corrected = preferences.UsePersonalization ? PersonalizationRules.Parse(personal.Corrections).Apply(raw) : raw;
+            // Layer I: explicit spoken formatting controls, only at the start or end.
+            var spokenCommand = SpeechCommands.Parse(raw, preferences.VoiceCommandsEnabled && preferences.Polish);
+            string commandSource = spokenCommand?.Remainder ?? raw;
+            // Layer B: conservative deterministic cleanup. Never rewrites ordinary words.
+            var cleaned = SpeechCleanup.Apply(commandSource, preferences.CleanHesitations);
+            if (preferences.CleanHesitations && cleaned.RemovedHesitations > 0 && SpeechCleanup.IsEmpty(cleaned.Text))
+            {
+                StatusSounds.Play(preferences.StatusSounds, 250);
+                SetStatus("Nothing heard", "Only filler words were captured");
+                return;
+            }
+            string cleanedText = cleaned.Text;
+            string corrected = preferences.UsePersonalization ? PersonalizationRules.Parse(personal.Corrections).Apply(cleanedText) : cleanedText;
             string? expansion = null;
             var snippetRules = preferences.UseSnippets ? SnippetRules.Parse(personal.Snippets) : null;
             bool isSnippet = snippetRules != null && snippetRules.TryMatch(raw, out expansion);
@@ -382,7 +412,50 @@ public partial class MainWindow : Window
             string formattingModel = formatterChoice.Model;
             bool usedFallback = false;
             FirstWordTimer? firstWordTimer = null;
-            if (preferences.Polish && !isSnippet)
+            string? editSummary = null;
+            if (preferences.Polish && preferences.EditBasedFormatting && !isSnippet && smartSnippets == null)
+            {
+                SetStatus("Thinking…", "Checking your words");
+                try
+                {
+                    // Never wait for context lookup; omission beats delaying dictation.
+                    string? editAppKey = recordingAppName is { IsCompletedSuccessfully: true } ? recordingAppName.Result : null;
+                    string? editAppName = preferences.UseAppContext ? editAppKey : null;
+                    string? editStyle = preferences.LearnAppStyles ? AppStyleProfiles.Hint(personal.AppStyles, editAppKey, corrected, preferences.FormattingMode) : null;
+                    var editTimer = Stopwatch.StartNew();
+                    string editOutput = await FormatterRouter.RunAsync(
+                        (model, callback, token) => session.FormatEditsAsync(corrected, key, model, callback, token, editAppName, formatterVocabulary, preferences.FormattingMode, editStyle, sharedNearby),
+                        _ => Task.CompletedTask,
+                        () => { usedFallback = true; },
+                        false, sessionToken, formatterChoice.Model, model => formattingModel = model);
+                    formattingTime = editTimer.Elapsed;
+                    var parsedEdits = FormatterEdits.Parse(editOutput);
+                    if (parsedEdits == null) throw new System.IO.InvalidDataException("The formatter returned an invalid edit list.");
+                    var edited = FormatterEdits.Apply(corrected, parsedEdits);
+                    if (spokenCommand != null) edited = new FormatterEdits.Result(SpeechCommands.ApplyShape(edited.Text, spokenCommand), edited.Applied, edited.Skipped) { ChangedCharacters = edited.ChangedCharacters };
+                    if (SpeechCleanup.IsEmpty(edited.Text)) throw new InvalidOperationException("Formatting returned an empty result.");
+                    polishedText = edited.Text;
+                    recoverableText = polishedText;
+                    editSummary = FormatterEdits.Describe(edited.Applied, edited.Skipped);
+                    structured = spokenCommand is { Shape: SpeechCommands.Shape.Bullets or SpeechCommands.Shape.Numbered } || edited.Text.Contains('\n');
+                }
+                catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { throw; }
+                catch (Exception ex)
+                {
+                    if (ex is TimeoutException || sessionToken.IsCancellationRequested) throw;
+                    formattingError = ex switch
+                    {
+                        HttpRequestException { StatusCode: not null } httpError => $"Groq HTTP {(int)httpError.StatusCode.Value}",
+                        HttpRequestException => "Network error",
+                        OperationCanceledException => "Request timed out",
+                        System.IO.IOException => "Connection interrupted",
+                        JsonException or KeyNotFoundException => "Invalid Groq response",
+                        InvalidOperationException or System.IO.InvalidDataException => "Invalid edit result",
+                        _ => "Formatting error"
+                    };
+                }
+            }
+            if (preferences.Polish && !isSnippet && !preferences.EditBasedFormatting)
             {
                 SetStatus("Thinking…", "Polishing your words");
                 bool direct = !smartEnabled && NearbyContext.CanStreamDirect(preferences.StreamDirect, allowUnsafeCopy, recordingQuickNote, guardedQuestion, sharedNearby);
@@ -560,7 +633,8 @@ public partial class MainWindow : Window
                     }
                     return "The original field was not focused in time. Nothing was sent; copy the text if needed.";
                 }
-                new ReviewWindow(resultText, raw, (usedFallback && polishedText != null ? $"{ModelLabel(formattingModel)} fallback was used. " : "") + reviewReason + " Review meaning before inserting. Windows accepting input does not prove it appeared correctly.", wav, canInsert ? InsertReviewed : null).Show();
+                string editNote = editSummary != null ? $" Edits applied to your words: {editSummary}." : "";
+                new ReviewWindow(resultText, raw, (usedFallback && polishedText != null ? $"{ModelLabel(formattingModel)} fallback was used. " : "") + reviewReason + editNote + " Review meaning before inserting. Windows accepting input does not prove it appeared correctly.", wav, canInsert ? InsertReviewed : null, preferences.EditBasedFormatting).Show();
                 recoverableText = null;
                 return;
             }
@@ -791,6 +865,8 @@ public partial class MainWindow : Window
         settings.ShortcutCaptureChanged = CaptureChanged;
         settings.ApplyShortcut = binding => ConfigureShortcut(binding);
         settings.PreferencesSaved += (_, _) => { if (!Preferences.Load().HidePillWhenIdle) { idleHideTimer.Stop(); ShowPill(); } };
+        settings.CheckForUpdates = () => CheckForUpdatesFromSettingsAsync();
+        settings.DownloadLatestUpdate = () => DownloadUpdateFromSettingsAsync();
         settings.Closed += (_, _) => Dispatcher.BeginInvoke(new Action(ScheduleIdleHide));
         settings.Show();
         settings.Activate();

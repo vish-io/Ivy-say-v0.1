@@ -8,8 +8,11 @@
     <ApplicationIcon>IvySay.ico</ApplicationIcon>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
+    <!-- Stamped by CI with the exact commit that was compiled, so a release can be traced to its source. -->
+    <BuildCommit Condition="'$(BuildCommit)' == ''">unknown</BuildCommit>
   </PropertyGroup>
   <ItemGroup><AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute"><_Parameter1>UpdatePublicKey</_Parameter1><_Parameter2>$(IvySayUpdatePublicKey)</_Parameter2></AssemblyAttribute></ItemGroup>
+  <ItemGroup><AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute"><_Parameter1>BuildCommit</_Parameter1><_Parameter2>$(BuildCommit)</_Parameter2></AssemblyAttribute></ItemGroup>
   <ItemGroup><Using Remove="System.Windows.Forms" /><Using Remove="System.Drawing" /></ItemGroup>
   <ItemGroup><Resource Include="IvySay.ico" /><Resource Include="arrow.cur" /><Resource Include="hand.cur" /><Content Include="../docs/THINKING-ORBS-LICENSE.txt" Link="THINKING-ORBS-LICENSE.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" /></ItemGroup>
   <ItemGroup>

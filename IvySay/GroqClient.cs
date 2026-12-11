@@ -163,6 +163,47 @@ internal sealed class GroqClient : IDisposable
         catch (IOException) { pool.Failed(lease); throw; }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) { pool.Failed(lease); throw; }
     }
+    // Edit formatter: returns bounded JSON edits instead of rewritten prose. Streaming is
+    // not used because partial JSON cannot be applied; this is one short response.
+    public async Task<string> PolishEditsAsync(string source, string key, string model, Func<string, Task> onDelta, CancellationToken cancellationToken, string? appName = null, string? vocabulary = null, string? mode = null, string? appStyle = null, string? nearby = null)
+    {
+        using var lease = pool.Acquire();
+        try
+        {
+            if (model is not (FormatterRouter.Primary or FormatterRouter.Fallback or FormatterRouter.LastResort)) throw new ArgumentException("Unsupported formatting model.", nameof(model));
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeout.CancelAfter(TimeSpan.FromSeconds(60));
+            using var request = new HttpRequestMessage(HttpMethod.Post, "chat/completions")
+            {
+                Content = JsonContent.Create(new
+                {
+                    model,
+                    reasoning_effort = model == FormatterRouter.LastResort ? "none" : "low",
+                    reasoning_format = "hidden",
+                    messages = new[]
+                    {
+                        new { role = "system", content = FormatterEdits.Instructions(FormattingModes.Normalize(mode)) },
+                        new { role = "user", content = TranscriptData(source, appName, vocabulary, mode, appStyle, nearby) }
+                    },
+                    temperature = 0.1,
+                    max_completion_tokens = 2048
+                })
+            };
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
+            using var response = await lease.Client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+            await EnsureSuccess(response);
+            using var json = JsonDocument.Parse(await ReadBoundedAsync(response.Content, 64 * 1024, timeout.Token));
+            var choice = json.RootElement.GetProperty("choices")[0];
+            if (choice.GetProperty("finish_reason").GetString() != "stop") throw new InvalidOperationException("Formatting did not complete. Please use a shorter dictation.");
+            string content = choice.GetProperty("message").GetProperty("content").GetString()?.Trim() ?? "";
+            // Report progress once the complete edit list is available so the pill can react.
+            if (content.Length > 0) await onDelta("");
+            return content;
+        }
+        catch (HttpRequestException ex) when (ex.StatusCode == null) { pool.Failed(lease); throw; }
+        catch (IOException) { pool.Failed(lease); throw; }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) { pool.Failed(lease); throw; }
+    }
     private static async Task<byte[]> ReadBoundedAsync(HttpContent content, int maxBytes, CancellationToken token)
     {
         if (content.Headers.ContentLength > maxBytes) throw new InvalidOperationException("Groq response was too large.");

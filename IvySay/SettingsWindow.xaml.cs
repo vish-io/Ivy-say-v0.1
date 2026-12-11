@@ -114,7 +114,7 @@ public partial class SettingsWindow : Window
     private sealed record MicrophoneOption(string Label, string? DeviceName) { public override string ToString() => Label; }
     public SettingsWindow()
     {
-        InitializeComponent(); RefreshStatus(); RefreshStats(); KeySection.IsExpanded = !KeyStore.Exists;
+        InitializeComponent(); RefreshStatus(); RefreshStats(); KeySection.IsExpanded = !KeyStore.Exists; RefreshUpdateStatus();
         var preferences = Preferences.Load();
         SpokenLanguage.SelectedIndex = preferences.Language switch { "en" => 1, "hi" => 2, "pa" => 3, _ => 0 };
         SpellingHints.Text = preferences.SpellingHints;
@@ -148,6 +148,8 @@ public partial class SettingsWindow : Window
         SecurityLevel.SelectedIndex = preferences.SecurityLevel switch { "Unrestricted" => 0, "ReviewAll" => 2, _ => 1 };
         SecurityLevelChanged(SecurityLevel, null!);
         ShowComparison.IsChecked = preferences.ShowComparison;
+        ShowTestingTools.IsChecked = preferences.ShowTestingTools;
+        TestingTools.Visibility = preferences.ShowTestingTools ? Visibility.Visible : Visibility.Collapsed;
         StreamingMode.SelectedIndex = preferences.StreamDirect ? 1 : 0;
         StatusSounds.IsChecked = preferences.StatusSounds;
         VoiceCommandsEnabled.IsChecked = preferences.VoiceCommandsEnabled;
@@ -164,11 +166,12 @@ public partial class SettingsWindow : Window
         LearnCorrections.IsChecked = preferences.LearnCorrections;
         LearningStatus.Text = LearningFeedback.Message;
         LearnAppStyles.IsChecked = preferences.LearnAppStyles;
-        string running = typeof(SettingsWindow).Assembly.GetName().Version?.ToString(3) ?? "";
         using (var updates = new AutomaticUpdates())
-            UpdateStatus.Text = $"Version {running}. " + (updates.Enabled && AutomaticUpdates.HasRecentFailure() ? "The last update installation failed. Ivy Say will retry after 24 hours; you can reinstall from the official release if needed." : updates.Enabled ? "Checks GitHub for signed releases. Updates install when Ivy Say is idle and restart the app. The app does not send dictation or your key when checking." : "Automatic updates are not configured for this build or installation. Install an updater-enabled release to receive updates.");
+            UpdateStatus.Text = UpdateDescription(updates);
         UseSnippets.IsChecked = preferences.UseSnippets;
         SmartSnippetsEnabled.IsChecked = preferences.SmartSnippets;
+        EditBasedFormatting.IsChecked = preferences.EditBasedFormatting;
+        CleanHesitations.IsChecked = preferences.CleanHesitations;
         try { var data = PersonalizationStore.Load(); Vocabulary.Text = data.Vocabulary; LearnedWords.Text = data.LearnedWords; Corrections.Text = data.Corrections; Snippets.Text = data.Snippets; RefreshAppStyles(data); }
         catch { personalizationReadable = false; IvyDialog.Show("Could not decrypt personalization data for this Windows account. Existing data was not changed. Delete it explicitly before creating a new profile.", "Ivy Say"); }
         selectedShortcut = ShortcutBinding.From(preferences);
@@ -191,6 +194,7 @@ public partial class SettingsWindow : Window
             if (initialized && (settingsDirty || personalDirty || HasCorrectionDraft()) && IvyDialog.Show("You have unsaved changes. Close without saving?", "Ivy Say", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) e.Cancel = true;
         };
         Closed += (_, _) => { EndCapture(); ClearKeyEditors(); };
+        HookOptionDependencies();
         initialized = true;
     }
     private void SavePreferences(object sender, RoutedEventArgs e)
@@ -237,7 +241,7 @@ public partial class SettingsWindow : Window
                 }
             }
             DictationHistory.Invalidate();
-            try { new Preferences { ShortcutKey = proposed.Key, ShortcutModifiers = proposed.Modifiers, ShortcutMode = proposed.Hold ? "Hold" : "Toggle", HidePillWhenIdle = HidePillWhenIdle.IsChecked == true, StartOnLogin = startOnLogin, SmartFormatterRouting = SmartFormatterRouting.IsChecked == true, FormatterWordThreshold = formatterThreshold, CompressionKbps = Compression.SelectedIndex switch { 1 => 24, 2 => 32, 3 => 48, _ => 0 }, EnableChunking = EnableChunking.IsChecked == true, ChunkThresholdSeconds = threshold, StreamDirect = StreamingMode.SelectedIndex == 1, SecurityLevel = security, UsePersonalization = existing.UsePersonalization, LearnCorrections = existing.LearnCorrections, LearnAppStyles = existing.LearnAppStyles, UseSnippets = existing.UseSnippets, SmartSnippets = existing.SmartSnippets, FormattingMode = existing.FormattingMode, StatusSounds = StatusSounds.IsChecked == true, VoiceCommandsEnabled = VoiceCommandsEnabled.IsChecked == true, VoiceCommandsAutoOpen = VoiceCommandsAutoOpen.IsChecked == true && VoiceCommandsEnabled.IsChecked == true, QuickNotesEnabled = QuickNotesEnabled.IsChecked == true, QuickNotesFolder = QuickNotesFolder.Text, Language = SpokenLanguage.SelectedIndex switch { 1 => "en", 2 => "hi", 3 => "pa", _ => "auto" }, SpellingHints = SpellingHints.Text.Trim(), TranscriptionModel = Model.SelectedIndex == 1 ? "whisper-large-v3-turbo" : "whisper-large-v3", Microphone = (Microphone.SelectedItem as MicrophoneOption)?.DeviceName, Polish = Polish.IsChecked == true, ShowComparison = ShowComparison.IsChecked == true, UseAppContext = UseAppContext.IsChecked == true, UseNearbyText = UseNearbyText.IsChecked == true, ShareNearbyText = ShareNearbyText.IsChecked == true && UseNearbyText.IsChecked == true, HistoryEnabled = HistoryEnabled.IsChecked == true, HistoryAudioEnabled = HistoryAudioEnabled.IsChecked == true && HistoryEnabled.IsChecked == true, HistoryDays = HistoryDays.SelectedIndex switch { 0 => 7, 2 => 90, _ => 30 }, Shortcut = existing.Shortcut }.Save(); }
+            try { new Preferences { ShortcutKey = proposed.Key, ShortcutModifiers = proposed.Modifiers, ShortcutMode = proposed.Hold ? "Hold" : "Toggle", HidePillWhenIdle = HidePillWhenIdle.IsChecked == true, StartOnLogin = startOnLogin, SmartFormatterRouting = SmartFormatterRouting.IsChecked == true, FormatterWordThreshold = formatterThreshold, CompressionKbps = Compression.SelectedIndex switch { 1 => 24, 2 => 32, 3 => 48, _ => 0 }, EnableChunking = EnableChunking.IsChecked == true, ChunkThresholdSeconds = threshold, StreamDirect = StreamingMode.SelectedIndex == 1, SecurityLevel = security, UsePersonalization = existing.UsePersonalization, LearnCorrections = existing.LearnCorrections, LearnAppStyles = existing.LearnAppStyles, UseSnippets = existing.UseSnippets, SmartSnippets = existing.SmartSnippets, EditBasedFormatting = EditBasedFormatting.IsChecked == true, CleanHesitations = CleanHesitations.IsChecked == true, FormattingMode = existing.FormattingMode, StatusSounds = StatusSounds.IsChecked == true, VoiceCommandsEnabled = VoiceCommandsEnabled.IsChecked == true, VoiceCommandsAutoOpen = VoiceCommandsAutoOpen.IsChecked == true && VoiceCommandsEnabled.IsChecked == true, QuickNotesEnabled = QuickNotesEnabled.IsChecked == true, QuickNotesFolder = QuickNotesFolder.Text, Language = SpokenLanguage.SelectedIndex switch { 1 => "en", 2 => "hi", 3 => "pa", _ => "auto" }, SpellingHints = SpellingHints.Text.Trim(), TranscriptionModel = Model.SelectedIndex == 1 ? "whisper-large-v3-turbo" : "whisper-large-v3", Microphone = (Microphone.SelectedItem as MicrophoneOption)?.DeviceName, Polish = Polish.IsChecked == true, ShowComparison = ShowComparison.IsChecked == true, ShowTestingTools = ShowTestingTools.IsChecked == true, UseAppContext = UseAppContext.IsChecked == true, UseNearbyText = UseNearbyText.IsChecked == true, ShareNearbyText = ShareNearbyText.IsChecked == true && UseNearbyText.IsChecked == true, HistoryEnabled = HistoryEnabled.IsChecked == true, HistoryAudioEnabled = HistoryAudioEnabled.IsChecked == true && HistoryEnabled.IsChecked == true, HistoryDays = HistoryDays.SelectedIndex switch { 0 => 7, 2 => 90, _ => 30 }, Shortcut = existing.Shortcut }.Save(); }
             catch
             {
                 if (proposed != oldShortcut) ApplyShortcut?.Invoke(oldShortcut);
@@ -281,6 +285,43 @@ public partial class SettingsWindow : Window
         using var dialog = new System.Windows.Forms.FolderBrowserDialog { Description = "Choose where unencrypted Quick Notes are saved", UseDescriptionForTitle = true };
         if (dialog.ShowDialog() == System.Windows.Forms.DialogResult.OK) QuickNotesFolder.Text = dialog.SelectedPath;
     }
+    // Sub-options that only make sense with their parent switch are disabled rather than
+    // hidden, so the layout does not jump and the relationship stays visible.
+    private void HookOptionDependencies()
+    {
+        foreach (var parent in new[] { EnableChunking, UseNearbyText, HistoryEnabled, VoiceCommandsEnabled, QuickNotesEnabled, SmartFormatterRouting })
+        {
+            parent.Checked += (_, _) => ApplyDependencies();
+            parent.Unchecked += (_, _) => ApplyDependencies();
+        }
+        ApplyDependencies();
+    }
+
+    private void ApplyDependencies()
+    {
+        if (ChunkOptions == null) return;
+        SetEnabled(ChunkOptions, EnableChunking.IsChecked == true);
+        SetEnabled(NearbyOptions, UseNearbyText.IsChecked == true);
+        SetEnabled(HistoryOptions, HistoryEnabled.IsChecked == true);
+        SetEnabled(VoiceCommandOptions, VoiceCommandsEnabled.IsChecked == true);
+        SetEnabled(QuickNoteOptions, QuickNotesEnabled.IsChecked == true);
+        SetEnabled(ThresholdOptions, SmartFormatterRouting.IsChecked == true);
+        // The history length and delete controls still need history to be on.
+        HistoryDays.IsEnabled = HistoryEnabled.IsChecked == true;
+        if (HistoryEnabled.IsChecked != true) HistoryAudioEnabled.IsEnabled = false;
+    }
+
+    private static void SetEnabled(DependencyObject root, bool enabled)
+    {
+        root.SetValue(UIElement.IsEnabledProperty, enabled);
+    }
+
+    private void TestingToolsToggled(object sender, RoutedEventArgs e)
+    {
+        if (TestingTools == null) return;
+        TestingTools.Visibility = ShowTestingTools.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+    }
+
     private void SecurityLevelChanged(object sender, SelectionChangedEventArgs e)
     {
         if (SecurityDescription == null) return;
@@ -455,4 +496,100 @@ public partial class SettingsWindow : Window
         catch { IvyDialog.Show("Could not remove the saved key.", "Ivy Say"); }
     }
     private void Quit(object sender, RoutedEventArgs e) => Application.Current.Shutdown();
+
+    private DateTime? lastUpdateCheck;
+    private string? updateResult;
+    private bool updateBusy;
+
+    internal Func<Task<bool>>? CheckForUpdates { get; set; }
+    internal Func<Task<bool>>? DownloadLatestUpdate { get; set; }
+
+    private static string VersionText() => typeof(SettingsWindow).Assembly.GetName().Version?.ToString(3) ?? "";
+
+    private static string BuildText()
+    {
+        string? commit = typeof(SettingsWindow).Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyMetadataAttribute), false)
+            .Cast<System.Reflection.AssemblyMetadataAttribute>()
+            .FirstOrDefault(a => a.Key == "BuildCommit")?.Value;
+        return commit is null || commit.Length == 0 || commit == "unknown" ? "" : $" (build {commit[..Math.Min(8, commit.Length)]})";
+    }
+
+    private string UpdateDescription(AutomaticUpdates updates)
+    {
+        var sb = new System.Text.StringBuilder();
+        sb.Append("Version ").Append(VersionText()).Append(BuildText()).Append(". ");
+        sb.Append(updates.Enabled
+            ? "Checks for signed releases about every 3 minutes and installs them when Ivy Say is idle; the app restarts to finish. Dictation and your key are never sent when checking."
+            : "Automatic updates are not configured for this build or installation. Install an updater-enabled release to receive updates.");
+        sb.Append(" Last checked: ").Append(lastUpdateCheck.HasValue ? lastUpdateCheck.Value.ToString("t", System.Globalization.CultureInfo.CurrentCulture) : "on startup").Append('.');
+        if (DownloadUpdateButton.Visibility == Visibility.Visible)
+            sb.Append(" An update is ready. Close this window and leave Ivy Say idle so it can install and restart.");
+        if (AutomaticUpdates.HasRecentFailure()) sb.Append(" The last installation failed; automatic retries resume after 24 hours. You can reinstall from the official release.");
+        return sb.ToString();
+    }
+
+    private void RefreshUpdateStatus()
+    {
+        using var updates = new AutomaticUpdates();
+        UpdateStatus.Text = UpdateDescription(updates);
+    }
+
+    private void StartUpdateCheck()
+    {
+        if (updateBusy) return;
+        updateBusy = true;
+        CheckUpdatesButton.IsEnabled = false;
+        CheckUpdatesButton.Content = "Checking…";
+        UpdateActionStatus.Text = "Checking GitHub for a signed release…";
+    }
+
+    private async void CheckForUpdatesNow(object sender, RoutedEventArgs e)
+    {
+        if (updateBusy) return;
+        if (CheckForUpdates == null) { UpdateActionStatus.Text = "This build cannot check for updates."; return; }
+        StartUpdateCheck();
+        try
+        {
+            bool found = await CheckForUpdates();
+            lastUpdateCheck = DateTime.Now;
+            updateResult = found ? "A newer version is available." : "You have the latest version.";
+            DownloadUpdateButton.Visibility = found ? Visibility.Visible : Visibility.Collapsed;
+            UpdateActionStatus.Text = updateResult;
+        }
+        catch { lastUpdateCheck = DateTime.Now; UpdateActionStatus.Text = "Could not check for updates. Check your connection and try again; your app is unchanged."; }
+        finally
+        {
+            updateBusy = false;
+            CheckUpdatesButton.IsEnabled = true;
+            CheckUpdatesButton.Content = "Check for updates";
+            RefreshUpdateStatus();
+        }
+    }
+
+    private async void DownloadUpdateNow(object sender, RoutedEventArgs e)
+    {
+        if (updateBusy) return;
+        if (DownloadLatestUpdate == null) { UpdateActionStatus.Text = "This build cannot install updates."; return; }
+        StartUpdateCheck();
+        DownloadUpdateButton.IsEnabled = false;
+        UpdateActionStatus.Text = "Downloading the signed update…";
+        try
+        {
+            bool ready = await DownloadLatestUpdate();
+            lastUpdateCheck = DateTime.Now;
+            UpdateActionStatus.Text = ready
+                ? "Update ready. Close this window and leave Ivy Say idle; it installs and restarts without further prompts."
+                : "Could not prepare the update. Your app is unchanged; try again later.";
+            DownloadUpdateButton.Visibility = ready ? Visibility.Visible : DownloadUpdateButton.Visibility;
+        }
+        catch { UpdateActionStatus.Text = "Could not prepare the update. Your app is unchanged; try again later."; }
+        finally
+        {
+            updateBusy = false;
+            DownloadUpdateButton.IsEnabled = true;
+            CheckUpdatesButton.IsEnabled = true;
+            CheckUpdatesButton.Content = "Check for updates";
+            RefreshUpdateStatus();
+        }
+    }
 }

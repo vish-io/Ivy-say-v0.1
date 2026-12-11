@@ -9,9 +9,25 @@ jobs:
     if: ${{ !github.event.release.prerelease }}
     runs-on: windows-latest
     steps:
+      # The release tag is an annotated tag created when the record is published and is
+      # not guaranteed to point at the commit being released. Build the default branch
+      # instead, and stamp the version from the tag explicitly.
       - uses: actions/checkout@v7
         with:
-          ref: ${{ github.event.release.tag_name }}
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+      - name: Confirm the build source
+        shell: pwsh
+        env:
+          BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          $built = (git rev-parse HEAD).Trim()
+          $remote = ((git ls-remote origin "refs/heads/$env:BRANCH") -split "\s+")[0].Trim()
+          if ($built -ne $remote) { throw "Checked out $built but $env:BRANCH is $remote. Refusing to publish a build that is not the branch tip." }
+          "IVY_COMMIT=$built" >> $env:GITHUB_ENV
+          "IVY_BRANCH=$env:BRANCH" >> $env:GITHUB_ENV
+          "IVY_COMMIT_SHORT=$($built.Substring(0, 8))" >> $env:GITHUB_ENV
+          "### Building {0} at {1}" -f $env:BRANCH, $built >> $env:GITHUB_STEP_SUMMARY
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 8.0.x
@@ -35,7 +51,7 @@ jobs:
         shell: pwsh
         env:
           UPDATE_PUBLIC_KEY: ${{ vars.IVYSAY_UPDATE_PUBLIC_KEY }}
-        run: dotnet publish IvySay/IvySay.csproj -c Release -r win-x64 --self-contained true -o publish "-p:Version=$env:IVY_VERSION" "-p:IvySayUpdatePublicKey=$env:UPDATE_PUBLIC_KEY"
+        run: dotnet publish IvySay/IvySay.csproj -c Release -r win-x64 --self-contained true -o publish "-p:Version=$env:IVY_VERSION" "-p:BuildCommit=$env:IVY_COMMIT" "-p:IvySayUpdatePublicKey=$env:UPDATE_PUBLIC_KEY"
       - name: Build installer
         shell: pwsh
         run: |
@@ -43,6 +59,38 @@ jobs:
           if (!(Test-Path $compiler)) { throw 'Inno Setup 6 is missing from the runner.' }
           & $compiler "/DAppVersion=$env:IVY_VERSION" installer/IvySay.iss
           if ($LASTEXITCODE -ne 0) { throw 'Installer build failed.' }
+      - name: Verify the build carries its source commit
+        shell: pwsh
+        run: |
+          function Test-Contains([byte[]]$haystack, [byte[]]$needle) {
+            for ($i = 0; $i -le $haystack.Length - $needle.Length; $i++) {
+              if ($haystack[$i] -ne $needle[0]) { continue }
+              $match = $true
+              for ($j = 1; $j -lt $needle.Length; $j++) {
+                if ($haystack[$i + $j] -ne $needle[$j]) { $match = $false; break }
+              }
+              if ($match) { return $true }
+            }
+            return $false
+          }
+          $dll = Get-Item "publish/IvySay.dll"
+          $bytes = [System.IO.File]::ReadAllBytes($dll.FullName)
+          $stamped = (Test-Contains $bytes ([System.Text.Encoding]::UTF8.GetBytes($env:IVY_COMMIT))) -or
+                     (Test-Contains $bytes ([System.Text.Encoding]::Unicode.GetBytes($env:IVY_COMMIT)))
+          if (-not $stamped) { throw "publish/IvySay.dll does not carry build stamp $($env:IVY_COMMIT); the build did not come from the commit this workflow checked out." }
+          $assembly = [System.Reflection.AssemblyName]::GetAssemblyName($dll.FullName).Version
+          $expected = [version]$env:IVY_VERSION
+          if ($assembly.Major -ne $expected.Major -or $assembly.Minor -ne $expected.Minor -or $assembly.Build -ne $expected.Build) {
+            throw "Published assembly is $assembly but the release is $env:IVY_VERSION."
+          }
+          $setup = Get-Item "installer/output/IvySay-Setup-x64.exe"
+          if ($setup.Length -lt 1000000) { throw "Installer looks truncated ($($setup.Length) bytes)." }
+          if ($setup.LastWriteTimeUtc -lt $dll.LastWriteTimeUtc) { throw "Installer is older than the published app; it did not package this build." }
+          $info = $setup.VersionInfo
+          if ($info.FileVersion -and -not $info.FileVersion.Trim().StartsWith($env:IVY_VERSION) -and -not $info.ProductVersion.Trim().StartsWith($env:IVY_VERSION)) {
+            throw "Installer reports $($info.FileVersion) / $($info.ProductVersion) but the release is $env:IVY_VERSION."
+          }
+          "### Built {0} at {1}; app carries that stamp and installer packaged this build." -f $env:IVY_BRANCH, $env:IVY_COMMIT_SHORT >> $env:GITHUB_STEP_SUMMARY
       - name: Sign release metadata
         shell: pwsh
         env:

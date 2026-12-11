@@ -27,7 +27,8 @@ public class InsertionGuardTests
     [Fact] public void LegacySettingsMigrateSafely()
     {
         Assert.Equal("ReviewAll", Preferences.NormalizeSecurityLevel(null, true));
-        Assert.Equal("Guarded", Preferences.NormalizeSecurityLevel(null, false));
+        // New installations must not open a review window; guarded stays available.
+        Assert.Equal("Unrestricted", Preferences.NormalizeSecurityLevel(null, false));
         Assert.Equal("Unrestricted", Preferences.NormalizeSecurityLevel("Unrestricted", true));
         Assert.Equal("Guarded", Preferences.NormalizeSecurityLevel("invalid", true));
     }

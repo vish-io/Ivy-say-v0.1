@@ -9,6 +9,12 @@ public class HistoryPolicyTests
         { Assert.False(p.HistoryEnabled); Assert.False(p.HistoryAudioEnabled); Assert.Equal(30, p.HistoryDays); }
         Assert.Equal(30, Preferences.ParseExisting("{\"HistoryDays\":999}").HistoryDays);
     }
+
+    [Fact] public void SavedHistoryChoicesSurvive()
+    {
+        var p = Preferences.ParseExisting("{\"HistoryEnabled\":false,\"HistoryAudioEnabled\":false,\"HistoryDays\":90}");
+        Assert.False(p.HistoryEnabled); Assert.False(p.HistoryAudioEnabled); Assert.Equal(90, p.HistoryDays);
+    }
     [Fact] public void RetentionBoundsAndEligibility()
     {
         var now = new DateTimeOffset(2026, 1, 31, 0, 0, 0, TimeSpan.Zero);

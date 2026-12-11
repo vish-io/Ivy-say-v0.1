@@ -22,6 +22,12 @@ internal sealed class AutomaticUpdates : IDisposable
     private readonly Version current;
     private readonly string? installDir;
     public bool Enabled => publicKey != null && installDir != null;
+    public Version CurrentVersion => current;
+    // Clears the back-off marker so a deliberate manual check can retry immediately.
+    public static void ClearFailure()
+    {
+        try { File.Delete(FailurePath); } catch { }
+    }
     private static string FailurePath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "IvySay", "update-failed");
     public static bool HasRecentFailure()
     {

@@ -22,6 +22,8 @@ internal sealed class Preferences
     public bool UsePersonalization { get; set; }
     public bool UseSnippets { get; set; }
     public bool SmartSnippets { get; set; }
+    public bool EditBasedFormatting { get; set; }
+    public bool CleanHesitations { get; set; }
     public string FormattingMode { get; set; } = "clean";
     public bool VoiceCommandsEnabled { get; set; }
     public bool VoiceCommandsAutoOpen { get; set; }
@@ -29,10 +31,12 @@ internal sealed class Preferences
     public string QuickNotesFolder { get; set; } = "";
     public bool StatusSounds { get; set; } = true;
     public bool UseAppContext { get; set; } = true;
-    public bool UseNearbyText { get; set; }
-    public bool ShareNearbyText { get; set; }
+    public bool UseNearbyText { get; set; } = true;
+    public bool ShareNearbyText { get; set; } = true;
     public bool StreamDirect { get; set; }
     public bool ShowComparison { get; set; }
+    // Test-only surfaces stay hidden for ordinary users unless they opt in.
+    public bool ShowTestingTools { get; set; }
     public bool HistoryEnabled { get; set; }
     public bool HistoryAudioEnabled { get; set; }
     public int HistoryDays { get; set; } = 30;
@@ -42,7 +46,7 @@ internal sealed class Preferences
     public int ChunkThresholdSeconds { get; set; } = 14;
     public bool EnableChunking { get; set; } = true;
     public bool SmartFormatterRouting { get; set; } = true;
-    public int FormatterWordThreshold { get; set; } = 40;
+    public int FormatterWordThreshold { get; set; } = 20;
     public bool Polish { get; set; } = true;
     private static readonly string FilePath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "IvySay", "preferences.json");
     public static Preferences Load() { TryLoad(out var preferences); return preferences; }
@@ -71,9 +75,9 @@ internal sealed class Preferences
         if (!root.TryGetProperty(nameof(Shortcut), out _)) value.Shortcut = "CtrlWinSpace";
         if (!root.TryGetProperty(nameof(SecurityLevel), out _)) value.SecurityLevel = null;
         if (!root.TryGetProperty(nameof(CompressionKbps), out _)) value.CompressionKbps = 0;
-        if (!root.TryGetProperty(nameof(FormatterWordThreshold), out _)) value.FormatterWordThreshold = 120;
+        if (!root.TryGetProperty(nameof(FormatterWordThreshold), out _)) value.FormatterWordThreshold = 20;
         if (!root.TryGetProperty(nameof(StatusSounds), out _)) value.StatusSounds = false;
-        if (!root.TryGetProperty(nameof(UseAppContext), out _)) value.UseAppContext = false;
+        if (!root.TryGetProperty(nameof(UseAppContext), out _)) value.UseAppContext = true;
         if (value.TranscriptionModel is not ("whisper-large-v3" or "whisper-large-v3-turbo")) value.TranscriptionModel = "whisper-large-v3";
         value.FormattingMode = FormattingModes.Normalize(value.FormattingMode);
         value.HistoryDays = HistoryPolicy.Days(value.HistoryDays);
@@ -82,7 +86,7 @@ internal sealed class Preferences
         if (value.SpellingHints is null || value.SpellingHints.Length > 160) value.SpellingHints = "";
         if (value.CompressionKbps is not (0 or 24 or 32 or 48)) value.CompressionKbps = 0;
         if (value.ChunkThresholdSeconds < 14 || value.ChunkThresholdSeconds > 120) value.ChunkThresholdSeconds = 14;
-        if (value.FormatterWordThreshold is < 20 or > 500) value.FormatterWordThreshold = 120;
+        if (value.FormatterWordThreshold is < 20 or > 500) value.FormatterWordThreshold = 20;
         value.SecurityLevel = NormalizeSecurityLevel(value.SecurityLevel, value.AlwaysReview);
         value.AlwaysReview = false;
         if (value.Shortcut is not ("Oem3" or "CtrlWinSpace" or "CtrlShiftSpace" or "AltShiftSpace")) value.Shortcut = "CtrlWinSpace";
@@ -93,7 +97,9 @@ internal sealed class Preferences
     public static string NormalizeSecurityLevel(string? level, bool legacyAlwaysReview) => level switch
     {
         "Unrestricted" or "Guarded" or "ReviewAll" => level,
-        null => legacyAlwaysReview ? "ReviewAll" : "Guarded",
+        // New and legacy installations start unrestricted: no popup review window. The
+        // guarded option remains available in Settings for anyone who wants it.
+        null => legacyAlwaysReview ? "ReviewAll" : "Unrestricted",
         _ => "Guarded"
     };
     public void Save()

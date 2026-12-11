@@ -6,6 +6,30 @@
   <SolidColorBrush x:Key="GreenCardRim" Color="#647D6D"/>
   <Style x:Key="SectionTitle" TargetType="TextBlock"><Setter Property="FontSize" Value="18"/><Setter Property="FontWeight" Value="Medium"/><Setter Property="Foreground" Value="#DEE4DE"/></Style>
   <Style x:Key="FieldLabel" TargetType="TextBlock"><Setter Property="Foreground" Value="#BBCAC0"/><Setter Property="FontSize" Value="12"/><Setter Property="FontWeight" Value="Medium"/><Setter Property="Margin" Value="0,0,0,7"/></Style>
+  <!-- Information hierarchy: explanatory text is intentionally quieter than the
+       setting it describes, and long footnote blocks get their own class so the
+       screen can be scanned by headline instead of read top to bottom. -->
+  <Style x:Key="HintText" TargetType="TextBlock">
+    <Setter Property="Foreground" Value="#A9BBB1"/>
+    <Setter Property="FontSize" Value="12"/>
+    <Setter Property="TextWrapping" Value="Wrap"/>
+    <Setter Property="LineHeight" Value="18"/>
+    <Setter Property="Margin" Value="0,7,0,0"/>
+  </Style>
+  <Style x:Key="IndentedHint" TargetType="TextBlock" BasedOn="{StaticResource HintText}">
+    <Setter Property="Margin" Value="20,7,0,0"/>
+  </Style>
+  <Style x:Key="CardLead" TargetType="TextBlock" BasedOn="{StaticResource HintText}">
+    <Setter Property="Margin" Value="0,6,0,14"/>
+  </Style>
+  <Style x:Key="SecondaryButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+    <Setter Property="Background" Value="#1A1D27"/>
+    <Setter Property="Foreground" Value="#F4F6FA"/>
+  </Style>
+  <Style x:Key="QuietButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="Foreground" Value="#AFC2B8"/>
+  </Style>
   <Style x:Key="Card" TargetType="Border"><Setter Property="Background" Value="{StaticResource GreenCardBrush}"/><Setter Property="BorderBrush" Value="{StaticResource GreenCardRim}"/><Setter Property="BorderThickness" Value="1"/><Setter Property="CornerRadius" Value="12"/><Setter Property="Padding" Value="24"/><Setter Property="Margin" Value="0,0,0,20"/></Style>
   <Style TargetType="Button">
     <Setter Property="Cursor" Value="{x:Static local:AppCursors.Hand}"/><Setter Property="local:ControlGlow.Enabled" Value="True"/><Setter Property="Height" Value="40"/><Setter Property="Padding" Value="18,0"/><Setter Property="Foreground" Value="#F4F6FA"/><Setter Property="FontSize" Value="13"/><Setter Property="Background" Value="{StaticResource Frosted}"/>

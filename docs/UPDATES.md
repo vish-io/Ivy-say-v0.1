@@ -2,7 +2,7 @@
 
 Automatic updates are enabled only in the per-user installation at `%LOCALAPPDATA%\Programs\Ivy Say` when its build contains a pinned update public key. Ordinary development and CI artifact builds have no key and do not check for updates. Existing installations must first install an updater-enabled release manually.
 
-The app checks the latest non-prerelease GitHub Release at startup and every five minutes. It verifies signed metadata with its pinned P-256 public key, requires a newer version, downloads a bounded installer, and verifies its SHA-256 digest. Updates are staged under the user's temporary directory. They install only when Ivy has no active recording or processing, no recovery text or other visible Ivy window, and Windows reports a minute without user input; the app closes and restarts. This is not instantaneous: offline machines, GitHub rate limits, open windows, pending recovery, and active users delay updates. Failure to check or verify leaves the app running unchanged. An installation failure is reported in Settings and suppresses retries for 24 hours. Installer interruption or a failed in-place installation can still require a manual reinstall; rollback is not currently implemented. No dictation, Groq key, or personal words are sent to GitHub by the updater.
+The app checks the latest non-prerelease GitHub Release at startup and every three minutes while idle. It verifies signed metadata with its pinned P-256 public key, requires a newer version, downloads a bounded installer, and verifies its SHA-256 digest. Updates are staged under the user's temporary directory. They install only when Ivy has no active recording or processing, no recovery text or other visible Ivy window, and Windows reports a minute without user input; the app closes and restarts. This is not instantaneous: offline machines, GitHub rate limits, open windows, pending recovery, and active users delay updates. Failure to check or verify leaves the app running unchanged. An installation failure is reported in Settings and suppresses retries for 24 hours. Installer interruption or a failed in-place installation can still require a manual reinstall; rollback is not currently implemented. No dictation, Groq key, or personal words are sent to GitHub by the updater.
 
 ## Release setup
 
@@ -15,8 +15,19 @@ The update signature does not provide Windows publisher identity. The installer 
 ## Verified so far
 
 - `v1.0.0` upgraded automatically to `v1.0.1` on a real Windows 11 machine after the idle wait, and Windows **Settings → Apps → Installed apps** reported `1.0.1` afterwards. The app closed and restarted without prompting.
+- Defect found and fixed in the pipeline for `v1.0.7`: releases `v1.0.2`–`v1.0.6` were built from the release tag, and every one of those tags pointed at the same old commit, so five releases shipped identical pre-1.0.2 code while the version number advanced. The workflow now builds the default branch tip, asserts the checked-out commit equals the remote branch tip, stamps the commit into the assembly, and fails the release if the published files do not carry that stamp. `v1.0.7` is the first release that must pass these checks.
 - Still unverified: updating while dictation is active, while Settings or another Ivy window is open, with pending recovery text, offline, or with corrupted or unsigned assets. Recovery from an interrupted installer and rollback also remain unimplemented.
+
+## Manually checking and downloading
+
+Settings → **Updates** shows the running version, the source build stamp, when the last check happened, and whether an update is ready. **Check for updates** runs a signed check immediately, ignoring the 24-hour failure back-off. **Download latest** appears only when a newer signed version exists; it downloads and verifies it, then installs as soon as Settings is closed and Ivy is idle.
 
 ## Checking the installed version
 
-Windows **Settings → Apps → Installed apps → Ivy Say** shows the installed version for every release. Ivy's own Settings shows the running version from 1.0.1 onward.
+Windows **Settings → Apps → Installed apps → Ivy Say** shows the installed version for every release. Ivy's own Settings shows the running version from 1.0.1 onward and, from 1.0.7 onward, the short commit the build came from — so an installed copy can be matched against the commit a release was built from.
+
+## Portable backup and restore
+
+The setup script stores one encrypted local backup tied to your Windows account. Run `tools/Backup-IvySay-UpdateKey.ps1` in PowerShell 7 to export a portable `.ivykey` file protected by a passphrase you choose. The script verifies the new file decrypts before reporting success, and prints the public-key fingerprint so you can compare it with a record made earlier.
+
+To recover on a fresh Windows profile, run the same script with `-Restore -Path <file>` before running setup again. A restore recreates only the local encrypted backup; the GitHub secret and variable must still exist. Never keep the passphrase next to the file. Losing both the portable file and the passphrase means future releases cannot be trusted by installed copies, and key rotation is not implemented.
