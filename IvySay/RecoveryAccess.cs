@@ -11,7 +11,7 @@ internal static class RecoveryAccess
 {
     // Ctrl+Alt+Win+I. Deliberately not derived from the user's dictation shortcut, which
     // they may set to almost anything, and distinct from every secondary shortcut.
-    public const int MenuModifiers = Native.MOD_CONTROL | Native.MOD_ALT | Native.MOD_WIN | Native.MOD_NOREPEAT;
+    public const uint MenuModifiers = Native.MOD_CONTROL | Native.MOD_ALT | Native.MOD_WIN | Native.MOD_NOREPEAT;
     public const uint MenuKey = 0x49;
 
     // Shown in the tray tooltip and Settings so the user can find it without the pill.
