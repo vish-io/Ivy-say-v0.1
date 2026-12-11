@@ -29,6 +29,7 @@
     <Compile Include="../IvySay/ShortcutBinding.cs" Link="ShortcutBinding.cs" />
     <Compile Include="../IvySay/PillVisibilityPolicy.cs" Link="PillVisibilityPolicy.cs" />
     <Compile Include="../IvySay/IslandGeometry.cs" Link="IslandGeometry.cs" />
+    <Compile Include="../IvySay/AppVersion.cs" Link="AppVersion.cs" />
     <Compile Include="../IvySay/RecoveryAccess.cs" Link="RecoveryAccess.cs" />
     <Compile Include="../IvySay/Native.cs" Link="Native.cs" />
     <Compile Include="../IvySay/SettingsTargetGuard.cs" Link="SettingsTargetGuard.cs" />

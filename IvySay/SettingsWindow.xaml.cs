@@ -1,4 +1,4 @@
-using System.Windows;
+﻿using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
@@ -503,21 +503,14 @@ public partial class SettingsWindow : Window
 
     internal Func<Task<bool>>? CheckForUpdates { get; set; }
     internal Func<Task<bool>>? DownloadLatestUpdate { get; set; }
+    internal Func<string?>? LastUpdateProblem { get; set; }
 
-    private static string VersionText() => typeof(SettingsWindow).Assembly.GetName().Version?.ToString(3) ?? "";
-
-    private static string BuildText()
-    {
-        string? commit = typeof(SettingsWindow).Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyMetadataAttribute), false)
-            .Cast<System.Reflection.AssemblyMetadataAttribute>()
-            .FirstOrDefault(a => a.Key == "BuildCommit")?.Value;
-        return commit is null || commit.Length == 0 || commit == "unknown" ? "" : $" (build {commit[..Math.Min(8, commit.Length)]})";
-    }
+    private static string VersionText() => AppVersion.Short;
 
     private string UpdateDescription(AutomaticUpdates updates)
     {
         var sb = new System.Text.StringBuilder();
-        sb.Append("Version ").Append(VersionText()).Append(BuildText()).Append(". ");
+        sb.Append("Version ").Append(AppVersion.Stamp).Append(". ");
         sb.Append(updates.Enabled
             ? "Checks for signed releases about every 3 minutes and installs them when Ivy Say is idle; the app restarts to finish. Dictation and your key are never sent when checking."
             : "Automatic updates are not configured for this build or installation. Install an updater-enabled release to receive updates.");
@@ -525,6 +518,8 @@ public partial class SettingsWindow : Window
         if (DownloadUpdateButton.Visibility == Visibility.Visible)
             sb.Append(" An update is ready. Close this window and leave Ivy Say idle so it can install and restart.");
         if (AutomaticUpdates.HasRecentFailure()) sb.Append(" The last installation failed; automatic retries resume after 24 hours. You can reinstall from the official release.");
+        // Surface why an automatic check produced nothing, instead of implying success.
+        if (LastUpdateProblem?.Invoke() is { Length: > 0 } problem) sb.Append(" Last check: ").Append(problem);
         return sb.ToString();
     }
 
@@ -552,7 +547,10 @@ public partial class SettingsWindow : Window
         {
             bool found = await CheckForUpdates();
             lastUpdateCheck = DateTime.Now;
-            updateResult = found ? "A newer version is available." : "You have the latest version.";
+            // Never say "up to date" for a check that did not actually complete.
+            updateResult = found ? "A newer version is available."
+                : LastUpdateProblem?.Invoke() is { Length: > 0 } problem ? problem
+                : "You have the latest version.";
             DownloadUpdateButton.Visibility = found ? Visibility.Visible : Visibility.Collapsed;
             UpdateActionStatus.Text = updateResult;
         }

@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.IO;
 using System.Net;
 using System.Net.Http;
@@ -14,7 +14,11 @@ namespace IvySay;
 // authorizes each installer. Development/portable builds without a key do nothing.
 internal sealed class AutomaticUpdates : IDisposable
 {
-    private const string Api = "https://api.github.com/repos/vish-io/Ivy-say-v0.1/releases/latest";
+    // The list endpoint, not /releases/latest: "latest" is the most recent non-prerelease
+    // by creation time and can lag behind a release that was just published, which is what
+    // made a fresh release invisible to the app for a while. The list is already ordered
+    // newest first, so the first usable entry is the newest usable release.
+    private const string Api = "https://api.github.com/repos/vish-io/Ivy-say-v0.1/releases?per_page=10";
     private const long MaxInstallerBytes = 200L * 1024 * 1024;
     private readonly HttpClient client = new(new HttpClientHandler { AllowAutoRedirect = true, MaxAutomaticRedirections = 5 }) { Timeout = TimeSpan.FromMinutes(3) };
     internal sealed record Staged(string Path, string Directory, string Sha256, Version Version);
@@ -57,18 +61,43 @@ internal sealed class AutomaticUpdates : IDisposable
         while (true) { int n = await input.ReadAsync(buffer, token); if (n == 0) break; if (output.Length + n > max) throw new InvalidDataException("Update response is too large."); output.Write(buffer, 0, n); }
         return output.ToArray();
     }
+    // Why the last automatic check produced nothing, in words a user can act on. A check
+    // that silently reports "up to date" for every failure is what let five broken releases
+    // look healthy, so the reason is kept and shown in Settings.
+    public string? LastProblem { get; private set; }
+    public bool LastCheckSucceeded { get; private set; }
     public async Task<Staged?> CheckAsync(CancellationToken token)
     {
-        if (!Enabled || HasRecentFailure()) return null;
-        byte[] metadata = await ReadBoundedAsync(Api, 256 * 1024, token);
+        LastProblem = null; LastCheckSucceeded = false;
+        if (!Enabled) { LastProblem = "This build has no update key, so it cannot check for updates."; return null; }
+        if (HasRecentFailure()) { LastProblem = "The last installation failed, so automatic retries are paused for 24 hours."; return null; }
+        byte[] metadata;
+        try { metadata = await ReadBoundedAsync(Api, 256 * 1024, token); }
+        catch (HttpRequestException) { LastProblem = "GitHub could not be reached. Check your connection; Ivy Say keeps working."; throw; }
+        catch (TaskCanceledException) { LastProblem = "The update check timed out. Ivy Say keeps working."; throw; }
         using var document = JsonDocument.Parse(metadata);
-        string? tag = document.RootElement.GetProperty("tag_name").GetString();
-        if (tag == null || !Regex.IsMatch(tag, @"^v(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})$", RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100))) return null;
+        if (document.RootElement.ValueKind != JsonValueKind.Array) { LastProblem = "GitHub returned an unexpected response."; return null; }
+        string? tag = null;
+        foreach (var entry in document.RootElement.EnumerateArray())
+        {
+            if (entry.TryGetProperty("prerelease", out var pre) && pre.ValueKind == JsonValueKind.True) continue;
+            if (entry.TryGetProperty("draft", out var draft) && draft.ValueKind == JsonValueKind.True) continue;
+            if (entry.TryGetProperty("tag_name", out var name) && name.GetString() is { } value) { tag = value; break; }
+        }
+        if (tag == null || !Regex.IsMatch(tag, @"^v(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})$", RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100)))
+        {
+            LastProblem = "The latest release does not have a version this build understands.";
+            return null;
+        }
+        // Newest release first. If it is older than or equal to this build, nothing is newer.
+        if (!Version.TryParse(tag[1..], out var newest) || newest <= current) { LastCheckSucceeded = true; return null; }
         string root = "https://github.com/vish-io/Ivy-say-v0.1/releases/download/" + tag + "/";
         // Construct fixed URLs instead of trusting URLs from release metadata.
         byte[] manifest = await ReadBoundedAsync(root + "IvySay-update.json", 4096, token);
         byte[] signature = await ReadBoundedAsync(root + "IvySay-update.sig", 80, token);
-        var release = SignedUpdateManifest.Verify(manifest, signature, publicKey!, current);
+        // Verify against 0.0.0: the "is it newer" decision was already made from the release
+        // list, and a manifest that describes this very version must not throw.
+        var release = SignedUpdateManifest.Verify(manifest, signature, publicKey!, new Version(0, 0, 0));
         if (release.Version.ToString() != tag[1..]) throw new InvalidDataException("Release version mismatch.");
         string dir = Path.Combine(Path.GetTempPath(), "IvySay-update-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir); string file = Path.Combine(dir, "IvySay-Setup-x64.exe");
