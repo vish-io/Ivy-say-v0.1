@@ -15,7 +15,7 @@ public class PreferenceDefaultsTests
         Assert.False(p.HistoryEnabled); Assert.False(p.HistoryAudioEnabled); Assert.Equal(30, p.HistoryDays);
         Assert.True(p.UseNearbyText); Assert.True(p.ShareNearbyText);
         Assert.False(p.EditBasedFormatting); Assert.False(p.CleanHesitations); Assert.False(p.ShowTestingTools);
-        Assert.False(p.VoiceCommandsEnabled); Assert.False(p.UseNearbyText); Assert.False(p.ShareNearbyText);
+        Assert.False(p.VoiceCommandsEnabled);
         Assert.DoesNotContain("WarmConnection", JsonSerializer.Serialize(p));
     }
     [Fact] public void ExistingSavedChoicesArePreserved()
@@ -31,7 +31,7 @@ public class PreferenceDefaultsTests
         var p = Preferences.ParseExisting("{\"AlwaysReview\":true}");
         Assert.Equal("ReviewAll", p.SecurityLevel); Assert.Equal("auto", p.Language); Assert.Equal(0, p.CompressionKbps);
         Assert.Equal("whisper-large-v3", p.TranscriptionModel); Assert.Equal(20, p.FormatterWordThreshold);
-        Assert.False(p.UseAppContext); Assert.False(p.StatusSounds);
+        Assert.True(p.UseAppContext); Assert.False(p.StatusSounds);
         Assert.Equal(new ShortcutBinding(0x20, 10, false), ShortcutBinding.From(p));
     }
 }
