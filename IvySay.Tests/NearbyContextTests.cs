@@ -3,10 +3,14 @@ using Xunit;
 
 public class NearbyContextTests
 {
-    [Fact] public void BothPermissionsDefaultOff()
+    [Fact] public void BothPermissionsDefaultOnByRequest()
     {
-        Assert.False(new Preferences().UseNearbyText); Assert.False(new Preferences().ShareNearbyText);
-        var old = Preferences.ParseExisting("{}"); Assert.False(old.UseNearbyText); Assert.False(old.ShareNearbyText);
+        // Capitalization matching and sharing are requested defaults. Both remain a single
+        // switch pair in Settings so the user can turn either off, and sharing is still
+        // bounded, skipped on sensitive fields, and never sent when local use is off.
+        Assert.True(new Preferences().UseNearbyText); Assert.True(new Preferences().ShareNearbyText);
+        var old = Preferences.ParseExisting("{}"); Assert.True(old.UseNearbyText); Assert.True(old.ShareNearbyText);
+        Assert.False(Preferences.ParseExisting("{\"UseNearbyText\":false,\"ShareNearbyText\":false}").ShareNearbyText);
     }
     [Fact] public void SharingRequiresBothConsentsAndBoundedValidText()
     {
