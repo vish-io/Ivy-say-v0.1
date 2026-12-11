@@ -48,7 +48,7 @@ public class FormatterSelectionTests
     {
         var prefs = Preferences.ParseExisting("{\"Polish\":true}");
         Assert.True(prefs.SmartFormatterRouting);
-        Assert.Equal(40, prefs.FormatterWordThreshold);
+        Assert.Equal(20, prefs.FormatterWordThreshold);
         string text = string.Join(" ", Enumerable.Repeat("word", 30));
         Assert.Equal(FormatterRouter.Primary, FormatterSelection.Select(text, true, -1).Model);
         Assert.Equal(FormatterRouter.Fallback, FormatterSelection.Select(text, true, 30).Model);

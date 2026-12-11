@@ -9,9 +9,12 @@ jobs:
     if: ${{ !github.event.release.prerelease }}
     runs-on: windows-latest
     steps:
+      # The release tag is an annotated tag created when the record is published and is
+      # not guaranteed to point at the commit being released. Build the default branch
+      # instead, and stamp the version from the tag explicitly.
       - uses: actions/checkout@v7
         with:
-          ref: ${{ github.event.release.tag_name }}
+          ref: ${{ github.event.repository.default_branch }}
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 8.0.x

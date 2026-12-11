@@ -7,12 +7,13 @@ public class PreferenceDefaultsTests
     {
         var p = new Preferences(); var shortcut = ShortcutBinding.From(p);
         Assert.Equal("whisper-large-v3-turbo", p.TranscriptionModel); Assert.Equal("en", p.Language);
-        Assert.Equal(24, p.CompressionKbps); Assert.False(p.EnableChunking); Assert.Equal(14, p.ChunkThresholdSeconds);
-        Assert.True(p.SmartFormatterRouting); Assert.Equal(40, p.FormatterWordThreshold); Assert.True(p.Polish);
+        Assert.Equal(24, p.CompressionKbps); Assert.True(p.EnableChunking); Assert.Equal(14, p.ChunkThresholdSeconds);
+        Assert.True(p.SmartFormatterRouting); Assert.Equal(20, p.FormatterWordThreshold); Assert.True(p.Polish);
         Assert.Equal(0xC0, shortcut.Key); Assert.Equal(0u, shortcut.Modifiers); Assert.False(shortcut.Hold);
         Assert.Equal("Unrestricted", p.SecurityLevel); Assert.True(p.UseAppContext); Assert.True(p.StatusSounds);
         Assert.False(p.StreamDirect);
-        Assert.True(p.HistoryEnabled); Assert.True(p.HistoryAudioEnabled); Assert.Equal(7, p.HistoryDays);
+        Assert.False(p.HistoryEnabled); Assert.False(p.HistoryAudioEnabled); Assert.Equal(30, p.HistoryDays);
+        Assert.True(p.UseNearbyText); Assert.True(p.ShareNearbyText);
         Assert.False(p.EditBasedFormatting); Assert.False(p.CleanHesitations); Assert.False(p.ShowTestingTools);
         Assert.False(p.VoiceCommandsEnabled); Assert.False(p.UseNearbyText); Assert.False(p.ShareNearbyText);
         Assert.DoesNotContain("WarmConnection", JsonSerializer.Serialize(p));
@@ -29,7 +30,7 @@ public class PreferenceDefaultsTests
     {
         var p = Preferences.ParseExisting("{\"AlwaysReview\":true}");
         Assert.Equal("ReviewAll", p.SecurityLevel); Assert.Equal("auto", p.Language); Assert.Equal(0, p.CompressionKbps);
-        Assert.Equal("whisper-large-v3", p.TranscriptionModel); Assert.Equal(40, p.FormatterWordThreshold);
+        Assert.Equal("whisper-large-v3", p.TranscriptionModel); Assert.Equal(20, p.FormatterWordThreshold);
         Assert.False(p.UseAppContext); Assert.False(p.StatusSounds);
         Assert.Equal(new ShortcutBinding(0x20, 10, false), ShortcutBinding.From(p));
     }
