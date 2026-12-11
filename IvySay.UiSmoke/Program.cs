@@ -291,7 +291,7 @@ internal static class Program
     {
         if (card.Background is not SolidColorBrush fill || fill.Color != Color.FromRgb(9, 9, 11))
             throw new Exception("Card must be a flat #09090B surface");
-        if (card.BorderBrush is not SolidColorBrush rim || !IsNeutral(rim) || card.BorderThickness.Left != 1)
+        if (card.BorderBrush is not SolidColorBrush rim || !IsNeutral(rim.Color) || card.BorderThickness.Left != 1)
             throw new Exception("Card must have a single neutral hairline border");
         if (card.Effect != null) throw new Exception("Card must not carry a shadow or glow effect");
         if (Math.Abs(card.CornerRadius.TopLeft - 12) > 0.01) throw new Exception("Card radius must be 12");
@@ -300,10 +300,10 @@ internal static class Program
     private static void CheckNotificationArea()
     {
         var type = typeof(SettingsWindow).Assembly.GetType("IvySay.NotificationArea") ?? throw new Exception("Notification area is missing");
-        bool opened = false, quit = false, clocked = false, menuOpened = false;
+        bool opened = false, quit = false, menuOpened = false;
         // The tray icon is the fallback when the bar is unreachable, so every route through
         // it must work: opening the pill menu, opening Settings and quitting.
-        using var tray = (IDisposable)(Activator.CreateInstance(type, new Action(() => opened = true), new Action(() => quit = true), new Action(() => clocked = true), new Action(() => { }), new Func<bool>(() => false), new Func<string>(() => "Clean"), new Action(() => menuOpened = true)) ?? throw new Exception("Notification area could not be constructed"));
+        using var tray = (IDisposable)(Activator.CreateInstance(type, new Action(() => opened = true), new Action(() => quit = true), new Action(() => { }), new Action(() => { }), new Func<bool>(() => false), new Func<string>(() => "Clean"), new Action(() => menuOpened = true)) ?? throw new Exception("Notification area could not be constructed"));
         var menu = (System.Windows.Forms.ContextMenuStrip)(type.GetField("menu", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)?.GetValue(tray) ?? throw new Exception("Notification menu missing"));
         menu.Items[0].PerformClick(); // Ivy Say menu…
         menu.Items[1].PerformClick(); // Settings
