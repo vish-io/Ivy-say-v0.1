@@ -987,11 +987,11 @@ public partial class MainWindow : Window
             // Keep the user's horizontal position, but snap to the edge of the monitor the
             // pointer is on, so the bar cannot be left on a display that is gone.
             double center = Math.Clamp(Left + Width / 2, area.Left + IslandGeometry.WindowWidth / 2.0, Math.Max(area.Left + IslandGeometry.WindowWidth / 2.0, area.Right - IslandGeometry.WindowWidth / 2.0));
-            PinToTopEdge(center, area);
+            PinToTopEdge(center, area.Left, area.Top, area.Right);
             return;
         }
         // Position is on no monitor at all: come back to the top edge of the active screen.
-        PinToTopEdge(area.X + area.Width / 2.0, area);
+        PinToTopEdge(area.X + area.Width / 2.0, area.Left, area.Top, area.Right);
         SetStatus("Bar restored", $"Moved back to the top of your screen. Press {RecoveryAccess.MenuShortcutLabel} for the menu");
     }
     private void OnDisplaySettingsChanged(object? sender, EventArgs e)
@@ -1005,11 +1005,13 @@ public partial class MainWindow : Window
     // flush with the top of the working area, like the system's own top-edge surfaces.
     private double islandAnchorX = double.NaN;
     private void PinToTopEdge(double anchorCenterX) => PinToTopEdge(anchorCenterX, SystemParameters.WorkArea);
-    private void PinToTopEdge(double anchorCenterX, System.Windows.Rect area)
+    private void PinToTopEdge(double anchorCenterX, System.Windows.Rect area) => PinToTopEdge(anchorCenterX, area.Left, area.Top, area.Right);
+    // Takes plain numbers so both the WPF work area and a WinForms screen area can be used.
+    private void PinToTopEdge(double anchorCenterX, double left, double top, double right)
     {
-        Left = IslandGeometry.LeftForAnchor(anchorCenterX, area.Left, area.Right);
+        Left = IslandGeometry.LeftForAnchor(anchorCenterX, left, right);
         islandAnchorX = Left + IslandGeometry.WindowWidth / 2;
-        Top = IslandGeometry.TopFor(area.Top);
+        Top = IslandGeometry.TopFor(top);
     }
     private void DragPill(object sender, MouseButtonEventArgs e)
     {
