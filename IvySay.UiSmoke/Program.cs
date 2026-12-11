@@ -113,7 +113,7 @@ internal static class Program
                 snippetComparison.Close();
                 var historyWindow = new HistoryWindow(); historyWindow.Show(); historyWindow.UpdateLayout(); historyWindow.Close();
 
-                if (((ComboBox)window.FindName("Model")).SelectedIndex != 1 || ((ComboBox)window.FindName("Compression")).SelectedIndex != 1 || ((TextBox)window.FindName("FormatterWordThreshold")).Text != "40" || ((CheckBox)window.FindName("UseAppContext")).IsChecked != true || ((CheckBox)window.FindName("StatusSounds")).IsChecked != true || window.FindName("WarmConnection") != null) throw new Exception("New installation advanced defaults are incorrect");
+                if (((ComboBox)window.FindName("Model")).SelectedIndex != 1 || ((ComboBox)window.FindName("Compression")).SelectedIndex != 1 || ((TextBox)window.FindName("FormatterWordThreshold")).Text != "20" || ((CheckBox)window.FindName("UseAppContext")).IsChecked != true || ((CheckBox)window.FindName("StatusSounds")).IsChecked != true || window.FindName("WarmConnection") != null) throw new Exception("New installation advanced defaults are incorrect");
                 if (((CheckBox)window.FindName("UseNearbyText")).IsChecked != true || ((CheckBox)window.FindName("ShareNearbyText")).IsChecked != true) throw new Exception("Nearby text defaults are incorrect");
                 if (((ComboBox)window.FindName("SecurityLevel")).SelectedIndex != 0) throw new Exception("New installations must not require review");
                 if (((CheckBox)window.FindName("EnableChunking")).IsChecked != true) throw new Exception("Chunking should be on by default");
