@@ -43,7 +43,6 @@ internal static class FailureDetails
         "The microphone stopped responding." or
         "Windows could not start the selected input. Try the Windows default input, then restart Ivy Say." or
         "No audio arrived in time. Check that the microphone is not muted and that Windows allows microphone access, then try again.";
-    }
     private static bool SafeMessage(string message) => message is
         "Focus the app where you want to type first." or
         "Click an editable text box before starting dictation. The API key field cannot be used for dictation." or
