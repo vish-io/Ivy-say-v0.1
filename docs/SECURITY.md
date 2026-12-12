@@ -1,4 +1,4 @@
-# Security and trust boundaries
+﻿# Security and trust boundaries
 
 Ivy Say is an unsigned MVP, not a security-certified product. Do not use it as an autonomous agent or with sensitive accounts without an independent review and testing.
 
@@ -34,7 +34,7 @@ The Groq key and optional personal vocabulary/corrections are protected with DPA
 
 ## Remaining release work
 
-The cloud tests use fake HTTP responses and unit-test insertion decisions; they do not validate actual terminal detection or UI behavior. Before release: run the Windows manual checklist, test cross-process focus and terminals/IDEs/RDP, evaluate adversarial dictations with the live model, benchmark latency, audit and pin dependencies and build provenance, conduct an independent security review, sign installers and updates, and design a secure update mechanism and vulnerability disclosure process. No defense prevents all attacks or guarantees zero latency overhead.
+The cloud tests use fake HTTP responses and unit-test insertion decisions; they do not validate actual terminal detection or UI behavior. Before release: run the Windows manual checklist, test cross-process focus and terminals/IDEs/RDP, evaluate adversarial dictations with the live model, benchmark latency, audit and pin dependencies and build provenance, [conduct an independent security review](SECURITY-AUDIT.md), sign installers and updates, and design a secure update mechanism and vulnerability disclosure process. No defense prevents all attacks or guarantees zero latency overhead.
 
 Background chunking, enabled by default, sends completed audio segments to Groq while recording is still active once the threshold is reached. Disable it in General settings to defer audio uploads until stopping. Multiple uploads and a possible full-recording retry can increase provider retention exposure and quota use. Audio remains in process memory unless optional encrypted audio history is enabled; OS paging and crash dumps are outside this guarantee. Optional Opus is lossy, not a privacy or encryption feature.
 
