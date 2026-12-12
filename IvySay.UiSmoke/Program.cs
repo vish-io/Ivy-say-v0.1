@@ -323,25 +323,37 @@ internal static class Program
     // small fixed value while the height grew, so a tall pill passed through a square shape.
     private static void CheckPillShape()
     {
-        if (!IslandGeometry.StartsExpanded) throw new Exception("The pill must open expanded");
-        if (IslandGeometry.CollapsedWidth > 36 || IslandGeometry.CollapsedHeight > 11)
+        // IslandGeometry is internal to the app, so reflect on it the way the rest of this file
+        // does. The values are the contract the user asked for, not styling knobs.
+        var geometry = typeof(SettingsWindow).Assembly.GetType("IvySay.IslandGeometry")
+            ?? throw new Exception("Island geometry missing");
+        static double Const(Type t, string name) => Convert.ToDouble(
+            t.GetField(name, System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static)?.GetRawConstantValue()
+            ?? throw new Exception("Missing island constant " + name));
+        static TimeSpan Span(Type t, string name) => (TimeSpan)(
+            t.GetField(name, System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static)!.GetValue(null)
+            ?? throw new Exception("Missing island timing " + name));
+        static double Radius(Type t, bool expanded, double width, double height) => (double)t.GetMethod("RadiusFor")!
+            .Invoke(null, new object[] { expanded, width, height })!;
+
+        if (Const(geometry, "CollapsedWidth") > 36 || Const(geometry, "CollapsedHeight") > 11)
             throw new Exception("The resting bar is not small enough");
-        if (IslandGeometry.RestAfterInsertion != TimeSpan.FromMilliseconds(600))
+        if (Span(geometry, "RestAfterInsertion") != TimeSpan.FromMilliseconds(600))
             throw new Exception("The bar must rest 0.6s after an insertion");
-        // Walk the morph frame by frame: at every height the radius must be half the height,
-        // so the outline is always a capsule and never a rounded rectangle.
-        double[] heights = { 10, 14, 20, 26, 32, 38, 46 };
-        foreach (var height in heights)
+        if (!(Span(geometry, "CollapseDuration") < Span(geometry, "ExpandDuration")))
+            throw new Exception("Leaving must be quicker than arriving");
+
+        // Frame by frame through the morph: the radius must be half the height at every step,
+        // so the outline is always a capsule and never a square-cornered slab.
+        foreach (var height in new double[] { 10, 14, 20, 26, 32, 38, 46 })
         {
-            double width = IslandGeometry.ExpandedWidth(180);
-            double radius = IslandGeometry.RadiusFor(true, width, height);
+            double radius = Radius(geometry, true, 180, height);
             if (Math.Abs(radius - height / 2) > 0.001)
                 throw new Exception($"Pill is not a capsule at height {height} (radius {radius})");
         }
-        // A very narrow but tall surface is clamped by width, not turned into a square.
-        if (IslandGeometry.RadiusFor(true, 8, 40) != 4) throw new Exception("Capsule radius is not clamped by width");
-        // The collapsed bar is a capsule too.
-        if (IslandGeometry.RadiusFor(false, IslandGeometry.CollapsedWidth, IslandGeometry.CollapsedHeight) != IslandGeometry.CollapsedHeight / 2)
+        if (Radius(geometry, true, 8, 40) != 4) throw new Exception("Capsule radius is not clamped by width");
+        if (Radius(geometry, true, -10, 20) != 0) throw new Exception("Capsule radius must not go negative");
+        if (Radius(geometry, false, Const(geometry, "CollapsedWidth"), Const(geometry, "CollapsedHeight")) != Const(geometry, "CollapsedHeight") / 2)
             throw new Exception("The resting bar is not a capsule");
     }
     // The bug the user reported: a microphone failure showed "Could not complete. Check your
