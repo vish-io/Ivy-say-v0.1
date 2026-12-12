@@ -57,6 +57,11 @@ public partial class MainWindow : Window
     private HwndSource? source;
     private readonly DispatcherTimer idleHideTimer = new() { Interval = TimeSpan.FromSeconds(5) };
     private readonly DispatcherTimer historyCleanupTimer = new() { Interval = TimeSpan.FromHours(1) };
+    // Holds the recording endpoint open so Windows cannot suspend it while Ivy Say sits idle.
+    // Without this, the first press after a few quiet minutes reliably failed: the endpoint had
+    // been powered down and the handle Ivy Say opened on demand could not wake it.
+    private readonly MicrophoneKeeper microphoneKeeper = new();
+    private readonly DispatcherTimer keeperTimer = new() { Interval = TimeSpan.FromMinutes(1) };
     private readonly AutomaticUpdates updater = new();
     // The last update problem, shown in Settings. A failed check must never be reported as
     // "up to date": that is what hid five broken releases.
@@ -88,15 +93,22 @@ public partial class MainWindow : Window
         {
             idleHideTimer.Stop();
             if (recorder != null || busy) return; // Still working: the status path reschedules.
-            if (PillVisibilityPolicy.ShouldHide(Preferences.Load().HidePillWhenIdle, hotkeyRegistered, recorder != null, busy, settings?.IsVisible == true, notificationArea != null)) { Hide(); return; }
-            // Back to the resting bar. Every finished dictation ends here, which is what
-            // makes "it stays big" impossible.
+            // Resting comes first: a finished dictation shrinks back to the bar, and only a
+            // user who asked for "hide when idle" never sees it happen.
             if (islandExpanded) ApplyIslandShape(false, animate: true);
+            if (PillVisibilityPolicy.ShouldHide(Preferences.Load().HidePillWhenIdle, hotkeyRegistered, recorder != null, busy, settings?.IsVisible == true, notificationArea != null)) Hide();
         };
+        // Whenever nothing is recording, make sure the endpoint is held open. Cheap: it only
+        // reopens when the handle is gone or the user changed the saved device.
+        keeperTimer.Tick += (_, _) => { if (recorder == null && !busy) microphoneKeeper.EnsureRunning(Preferences.Load().Microphone); };
         updateCheckTimer.Tick += (_, _) => _ = CheckForUpdatesAsync();
         updateInstallTimer.Tick += (_, _) => TryApplyUpdate();
         Loaded += (_, _) =>
         {
+            // Warm the microphone as soon as the app is usable, and again whenever the user
+            // picks a different input, so the first press after any idle period just works.
+            microphoneKeeper.Start(Preferences.Load().Microphone);
+            keeperTimer.Start();
             PillSurface.UpdateLayout();
             // Always appear expanded for a moment on every launch, so the version and build
             // are readable even if the user hides the bar. Then rest in the natural shape.
@@ -109,7 +121,7 @@ public partial class MainWindow : Window
             else if (startupLaunch && hotkeyRegistered && notificationArea != null) Hide();
             else ScheduleIdleHide();
         };
-        Closed += (_, _) => { updateCheckTimer.Stop(); updateInstallTimer.Stop(); if (stagedUpdate != null) AutomaticUpdates.DeleteStage(stagedUpdate.Directory); updater.Dispose(); levelTimer.Stop(); notificationArea?.Dispose(); holdShortcut?.Dispose(); idleHideTimer.Stop(); recordingTimer.Stop(); chunkTimer.Stop(); historyCleanupTimer.Stop(); DictationHistory.Invalidate(); lifetime.Cancel(); recordingCancellation?.Cancel(); recorder?.Dispose(); if (hotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, hotkeyId); if (selectionHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, selectionHotkeyId); if (quickNoteHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, quickNoteHotkeyId); if (modeHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, modeHotkeyId); if (commandHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, commandHotkeyId); if (menuHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, menuHotkeyId); SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged; source?.RemoveHook(Hook); provider.Dispose(); lifetime.Dispose(); };
+        Closed += (_, _) => { updateCheckTimer.Stop(); updateInstallTimer.Stop(); if (stagedUpdate != null) AutomaticUpdates.DeleteStage(stagedUpdate.Directory); updater.Dispose(); levelTimer.Stop(); keeperTimer.Stop(); microphoneKeeper.Dispose(); notificationArea?.Dispose(); holdShortcut?.Dispose(); idleHideTimer.Stop(); recordingTimer.Stop(); chunkTimer.Stop(); historyCleanupTimer.Stop(); DictationHistory.Invalidate(); lifetime.Cancel(); recordingCancellation?.Cancel(); recorder?.Dispose(); if (hotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, hotkeyId); if (selectionHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, selectionHotkeyId); if (quickNoteHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, quickNoteHotkeyId); if (modeHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, modeHotkeyId); if (commandHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, commandHotkeyId); if (menuHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, menuHotkeyId); SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged; source?.RemoveHook(Hook); provider.Dispose(); lifetime.Dispose(); };
     }
     private async Task CheckForUpdatesAsync(bool manual = false)
     {
@@ -350,6 +362,8 @@ public partial class MainWindow : Window
                 chunkSession = new ChunkedTranscription(settingsSnapshot.ChunkThresholdSeconds, settingsSnapshot.CompressionKbps, hints,
                     (audio, opus, prompt, token) => session.TranscribeAsync(audio, opus, keySnapshot, settingsSnapshot.TranscriptionModel, settingsSnapshot.Language, prompt, token), recordingCancellation.Token);
                 startStage = "Microphone";
+                // Release the warm handle only for the moments a dictation needs the device.
+                microphoneKeeper.Stop();
                 recorder = new AudioRecorder(settingsSnapshot.Microphone);
                 SetStatus("Preparing microphone…", "Wait for Listening before speaking");
                 await recorder.StartAsync(lifetime.Token);
@@ -374,7 +388,7 @@ public partial class MainWindow : Window
             }
             catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
             catch (Exception ex) { StatusSounds.Play(recordingPreferences?.StatusSounds == true, 250); recordingQuickNote = false; recordingVoiceCommand = false; recordingCancellation?.Cancel(); recordingCancellation?.Dispose(); recordingCancellation = null; chunkSession = null; recordingPreferences = null; recordingPersonal = null; recordingKey = null; recordingAppName = null; recordingNearby = null; recordingHistoryTarget = null; settingsTargetElement = null; recorder?.Dispose(); recorder = null; ShowPill(); ShowError(ex, startStage); }
-            finally { session.Prepared(recorder != null); if (recorder == null) ScheduleIdleHide(); }
+            finally { session.Prepared(recorder != null); if (recorder == null) { ScheduleIdleHide(); microphoneKeeper.EnsureRunning(Preferences.Load().Microphone); } }
             return;
         }
         recordingTimer.Stop();
@@ -733,7 +747,7 @@ public partial class MainWindow : Window
             }
             else ShowError(ex, stage);
         }
-        finally { listeningStartedAt = null; recordingCancellation?.Cancel(); recordingCancellation?.Dispose(); recordingCancellation = null; chunkSession = null; recordingPreferences = null; recordingPersonal = null; recordingKey = null; recordingAppName = null; recordingNearby = null; recordingHistoryTarget = null; recordingQuickNote = false; recordingVoiceCommand = false; settingsTargetElement = null; current.Dispose(); session.Complete(); ScheduleIdleHide(); }
+        finally { listeningStartedAt = null; microphoneKeeper.EnsureRunning(Preferences.Load().Microphone); recordingCancellation?.Cancel(); recordingCancellation?.Dispose(); recordingCancellation = null; chunkSession = null; recordingPreferences = null; recordingPersonal = null; recordingKey = null; recordingAppName = null; recordingNearby = null; recordingHistoryTarget = null; recordingQuickNote = false; recordingVoiceCommand = false; settingsTargetElement = null; current.Dispose(); session.Complete(); ScheduleIdleHide(); }
     }
 
     private void SaveRecovery(string text, string explanation, bool allowUnsafeCopy)
@@ -887,8 +901,11 @@ public partial class MainWindow : Window
         StopButton.Visibility = listening && (!currentShortcut.Hold || recordingQuickNote || recordingVoiceCommand) ? Visibility.Visible : Visibility.Collapsed;
         RecoveryButton.Visibility = problem && pendingRecovery != null ? Visibility.Visible : Visibility.Collapsed;
         if (listening && SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast) levelTimer.Start(); else { levelTimer.Stop(); InputMeter.Level = 0; }
-        // A finished or failed dictation is exactly the moment the bar must shrink back.
-        if (done || problem) ScheduleIdleHide(); else if (listening || processing) idleHideTimer.Stop();
+        // A finished dictation shows its result for a moment, then rests back to the bar. A
+        // failure needs longer: the user has to be able to read what went wrong.
+        if (done) ScheduleIdleHide(IslandGeometry.RestAfterInsertion);
+        else if (problem) ScheduleIdleHide();
+        else if (listening || processing) idleHideTimer.Stop();
         // Collapse to the bar when idle and healthy, expand for anything the user must see.
         // Layout runs first so the collapsed version can measure the expanded content.
         PillSurface.UpdateLayout();
@@ -904,12 +921,16 @@ public partial class MainWindow : Window
         ApplyIslandShape(true, animate: false);
         ScheduleIdleHide();
     }
-    private void ScheduleIdleHide()
+    private void ScheduleIdleHide(TimeSpan? after = null)
     {
         idleHideTimer.Stop();
         // Resting applies even when the bar is never hidden; "hide when not in use" only
         // decides whether the bar disappears entirely instead of shrinking.
-        if (recorder == null && !busy && settings?.IsVisible != true && notificationArea != null) idleHideTimer.Start();
+        if (recorder == null && !busy && settings?.IsVisible != true && notificationArea != null)
+        {
+            idleHideTimer.Interval = after ?? IslandGeometry.RestWhenIdle;
+            idleHideTimer.Start();
+        }
     }
     private void QuitPill(object sender, RoutedEventArgs e) => Application.Current.Shutdown();
     // The pill is the primary surface for a problem, and a dialog is reserved for the first
@@ -1115,7 +1136,11 @@ public partial class MainWindow : Window
     {
         islandExpanded = expanded;
         settleTimer?.Stop();
-        if (animate && IslandMotionAllowed && IsVisible && PillSurface.IsLoaded) AnimateToIsland(expanded);
+        if (animate && IslandMotionAllowed && IsVisible && PillSurface.IsLoaded)
+        {
+            AnimateToIsland(expanded);
+            return; // The animation owns the shape until it completes and settles.
+        }
         SettleIsland();
     }
     private void AnimateToIsland(bool expanded)
@@ -1124,16 +1149,23 @@ public partial class MainWindow : Window
         double height = expanded ? IslandGeometry.ExpandedHeight : IslandGeometry.CollapsedHeight;
         double radius = IslandGeometry.RadiusFor(expanded, width, height);
         double left = IslandGeometry.LeftFor(width);
-        IEasingFunction bounds = new BackEase { Amplitude = 0.22, EasingMode = EasingMode.EaseOut };
         var easing = new CubicEase { EasingMode = EasingMode.EaseOut };
-        var duration = TimeSpan.FromMilliseconds(expanded ? 360 : 240);
-        var shapeEase = expanded ? bounds : easing;
+        var duration = expanded ? IslandGeometry.ExpandDuration : IslandGeometry.CollapseDuration;
+        // No BackEase on the shape: overshoot made the width and height briefly exceed the
+        // capsule the radius was computed for, which read as a square-cornered flash. The
+        // subtle bounce lives in the content scale instead, where it cannot alter the outline.
+        IEasingFunction shapeEase = easing;
         // The animation's own completion reasserts the resting state, so even an animation
         // clock that stops early can never leave the pill half-open.
+        // The shape animations start from whatever is on screen now, including a morph that was
+        // interrupted half-way, so an interrupted grow cannot snap back before shrinking.
         var shape = new DoubleAnimation(width, duration) { EasingFunction = shapeEase };
-        shape.Completed += (_, _) => SettleIsland();
         PillSurface.BeginAnimation(FrameworkElement.WidthProperty, shape);
         PillSurface.BeginAnimation(FrameworkElement.HeightProperty, new DoubleAnimation(height, duration) { EasingFunction = shapeEase });
+        // Height and radius share one duration and one easing, and the radius is half the
+        // height, so the surface is a capsule on every interpolated frame. Previously the
+        // radius animated from a small fixed value, so a tall, wide pill passed through a
+        // visibly square shape on its way open.
         PillSurface.BeginAnimation(Border.CornerRadiusProperty, new DoubleAnimation(radius, duration) { EasingFunction = shapeEase });
         SurfaceShift.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(left, duration) { EasingFunction = shapeEase });
         // A half-faded layer must never take a click meant for the other, so only the layer
@@ -1152,6 +1184,12 @@ public partial class MainWindow : Window
             PillContent.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, TimeSpan.FromMilliseconds(130)) { EasingFunction = easing });
             IslandDots.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(1, TimeSpan.FromMilliseconds(200)) { BeginTime = TimeSpan.FromMilliseconds(140) });
         }
+        // The content shrinks with the surface on the way down and swells back on the way up.
+        // Without this the text stayed full size while the capsule collapsed under it, which
+        // is why the shrink read as a fade rather than as the pill getting smaller.
+        var scale = new DoubleAnimation(expanded ? 1 : 0.86, duration) { EasingFunction = easing };
+        PillScale.BeginAnimation(ScaleTransform.ScaleXProperty, scale);
+        PillScale.BeginAnimation(ScaleTransform.ScaleYProperty, scale.Clone());
         settleTimer ??= new DispatcherTimer();
         settleTimer.Stop();
         settleTimer.Interval = duration + TimeSpan.FromMilliseconds(40);
@@ -1181,6 +1219,9 @@ public partial class MainWindow : Window
         PillSurface.Cursor = expanded ? AppCursors.Hand : AppCursors.Arrow;
         PillContent.BeginAnimation(UIElement.OpacityProperty, null);
         IslandDots.BeginAnimation(UIElement.OpacityProperty, null);
+        PillScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+        PillScale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+        PillScale.ScaleX = 1; PillScale.ScaleY = 1;
         // The idle bar shows only its dots; every active state shows only the pill content.
         // Both are never visible at once, which is what produced an empty bar inside a big
         // pill when a state change interrupted a transition.

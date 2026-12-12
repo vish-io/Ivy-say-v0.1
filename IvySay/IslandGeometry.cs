@@ -1,4 +1,4 @@
-namespace IvySay;
+﻿namespace IvySay;
 
 // Geometry for the top-of-screen pill and its Dynamic Island style morph.
 //
@@ -10,10 +10,22 @@ namespace IvySay;
 internal static class IslandGeometry
 {
     // Surface sizes in device independent pixels at 100% scaling.
-    public const double CollapsedWidth = 46;
-    public const double CollapsedHeight = 12;
-    public const double CollapsedRadius = 4;
+    // The resting bar is deliberately tiny: it is a presence marker, not a control surface.
+    public const double CollapsedWidth = 34;
+    public const double CollapsedHeight = 10;
+    // Fully rounded, not "softened": a 5px radius on a 10px bar is a capsule. The old 4px on
+    // a 12px bar read as a small rectangle, which is what made the bar look boxy on screen.
+    public const double CollapsedRadius = CollapsedHeight / 2;
     public const double ExpandedHeight = 46;
+
+    // A finished dictation holds its result on screen for a moment, then rests back to the bar.
+    // Short enough to feel like a settled state rather than a stuck one.
+    public static readonly TimeSpan RestAfterInsertion = TimeSpan.FromMilliseconds(600);
+    // Everything else (idle, nothing to report) keeps the old, calmer delay.
+    public static readonly TimeSpan RestWhenIdle = TimeSpan.FromSeconds(5);
+    // The morph itself. The return is quicker than the arrival so the bar appears to settle.
+    public static readonly TimeSpan ExpandDuration = TimeSpan.FromMilliseconds(360);
+    public static readonly TimeSpan CollapseDuration = TimeSpan.FromMilliseconds(240);
 
     // The window is a fixed box around the largest surface, with a few pixels of breathing
     // space so the capsule's rim is never clipped.
@@ -28,10 +40,14 @@ internal static class IslandGeometry
     public static double ExpandedWidth(double contentWidth) =>
         Math.Clamp(Math.Ceiling(contentWidth), 132, WindowWidth - WindowPadding * 2);
 
-    // The open pill is a capsule. The collapsed bar is smaller still, with softened rather
-    // than fully rounded corners so it reads as a handle rather than a second pill.
+    // Every state is a capsule: the radius is always half the *current* height, clamped so it
+    // can never exceed half the width. Because the morph animates height and radius with the
+    // same duration and easing, the surface stays a capsule on every frame — there is no
+    // moment where it is wide and tall but still square-cornered.
     public static double RadiusFor(bool expanded, double width, double height) =>
-        expanded ? Math.Min(height / 2, Math.Max(0, width / 2)) : CollapsedRadius;
+        Math.Min(HeightHalf(height), Math.Max(0, width / 2));
+
+    private static double HeightHalf(double height) => Math.Max(0, height) / 2;
 
     // Horizontal offset of a surface of this width inside the fixed window. This is the whole
     // offset: the surface's Canvas.Left must stay 0, or the static value is added to this one

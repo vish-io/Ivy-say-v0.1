@@ -1,4 +1,4 @@
-using IvySay;
+﻿using IvySay;
 using Xunit;
 
 namespace IvySay.Tests;
@@ -20,15 +20,31 @@ public class IslandGeometryTests
     }
 
     [Fact]
-    public void OpenPillIsACapsuleAndBarIsSubtlyRounded()
+    public void EveryShapeIsACapsule()
     {
-        // The open pill hugs its height at every frame, so it never shows a squared corner.
-        Assert.Equal(IslandGeometry.ExpandedHeight / 2, IslandGeometry.RadiusFor(true, IslandGeometry.ExpandedWidth(200), IslandGeometry.ExpandedHeight), 3);
+        // The radius is always half the current height, so the outline is a capsule on every
+        // frame of the morph rather than only at rest.
+        foreach (var height in new[] { 10, 12, 18, 24, 30, 36, 46 })
+            Assert.Equal(height / 2, IslandGeometry.RadiusFor(true, IslandGeometry.ExpandedWidth(200), height), 3);
+        // Clamped by width for a surface narrower than it is tall.
         Assert.Equal(4, IslandGeometry.RadiusFor(true, 8, 40), 3);
         Assert.Equal(0, IslandGeometry.RadiusFor(true, -10, 20), 3);
-        // The collapsed bar is smaller with softened corners.
-        Assert.Equal(IslandGeometry.CollapsedRadius, IslandGeometry.RadiusFor(false, IslandGeometry.CollapsedWidth, IslandGeometry.CollapsedHeight), 3);
-        Assert.True(IslandGeometry.CollapsedRadius < IslandGeometry.CollapsedHeight);
+        // The resting bar is a capsule too, not a rounded rectangle.
+        Assert.Equal(IslandGeometry.CollapsedHeight / 2,
+            IslandGeometry.RadiusFor(false, IslandGeometry.CollapsedWidth, IslandGeometry.CollapsedHeight), 3);
+        Assert.Equal(IslandGeometry.CollapsedRadius, IslandGeometry.CollapsedHeight / 2, 3);
+    }
+
+    [Fact]
+    public void RestingBarSmallAndQuickToReturnAfterInsertion()
+    {
+        // The user asked for a smaller resting bar, and for it to be back within 0.6 s of an
+        // insertion landing. Both are contracts, not styling.
+        Assert.True(IslandGeometry.CollapsedWidth <= 36);
+        Assert.True(IslandGeometry.CollapsedHeight <= 11);
+        Assert.Equal(TimeSpan.FromMilliseconds(600), IslandGeometry.RestAfterInsertion);
+        // The return is quicker than the arrival, so the bar reads as settling away.
+        Assert.True(IslandGeometry.CollapseDuration < IslandGeometry.ExpandDuration);
     }
 
     [Fact]
@@ -54,8 +70,8 @@ public class IslandGeometryTests
     public void BarIsSmallerThanItWas()
     {
         // Regression guard: the bar must stay a small handle, not grow back into a pill.
-        Assert.True(IslandGeometry.CollapsedWidth <= 50);
-        Assert.True(IslandGeometry.CollapsedHeight <= 13);
+        Assert.True(IslandGeometry.CollapsedWidth <= 36);
+        Assert.True(IslandGeometry.CollapsedHeight <= 11);
         Assert.True(IslandGeometry.CollapsedWidth > IslandGeometry.CollapsedHeight * 2);
     }
 

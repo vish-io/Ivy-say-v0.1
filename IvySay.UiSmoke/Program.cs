@@ -13,6 +13,11 @@ internal static class Program
     {
         // Run with a temporary LOCALAPPDATA supplied by CI: never touch a real user's data.
         RenderOptions.ProcessRenderMode = System.Windows.Interop.RenderMode.SoftwareOnly;
+        // Sample morph frames at a realistic rate, so a shape regression shows up here rather
+        // than only on a machine with animation enabled.
+        System.Windows.Media.Animation.Timeline.DesiredFrameRateProperty.OverrideMetadata(
+            typeof(System.Windows.Media.Animation.Timeline),
+            new System.Windows.FrameworkPropertyMetadata(60));
         var app = new App();
         app.InitializeComponent();
         var window = new SettingsWindow();
@@ -156,6 +161,7 @@ internal static class Program
                 if (meter.Level != 0.5) throw new Exception("Pill meter level incorrect");
                 CheckCrashReportHidesMessages();
                 CheckAudioDialogSpeaksAboutAudio();
+                CheckPillShape();
                 CheckOrb();
                 CheckHoldEvents();
                 CheckDialog(MessageBoxResult.No, "NoButton");
@@ -312,6 +318,32 @@ internal static class Program
     }
         // The recovery dialog is what users screenshot into a bug report; it must never contain
     // the exception's message, which can carry paths, window titles or provider payloads.
+    // The pill must be a capsule at every point of its morph, must rest small, and must rest
+    // again quickly after an insertion. The old geometry animated the corner radius from a
+    // small fixed value while the height grew, so a tall pill passed through a square shape.
+    private static void CheckPillShape()
+    {
+        if (!IslandGeometry.StartsExpanded) throw new Exception("The pill must open expanded");
+        if (IslandGeometry.CollapsedWidth > 36 || IslandGeometry.CollapsedHeight > 11)
+            throw new Exception("The resting bar is not small enough");
+        if (IslandGeometry.RestAfterInsertion != TimeSpan.FromMilliseconds(600))
+            throw new Exception("The bar must rest 0.6s after an insertion");
+        // Walk the morph frame by frame: at every height the radius must be half the height,
+        // so the outline is always a capsule and never a rounded rectangle.
+        double[] heights = { 10, 14, 20, 26, 32, 38, 46 };
+        foreach (var height in heights)
+        {
+            double width = IslandGeometry.ExpandedWidth(180);
+            double radius = IslandGeometry.RadiusFor(true, width, height);
+            if (Math.Abs(radius - height / 2) > 0.001)
+                throw new Exception($"Pill is not a capsule at height {height} (radius {radius})");
+        }
+        // A very narrow but tall surface is clamped by width, not turned into a square.
+        if (IslandGeometry.RadiusFor(true, 8, 40) != 4) throw new Exception("Capsule radius is not clamped by width");
+        // The collapsed bar is a capsule too.
+        if (IslandGeometry.RadiusFor(false, IslandGeometry.CollapsedWidth, IslandGeometry.CollapsedHeight) != IslandGeometry.CollapsedHeight / 2)
+            throw new Exception("The resting bar is not a capsule");
+    }
     // The bug the user reported: a microphone failure showed "Could not complete. Check your
     // microphone, key, and network connection". Any sentence naming the key or the network is
     // wrong for an audio fault, so assert the microphone stage never produces one.

@@ -14,7 +14,7 @@
    <!-- Canvas.Left must stay 0: SurfaceShift is the only horizontal offset, and it is
       computed as "(WindowWidth - width) / 2" to centre the surface. A static Left here
       would be added on top and push the pill right of centre. -->
-   <Border x:Name="PillSurface" Canvas.Left="0" Canvas.Top="10" Width="46" Height="12" CornerRadius="6" BorderThickness="1" BorderBrush="#3F3F46" MouseLeftButtonDown="DragPill" Cursor="{x:Static local:AppCursors.Hand}" ToolTip="Drag to move · right-click for recovery, style and Settings">
+   <Border x:Name="PillSurface" Canvas.Left="0" Canvas.Top="10" Width="34" Height="10" CornerRadius="5" BorderThickness="1" BorderBrush="#3F3F46" MouseLeftButtonDown="DragPill" Cursor="{x:Static local:AppCursors.Hand}" ToolTip="Drag to move · right-click for recovery, style and Settings">
     <Border.RenderTransform><TranslateTransform x:Name="SurfaceShift"/></Border.RenderTransform>
 
   <!-- Obsidian capsule: flat card surface with a 1px hairline. No gradient, no shadow. -->

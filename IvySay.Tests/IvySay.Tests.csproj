@@ -32,6 +32,7 @@
     <Compile Include="../IvySay/AppVersion.cs" Link="AppVersion.cs" />
     <Compile Include="../IvySay/MicrophoneSelection.cs" Link="MicrophoneSelection.cs" />
     <Compile Include="../IvySay/AudioCapture.cs" Link="AudioCapture.cs" />
+    <Compile Include="../IvySay/MicrophoneKeeper.cs" Link="MicrophoneKeeper.cs" />
     <Compile Include="../IvySay/ShellCommand.cs" Link="ShellCommand.cs" />
     <Compile Include="../IvySay/ShortRecordingGuide.cs" Link="ShortRecordingGuide.cs" />
     <Compile Include="../IvySay/RecoveryAccess.cs" Link="RecoveryAccess.cs" />
