@@ -155,6 +155,7 @@ internal static class Program
                 var meterBitmap = new RenderTargetBitmap(26, 22, 96, 96, PixelFormats.Pbgra32); meterBitmap.Render(meter);
                 if (meter.Level != 0.5) throw new Exception("Pill meter level incorrect");
                 CheckCrashReportHidesMessages();
+                CheckAudioDialogSpeaksAboutAudio();
                 CheckOrb();
                 CheckHoldEvents();
                 CheckDialog(MessageBoxResult.No, "NoButton");
@@ -311,6 +312,24 @@ internal static class Program
     }
         // The recovery dialog is what users screenshot into a bug report; it must never contain
     // the exception's message, which can carry paths, window titles or provider payloads.
+    // The bug the user reported: a microphone failure showed "Could not complete. Check your
+    // microphone, key, and network connection". Any sentence naming the key or the network is
+    // wrong for an audio fault, so assert the microphone stage never produces one.
+    private static void CheckAudioDialogSpeaksAboutAudio()
+    {
+        var classify = typeof(SettingsWindow).Assembly.GetType("IvySay.AudioCapture")
+            ?? throw new Exception("Audio classifier missing");
+        var noDevice = classify.GetMethod("NoDevice", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)
+            ?? throw new Exception("No-device verdict missing");
+        object verdict = noDevice.Invoke(null, null)!;
+        var carrierType = classify.GetNestedType("AudioCaptureException", System.Reflection.BindingFlags.NonPublic)
+            ?? throw new Exception("Audio failure carrier missing");
+        var carrier = (Exception)Activator.CreateInstance(carrierType, verdict, null)!;
+        string text = FailureDetails.Explain(carrier, "Microphone");
+        if (!text.Contains("Microphone")) throw new Exception("Audio failure lost its stage");
+        if (text.Contains("Could not complete") || text.Contains("API key") || text.Contains("network connection"))
+            throw new Exception("Audio failure was described as a network or key problem: " + text);
+    }
     private static void CheckCrashReportHidesMessages()
     {
         var type = typeof(SettingsWindow).Assembly.GetType("IvySay.CrashGuard") ?? throw new Exception("Crash guard missing");

@@ -23,6 +23,19 @@ internal static class AudioCapture
 
     internal readonly record struct Verdict(Fault Fault, int Code, string Explanation, bool CanRetryWithDefault);
 
+    // Carried out of the recorder as a *type*, not a message: FailureDetails routes on this,
+    // so the explanation can never be mistaken for an unknown exception and replaced by the
+    // generic sentence. That substitution is what produced the dialog the user kept seeing.
+    internal sealed class AudioCaptureException : Exception
+    {
+        public AudioCaptureException(Verdict verdict, Exception? inner = null) : base(verdict.Explanation, inner) => Verdict = verdict;
+        public Verdict Verdict { get; }
+    }
+
+    // No recording endpoint exists at all: nothing to open, and no amount of retrying helps.
+    internal static Verdict NoDevice() => new(Fault.NoDevice, MMSYSERR_NODRIVER,
+        "No recording device is available. Plug in a microphone, or enable one in Settings › System › Sound › Recording, then try again.", false);
+
     // WinMM error codes: see mmsystem.h. The low numbers are generic MMSYSERR_*, the 32+
     // range are WAVERR_* returned by waveInOpen/waveInPrepareHeader.
     private const int MMSYSERR_ERROR = 1;
@@ -83,8 +96,21 @@ internal static class AudioCapture
                 $"Windows returned audio error {code} for the selected input. Try the Windows default input, then restart Ivy Say.",
                 wasPinned);
 
-        if (error is InvalidOperationException or System.IO.IOException)
+        // Raised when the endpoint behind an open handle is invalidated: the device was
+        // unplugged, the USB dock slept, or a driver update replaced it while Ivy Say sat
+        // idle. This is the shape of "it works, then fails a few minutes later".
+        if (error is ObjectDisposedException or System.IO.IOException)
+            return new(Fault.DeviceRemoved, code,
+                "That recording device is no longer connected. Reconnect it, or pick the Windows default input in Settings.", wasPinned);
+
+        if (error is InvalidOperationException)
             return new(Fault.Interrupted, code, "The microphone stopped responding.", wasPinned);
+
+        // WASAPI surfaces audio failures as COMException; the HRESULT low word is not a WinMM
+        // code, so the numeric branch above cannot describe it. Name the code, not the text.
+        if (error is System.Runtime.InteropServices.COMException)
+            return new(Fault.Unknown, code,
+                $"Windows refused to start the selected input (audio code 0x{(uint)error.HResult:X8}). Try the Windows default input in Settings, then try again.", wasPinned);
 
         return new(Fault.Unknown, code,
             "Windows could not start the selected input. Try the Windows default input, then restart Ivy Say.", wasPinned);

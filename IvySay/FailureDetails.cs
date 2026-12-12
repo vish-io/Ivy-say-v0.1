@@ -6,6 +6,16 @@ internal static class FailureDetails
 {
     public static string Explain(Exception error, string stage)
     {
+        // Audio faults carry their own verdict, so the sentence is chosen by the audio stack
+        // and not matched against a string whitelist below. The whitelist is a second line of
+        // defence for text that arrives from elsewhere; an audio failure must never depend on
+        // it, because a miss there is what replaced the real cause with the generic line.
+        if (error is AudioCapture.AudioCaptureException audio)
+            return $"{stage}: {audio.Verdict.Explanation}";
+        // Legacy text path, still used by tests and by callers that only carry a message. The
+        // whitelist below is closed by construction and a unit test fails if AudioCapture grows
+        // a sentence that is not listed, so the two cannot drift apart again.
+        if (error is InvalidOperationException && IsAudioAdvice(error.Message)) return $"{stage}: {error.Message}";
         if (error is HttpRequestException { StatusCode: not null } http)
             return $"{stage}: Groq returned HTTP {(int)http.StatusCode.Value}. Check your API key, account limits, and network connection.";
         if (error is HttpRequestException transport)
@@ -23,12 +33,17 @@ internal static class FailureDetails
             return stage == "Microphone" ? "Microphone: No audio arrived in time. Check Windows microphone permissions and the selected device, then try again." : $"{stage}: The request timed out. Check your connection and try again.";
         // Microphone preparation failures are classified by AudioCapture and carry an
         // actionable sentence. Forward only those recognised prefixes, never driver text.
-        if (error is InvalidOperationException && (IsAudioAdvice(error.Message) ||
-            // AudioCapture's unknown-code branch embeds a numeric WinMM code, so match the
-            // stable prefix rather than enumerating every code.
-            error.Message.StartsWith("Windows returned audio error ", StringComparison.Ordinal)))
+        // These two branches embed a numeric WinMM/HRESULT code, so match the stable prefix
+        // rather than enumerating every code.
+        if (error is InvalidOperationException && (error.Message.StartsWith("Windows returned audio error ", StringComparison.Ordinal) ||
+            error.Message.StartsWith("Windows refused to start the selected input (audio code 0x", StringComparison.Ordinal)))
             return $"{stage}: {error.Message}";
         if (error is InvalidOperationException && SafeMessage(error.Message)) return $"{stage}: {error.Message}";
+        // An unexpected exception while the microphone was being prepared is still an audio
+        // fault. Classify it: naming the device beats a sentence that blames the network and
+        // the API key for something the audio stack did.
+        if (stage == "Microphone")
+            return $"Microphone: {AudioCapture.Classify(error, wasPinned: false).Explanation}";
         return $"{stage}: Could not complete. Check your microphone, key, and network connection, then try again.";
     }
     // Whitelist of the actionable audio sentences Ivy Say writes itself, matched exactly so
@@ -36,12 +51,14 @@ internal static class FailureDetails
     private static bool IsAudioAdvice(string message) => message is
         "Windows blocked access to the microphone. Turn on Settings › Privacy & security › Microphone › Let apps access your microphone, then try again." or
         "That recording device is no longer connected." or
+        "That recording device is no longer connected. Reconnect it, or pick the Windows default input in Settings." or
+        "No recording device is available. Plug in a microphone, or enable one in Settings › System › Sound › Recording, then try again." or
+        "Windows could not start the selected input. Try the Windows default input, then restart Ivy Say." or
         "Another app has the microphone locked in exclusive mode. Close it, or pick a different input in Settings." or
         "The recording device is disabled in Windows. Enable it in Settings › System › Sound › More sound settings › Recording." or
         "Windows ran out of memory opening the microphone." or
         "The microphone does not support the format Ivy Say needs (16 kHz, mono, 16-bit). Try the Windows default input or another device." or
         "The microphone stopped responding." or
-        "Windows could not start the selected input. Try the Windows default input, then restart Ivy Say." or
         "No audio arrived in time. Check that the microphone is not muted and that Windows allows microphone access, then try again.";
     private static bool SafeMessage(string message) => message is
         "Focus the app where you want to type first." or

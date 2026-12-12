@@ -4,10 +4,10 @@ using NAudio.Wave;
 namespace IvySay;
 internal sealed class AudioRecorder : IDisposable
 {
-    private readonly WaveInEvent input;
+    private WaveInEvent input;
     private readonly MemoryStream pcm = new();
-    private readonly TaskCompletionSource<bool> firstBuffer = new(TaskCreationOptions.RunContinuationsAsynchronously);
-    private readonly TaskCompletionSource<Exception?> stopped = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private TaskCompletionSource<bool> firstBuffer = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private TaskCompletionSource<Exception?> stopped = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly object sync = new();
     private bool limitReached;
     private int level;
@@ -51,9 +51,27 @@ internal sealed class AudioRecorder : IDisposable
         SelectionFellBack = selection.FellBack;
         LastFault = null;
         pinnedDevice = !string.IsNullOrWhiteSpace(microphone);
-        input = Open(selection.DeviceNumber, pinnedDevice);
-        input.DataAvailable += (_, e) => { long energy = 0; int count = e.BytesRecorded / 2; for (int i = 0; i + 1 < e.BytesRecorded; i += 2) { int sample = (short)(e.Buffer[i] | e.Buffer[i + 1] << 8); energy += (long)sample * sample; } System.Threading.Volatile.Write(ref level, count == 0 ? 0 : (int)Math.Sqrt((double)energy / count)); lock (sync) { int remaining = MaxBytes - (int)pcm.Length; if (remaining > 0) pcm.Write(e.Buffer, 0, Math.Min(remaining, e.BytesRecorded)); if (e.BytesRecorded > remaining) limitReached = true; } if (e.BytesRecorded > 0) firstBuffer.TrySetResult(true); };
-        input.RecordingStopped += (_, e) => stopped.TrySetResult(e.Exception);
+        // No endpoint at all is not a device fault to retry: say so plainly instead of letting
+        // the open fail with a driver code the user cannot act on.
+        if (selection.DeviceNumber < 0 && WaveIn.DeviceCount == 0)
+        {
+            var none = AudioCapture.NoDevice();
+            LastFault = none;
+            throw new AudioCapture.AudioCaptureException(none);
+        }
+        input = Attach(Open(selection.DeviceNumber, pinnedDevice));
+    }
+
+    private static WaveInEvent CreateInput(int deviceNumber) =>
+        new() { DeviceNumber = deviceNumber, WaveFormat = new WaveFormat(16000, 16, 1), BufferMilliseconds = 50 };
+
+    // Wires a fresh handle's callbacks to *this* recorder. Kept separate from construction so a
+    // dead handle can be replaced without rebuilding the buffers.
+    private WaveInEvent Attach(WaveInEvent device)
+    {
+        device.DataAvailable += (_, e) => { long energy = 0; int count = e.BytesRecorded / 2; for (int i = 0; i + 1 < e.BytesRecorded; i += 2) { int sample = (short)(e.Buffer[i] | e.Buffer[i + 1] << 8); energy += (long)sample * sample; } System.Threading.Volatile.Write(ref level, count == 0 ? 0 : (int)Math.Sqrt((double)energy / count)); lock (sync) { int remaining = MaxBytes - (int)pcm.Length; if (remaining > 0) pcm.Write(e.Buffer, 0, Math.Min(remaining, e.BytesRecorded)); if (e.BytesRecorded > remaining) limitReached = true; } if (e.BytesRecorded > 0) firstBuffer.TrySetResult(true); };
+        device.RecordingStopped += (_, e) => stopped.TrySetResult(e.Exception);
+        return device;
     }
 
     // Opens a device, retrying once through WAVE_MAPPER when a *pinned* device fails at open
@@ -63,45 +81,68 @@ internal sealed class AudioRecorder : IDisposable
     {
         try
         {
-            return new WaveInEvent { DeviceNumber = deviceNumber, WaveFormat = new WaveFormat(16000, 16, 1), BufferMilliseconds = 50 };
+            return CreateInput(deviceNumber);
         }
-        catch (Exception error) when (deviceNumber >= 0)
+        catch (Exception error)
         {
             var verdict = AudioCapture.Classify(error, wasPinned: pinned);
-            // Retrying with the default only makes sense when it is a different device.
             LastFault = verdict;
-            if (!verdict.CanRetryWithDefault) throw new InvalidOperationException(verdict.Explanation, error);
+            // Retrying with the default only makes sense when it is a different device. When the
+            // open itself failed, the failure is the whole answer.
+            if (deviceNumber < 0 || !verdict.CanRetryWithDefault) throw new AudioCapture.AudioCaptureException(verdict, error);
             try
             {
-                var fallback = new WaveInEvent { DeviceNumber = -1, WaveFormat = new WaveFormat(16000, 16, 1), BufferMilliseconds = 50 };
                 LastSelectionDetail = "The selected input could not be opened, so the Windows default microphone is being used.";
                 LastSelectionFellBack = true;
                 SelectionDetail = LastSelectionDetail;
                 SelectionFellBack = true;
-                return fallback;
+                return CreateInput(-1);
             }
             catch (Exception defaultError)
             {
                 var defaultVerdict = AudioCapture.Classify(defaultError, wasPinned: false);
                 LastFault = defaultVerdict;
-                throw new InvalidOperationException(defaultVerdict.Explanation, defaultError);
+                throw new AudioCapture.AudioCaptureException(defaultVerdict, defaultError);
             }
         }
     }
-    public async Task StartAsync(CancellationToken token)
+
+    // Rebuilds the handle on the Windows default input after the endpoint behind it died.
+    // A microphone that has gone to sleep (USB selective suspend, a dock that idles, a driver
+    // that invalidated the endpoint while Ivy Say sat unused) leaves the old handle permanently
+    // unusable: only a brand-new handle can reach the device again. This is why the failure
+    // showed up "after a few minutes" rather than on the first press.
+    private void Reopen()
     {
-        // StartRecording raises MmException for a device that opened but will not run: the
-        // device was just removed, another app grabbed it, or Windows privacy settings block
-        // it. This was previously unhandled, so it fell through to the generic "Could not
-        // complete. Check your microphone, key, and network connection" dialog on every retry.
-        try { input.StartRecording(); }
+        try { input.Dispose(); } catch { /* The handle is already dead. */ }
+        firstBuffer = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        stopped = new TaskCompletionSource<Exception?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        try { input = Attach(Open(-1, pinned: false)); }
+        catch (AudioCapture.AudioCaptureException) { throw; }
+        catch (Exception error)
+        {
+            var verdict = AudioCapture.Classify(error, wasPinned: false);
+            LastFault = verdict;
+            throw new AudioCapture.AudioCaptureException(verdict, error);
+        }
+        // The old handle's callbacks are gone with it; the reopened one owns the new fields.
+        if (LastSelectionDetail.Length == 0) LastSelectionDetail = "The Windows default microphone is being used.";
+    }
+
+    // Faults worth one fresh-handle retry: the endpoint went away or stopped responding.
+    // A privacy block or a bad format fails identically on a new handle, so it is not retried.
+    private static bool IsTransient(AudioCapture.Fault fault) =>
+        fault is AudioCapture.Fault.DeviceRemoved or AudioCapture.Fault.Interrupted or AudioCapture.Fault.Unknown;
+
+    private bool TryStart()
+    {
+        try { input.StartRecording(); return true; }
         catch (Exception error)
         {
             var verdict = AudioCapture.Classify(error, pinnedDevice);
             LastFault = verdict;
-            if (!verdict.CanRetryWithDefault) throw new InvalidOperationException(verdict.Explanation, error);
-            // The user pinned a device that will not start; fall back to the Windows default and
-            // report it, exactly as the open-time path does.
+            // A pinned device that will not start: fall back to the Windows default and report it.
+            if (!verdict.CanRetryWithDefault) throw new AudioCapture.AudioCaptureException(verdict, error);
             try
             {
                 input.DeviceNumber = -1;
@@ -110,13 +151,33 @@ internal sealed class AudioRecorder : IDisposable
                 SelectionFellBack = true;
                 LastSelectionDetail = SelectionDetail;
                 LastSelectionFellBack = true;
+                return true;
             }
             catch (Exception defaultError)
             {
-                var defaultVerdict = AudioCapture.Classify(defaultError, pinnedDevice);
+                // This attempt used WAVE_MAPPER, so it is not a pinned device any more.
+                var defaultVerdict = AudioCapture.Classify(defaultError, wasPinned: false);
                 LastFault = defaultVerdict;
-                throw new InvalidOperationException(defaultVerdict.Explanation, defaultError);
+                throw new AudioCapture.AudioCaptureException(defaultVerdict, defaultError);
             }
+        }
+    }
+
+    public async Task StartAsync(CancellationToken token)
+    {
+        // StartRecording raises MmException for a device that opened but will not run: the
+        // device was just removed, another app grabbed it, or Windows privacy settings block it.
+        // Anything unclassified here used to reach the dialog as "Could not complete".
+        try { TryStart(); }
+        catch (AudioCapture.AudioCaptureException error) when (IsTransient(error.Verdict.Fault) && CapturedBytes == 0)
+        {
+            // Give a sleeping or just-replugged endpoint a moment and one fresh handle.
+            await Task.Delay(TimeSpan.FromMilliseconds(300), token);
+            Reopen();
+            LastFault = null;
+            try { TryStart(); }
+            catch (AudioCapture.AudioCaptureException retry) { LastFault = retry.Verdict; throw; }
+            catch (Exception retry) { var verdict = AudioCapture.Classify(retry, pinnedDevice); LastFault = verdict; throw new AudioCapture.AudioCaptureException(verdict, retry); }
         }
         Task completed = await Task.WhenAny(firstBuffer.Task, stopped.Task).WaitAsync(TimeSpan.FromSeconds(5), token);
         if (completed == stopped.Task)
@@ -124,7 +185,7 @@ internal sealed class AudioRecorder : IDisposable
             Exception? error = await stopped.Task;
             var verdict = AudioCapture.Classify(error ?? new TimeoutException(), pinnedDevice);
             LastFault = verdict;
-            throw new InvalidOperationException(verdict.Explanation, error);
+            throw new AudioCapture.AudioCaptureException(verdict, error);
         }
     }
     public byte[] SnapshotPcm() { lock (sync) return pcm.ToArray(); }
@@ -149,7 +210,7 @@ internal sealed class AudioRecorder : IDisposable
         if (error != null && CapturedBytes < 3200)
         {
             var verdict = LastFault ?? AudioCapture.Classify(error, pinnedDevice);
-            throw new InvalidOperationException(verdict.Explanation, error);
+            throw new AudioCapture.AudioCaptureException(verdict, error);
         }
         lock (sync)
         {
