@@ -1,4 +1,4 @@
-namespace IvySay;
+﻿namespace IvySay;
 
 // Intentionally narrow grammar, not an AI safety classifier. Unrecognized speech is never executed.
 internal static class VoiceCommand
@@ -21,6 +21,6 @@ internal static class VoiceCommand
         if (!ValidShell(command)) return null;
         return new(Kind.Shell, "Run in Windows Command Prompt", command);
     }
-    internal static bool ValidShell(string command) => command.Length is > 0 and <= 160 && !command.Any(c => char.IsControl(c) || char.GetUnicodeCategory(c) == System.Globalization.UnicodeCategory.Format || char.IsSurrogate(c));
+    internal static bool ValidShell(string command) => command.Length is > 0 and <= 160 && !string.IsNullOrWhiteSpace(command) && !command.Any(c => char.IsControl(c) || char.GetUnicodeCategory(c) == System.Globalization.UnicodeCategory.Format || char.IsSurrogate(c));
     internal static bool RequiresConfirmation(Action action, bool autoOpenSafe) => action.Type == Kind.Shell || !autoOpenSafe;
 }

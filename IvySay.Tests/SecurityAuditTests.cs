@@ -37,12 +37,15 @@ public class SecurityAuditTests
 
     // --- Insertion guard --------------------------------------------------------------
 
-    [Theory]
-    [InlineData("\u202Eevil")]      // right-to-left override can disguise text
-    [InlineData("\u2066isolate")]     // directional isolate
-    [InlineData("null\u0000byte")]
-    [InlineData("lone\ud800surrogate")]
-    public void UnsafeCharactersAreRejected(string text) => Assert.True(InsertionGuard.HasUnsafeCharacters(text));
+    [Fact]
+    public void BidiAndControlCharactersAreRejected()
+    {
+        Assert.True(InsertionGuard.HasUnsafeCharacters("\u202Eevil"));      // right-to-left override
+        Assert.True(InsertionGuard.HasUnsafeCharacters("\u2066isolate"));    // directional isolate
+        Assert.True(InsertionGuard.HasUnsafeCharacters("null\u0000byte"));
+        Assert.True(InsertionGuard.HasUnsafeCharacters("lone" + (char)0xD800 + "surrogate"));
+        Assert.True(InsertionGuard.HasUnsafeCharacters("stray" + (char)0xDC00));
+    }
 
     [Theory]
     [InlineData("ordinary prose")]
