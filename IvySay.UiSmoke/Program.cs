@@ -30,6 +30,17 @@ internal static class Program
                 if (AppCursors.Arrow == System.Windows.Input.Cursors.Arrow || AppCursors.Hand == System.Windows.Input.Cursors.Hand)
                     throw new Exception("Custom cursor resource failed to load");
                 if (((Border)window.FindName("ConnectionCard")).Background == null) throw new Exception("Connection surface missing");
+                // The microphone picker must always offer "Use Windows default" first, so a
+                // disconnected device can never leave the user with no selectable option.
+                var microphone = (ComboBox)window.FindName("Microphone");
+                if (microphone.Items.Count == 0)
+                    throw new Exception("Microphone picker is empty");
+                if (microphone.Items[0].ToString()!.Contains("Windows default") == false)
+                    throw new Exception("Microphone picker must start with the Windows default option");
+                if (microphone.SelectedItem == null)
+                    throw new Exception("Microphone picker has no selection");
+                microphone.SelectedIndex = 0;
+                window.UpdateLayout();
                 var save = (Button)window.FindName("GeneralSettingsSave");
                 save.ApplyTemplate();
                 static bool IsObsidianPrimary(Border? surface) =>

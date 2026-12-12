@@ -361,7 +361,11 @@ public partial class MainWindow : Window
                     try { await session.WarmAsync(keySnapshot, token); }
                     catch { /* Warmup is best-effort and must never prevent recording. */ }
                 });
-                SetStatus(voiceCommand ? "Command listening…" : quickNote ? "Note listening…" : "Listening…", voiceCommand ? "Press Ctrl + Alt + Win + V again to finish" : quickNote ? "Press Quick Note shortcut again to finish" : currentShortcut.Hold ? "Release your shortcut to finish" : "Press shortcut again to finish");
+                // A microphone that went away is reported, never silently swapped: the pill says
+                // which input is actually recording and how to change it.
+                string listeningDetail = voiceCommand ? "Press Ctrl + Alt + Win + V again to finish" : quickNote ? "Press Quick Note shortcut again to finish" : currentShortcut.Hold ? "Release your shortcut to finish" : "Press shortcut again to finish";
+                if (AudioRecorder.LastSelectionFellBack) listeningDetail = AudioRecorder.LastSelectionDetail;
+                SetStatus(voiceCommand ? "Command listening…" : quickNote ? "Note listening…" : "Listening…", listeningDetail);
                 StatusSounds.Play(settingsSnapshot.StatusSounds, 680);
             }
             catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
@@ -1103,7 +1107,6 @@ public partial class MainWindow : Window
             IslandDots.Visibility = Visibility.Visible; IslandDots.IsHitTestVisible = false;
             PillContent.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(1, TimeSpan.FromMilliseconds(200)) { BeginTime = TimeSpan.FromMilliseconds(110), EasingFunction = easing });
             IslandDots.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, TimeSpan.FromMilliseconds(90)));
-            TopBand.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, TimeSpan.FromMilliseconds(240)));
         }
         else
         {
@@ -1111,7 +1114,6 @@ public partial class MainWindow : Window
             IslandDots.Visibility = Visibility.Visible; IslandDots.IsHitTestVisible = false;
             PillContent.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, TimeSpan.FromMilliseconds(130)) { EasingFunction = easing });
             IslandDots.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(1, TimeSpan.FromMilliseconds(200)) { BeginTime = TimeSpan.FromMilliseconds(140) });
-            TopBand.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(1, TimeSpan.FromMilliseconds(240)));
         }
         settleTimer ??= new DispatcherTimer();
         settleTimer.Stop();
@@ -1142,7 +1144,6 @@ public partial class MainWindow : Window
         PillSurface.Cursor = expanded ? AppCursors.Hand : AppCursors.Arrow;
         PillContent.BeginAnimation(UIElement.OpacityProperty, null);
         IslandDots.BeginAnimation(UIElement.OpacityProperty, null);
-        TopBand.BeginAnimation(UIElement.OpacityProperty, null);
         // The idle bar shows only its dots; every active state shows only the pill content.
         // Both are never visible at once, which is what produced an empty bar inside a big
         // pill when a state change interrupted a transition.
@@ -1152,7 +1153,6 @@ public partial class MainWindow : Window
         IslandDots.Opacity = expanded ? 0 : 1;
         IslandDots.Visibility = expanded ? Visibility.Collapsed : Visibility.Visible;
         IslandDots.IsHitTestVisible = false;
-        TopBand.Opacity = expanded ? 0 : 1;
         // Re-anchor so the window's edge never drifts off screen as the surface grows.
         if (!double.IsNaN(islandAnchorX) && IsLoaded) PinToTopEdge(islandAnchorX);
     }

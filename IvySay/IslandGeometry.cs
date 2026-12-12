@@ -15,15 +15,11 @@ internal static class IslandGeometry
     public const double CollapsedRadius = 4;
     public const double ExpandedHeight = 46;
 
-    // The window is a fixed box around the largest surface, with room for the soft shadow
-    // and a few pixels of breathing space so the glow is never clipped.
+    // The window is a fixed box around the largest surface, with a few pixels of breathing
+    // space so the capsule's rim is never clipped.
     public const double WindowPadding = 10;
     public const double WindowWidth = 300;
     public const double WindowHeight = ExpandedHeight + WindowPadding * 2;
-
-    // Dark band behind collapsed bars, so a white desktop never swallows a small pill.
-    public const double BandHeight = 18;
-
 
     // Expanded every time the window is created, so a fresh start is always the full pill;
     // the bar is the resting shape the app animates down to once it has welcomed the user.

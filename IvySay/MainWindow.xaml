@@ -7,8 +7,9 @@
   the window, re-anchoring it, or fighting the layout system each frame.
  -->
  <Grid x:Name="IslandRoot">
-  <!-- Dark band behind the collapsed bar: a white document must never swallow the pill. -->
-  <Border x:Name="TopBand" Height="18" VerticalAlignment="Top" Background="#09090B" CornerRadius="0,0,6,6" IsHitTestVisible="False" Opacity="0"/>
+  <!-- No backdrop band behind the collapsed bar. It was needed when the old theme made the
+       surface translucent; the surface is opaque #09090B with a hairline rim, so an 18px-tall
+       black strip only showed up as a rectangle wider than the pill on light desktops. -->
   <Canvas Background="{x:Null}">
    <!-- Canvas.Left must stay 0: SurfaceShift is the only horizontal offset, and it is
       computed as "(WindowWidth - width) / 2" to centre the surface. A static Left here
