@@ -39,6 +39,9 @@ internal sealed class AudioRecorder : IDisposable
     // user's terms instead of a generic message.
     public static AudioCapture.Verdict? LastFault { get; private set; }
     private readonly bool pinnedDevice;
+    // Which endpoint the handle in `input` actually belongs to. -1 means WAVE_MAPPER, and then a
+    // "retry with the default" is pointless: it would retry the same device.
+    private int openedDevice;
 
     public AudioRecorder(string? microphone)
     {
@@ -69,8 +72,8 @@ internal sealed class AudioRecorder : IDisposable
     // dead handle can be replaced without rebuilding the buffers.
     private WaveInEvent Attach(WaveInEvent device)
     {
-        device.DataAvailable += (_, e) => { long energy = 0; int count = e.BytesRecorded / 2; for (int i = 0; i + 1 < e.BytesRecorded; i += 2) { int sample = (short)(e.Buffer[i] | e.Buffer[i + 1] << 8); energy += (long)sample * sample; } System.Threading.Volatile.Write(ref level, count == 0 ? 0 : (int)Math.Sqrt((double)energy / count)); lock (sync) { int remaining = MaxBytes - (int)pcm.Length; if (remaining > 0) pcm.Write(e.Buffer, 0, Math.Min(remaining, e.BytesRecorded)); if (e.BytesRecorded > remaining) limitReached = true; } if (e.BytesRecorded > 0) firstBuffer.TrySetResult(true); };
         device.RecordingStopped += (_, e) => stopped.TrySetResult(e.Exception);
+        device.DataAvailable += (_, e) => { long energy = 0; int count = e.BytesRecorded / 2; for (int i = 0; i + 1 < e.BytesRecorded; i += 2) { int sample = (short)(e.Buffer[i] | e.Buffer[i + 1] << 8); energy += (long)sample * sample; } System.Threading.Volatile.Write(ref level, count == 0 ? 0 : (int)Math.Sqrt((double)energy / count)); lock (sync) { int remaining = MaxBytes - (int)pcm.Length; if (remaining > 0) pcm.Write(e.Buffer, 0, Math.Min(remaining, e.BytesRecorded)); if (e.BytesRecorded > remaining) limitReached = true; } if (e.BytesRecorded > 0) firstBuffer.TrySetResult(true); };
         return device;
     }
 
@@ -81,6 +84,7 @@ internal sealed class AudioRecorder : IDisposable
     {
         try
         {
+            openedDevice = deviceNumber;
             return CreateInput(deviceNumber);
         }
         catch (Exception error)
@@ -96,6 +100,7 @@ internal sealed class AudioRecorder : IDisposable
                 LastSelectionFellBack = true;
                 SelectionDetail = LastSelectionDetail;
                 SelectionFellBack = true;
+                openedDevice = -1;
                 return CreateInput(-1);
             }
             catch (Exception defaultError)
@@ -152,11 +157,13 @@ internal sealed class AudioRecorder : IDisposable
             var verdict = AudioCapture.Classify(error, pinnedDevice);
             LastFault = verdict;
             // A pinned device that will not start: fall back to the Windows default and report it.
-            if (!verdict.CanRetryWithDefault) throw new AudioCapture.AudioCaptureException(verdict, error);
+            // Only worth attempting when the handle is on a specific device, not already WAVE_MAPPER.
+            if (openedDevice < 0 || !verdict.CanRetryWithDefault) throw new AudioCapture.AudioCaptureException(verdict, error);
             try
             {
                 input.DeviceNumber = -1;
                 input.StartRecording();
+                openedDevice = -1;
                 SelectionDetail = "The selected input would not start, so the Windows default microphone is being used.";
                 SelectionFellBack = true;
                 LastSelectionDetail = SelectionDetail;
