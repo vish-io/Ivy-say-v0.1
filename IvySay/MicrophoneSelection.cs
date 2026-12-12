@@ -1,4 +1,4 @@
-namespace IvySay;
+﻿namespace IvySay;
 
 // One recording device as the microphone picker and the recorder see it.
 // WinMM is the audio path Ivy Say actually records through, so its index and product
@@ -22,8 +22,12 @@ internal static class MicrophoneSelection
 {
     // Matches how the preference is stored: by product name, with the index used only to
     // disambiguate duplicates at record time.
+    // Case-insensitive: the name is stored verbatim, but Windows exposes it from the
+    // driver's own metadata, which can change case between driver updates. A user who
+    // renames their input should not lose the setting over capitalisation.
     public static bool Matches(MicrophoneDevice device, string? preferredName) =>
-        !string.IsNullOrEmpty(preferredName) && string.Equals(device.Name, preferredName, StringComparison.Ordinal);
+        !string.IsNullOrWhiteSpace(preferredName) &&
+        string.Equals(device.Name.Trim(), preferredName.Trim(), StringComparison.OrdinalIgnoreCase);
 
     public sealed record Resolution(int DeviceNumber, string? DeviceName, bool FellBack, string Detail);
 
@@ -31,7 +35,7 @@ internal static class MicrophoneSelection
     // whatever the user plugs in, exactly like Windows itself.
     public static Resolution Resolve(IReadOnlyList<MicrophoneDevice> devices, string? preferredName)
     {
-        if (string.IsNullOrEmpty(preferredName))
+        if (string.IsNullOrWhiteSpace(preferredName))
             return new Resolution(-1, null, false, "Following the Windows default microphone");
 
         var matches = devices.Where(d => Matches(d, preferredName)).ToList();
@@ -53,7 +57,7 @@ internal static class MicrophoneSelection
         var options = new List<(string, string?, bool)> { ("Use Windows default", null, false) };
         foreach (var device in devices)
             options.Add((device.Label, device.Name, false));
-        if (!string.IsNullOrEmpty(preferredName) && !devices.Any(d => Matches(d, preferredName)))
+        if (!string.IsNullOrWhiteSpace(preferredName) && !devices.Any(d => Matches(d, preferredName)))
             options.Add((preferredName + " (not connected — using Windows default)", preferredName, true));
         return options;
     }

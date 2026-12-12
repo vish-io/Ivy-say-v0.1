@@ -1,4 +1,4 @@
-using IvySay;
+﻿using IvySay;
 using Xunit;
 
 namespace IvySay.Tests;
@@ -66,9 +66,20 @@ public class MicrophoneSelectionTests
     }
 
     [Fact]
-    public void DeviceLookupIgnoresCase()
+    public void DeviceLookupIgnoresCaseAndSurroundingSpace()
     {
         Assert.Equal(1, MicrophoneSelection.Resolve(Devices, "headset microphone (JABRA evolve2 65)").DeviceNumber);
+        Assert.Equal(1, MicrophoneSelection.Resolve(Devices, "  Headset Microphone (Jabra Evolve2 65) ").DeviceNumber);
+    }
+
+    [Fact]
+    public void BlankPreferenceMeansWindowsDefaultRatherThanNoDevice()
+    {
+        // Older preference files can hold an empty or whitespace value; that must behave
+        // exactly like "Use Windows default" instead of trying to match "".
+        Assert.Equal(-1, MicrophoneSelection.Resolve(Devices, "").DeviceNumber);
+        Assert.Equal(-1, MicrophoneSelection.Resolve(Devices, "   ").DeviceNumber);
+        Assert.False(MicrophoneSelection.Resolve(Devices, "   ").FellBack);
     }
 
     [Fact]
