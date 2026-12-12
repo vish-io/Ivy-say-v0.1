@@ -127,16 +127,26 @@ internal sealed class AudioRecorder : IDisposable
         }
         // The old handle's callbacks are gone with it; the reopened one owns the new fields.
         if (LastSelectionDetail.Length == 0) LastSelectionDetail = "The Windows default microphone is being used.";
+        // The reopened handle is always the Windows default, so a pinned device that died must
+        // be reported as a fallback rather than silently swapped.
+        if (pinnedDevice)
+        {
+            SelectionDetail = "Your selected input stopped responding, so the Windows default microphone is being used.";
+            SelectionFellBack = true;
+            LastSelectionDetail = SelectionDetail;
+            LastSelectionFellBack = true;
+        }
     }
 
     // Faults worth one fresh-handle retry: the endpoint went away or stopped responding.
     // A privacy block or a bad format fails identically on a new handle, so it is not retried.
     private static bool IsTransient(AudioCapture.Fault fault) =>
-        fault is AudioCapture.Fault.DeviceRemoved or AudioCapture.Fault.Interrupted or AudioCapture.Fault.Unknown;
+        fault is AudioCapture.Fault.DeviceRemoved or AudioCapture.Fault.Interrupted
+            or AudioCapture.Fault.DeviceBusy or AudioCapture.Fault.Unknown;
 
     private bool TryStart()
     {
-        try { input.StartRecording(); return true; }
+        try { input.StartRecording(); LastFault = null; return true; }
         catch (Exception error)
         {
             var verdict = AudioCapture.Classify(error, pinnedDevice);
@@ -151,6 +161,7 @@ internal sealed class AudioRecorder : IDisposable
                 SelectionFellBack = true;
                 LastSelectionDetail = SelectionDetail;
                 LastSelectionFellBack = true;
+                LastFault = null;
                 return true;
             }
             catch (Exception defaultError)
@@ -219,5 +230,11 @@ internal sealed class AudioRecorder : IDisposable
             return WavEncoder.Encode16KhzMono(pcm.ToArray());
         }
     }
-    public void Dispose() { input.Dispose(); pcm.Dispose(); }
+    public void Dispose()
+    {
+        // The handle may already be gone after a failed reopen; disposal must not throw while
+        // the failure path is unwinding.
+        try { input.Dispose(); } catch { /* Already released. */ }
+        pcm.Dispose();
+    }
 }
