@@ -100,14 +100,21 @@ public partial class MainWindow : Window
         };
         // Whenever nothing is recording, make sure the endpoint is held open. Cheap: it only
         // reopens when the handle is gone or the user changed the saved device.
-        keeperTimer.Tick += (_, _) => { if (recorder == null && !busy) microphoneKeeper.EnsureRunning(Preferences.Load().Microphone); };
+        keeperTimer.Tick += (_, _) =>
+        {
+            if (recorder != null || busy) return;
+            var preferences = Preferences.Load();
+            if (!preferences.KeepMicrophoneReady) { microphoneKeeper.Stop(); return; }
+            microphoneKeeper.EnsureRunning(preferences.Microphone);
+        };
         updateCheckTimer.Tick += (_, _) => _ = CheckForUpdatesAsync();
         updateInstallTimer.Tick += (_, _) => TryApplyUpdate();
         Loaded += (_, _) =>
         {
             // Warm the microphone as soon as the app is usable, and again whenever the user
             // picks a different input, so the first press after any idle period just works.
-            microphoneKeeper.Start(Preferences.Load().Microphone);
+            var loaded = Preferences.Load();
+            if (loaded.KeepMicrophoneReady) microphoneKeeper.Start(loaded.Microphone);
             keeperTimer.Start();
             PillSurface.UpdateLayout();
             // Always appear expanded for a moment on every launch, so the version and build
@@ -388,7 +395,7 @@ public partial class MainWindow : Window
             }
             catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
             catch (Exception ex) { StatusSounds.Play(recordingPreferences?.StatusSounds == true, 250); recordingQuickNote = false; recordingVoiceCommand = false; recordingCancellation?.Cancel(); recordingCancellation?.Dispose(); recordingCancellation = null; chunkSession = null; recordingPreferences = null; recordingPersonal = null; recordingKey = null; recordingAppName = null; recordingNearby = null; recordingHistoryTarget = null; settingsTargetElement = null; recorder?.Dispose(); recorder = null; ShowPill(); ShowError(ex, startStage); }
-            finally { session.Prepared(recorder != null); if (recorder == null) { ScheduleIdleHide(); microphoneKeeper.EnsureRunning(Preferences.Load().Microphone); } }
+            finally { session.Prepared(recorder != null); if (recorder == null) { ScheduleIdleHide(); ResumeMicrophoneKeeper(); } }
             return;
         }
         recordingTimer.Stop();
@@ -747,7 +754,7 @@ public partial class MainWindow : Window
             }
             else ShowError(ex, stage);
         }
-        finally { listeningStartedAt = null; microphoneKeeper.EnsureRunning(Preferences.Load().Microphone); recordingCancellation?.Cancel(); recordingCancellation?.Dispose(); recordingCancellation = null; chunkSession = null; recordingPreferences = null; recordingPersonal = null; recordingKey = null; recordingAppName = null; recordingNearby = null; recordingHistoryTarget = null; recordingQuickNote = false; recordingVoiceCommand = false; settingsTargetElement = null; current.Dispose(); session.Complete(); ScheduleIdleHide(); }
+        finally { listeningStartedAt = null; ResumeMicrophoneKeeper(); recordingCancellation?.Cancel(); recordingCancellation?.Dispose(); recordingCancellation = null; chunkSession = null; recordingPreferences = null; recordingPersonal = null; recordingKey = null; recordingAppName = null; recordingNearby = null; recordingHistoryTarget = null; recordingQuickNote = false; recordingVoiceCommand = false; settingsTargetElement = null; current.Dispose(); session.Complete(); ScheduleIdleHide(); }
     }
 
     private void SaveRecovery(string text, string explanation, bool allowUnsafeCopy)
@@ -921,6 +928,12 @@ public partial class MainWindow : Window
         ApplyIslandShape(true, animate: false);
         ScheduleIdleHide();
     }
+    // Re-acquire the warm handle when dictation is over, unless the user turned the feature off.
+    private void ResumeMicrophoneKeeper()
+    {
+        var preferences = Preferences.Load();
+        if (preferences.KeepMicrophoneReady) microphoneKeeper.EnsureRunning(preferences.Microphone);
+    }
     private void ScheduleIdleHide(TimeSpan? after = null)
     {
         idleHideTimer.Stop();
@@ -979,7 +992,15 @@ public partial class MainWindow : Window
         settings.CanCaptureShortcut = () => !busy && recorder == null && !holdSession;
         settings.ShortcutCaptureChanged = CaptureChanged;
         settings.ApplyShortcut = binding => ConfigureShortcut(binding);
-        settings.PreferencesSaved += (_, _) => { if (!Preferences.Load().HidePillWhenIdle) { idleHideTimer.Stop(); ShowPill(); } };
+        settings.PreferencesSaved += (_, _) =>
+        {
+            var saved = Preferences.Load();
+            // Apply the microphone choice now: the user just changed it, and the next press
+            // should use it without a restart.
+            if (saved.KeepMicrophoneReady) { microphoneKeeper.Stop(); microphoneKeeper.Start(saved.Microphone); }
+            else microphoneKeeper.Stop();
+            if (!saved.HidePillWhenIdle) { idleHideTimer.Stop(); ShowPill(); }
+        };
         settings.CheckForUpdates = () => CheckForUpdatesFromSettingsAsync();
         settings.DownloadLatestUpdate = () => DownloadUpdateFromSettingsAsync();
         settings.LastUpdateProblem = () => LastUpdateProblem;

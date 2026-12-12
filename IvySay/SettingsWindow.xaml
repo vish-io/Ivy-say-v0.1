@@ -192,7 +192,9 @@
         <Border Style="{StaticResource Card}"><StackPanel>
           <TextBlock Text="Sounds, commands and notes" Style="{StaticResource SectionTitle}"/>
           <TextBlock Text="Optional extras. Ordinary dictation works without any of them." Style="{StaticResource CardLead}"/>
-          <CheckBox x:Name="StatusSounds" Content="Play sounds when listening starts and finishes" Margin="0,4,0,0"/>
+          <CheckBox x:Name="KeepMicrophoneReady" Content="Keep the microphone ready between dictations" Margin="0,4,0,0"/>
+          <TextBlock Text="Recommended. Windows powers an unused microphone down after a few quiet minutes, which made the next shortcut press fail. Holding it open prevents that; while it is held, Windows shows the microphone as in use, but nothing is recorded, saved or sent until you dictate." Style="{StaticResource IndentedHint}"/>
+          <CheckBox x:Name="StatusSounds" Content="Play sounds when listening starts and finishes" Margin="0,12,0,0"/>
           <CheckBox x:Name="VoiceCommandsEnabled" Content="Enable voice commands" Margin="0,16,0,0"/>
           <TextBlock Text="A separate shortcut, Ctrl + Alt + Win + V, records a command instead of dictation. Matching runs on this device. Supported: open YouTube, Notepad, Calculator or Ivy settings; run command followed by a Command Prompt command. Commands can change or delete files, so check each one before approving." Style="{StaticResource IndentedHint}"/>
           <StackPanel x:Name="VoiceCommandOptions" Margin="20,0,0,0">

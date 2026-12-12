@@ -1,4 +1,4 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 using IvySay;
 using Xunit;
 public class PreferenceDefaultsTests
@@ -16,6 +16,9 @@ public class PreferenceDefaultsTests
         Assert.True(p.UseNearbyText); Assert.True(p.ShareNearbyText);
         Assert.False(p.EditBasedFormatting); Assert.False(p.CleanHesitations); Assert.False(p.ShowTestingTools);
         Assert.False(p.VoiceCommandsEnabled);
+        // The microphone is held open by default: a sleeping endpoint was the cause of the
+        // "fails after a few minutes" bug, so the fix must not be opt-in.
+        Assert.True(p.KeepMicrophoneReady);
         Assert.DoesNotContain("WarmConnection", JsonSerializer.Serialize(p));
     }
     [Fact] public void ExistingSavedChoicesArePreserved()

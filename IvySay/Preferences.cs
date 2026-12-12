@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.Text.Json;
 
 namespace IvySay;
@@ -41,6 +41,9 @@ internal sealed class Preferences
     public bool HistoryAudioEnabled { get; set; }
     public int HistoryDays { get; set; } = 30;
     public bool HidePillWhenIdle { get; set; }
+    // On by default: the microphone sleeping between dictations was the cause of the
+    // "fails after a few minutes" bug, and holding it open is what prevents it.
+    public bool KeepMicrophoneReady { get; set; } = true;
     public bool StartOnLogin { get; set; } = true;
     public int CompressionKbps { get; set; } = 24;
     public int ChunkThresholdSeconds { get; set; } = 14;
