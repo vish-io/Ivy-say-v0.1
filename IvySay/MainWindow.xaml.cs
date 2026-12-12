@@ -983,7 +983,7 @@ public partial class MainWindow : Window
         settings.CheckForUpdates = () => CheckForUpdatesFromSettingsAsync();
         settings.DownloadLatestUpdate = () => DownloadUpdateFromSettingsAsync();
         settings.LastUpdateProblem = () => LastUpdateProblem;
-        settings.Closed += (_, _) => Dispatcher.BeginInvoke(new Action(ScheduleIdleHide));
+        settings.Closed += (_, _) => Dispatcher.BeginInvoke(new Action(() => ScheduleIdleHide()));
         settings.Show();
         settings.Activate();
     }
