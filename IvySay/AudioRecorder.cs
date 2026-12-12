@@ -15,20 +15,31 @@ internal sealed class AudioRecorder : IDisposable
     public double Level => Math.Min(1.0, System.Threading.Volatile.Read(ref level) / 7000.0);
     // Bound memory usage and upload size to two minutes of 16 kHz mono PCM.
     private const int MaxBytes = 16000 * 2 * 120;
+    // Which input the last recorder actually opened, and why it differs from the saved choice.
+    // The pill reports this so a fallback is never silent.
+    public static string LastSelectionDetail { get; private set; } = "";
+    public static bool LastSelectionFellBack { get; private set; }
+
+    // Public so Settings lists exactly the devices the recorder would consider.
+    internal static IReadOnlyList<MicrophoneDevice> EnumerateDevices()
+    {
+        var devices = new List<MicrophoneDevice>();
+        for (int i = 0; i < WaveIn.DeviceCount; i++)
+        {
+            try { devices.Add(new MicrophoneDevice(i, WaveIn.GetCapabilities(i).ProductName)); }
+            catch { /* A device can disappear between DeviceCount and GetCapabilities. */ }
+        }
+        return devices;
+    }
+
     public AudioRecorder(string? microphone)
     {
-        int deviceNumber = -1; // WAVE_MAPPER follows the Windows default recording device.
-        if (!string.IsNullOrEmpty(microphone))
-        {
-            int[] matches = Enumerable.Range(0, WaveIn.DeviceCount)
-                .Where(i => WaveIn.GetCapabilities(i).ProductName == microphone).ToArray();
-            if (matches.Length == 0) throw new InvalidOperationException("The selected microphone is unavailable. Choose another in settings.");
-            // WinMM product names can be truncated or shared; selecting the first
-            // match can silently switch inputs after a reboot or device reorder.
-            if (matches.Length > 1) throw new InvalidOperationException("Multiple microphones have the same Windows recording name. Ivy Say cannot safely identify the selected device. Set the intended microphone as the Windows default, then select Windows default in Ivy Say.");
-            deviceNumber = matches[0];
-        }
-        input = new WaveInEvent { DeviceNumber = deviceNumber, WaveFormat = new WaveFormat(16000, 16, 1), BufferMilliseconds = 50 };
+        // A saved device that has since been unplugged must not break dictation: fall back to
+        // the Windows default input and say so, rather than throwing.
+        var selection = MicrophoneSelection.Resolve(EnumerateDevices(), microphone);
+        LastSelectionDetail = selection.Detail;
+        LastSelectionFellBack = selection.FellBack;
+        input = new WaveInEvent { DeviceNumber = selection.DeviceNumber, WaveFormat = new WaveFormat(16000, 16, 1), BufferMilliseconds = 50 };
         input.DataAvailable += (_, e) => { long energy = 0; int count = e.BytesRecorded / 2; for (int i = 0; i + 1 < e.BytesRecorded; i += 2) { int sample = (short)(e.Buffer[i] | e.Buffer[i + 1] << 8); energy += (long)sample * sample; } System.Threading.Volatile.Write(ref level, count == 0 ? 0 : (int)Math.Sqrt((double)energy / count)); lock (sync) { int remaining = MaxBytes - (int)pcm.Length; if (remaining > 0) pcm.Write(e.Buffer, 0, Math.Min(remaining, e.BytesRecorded)); if (e.BytesRecorded > remaining) limitReached = true; } if (e.BytesRecorded > 0) firstBuffer.TrySetResult(true); };
         input.RecordingStopped += (_, e) => stopped.TrySetResult(e.Exception);
     }

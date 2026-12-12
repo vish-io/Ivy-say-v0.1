@@ -27,8 +27,6 @@ internal static class FailureDetails
     private static bool SafeMessage(string message) => message is
         "Focus the app where you want to type first." or
         "Click an editable text box before starting dictation. The API key field cannot be used for dictation." or
-        "The selected microphone is unavailable. Choose another in settings." or
-        "Multiple microphones have the same Windows recording name. Ivy Say cannot safely identify the selected device. Set the intended microphone as the Windows default, then select Windows default in Ivy Say." or
         "Microphone stopped before recording began. Check the selected input and Windows permissions." or
         "Microphone recording failed." or
         "Almost no microphone signal was captured. Check the selected input, mute, Windows microphone permissions and input volume, then try again." or

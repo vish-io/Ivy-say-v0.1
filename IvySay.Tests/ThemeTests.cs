@@ -83,6 +83,8 @@ public class ThemeTests
         Assert.DoesNotContain("DropShadowEffect", markup);
         // The popover menu uses the shadcn dropdown geometry: radius 8, 4px padding, no shadow.
         Assert.Contains("HasDropShadow=\"False\"", markup);
+        // No backdrop band: it was an 18px black strip wider than the bar and read as a bug.
+        Assert.DoesNotContain("TopBand", markup);
         Assert.Contains("CornerRadius=\"8\" Padding=\"{TemplateBinding Padding}\"", markup);
     }
 

@@ -110,6 +110,38 @@ public partial class SettingsWindow : Window
         ApiKey.Visibility = Visibility.Visible; KeyVisibility.Content = "Show";
     }
     private sealed record MicrophoneOption(string Label, string? DeviceName) { public override string ToString() => Label; }
+    // Plugging a headset in or out is common while Settings is open; keep the list honest
+    // rather than showing a device that has already gone. Rebuilt only when the set of
+    // devices actually changed, so re-activating the window never disturbs a choice the
+    // user has made but not yet saved.
+    private string microphoneSignature = "";
+    protected override void OnActivated(EventArgs e)
+    {
+        base.OnActivated(e);
+        try
+        {
+            var devices = AudioRecorder.EnumerateDevices();
+            string signature = string.Join("|", devices.Select(d => d.Name));
+            if (signature == microphoneSignature) return;
+            // First build is done by the constructor, which seeds the saved preference.
+            if (string.IsNullOrEmpty(microphoneSignature)) { microphoneSignature = signature; return; }
+            microphoneSignature = signature;
+            RefreshMicrophoneList(null);
+        }
+        catch { /* The list keeps its previous contents. */ }
+    }
+    // Rebuilds the picker from the devices that are present right now, keeping the current
+    // choice if it still exists. Called on open and when the window is re-activated, so
+    // plugging in or unplugging a headset is reflected without restarting Ivy Say.
+    private void RefreshMicrophoneList(string? preferred)
+    {
+        string? wanted = preferred ?? (Microphone.SelectedItem as MicrophoneOption)?.DeviceName;
+        Microphone.Items.Clear();
+        foreach (var option in MicrophoneSelection.Options(AudioRecorder.EnumerateDevices(), wanted))
+            Microphone.Items.Add(new MicrophoneOption(option.Label, option.DeviceName));
+        var match = Microphone.Items.Cast<MicrophoneOption>().FirstOrDefault(item => item.DeviceName == wanted);
+        Microphone.SelectedItem = match ?? Microphone.Items[0];
+    }
     public SettingsWindow()
     {
         InitializeComponent(); RefreshStatus(); RefreshStats(); KeySection.IsExpanded = !KeyStore.Exists; RefreshUpdateStatus();
@@ -120,23 +152,8 @@ public partial class SettingsWindow : Window
         EnableChunking.IsChecked = preferences.EnableChunking;
         ChunkThreshold.Text = preferences.ChunkThresholdSeconds.ToString();
         Model.SelectedIndex = preferences.TranscriptionModel == "whisper-large-v3-turbo" ? 1 : 0;
-        Microphone.Items.Add(new MicrophoneOption("Use Windows default", null));
-        for (int i = 0; i < WaveIn.DeviceCount; i++)
-        {
-            string name = WaveIn.GetCapabilities(i).ProductName;
-            Microphone.Items.Add(new MicrophoneOption(name, name));
-        }
-        Microphone.SelectedIndex = 0;
-        if (!string.IsNullOrEmpty(preferences.Microphone))
-        {
-            var selected = Microphone.Items.Cast<MicrophoneOption>().FirstOrDefault(item => item.DeviceName == preferences.Microphone);
-            if (selected == null)
-            {
-                selected = new MicrophoneOption(preferences.Microphone + " (unavailable)", preferences.Microphone);
-                Microphone.Items.Add(selected);
-            }
-            Microphone.SelectedItem = selected;
-        }
+        RefreshMicrophoneList(preferences.Microphone);
+        microphoneSignature = string.Join("|", AudioRecorder.EnumerateDevices().Select(d => d.Name));
         HidePillWhenIdle.IsChecked = preferences.HidePillWhenIdle;
         StartOnLogin.IsChecked = preferences.StartOnLogin;
         RefreshStartupStatus(preferences.StartOnLogin);
