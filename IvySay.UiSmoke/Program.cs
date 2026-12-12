@@ -325,7 +325,12 @@ internal static class Program
         var carrierType = classify.GetNestedType("AudioCaptureException", System.Reflection.BindingFlags.NonPublic)
             ?? throw new Exception("Audio failure carrier missing");
         var carrier = (Exception)Activator.CreateInstance(carrierType, verdict, null)!;
-        string text = FailureDetails.Explain(carrier, "Microphone");
+        // FailureDetails is internal to the app; reach it the same way as the rest of this file.
+        var details = typeof(SettingsWindow).Assembly.GetType("IvySay.FailureDetails")
+            ?? throw new Exception("Failure details missing");
+        var explain = details.GetMethod("Explain", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic)
+            ?? throw new Exception("Failure details cannot explain an exception");
+        string text = (string)explain.Invoke(null, new object[] { carrier, "Microphone" })!;
         if (!text.Contains("Microphone")) throw new Exception("Audio failure lost its stage");
         if (text.Contains("Could not complete") || text.Contains("API key") || text.Contains("network connection"))
             throw new Exception("Audio failure was described as a network or key problem: " + text);
