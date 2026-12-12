@@ -1,4 +1,4 @@
-using System.Windows;
+﻿using System.Windows;
 
 namespace IvySay;
 
@@ -44,10 +44,16 @@ internal static class CrashGuard
         }
     }
 
-    // A short, non-sensitive description: type and message only, never a stack trace.
-    private static string Describe(Exception exception)
+    // A short description: the exception TYPE only. Exception messages routinely carry
+    // file paths, target window titles, provider payloads and driver strings — none of which
+    // belong in a dialog that may be screenshotted into a bug report. A type name is enough
+    // to identify the failing subsystem.
+    internal static string Describe(Exception exception)
     {
-        var text = $"{exception.GetType().Name}: {exception.Message}";
+        var chain = new List<string>();
+        for (Exception? current = exception; current != null && chain.Count < 3; current = current.InnerException)
+            chain.Add(current.GetType().Name);
+        string text = string.Join(" ← ", chain);
         return text.Length > 400 ? text[..400] + "…" : text;
     }
 }

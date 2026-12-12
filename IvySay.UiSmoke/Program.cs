@@ -153,6 +153,7 @@ internal static class Program
                 var meter = new PillMeter { Width = 26, Height = 22, Level = 0.5 }; meter.Measure(new Size(26, 22)); meter.Arrange(new Rect(0, 0, 26, 22));
                 var meterBitmap = new RenderTargetBitmap(26, 22, 96, 96, PixelFormats.Pbgra32); meterBitmap.Render(meter);
                 if (meter.Level != 0.5) throw new Exception("Pill meter level incorrect");
+                CheckCrashReportHidesMessages();
                 CheckOrb();
                 CheckHoldEvents();
                 CheckDialog(MessageBoxResult.No, "NoButton");
@@ -307,7 +308,20 @@ internal static class Program
         if (card.Effect != null) throw new Exception("Card must not carry a shadow or glow effect");
         if (Math.Abs(card.CornerRadius.TopLeft - 12) > 0.01) throw new Exception("Card radius must be 12");
     }
-        private static void CheckNotificationArea()
+        // The recovery dialog is what users screenshot into a bug report; it must never contain
+    // the exception's message, which can carry paths, window titles or provider payloads.
+    private static void CheckCrashReportHidesMessages()
+    {
+        var type = typeof(SettingsWindow).Assembly.GetType("IvySay.CrashGuard") ?? throw new Exception("Crash guard missing");
+        var describe = type.GetMethod("Describe", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public)
+            ?? throw new Exception("Crash guard cannot describe exceptions");
+        var error = new InvalidOperationException("C:/Users/alice/secret-notes.txt", new HttpRequestException("patient record"));
+        string text = (string)describe.Invoke(null, new object[] { error })!;
+        if (text.Contains("alice") || text.Contains("patient") || text.Contains("secret"))
+            throw new Exception("Crash report leaked exception text");
+        if (!text.Contains("InvalidOperationException")) throw new Exception("Crash report lost the exception type");
+    }
+    private static void CheckNotificationArea()
     {
         var type = typeof(SettingsWindow).Assembly.GetType("IvySay.NotificationArea") ?? throw new Exception("Notification area is missing");
         bool opened = false, quit = false, menuOpened = false;

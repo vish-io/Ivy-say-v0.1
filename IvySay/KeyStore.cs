@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -16,7 +16,8 @@ internal static class KeyStore
         try
         {
             byte[] encrypted = ProtectedData.Protect(plain, null, DataProtectionScope.CurrentUser);
-            Directory.CreateDirectory(DirectoryPath);
+            // Owner-only ACL as well as DPAPI: two independent layers around the key.
+            DictationHistory.EnsurePrivateDirectory(DirectoryPath);
             // Replace in one operation; the temporary file contains ciphertext only.
             string temp = PathName + ".tmp";
             try { File.WriteAllBytes(temp, encrypted); File.Move(temp, PathName, true); }

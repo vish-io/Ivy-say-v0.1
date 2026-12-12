@@ -1,5 +1,7 @@
-using System.IO;
+﻿using System.IO;
+using System.Security.AccessControl;
 using System.Security.Cryptography;
+using System.Security.Principal;
 using System.Text.Json;
 
 namespace IvySay;
@@ -47,11 +49,41 @@ internal static class DictationHistory
     }
     private static void AtomicWrite(string path, byte[] encrypted)
     {
-        Directory.CreateDirectory(Dir);
+        // The history directory contains decrypted dictation (encrypted at rest, but readable
+        // by this account), so it must not be world- or peer-readable. DPAPI already binds the
+        // ciphertext to this user; this stops another account on the same machine from even
+        // reading the files, and it is created with the owner-only ACL on first use.
+        EnsurePrivateDirectory(Dir);
         string temp = path + ".tmp";
         try { File.WriteAllBytes(temp, encrypted); File.Move(temp, path, true); }
         finally { if (File.Exists(temp)) File.Delete(temp); }
     }
+    // Creates the directory if needed and strips inherited access so only the current user
+    // can read what is inside. Falls back silently when the filesystem refuses ACL changes.
+    internal static void EnsurePrivateDirectory(string path)
+    {
+        Directory.CreateDirectory(path);
+        try
+        {
+            var info = new DirectoryInfo(path);
+            if (!OperatingSystem.IsWindows()) return;
+            var security = info.GetAccessControl();
+            security.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
+            var user = WindowsIdentity.GetCurrent().User;
+            if (user != null)
+            {
+                security.AddAccessRule(new FileSystemAccessRule(
+                    user,
+                    System.Security.AccessControl.FileSystemRights.FullControl,
+                    System.Security.AccessControl.InheritanceFlags.ContainerInherit | System.Security.AccessControl.InheritanceFlags.ObjectInherit,
+                    System.Security.AccessControl.PropagationFlags.None,
+                    System.Security.AccessControl.AccessControlType.Allow));
+            }
+            info.SetAccessControl(security);
+        }
+        catch { /* Best effort: the data is already DPAPI-encrypted for this user. */ }
+    }
+
     private static List<(HistoryEntry Entry, long Bytes)> ReadAll()
     {
         var items = new List<(HistoryEntry, long)>();

@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.Security.Cryptography;
 using System.Text.Json;
 
@@ -47,7 +47,7 @@ internal static class PersonalizationStore
         try
         {
             byte[] encrypted = ProtectedData.Protect(plain, null, DataProtectionScope.CurrentUser);
-            Directory.CreateDirectory(DirectoryPath);
+            DictationHistory.EnsurePrivateDirectory(DirectoryPath);
             string temp = FilePath + ".tmp";
             try { File.WriteAllBytes(temp, encrypted); File.Move(temp, FilePath, true); cached = Copy(data); }
             finally { if (File.Exists(temp)) File.Delete(temp); }

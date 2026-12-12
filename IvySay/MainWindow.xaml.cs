@@ -364,8 +364,12 @@ public partial class MainWindow : Window
                 // A microphone that went away is reported, never silently swapped: the pill says
                 // which input is actually recording and how to change it.
                 string listeningDetail = voiceCommand ? "Press Ctrl + Alt + Win + V again to finish" : quickNote ? "Press Quick Note shortcut again to finish" : currentShortcut.Hold ? "Release your shortcut to finish" : "Press shortcut again to finish";
-                if (AudioRecorder.LastSelectionFellBack) listeningDetail = AudioRecorder.LastSelectionDetail;
+                if (recorder?.SelectionFellBack == true) listeningDetail = recorder.SelectionDetail;
                 SetStatus(voiceCommand ? "Command listening…" : quickNote ? "Note listening…" : "Listening…", listeningDetail);
+                // The chime is played through the speakers while the microphone is open, so a
+                // user who stops on the chime records the chime. Mark the window and let the
+                // stop path explain it instead of pretending the microphone failed.
+                listeningStartedAt = Stopwatch.StartNew();
                 StatusSounds.Play(settingsSnapshot.StatusSounds, 680);
             }
             catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
@@ -391,7 +395,18 @@ public partial class MainWindow : Window
             var capturedNearby = recordingNearby is { IsCompletedSuccessfully: true } ? recordingNearby.Result : null;
             Task<string?>? verifiedNearby = capturedNearby != null && nearbyTarget.Window == target
                 ? CorrectionReader.TryAsync(() => NearbyContextReader.Verify(nearbyTarget, nearbyControl, capturedNearby)) : null;
-            byte[] wav = await current.StopAsync();
+            byte[] wav;
+            double recordingMs = listeningStartedAt?.Elapsed.TotalMilliseconds ?? 0;
+            try { wav = await current.StopAsync(); }
+            catch (InvalidOperationException ex) when (ex.Message == "Recording was too short. Please try again.")
+            {
+                // "Too short" is almost never a microphone fault. Say what actually happened,
+                // using the real elapsed time and captured size.
+                var advice = ShortRecordingGuide.Explain(recordingMs, current.SnapshotPcm().Length);
+                StatusSounds.Play(recordingPreferences?.StatusSounds == true, 250);
+                SetStatus("Nothing heard", advice.Explanation);
+                return;
+            }
             // Audio is 16 kHz, mono, 16-bit PCM with a 44-byte WAV header.
             TimeSpan recordingDuration = TimeSpan.FromSeconds((wav.Length - 44) / 32000d);
             var preferences = recordingPreferences!;
@@ -615,6 +630,7 @@ public partial class MainWindow : Window
                 _ = UsageStatistics.Default.RecordAsync(polishedText!, recordingDuration, DateTime.Now);
                 if (preferences.HistoryEnabled && !isSnippet) _ = SaveHistoryAsync(raw, polishedText!, wav, preferences.HistoryAudioEnabled, recordingHistoryTarget, recordingHistoryGeneration, lifetime.Token);
                 recoverableText = null;
+                ClearReportedProblem();
                 SetCompletionStatus(firstWordTimer, formattingModel, usedFallback);
                 StatusSounds.Play(preferences.StatusSounds, 900);
                 if (preferences.ShowComparison)
@@ -717,7 +733,7 @@ public partial class MainWindow : Window
             }
             else ShowError(ex, stage);
         }
-        finally { recordingCancellation?.Cancel(); recordingCancellation?.Dispose(); recordingCancellation = null; chunkSession = null; recordingPreferences = null; recordingPersonal = null; recordingKey = null; recordingAppName = null; recordingNearby = null; recordingHistoryTarget = null; recordingQuickNote = false; recordingVoiceCommand = false; settingsTargetElement = null; current.Dispose(); session.Complete(); ScheduleIdleHide(); }
+        finally { listeningStartedAt = null; recordingCancellation?.Cancel(); recordingCancellation?.Dispose(); recordingCancellation = null; chunkSession = null; recordingPreferences = null; recordingPersonal = null; recordingKey = null; recordingAppName = null; recordingNearby = null; recordingHistoryTarget = null; recordingQuickNote = false; recordingVoiceCommand = false; settingsTargetElement = null; current.Dispose(); session.Complete(); ScheduleIdleHide(); }
     }
 
     private void SaveRecovery(string text, string explanation, bool allowUnsafeCopy)
@@ -823,6 +839,10 @@ public partial class MainWindow : Window
         catch { if (generation == learningGeneration) LearningFeedback.Finish("Learning check could not complete or save. Your dictation was not affected."); }
     }
     private static string ModelLabel(string model) => model == FormatterRouter.LastResort ? "Backup formatter" : model == FormatterRouter.Fallback ? "GPT-OSS 120B" : "GPT-OSS 20B";
+    // Any successful dictation clears the "already reported" latch: the next failure is new
+    // information and deserves its own dialog.
+    private void ClearReportedProblem() => lastReportedProblem = "";
+
     private void SetCompletionStatus(FirstWordTimer? timer, string model, bool usedFallback)
     {
         string detail = (model == FormatterRouter.LastResort ? "Backup formatter" : model == FormatterRouter.Fallback ? "120B" : "20B") + (usedFallback ? " fallback" : "");
@@ -892,12 +912,25 @@ public partial class MainWindow : Window
         if (recorder == null && !busy && settings?.IsVisible != true && notificationArea != null) idleHideTimer.Start();
     }
     private void QuitPill(object sender, RoutedEventArgs e) => Application.Current.Shutdown();
+    // The pill is the primary surface for a problem, and a dialog is reserved for the first
+    // time a given problem appears. Pressing the shortcut again used to raise the same modal
+    // on every attempt, which made a mic that was merely busy feel like the app was broken.
+    private string lastReportedProblem = "";
+    // When the user was told "Listening" — the moment speech (or a chime they can beat) began.
+    private Stopwatch? listeningStartedAt;
     private void ShowError(Exception ex, string stage)
     {
         string message = FailureDetails.Explain(ex, stage);
         SetStatus(stage + " issue", message);
+        bool repeated = message == lastReportedProblem;
+        lastReportedProblem = message;
+        // A repeated problem only re-raises the dialog after a pause, so recovery is visible
+        // without turning each retry into another modal.
+        if (repeated && DateTime.UtcNow - lastProblemDialogAt < TimeSpan.FromSeconds(60)) return;
+        lastProblemDialogAt = DateTime.UtcNow;
         IvyDialog.Show(message, "Ivy Say · " + stage, MessageBoxButton.OK, MessageBoxImage.Warning);
     }
+    private DateTime lastProblemDialogAt = DateTime.MinValue;
     private void CycleMode(object sender, RoutedEventArgs e) => ChangeMode();
     private void ChangeMode()
     {
@@ -959,8 +992,12 @@ public partial class MainWindow : Window
                 case VoiceCommand.Kind.OpenNotepad: Process.Start(new ProcessStartInfo(System.IO.Path.Combine(Environment.SystemDirectory, "notepad.exe")) { UseShellExecute = false }); break;
                 case VoiceCommand.Kind.OpenCalculator: Process.Start(new ProcessStartInfo(System.IO.Path.Combine(Environment.SystemDirectory, "calc.exe")) { UseShellExecute = false }); break;
                 case VoiceCommand.Kind.Shell:
+                    // Spoken commands are attacker-influenceable (audio, a misheard transcript, or
+                    // a prompt-injected nearby-text excerpt), so pass them with an explicit quoting
+                    // convention instead of relying on cmd.exe's own /s handling.
                     var start = new ProcessStartInfo(System.IO.Path.Combine(Environment.SystemDirectory, "cmd.exe")) { UseShellExecute = false, WorkingDirectory = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) };
-                    start.ArgumentList.Add("/d"); start.ArgumentList.Add("/s"); start.ArgumentList.Add("/c"); start.ArgumentList.Add(action.ShellText!);
+                    start.ArgumentList.Add("/d"); start.ArgumentList.Add("/c");
+                    start.ArgumentList.Add(ShellCommand.Wrap(action.ShellText!));
                     Process.Start(start); break;
             }
             SetStatus("Action started", "A started process may still fail; check its result.");

@@ -109,6 +109,23 @@ public partial class SettingsWindow : Window
         ApiKey.Clear(); VisibleApiKey.Clear(); VisibleApiKey.Visibility = Visibility.Collapsed;
         ApiKey.Visibility = Visibility.Visible; KeyVisibility.Content = "Show";
     }
+    // Managed strings cannot be zeroed, so the best available defence is to stop holding a
+    // reference to them: clear both editors and drop the "Show" copy from the visual tree
+    // state. This runs when the window closes so a key typed and not saved does not linger
+    // in a long-lived string for the rest of the session.
+    private void WipeKeyBuffers()
+    {
+        try
+        {
+            ApiKey.Clear(); VisibleApiKey.Clear();
+            VisibleApiKey.Text = string.Empty;
+            // Overwrite the box that was showing plaintext before collapsing it.
+            VisibleApiKey.Visibility = Visibility.Collapsed;
+            ApiKey.Visibility = Visibility.Visible;
+        }
+        catch { /* Closing already; nothing to protect. */ }
+    }
+
     private sealed record MicrophoneOption(string Label, string? DeviceName) { public override string ToString() => Label; }
     // Plugging a headset in or out is common while Settings is open; keep the list honest
     // rather than showing a device that has already gone. Rebuilt only when the set of
@@ -208,7 +225,7 @@ public partial class SettingsWindow : Window
         {
             if (initialized && (settingsDirty || personalDirty || HasCorrectionDraft()) && IvyDialog.Show("You have unsaved changes. Close without saving?", "Ivy Say", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) e.Cancel = true;
         };
-        Closed += (_, _) => { EndCapture(); ClearKeyEditors(); };
+        Closed += (_, _) => { EndCapture(); ClearKeyEditors(); WipeKeyBuffers(); };
         HookOptionDependencies();
         initialized = true;
     }
