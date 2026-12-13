@@ -303,28 +303,57 @@
             <Border Background="{StaticResource background}" BorderBrush="{StaticResource border}" BorderThickness="0,0,0,1" Padding="16,8">
               <TabPanel IsItemsHost="True" HorizontalAlignment="Left" VerticalAlignment="Center"/>
             </Border>
-            <ContentPresenter x:Name="PART_SelectedContentHost" Grid.Row="1" ContentSource="SelectedContent"/>
+            <!-- The page scrolls, not each tab: six tabs each carrying their own ScrollViewer
+                 meant six scroll positions and six places to forget one. -->
+            <ScrollViewer Grid.Row="1" x:Name="PART_SelectedContentHost" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" ContentSource="SelectedContent"/>
           </Grid>
         </ControlTemplate>
       </Setter.Value>
     </Setter>
   </Style>
+  <!-- Tabs sit on the same black as the page and are separated by weight and an underline that
+       grows in, rather than by a filled pill. A filled block per tab reads as six buttons, which
+       is what the old tab strip was: every item competed for attention with the one you were
+       reading. The underline says "you are here" and nothing else does. -->
   <Style TargetType="TabItem">
     <Setter Property="Cursor" Value="{x:Static local:AppCursors.Hand}"/>
     <Setter Property="Foreground" Value="{StaticResource mutedForeground}"/>
     <Setter Property="FontSize" Value="13"/>
     <Setter Property="FontWeight" Value="Medium"/>
-    <Setter Property="Padding" Value="12,7"/>
+    <Setter Property="Padding" Value="10,8"/>
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="TabItem">
-          <Border x:Name="Tab" Padding="{TemplateBinding Padding}" Background="Transparent" CornerRadius="6" Margin="0,0,4,0">
-            <ContentPresenter ContentSource="Header"/>
-          </Border>
+          <Grid>
+            <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="2"/></Grid.RowDefinitions>
+            <ContentPresenter x:Name="Label" ContentSource="Header" Margin="{TemplateBinding Padding}"/>
+            <Border x:Name="Underline" Grid.Row="1" Height="2" CornerRadius="1" Background="{StaticResource foreground}" Opacity="0" RenderTransformOrigin="0.5,0.5">
+              <Border.RenderTransform><ScaleTransform x:Name="UnderlineScale" ScaleX="0.2" ScaleY="1"/></Border.RenderTransform>
+            </Border>
+          </Grid>
           <ControlTemplate.Triggers>
-            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Tab" Property="Background" Value="{StaticResource muted}"/></Trigger>
-            <Trigger Property="IsSelected" Value="True"><Setter TargetName="Tab" Property="Background" Value="{StaticResource secondary}"/><Setter Property="Foreground" Value="{StaticResource foreground}"/></Trigger>
-            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Tab" Property="BorderBrush" Value="{StaticResource ring}"/></Trigger>
+            <Trigger Property="IsMouseOver" Value="True"><Setter Property="Foreground" Value="{StaticResource foreground}"/></Trigger>
+            <Trigger Property="IsSelected" Value="True">
+              <Setter Property="Foreground" Value="{StaticResource foreground}"/>
+              <Setter TargetName="Underline" Property="Opacity" Value="1"/>
+              <Trigger.EnterActions>
+                <BeginStoryboard>
+                  <Storyboard>
+                    <DoubleAnimation Storyboard.TargetName="UnderlineScale" Storyboard.TargetProperty="ScaleX" To="1" Duration="0:0:0.22">
+                      <DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction>
+                    </DoubleAnimation>
+                  </Storyboard>
+                </BeginStoryboard>
+              </Trigger.EnterActions>
+              <Trigger.ExitActions>
+                <BeginStoryboard>
+                  <Storyboard>
+                    <DoubleAnimation Storyboard.TargetName="UnderlineScale" Storyboard.TargetProperty="ScaleX" To="0.2" Duration="0:0:0.12"/>
+                  </Storyboard>
+                </BeginStoryboard>
+              </Trigger.ExitActions>
+            </Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Label" Property="TextElement.Foreground" Value="{StaticResource foreground}"/></Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
       </Setter.Value>

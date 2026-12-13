@@ -16,6 +16,11 @@ public partial class HistoryWindow : Window
     public HistoryWindow()
     {
         InitializeComponent();
+
+        // Escape closes every secondary window, the same way it closes a dialog. A window that
+        // only closes from its own button is a window people try to dismiss with Escape and then
+        // assume is stuck.
+        PreviewKeyDown += EscapeCloses;
         Loaded += async (_, _) => await RefreshAsync();
         Closed += (_, _) => { closed = true; StopPlayback(); Entries.ItemsSource = null; Raw.Clear(); Result.Clear(); };
     }
@@ -78,4 +83,13 @@ public partial class HistoryWindow : Window
         catch { IvyDialog.Show("Couldn't delete all history. Some may still be there.", "Ivy Say"); await RefreshAsync(); }
     }
     private void CloseWindow(object sender, RoutedEventArgs e) => Close();
+
+    private void EscapeCloses(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        // Not while somebody is typing a shortcut or editing text with a real Escape meaning.
+        if (e.Key != System.Windows.Input.Key.Escape) return;
+        if (System.Windows.Input.Keyboard.FocusedElement is System.Windows.Controls.TextBox) return;
+        e.Handled = true;
+        Close();
+    }
 }

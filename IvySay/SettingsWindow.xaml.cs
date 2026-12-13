@@ -4,6 +4,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Windows.Threading;
 using NAudio.Wave;
 
 namespace IvySay;
@@ -62,6 +63,28 @@ public partial class SettingsWindow : Window
     public event EventHandler? PreferencesSaved;
     private int saveVersion;
     internal bool IsSecretEditor(TextBoxBase editor) => ReferenceEquals(editor, VisibleApiKey);
+    // "Save" is easy to forget when the app has been quietly saving other things for years. A
+    // change on a number or a switch applies itself a moment after the last edit; the bar says so,
+    // and the button is still there for anybody who would rather press it. Words and corrections
+    // stay manual: they are a deliberately separate store with their own delete.
+    private readonly DispatcherTimer autoSave = new() { Interval = TimeSpan.FromMilliseconds(900) };
+    private void ScheduleAutoSave()
+    {
+        if (!initialized) return;
+        autoSave.Stop();
+        autoSave.Tick -= AutoSaveElapsed;
+        autoSave.Tick += AutoSaveElapsed;
+        autoSave.Start();
+    }
+    private void AutoSaveElapsed(object? sender, EventArgs e)
+    {
+        autoSave.Stop();
+        if (!settingsDirty || HasCorrectionDraft()) return;
+        // Reuses the exact path a click on Save takes, so confirmations, validation and the
+        // restart-a-shortcut behaviour cannot diverge between the two.
+        SavePreferences(this, new RoutedEventArgs());
+        if (!settingsDirty) SaveState.Text = "Saved";
+    }
     private void MarkDirty(object sender, RoutedEventArgs e)
     {
         if (!initialized || e.OriginalSource is not (ComboBox or CheckBox or TextBox) || e.OriginalSource == VisibleApiKey || e.OriginalSource == HeardInput || e.OriginalSource == WrittenInput) return;
@@ -69,7 +92,7 @@ public partial class SettingsWindow : Window
         if (e.OriginalSource == AppStyleList) return;
         if (personal) personalDirty = true; else settingsDirty = true;
         RefreshSaveState();
-        if (personal) return;
+        if (personal) { ScheduleAutoSave(); return; }
         saveVersion++;
         // Changed state is shown by the label only; shadcn has no glow affordance.
         GeneralSettingsSave.Content = "Save";
@@ -409,9 +432,11 @@ public partial class SettingsWindow : Window
     private void SettingsTabChanged(object sender, SelectionChangedEventArgs e)
     {
         if (SettingsTabs == null || GeneralSettingsSave == null || PersonalSettingsSave == null || e.Source != SettingsTabs) return;
-        // Personal words have their own explicit save/delete actions.
-        GeneralSettingsSave.Visibility = SettingsTabs.SelectedIndex == 1 ? Visibility.Collapsed : Visibility.Visible;
-        PersonalSettingsSave.Visibility = SettingsTabs.SelectedIndex == 1 ? Visibility.Visible : Visibility.Collapsed;
+        // Tabs are Start here · Extras · My words · Writing · Updates · Advanced. My words has its
+        // own save and delete actions, so the shared Save button stands down there.
+        bool wordsTab = SettingsTabs.SelectedIndex == 2;
+        GeneralSettingsSave.Visibility = wordsTab ? Visibility.Collapsed : Visibility.Visible;
+        PersonalSettingsSave.Visibility = wordsTab ? Visibility.Visible : Visibility.Collapsed;
         RefreshSaveState();
         // Arriving content fades and rises a few pixels. Short and small: a tab switch is a
         // correction of the user's own click, not an entrance, so it must never make them wait.
@@ -430,7 +455,9 @@ public partial class SettingsWindow : Window
     private void RefreshSaveState()
     {
         if (SaveState == null) return;
-        SaveState.Text = HasCorrectionDraft() ? "Unfinished correction entry" : settingsDirty && personalDirty ? "Unsaved settings and words" : settingsDirty ? "Unsaved settings" : personalDirty ? "Unsaved words" : "All changes saved";
+        SaveState.Text = HasCorrectionDraft() ? "Add or clear the entry below" : settingsDirty && personalDirty ? "Saving your changes and words…" : settingsDirty ? "Saving…" : personalDirty ? "Your words aren't saved yet" : "All changes saved";
+        if (SaveDot != null)
+            SaveDot.Fill = Palette.Brush(HasCorrectionDraft() || personalDirty ? Palette.Warning : settingsDirty ? Palette.MutedForeground : Palette.Success);
     }
     private void CloseSettings(object sender, RoutedEventArgs e) => Close();
     private void RefreshStats()
@@ -503,7 +530,7 @@ public partial class SettingsWindow : Window
     }
     private void SavePersonalization(object sender, RoutedEventArgs e)
     {
-        if (HasCorrectionDraft()) { CorrectionMessage.Text = "Add or clear the current entry before saving."; SettingsTabs.SelectedIndex = 1; return; }
+        if (HasCorrectionDraft()) { CorrectionMessage.Text = "Add or clear the current entry before saving."; SettingsTabs.SelectedIndex = 2; return; }
         if (!personalizationReadable) { IvyDialog.Show("Your saved words can't be read. Delete them before saving new ones.", "Ivy Say"); return; }
         try
         {
@@ -574,7 +601,27 @@ public partial class SettingsWindow : Window
         try { KeyStore.Delete(); ClearKeyEditors(); RefreshStatus(); KeySection.IsExpanded = true; }
         catch { IvyDialog.Show("Could not remove the saved key.", "Ivy Say"); }
     }
-    private void Quit(object sender, RoutedEventArgs e) => Application.Current.Shutdown();
+    // Quitting from the footer looked like closing the window and instead stopped dictation for
+    // the rest of the day. The label now says what it does, and it asks once.
+    private void Quit(object sender, RoutedEventArgs e)
+    {
+        if (settingsDirty || personalDirty)
+        {
+            if (IvyDialog.Show("You have unsaved changes. Quit anyway?", "Ivy Say · Quit", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
+        }
+        else if (IvyDialog.Show("Quit Ivy Say? Dictation stops until you start it again.", "Ivy Say · Quit", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
+        Application.Current.Shutdown();
+    }
+
+    // Escape closes the window and leaves the app running, which is what a Settings window should
+    // do and what every other panel in the app already does.
+    protected override void OnPreviewKeyDown(KeyEventArgs e)
+    {
+        base.OnPreviewKeyDown(e);
+        if (e.Key != Key.Escape || ShortcutCapture.IsKeyboardFocusWithin) return;
+        e.Handled = true;
+        Close();
+    }
 
     private DateTime? lastUpdateCheck;
     private string? updateResult;

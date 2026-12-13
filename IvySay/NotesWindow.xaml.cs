@@ -1,6 +1,7 @@
 ﻿using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Automation;
 using System.Windows.Input;
 using System.Windows.Threading;
 
@@ -19,6 +20,9 @@ public partial class NotesWindow : Window
     private bool loading;
     private bool dirty;
     private IReadOnlyList<Note> all = Array.Empty<Note>();
+    // Trash is a view of the same window, not a second window: deleted notes are notes, and
+    // making somebody learn a new surface to get one back is how "Trash" stayed invisible.
+    private bool showingTrash;
 
     // Session hooks the pill window wires in. Null in design-time or when the app cannot record.
     internal Func<Task>? StartDictation { get; set; }
@@ -36,9 +40,20 @@ public partial class NotesWindow : Window
         try { FolderHint.Text = "Saved in " + NotesStore.DefaultFolder; } catch { FolderHint.Text = "Saved in your Documents folder"; }
     }
 
+    // Opening Notes on an empty folder used to create a note immediately, which meant a first
+    // visit started by putting the caret in a blank document with no explanation. It now opens on
+    // the empty state, which tells you what this window is for, and creating a note is one click
+    // or one keystroke away.
     private void FocusSearchOrFirst()
     {
-        if (all.Count == 0) { NewNote(this, new RoutedEventArgs()); return; }
+        if (all.Count == 0)
+        {
+            EmptyTitle.Text = "No notes yet";
+            EmptyHint.Text = "Press New note, or just start typing a title.";
+            EmptyState.Visibility = Visibility.Visible;
+            SearchBox.Focus();
+            return;
+        }
         NoteList.Focus();
         if (NoteList.SelectedItem == null) NoteList.SelectedIndex = 0;
     }
@@ -48,7 +63,7 @@ public partial class NotesWindow : Window
         loading = true;
         try
         {
-            all = NotesStore.List(null);
+            all = showingTrash ? NotesStore.Trash(null) : NotesStore.List(null);
             ApplyFilter();
             var target = select ?? current?.Id ?? all.FirstOrDefault()?.Id;
             if (target is { } id)
@@ -58,7 +73,9 @@ public partial class NotesWindow : Window
                 else Show(_blank());
             }
             else Show(_blank());
-            SaveState.Text = all.Count == 0 ? "No notes yet." : $"{all.Count} note{(all.Count == 1 ? "" : "s")}";
+            SaveState.Text = showingTrash
+                ? all.Count == 0 ? "Nothing in Trash." : $"{all.Count} deleted note{(all.Count == 1 ? "" : "s")}"
+                : all.Count == 0 ? "No notes yet." : $"{all.Count} note{(all.Count == 1 ? "" : "s")}";
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
@@ -84,7 +101,7 @@ public partial class NotesWindow : Window
         }
         ListStatus.Text = query.Length == 0
             ? matches.Count == 0 ? "No notes yet — press New note." : ""
-            : matches.Count == 0 ? $"No notes match \u201c{query}\u201d." : $"{matches.Count} matching";
+            : matches.Count == 0 ? (showingTrash ? "Nothing in Trash matches that." : $"No notes match \u201c{query}\u201d.") : $"{matches.Count} matching";
         NoteList.Visibility = matches.Count == 0 && query.Length > 0 ? Visibility.Collapsed : Visibility.Visible;
     }
 
@@ -171,6 +188,8 @@ public partial class NotesWindow : Window
     private async Task SaveCurrentAsync()
     {
         autoSave.Stop();
+        // A note being read in Trash must never be written back into the live folder.
+        if (showingTrash) return;
         if (!dirty || current == null) return;
         try
         {
@@ -214,6 +233,45 @@ public partial class NotesWindow : Window
         catch { SaveState.Text = "Couldn't copy. Select the text and press Ctrl+C."; }
     }
 
+    private async void ToggleTrash(object sender, RoutedEventArgs e)
+    {
+        showingTrash = !showingTrash;
+        if (showingTrash) await SaveCurrentAsync();
+        TrashButton.Content = showingTrash ? "Back" : "Trash";
+        AutomationProperties.SetName(TrashButton, showingTrash ? "Back to your notes" : "Show deleted notes");
+        LiveActions.Visibility = showingTrash ? Visibility.Collapsed : Visibility.Visible;
+        TrashActions.Visibility = showingTrash ? Visibility.Visible : Visibility.Collapsed;
+        BodyBox.IsReadOnly = showingTrash;
+        await ReloadAsync();
+    }
+
+    // Puts the note back where it was, keeping its id, so its pin and its earlier copies return
+    // with it. If a live note already holds that id, the restore becomes a second note rather
+    // than overwriting something the user has been reading.
+    private async void RestoreNote(object sender, RoutedEventArgs e)
+    {
+        if (NoteList.SelectedItem is not Row row) return;
+        var restored = await NotesStore.RestoreAsync(null, row.Note, CancellationToken.None);
+        if (restored == null) { SaveState.Text = "That note couldn't be put back. It may already be gone."; return; }
+        showingTrash = false;
+        TrashButton.Content = "Trash";
+        LiveActions.Visibility = Visibility.Visible;
+        TrashActions.Visibility = Visibility.Collapsed;
+        BodyBox.IsReadOnly = false;
+        await ReloadAsync(restored.Id);
+        SaveState.Text = "Put back.";
+    }
+
+    private async void EmptyTrash(object sender, RoutedEventArgs e)
+    {
+        int count = NotesStore.Trash(null).Count;
+        if (count == 0) { SaveState.Text = "Trash is empty."; return; }
+        if (IvyDialog.Show($"Delete {count} note{(count == 1 ? "" : "s")} for good? This can't be undone.", "Ivy Say · Trash", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
+        NotesStore.EmptyTrash(null);
+        await ReloadAsync();
+        SaveState.Text = "Trash is empty.";
+    }
+
     private async void DeleteNote(object sender, RoutedEventArgs e)
     {
         if (current == null) return;
@@ -222,7 +280,12 @@ public partial class NotesWindow : Window
         dirty = false;
         current = null;
         await ReloadAsync();
-        if (all.Count == 0) NewNote(this, new RoutedEventArgs());
+        if (all.Count == 0)
+        {
+            EmptyTitle.Text = "No notes yet";
+            EmptyHint.Text = "That was the last one. Press New note to start again.";
+            EmptyState.Visibility = Visibility.Visible;
+        }
     }
 
     private void ShowVersions(object sender, RoutedEventArgs e)

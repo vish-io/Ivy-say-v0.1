@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -16,6 +16,8 @@ internal sealed class Note
     public string Body { get; set; } = "";
     // Set when the user renamed it. An automatic title must never replace a name a person chose.
     public bool TitleSetByUser { get; set; }
+    // Only set for notes listed from Trash. A note in the main list is never deleted.
+    public DateTimeOffset DeletedUtc { get; set; }
 }
 
 // Versions kept per note. Small enough that a notes folder stays a folder of text files rather
@@ -270,6 +272,88 @@ internal static class NotesStore
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         return result;
+    }
+
+    // Notes moved to Trash. The file name carries the deletion time and the original id, so a
+    // restore can put the note back with its identity intact rather than as a new note that
+    // happens to have the same words.
+    public static IReadOnlyList<Note> Trash(string? configured)
+    {
+        var notes = new List<Note>();
+        try
+        {
+            string directory = TrashFor(Folder(configured));
+            if (!Directory.Exists(directory)) return notes;
+            foreach (string path in Directory.EnumerateFiles(directory, "*.md", SearchOption.TopDirectoryOnly))
+            {
+                try
+                {
+                    string text = File.ReadAllText(path);
+                    var note = Parse(text, Guid.Empty, File.GetLastWriteTimeUtc(path));
+                    if (note == null) continue;
+                    if (note.Title.Length == 0) note.Title = AutomaticTitle(note.Body);
+                    note.DeletedUtc = File.GetLastWriteTimeUtc(path);
+                    notes.Add(note);
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        return notes.OrderByDescending(n => n.DeletedUtc).ToList();
+    }
+
+    // A note keeps its id on the way back, so its versions and its pin return with it. A file with
+    // a colliding name is replaced only if it is the same id, which is the only case where that
+    // can be the same note.
+    public static async Task<Note?> RestoreAsync(string? configured, Note trashed, CancellationToken token)
+    {
+        if (trashed.Id == Guid.Empty) return null;
+        try
+        {
+            string folder = EnsureFolder(configured);
+            string trash = TrashFor(folder);
+            string? source = new DirectoryInfo(trash).GetFiles($"{trashed.Id:N}-*.md").OrderByDescending(f => f.Name).FirstOrDefault()?.FullName;
+            if (source == null) return null;
+            string target = PathFor(folder, trashed.Id);
+            await Gate.WaitAsync(token).ConfigureAwait(false);
+            try
+            {
+                int suffix = 1;
+                while (File.Exists(target) && suffix < 100)
+                {
+                    // Never overwrite a live note with a restored one: the live copy is the one the
+                    // user has been reading, so the restore becomes a second note instead.
+                    Guid fresh = Guid.NewGuid();
+                    target = PathFor(folder, fresh);
+                    trashed.Id = fresh;
+                    trashed.Title = suffix == 1 ? trashed.Title : $"{trashed.Title} ({suffix})";
+                    suffix++;
+                }
+                File.Move(source, target);
+                trashed.ModifiedUtc = DateTimeOffset.UtcNow;
+                await File.WriteAllTextAsync(target, Compose(trashed), token).ConfigureAwait(false);
+                return trashed;
+            }
+            finally { Gate.Release(); }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
+    }
+
+    // Empties Trash now. Separate from the seven-day sweep so somebody can be sure a note is gone.
+    public static int EmptyTrash(string? configured)
+    {
+        int removed = 0;
+        try
+        {
+            string directory = TrashFor(Folder(configured));
+            if (!Directory.Exists(directory)) return 0;
+            foreach (string path in Directory.EnumerateFiles(directory, "*.md", SearchOption.TopDirectoryOnly))
+            {
+                try { File.Delete(path); removed++; } catch (IOException) { }
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        return removed;
     }
 
     // Search across title and body, case- and accent-insensitively enough for everyday use.

@@ -11,15 +11,19 @@
       <WrapPanel Grid.Column="1" VerticalAlignment="Center">
         <Button Content="New note" Click="NewNote" AutomationProperties.Name="New note" ToolTip="Start a blank note (Ctrl+N)" Margin="0,0,8,0"/>
         <Button Content="Speak this note" Click="DictateNote" AutomationProperties.Name="Dictate into the open note" ToolTip="Speak, and the words land where the cursor is" Background="{StaticResource secondary}" Foreground="{StaticResource foreground}" Margin="0,0,8,0"/>
-        <Button Content="Make snippets" Click="MakeSnippets" AutomationProperties.Name="Turn notes into snippets" ToolTip="Use a note as a saved phrase you can dictate" Background="{StaticResource secondary}" Foreground="{StaticResource foreground}"/>
+        <Button Content="Make a phrase" Click="MakeSnippets" AutomationProperties.Name="Turn notes into phrases" ToolTip="Say the title and the whole note is typed" Background="{StaticResource secondary}" Foreground="{StaticResource foreground}"/>
       </WrapPanel>
     </Grid>
     <Grid Grid.Row="1">
       <Grid.ColumnDefinitions><ColumnDefinition Width="300"/><ColumnDefinition Width="10"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
       <Grid Grid.Column="0">
         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-        <Grid Grid.Row="0">
-          <TextBox x:Name="SearchBox" Tag="Search notes (Ctrl+F)" AutomationProperties.Name="Search notes" TextChanged="SearchChanged" Margin="0,0,0,8"/>
+        <Grid Grid.Row="0" Margin="0,0,0,8">
+          <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+          <TextBox x:Name="SearchBox" Tag="Search notes (Ctrl+F)" AutomationProperties.Name="Search notes" TextChanged="SearchChanged"/>
+          <!-- Deleted notes are kept for a week. Without a way to look, "Trash" was a folder name
+               in a help sentence rather than a feature the app actually had. -->
+          <Button x:Name="TrashButton" Grid.Column="1" Content="Trash" Click="ToggleTrash" Margin="8,0,0,0" Padding="10,0" Background="{StaticResource secondary}" Foreground="{StaticResource foreground}" FontSize="12" AutomationProperties.Name="Show deleted notes" ToolTip="Deleted notes stay here for a week"/>
         </Grid>
         <ListBox x:Name="NoteList" Grid.Row="1" SelectionChanged="NoteSelected" ItemContainerStyle="{StaticResource NoteRowStyle}" Background="{StaticResource card}" Foreground="{StaticResource foreground}" BorderBrush="{StaticResource border}" BorderThickness="1" HorizontalContentAlignment="Stretch" Padding="0" AutomationProperties.Name="Notes list">
           <ListBox.ItemTemplate>
@@ -61,19 +65,27 @@
         <Grid Grid.Row="2" Margin="0,10,0,0">
           <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
           <TextBlock x:Name="SaveState" Style="{StaticResource HintText}" VerticalAlignment="Center" TextWrapping="Wrap"/>
-          <WrapPanel Grid.Column="1">
+          <WrapPanel x:Name="LiveActions" Grid.Column="1">
             <Button Content="Copy" Click="CopyNote" AutomationProperties.Name="Copy this note" Margin="0,0,8,0"/>
             <Button x:Name="PinButton" Content="Pin" Click="TogglePin" AutomationProperties.Name="Pin this note" Background="{StaticResource secondary}" Foreground="{StaticResource foreground}" Margin="0,0,8,0"/>
             <Button Content="Earlier copies" Click="ShowVersions" AutomationProperties.Name="Note versions" Background="{StaticResource secondary}" Foreground="{StaticResource foreground}" Margin="0,0,8,0"/>
             <Button Content="Delete" Click="DeleteNote" AutomationProperties.Name="Delete this note" Background="{StaticResource secondary}" Foreground="{StaticResource foreground}"/>
           </WrapPanel>
+          <!-- In Trash the same corner offers the only two things that make sense there. -->
+          <WrapPanel x:Name="TrashActions" Grid.Column="1" Visibility="Collapsed">
+            <Button x:Name="RestoreButton" Content="Put back" Click="RestoreNote" AutomationProperties.Name="Restore this note" Background="{StaticResource secondary}" Foreground="{StaticResource foreground}" Margin="0,0,8,0"/>
+            <Button Content="Empty Trash" Click="EmptyTrash" AutomationProperties.Name="Empty trash" Background="{StaticResource secondary}" Foreground="{StaticResource foreground}"/>
+          </WrapPanel>
         </Grid>
-        <TextBlock x:Name="EmptyState" Grid.Row="1" Text="Pick a note on the left, or press New note." Foreground="{StaticResource mutedForeground}" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" TextWrapping="Wrap" TextAlignment="Center"/>
+        <StackPanel x:Name="EmptyState" Grid.Row="1" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False">
+          <TextBlock x:Name="EmptyTitle" Text="No note open" FontSize="14" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+          <TextBlock x:Name="EmptyHint" Text="Pick one on the left, or press New note." Foreground="{StaticResource mutedForeground}" FontSize="12" Margin="0,6,0,0" HorizontalAlignment="Center" TextWrapping="Wrap" TextAlignment="Center" MaxWidth="320"/>
+        </StackPanel>
       </Grid>
     </Grid>
     <DockPanel Grid.Row="2" Margin="0,12,0,0">
       <Button Content="Close" Click="CloseWindow" DockPanel.Dock="Right" HorizontalAlignment="Right"/>
-      <TextBlock x:Name="Discover" Style="{StaticResource HintText}" VerticalAlignment="Center" TextWrapping="Wrap" Text="Saved in Documents. Turn a note into a snippet to reuse it."/>
+      <TextBlock x:Name="Discover" Style="{StaticResource HintText}" VerticalAlignment="Center" TextWrapping="Wrap" Text="Saved in Documents. Say a title and the whole note is typed."/>
     </DockPanel>
   </Grid>
 </Window>

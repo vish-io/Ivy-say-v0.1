@@ -15,6 +15,11 @@ public partial class ComparisonWindow : Window
     public ComparisonWindow(string raw, string corrected, string? polished, string model, TimeSpan transcriptionTime, TimeSpan? formattingTime, TimeSpan? firstDeltaTime, string? error, string formattingModel, bool usedFallback, bool polishEnabled, bool personalized, byte[] wav, string microphone, string routingReason, string? snippetOutput = null)
     {
         InitializeComponent();
+
+        // Escape closes every secondary window, the same way it closes a dialog. A window that
+        // only closes from its own button is a window people try to dismiss with Escape and then
+        // assume is stuck.
+        PreviewKeyDown += EscapeCloses;
         capturedWav = wav;
         Closed += (_, _) => { StopPlayback(); capturedWav = null; };
         RawText.Text = raw;
@@ -77,4 +82,13 @@ public partial class ComparisonWindow : Window
     private void StopAudio(object sender, RoutedEventArgs e) => StopPlayback();
     private void StopPlayback() { player?.Stop(); player?.Dispose(); player = null; reader?.Dispose(); reader = null; }
     private void CloseWindow(object sender, RoutedEventArgs e) => Close();
+
+    private void EscapeCloses(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        // Not while somebody is typing a shortcut or editing text with a real Escape meaning.
+        if (e.Key != System.Windows.Input.Key.Escape) return;
+        if (System.Windows.Input.Keyboard.FocusedElement is System.Windows.Controls.TextBox) return;
+        e.Handled = true;
+        Close();
+    }
 }

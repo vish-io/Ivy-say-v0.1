@@ -31,6 +31,11 @@ public partial class SnippetDraftWindow : Window
         Func<IReadOnlyList<(string Phrase, string Expansion)>, (int Added, IReadOnlyList<string> Skipped)> commit)
     {
         InitializeComponent();
+
+        // Escape closes every secondary window, the same way it closes a dialog. A window that
+        // only closes from its own button is a window people try to dismiss with Escape and then
+        // assume is stuck.
+        PreviewKeyDown += EscapeCloses;
         this.commit = commit;
         var drafts = NoteSnippets.Drafts(notes, existing);
         int usable = drafts.Count(d => d.Problem.Length == 0);
@@ -143,4 +148,13 @@ public partial class SnippetDraftWindow : Window
     }
 
     private void Cancel(object sender, RoutedEventArgs e) => DialogResult = false;
+
+    private void EscapeCloses(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        // Not while somebody is typing a shortcut or editing text with a real Escape meaning.
+        if (e.Key != System.Windows.Input.Key.Escape) return;
+        if (System.Windows.Input.Keyboard.FocusedElement is System.Windows.Controls.TextBox) return;
+        e.Handled = true;
+        Close();
+    }
 }

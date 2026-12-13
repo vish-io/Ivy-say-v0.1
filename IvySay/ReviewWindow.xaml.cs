@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.Windows;
 using System.Windows.Input;
 using NAudio.Wave;
@@ -14,7 +14,11 @@ public partial class ReviewWindow : Window
     private bool inserting;
     public ReviewWindow(string draft, string transcript, string explanation, byte[] wav, Func<string, CancellationToken, Task<string?>>? insert, bool editBased = false)
     {
-        InitializeComponent(); Draft.Text = draft; Transcript.Text = transcript; Explanation.Text = explanation;
+        InitializeComponent();
+        // Escape closes, the way it closes every other window here. Review is a decision, and
+        // dismissing a decision without acting on it is a valid choice: nothing is inserted.
+        PreviewKeyDown += (_, key) => { if (key.Key == Key.Escape && !Draft.IsKeyboardFocusWithin) { key.Handled = true; Close(); } };
+        Draft.Text = draft; Transcript.Text = transcript; Explanation.Text = explanation;
         audio = wav; this.insert = insert;
         InsertButton.IsEnabled = insert != null;
         if (insert == null) Explanation.Text += " Insert is unavailable for this target; review and copy instead.";

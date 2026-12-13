@@ -33,8 +33,8 @@ internal sealed class NotificationArea : IDisposable
         settings.ToolTipText = "Open Ivy Say Settings";
         var notes = Item("Notes", "✎", openNotes);
         notes.ToolTipText = "Write a note by typing or dictating · Ctrl+Alt+Win+W";
-        var recovery = Item("Session Recovery", "↶", recover);
-        var style = Item("Formatting Style", "❞", cycleStyle);
+        var recovery = Item("Get last text back", "↶", recover);
+        var style = Item("Tone of the tidy-up", "❞", cycleStyle);
         var exit = Item("Quit Ivy Say", "⏻", quit);
         menu.Items.AddRange(new Forms.ToolStripItem[] { openPillMenu, settings, notes, recovery, style, new Forms.ToolStripSeparator(), exit });
         menu.Opening += (_, _) => { recovery.Tag = new MenuInfo("↶", hasRecovery() ? "1 available" : "", false); style.Tag = new MenuInfo("❞", styleLabel(), true); };
@@ -126,7 +126,7 @@ internal sealed class NotificationArea : IDisposable
         catch { }
     }
     public void ShowBalloonTip(string title, string text) { try { icon.ShowBalloonTip(5000, title, text, Forms.ToolTipIcon.Info); } catch { } }
-    public void ShowRecoveryAvailable() { try { icon.ShowBalloonTip(4000, "Ivy Say", "Text needs attention. Right-click Ivy Say and choose Session Recovery.", Forms.ToolTipIcon.Info); } catch { } }
+    public void ShowRecoveryAvailable() { try { icon.ShowBalloonTip(4000, "Ivy Say", "A dictation needs a look. Right-click Ivy Say and choose Session Recovery.", Forms.ToolTipIcon.Info); } catch { } }
     public void ShowSavedNote() { try { icon.ShowBalloonTip(3000, "Ivy Say", "Saved to Quick Notes", Forms.ToolTipIcon.Info); } catch { } }
     public void Dispose()
     {

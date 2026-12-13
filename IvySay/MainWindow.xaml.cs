@@ -940,10 +940,34 @@ public partial class MainWindow : Window
         updateInstallTimer.Stop();
     }
     private void RecoverLastClicked(object sender, RoutedEventArgs e) => RecoverLast();
+    // The first-run screen is also the clearest explanation of the app anybody has written, so it
+    // stays one click away instead of being shown once and lost.
+    private void ShowWelcome(object sender, RoutedEventArgs e) => new WelcomeWindow().Show();
     private void RecoverLast()
     {
         if (pendingRecovery is not { } item) { ShowPill(); SetStatus("Nothing to recover", "There's nothing waiting to recover", PillState.Idle); return; }
         new RecoveryWindow(item.Text, item.Explanation, item.AllowUnsafeCopy).Show();
+        OfferReviewModeOnce();
+    }
+
+    // Recovering text is the one moment the user has visibly needed a safety net. This offers the
+    // setting that would have caught it — once, in plain words, without blocking the recovery they
+    // just asked for. Declining is remembered.
+    private void OfferReviewModeOnce()
+    {
+        try
+        {
+            var preferences = Preferences.Load();
+            if (!ReviewOffer.ShouldOffer(preferences.ReviewOfferSeen, preferences.SecurityLevel == "ReviewAll", pendingRecovery != null)) return;
+            preferences.ReviewOfferSeen = true;
+            preferences.Save();
+            if (IvyDialog.Show("Want to check each dictation before it types? It adds a step, and nothing goes out unread.", "Ivy Say · A safer mode", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
+            var updated = Preferences.Load();
+            updated.SecurityLevel = "ReviewAll";
+            updated.Save();
+            SetStatus("Review mode is on", "Every dictation waits for you to press Insert", PillState.Done);
+        }
+        catch { /* An offer must never break recovery. */ }
     }
 
     private Task WaitForShortcutReleaseAsync(CancellationToken token) => ShortcutReleaseWait.WaitAsync(

@@ -52,6 +52,12 @@ internal sealed class Preferences
     // "fails after a few minutes" bug, and holding it open is what prevents it.
     public bool KeepMicrophoneReady { get; set; } = true;
     public bool StartOnLogin { get; set; } = true;
+    // Written the first time the welcome screen is answered. Its only job is to stop the app
+    // from re-teaching a first run it has already taught.
+    public bool WelcomeSeen { get; set; }
+    // Set the first time the safer review mode is offered after a recovery. Offered once, so it
+    // cannot become a prompt the user has to keep dismissing.
+    public bool ReviewOfferSeen { get; set; }
     public int CompressionKbps { get; set; } = 24;
     public int ChunkThresholdSeconds { get; set; } = 14;
     public bool EnableChunking { get; set; } = true;

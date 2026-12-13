@@ -1,4 +1,5 @@
 ﻿using System.IO;
+using System.Linq;
 using System.Net.Http;
 using System.Windows;
 using System.Windows.Controls;
@@ -30,7 +31,7 @@ internal static class Program
             timer.Stop();
             try
             {
-                Check(window, "General");
+                Check(window, "Start here");
                 if (((CheckBox)window.FindName("StartOnLogin")).IsChecked != true) throw new Exception("Startup should be enabled by default");
                 CheckStartupRegistration();
                 if (((ComboBox)window.FindName("SpokenLanguage")).SelectedIndex != 1 || ((ComboBox)window.FindName("SecurityLevel")).SelectedIndex != 0 || ((CheckBox)window.FindName("Polish")).IsChecked != true) throw new Exception("New installation general defaults are incorrect");
@@ -64,6 +65,11 @@ internal static class Program
                 language.IsDropDownOpen = false;
                 window.UpdateLayout();
                 var tabs = (TabControl)window.FindName("SettingsTabs");
+                // The order is a design decision, not an implementation detail: the two tabs a
+                // new user can act on come first, and the walls of options come last.
+                var order = tabs.Items.Cast<TabItem>().Select(i => (string)i.Header).ToArray();
+                if (!order.SequenceEqual(new[] { "Start here", "Extras", "My words", "Writing", "Updates", "Advanced" }))
+                    throw new Exception("Settings tab order changed: " + string.Join(", ", order));
                 // Testing tools are opt-in, and the comparison option hides until enabled.
                 if (((CheckBox)window.FindName("ShowTestingTools")).IsChecked != false) throw new Exception("Testing tools must be off by default");
                 if (((StackPanel)window.FindName("TestingTools")).Visibility != Visibility.Collapsed) throw new Exception("Diagnostic controls must start hidden");
@@ -73,16 +79,16 @@ internal static class Program
                 if (comparisonSwitch.IsChecked != false) throw new Exception("The comparison window must be off by default");
                 // Asserted on the Advanced tab (below): IsVisible is false for any element in a
                 // tab that is not selected yet, so the placement check belongs there.
-                tabs.SelectedIndex = 1;
+                tabs.SelectedIndex = 3;
                 window.UpdateLayout();
                 Check(window, "Writing");
                 if (((TextBlock)window.FindName("SecurityDescription")).Text.Length == 0) throw new Exception("Insertion explanation missing");
-                tabs.SelectedIndex = 2;
+                tabs.SelectedIndex = 4;
                 window.UpdateLayout();
                 Check(window, "Updates");
                 if (((TextBlock)window.FindName("UpdateStatus")).Text.Length == 0) throw new Exception("Update status missing");
                 if (!((TextBlock)window.FindName("UpdateStatus")).Text.StartsWith("Version ")) throw new Exception("Update status must lead with the running version");
-                tabs.SelectedIndex = 3;
+                tabs.SelectedIndex = 2;
                 window.UpdateLayout();
                 Check(window, "My words");
                 if (((TextBlock)window.FindName("LearningStatus")).Text.Length == 0) throw new Exception("Learning feedback missing");
@@ -112,7 +118,7 @@ internal static class Program
                 var statsCard = (Border)window.FindName("StatsCard");
                 if (statsCard.ActualWidth < 100) throw new Exception("Stats surface did not lay out");
                 CheckCardSurface(statsCard);
-                tabs.SelectedIndex = 4;
+                tabs.SelectedIndex = 5;
                 window.UpdateLayout();
                 Check(window, "Advanced");
                 // On the tab it lives on, the comparison switch must be reachable while the
