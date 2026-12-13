@@ -136,3 +136,51 @@ public class ChunkedTranscriptionTests
     }
 
 }
+
+/// <summary>
+/// Chunked dictation is where a negation is most likely to be mangled: the join logic depends on
+/// overlapping words, and a bare "not" at a boundary is exactly the case it refuses. Refusing is
+/// correct (it retries the full recording), but the consequence has to be covered: a retry must
+/// never be able to silently drop the word either.
+/// </summary>
+public class ChunkedNegationTests
+{
+    [Fact]
+    public void ANegationStraddlingAChunkBoundaryForcesTheFullRetry()
+    {
+        // Too little overlap to join safely, so TryJoin refuses and FinishAsync falls back to the
+        // whole recording. Refusing is the safe answer; guessing would risk the negation.
+        Assert.False(ChunkedTranscription.TryJoin("we should not", "not change the plan", out _));
+    }
+
+    [Fact]
+    public void AJoinedTranscriptKeepsEveryNegation()
+    {
+        Assert.True(ChunkedTranscription.TryJoin(
+            "the client said we should not send the draft until they have reviewed it",
+            "until they have reviewed it and they never asked for a meeting",
+            out string joined));
+        // Two negations in, two negations out: the guard would not fire on this join.
+        Assert.False(NegationGuard.Compare(joined, joined).NeedsReview);
+        Assert.Contains("not", joined);
+        Assert.Contains("never", joined);
+    }
+
+    [Fact]
+    public void ALongJoinedTranscriptThatLosesANegationIsStillCaught()
+    {
+        // The end-to-end shape of the reported bug: a long chunked transcript goes to the
+        // formatter, and the formatter returns a grammatical sentence with the polarity flipped.
+        const string corrected =
+            "so the plan is that we should not ship the migration before the client signs off " +
+            "and we should not tell the support team until monday either";
+        const string formatted =
+            "So the plan is that we should ship the migration before the client signs off, " +
+            "and we should not tell the support team until Monday either.";
+        var check = NegationGuard.Compare(corrected, formatted);
+        Assert.True(check.LostNegation);
+        Assert.True(check.NeedsReview);
+        Assert.Equal(2, check.Said);
+        Assert.Equal(1, check.Written);
+    }
+}
