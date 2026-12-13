@@ -158,6 +158,18 @@ internal static class Program
                 if (((TextBox)snippetComparison.FindName("OutputText")).Text != "snippet expansion") throw new Exception("Snippet comparison shows the wrong output");
                 snippetComparison.Close();
                 var historyWindow = new HistoryWindow(); historyWindow.Show(); historyWindow.UpdateLayout(); historyWindow.Close();
+                // The welcome screen is the entire first run, so it has to lay out and be readable
+                // on its own: no owner, no key in the store, nothing else on screen.
+                var welcome = new WelcomeWindow(); welcome.Show(); welcome.UpdateLayout(); Check(welcome, "Welcome");
+                if (((TextBlock)welcome.FindName("Headline")).Text.Length == 0) throw new Exception("The welcome screen has no headline");
+                // A wrong key must be refused here rather than at the first dictation.
+                var keyBox = (PasswordBox)welcome.FindName("KeyBox");
+                keyBox.Password = "not-a-key";
+                ((Button)welcome.FindName("SaveKeyButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                welcome.UpdateLayout();
+                if (!((TextBlock)welcome.FindName("KeyNote")).Text.Contains("gsk_")) throw new Exception("A malformed key was not explained");
+                if (((Button)welcome.FindName("DoneButton")).Visibility != Visibility.Collapsed) throw new Exception("The finish button appeared before a key was saved");
+                welcome.Close();
 
                 if (((ComboBox)window.FindName("Model")).SelectedIndex != 1 || ((ComboBox)window.FindName("Compression")).SelectedIndex != 1 || ((TextBox)window.FindName("FormatterWordThreshold")).Text != "20" || ((CheckBox)window.FindName("UseAppContext")).IsChecked != true || ((CheckBox)window.FindName("StatusSounds")).IsChecked != true || window.FindName("WarmConnection") != null) throw new Exception("New installation advanced defaults are incorrect");
                 if (((CheckBox)window.FindName("UseNearbyText")).IsChecked != true || ((CheckBox)window.FindName("ShareNearbyText")).IsChecked != true) throw new Exception("Nearby text defaults are incorrect");
