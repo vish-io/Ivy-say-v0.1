@@ -59,6 +59,11 @@ public partial class MainWindow : Window
     // ~60 fps. The morph is driven from this one timer rather than from WPF animations, so the
     // shape is recomputed from a single interpolator on every tick.
     private readonly DispatcherTimer morphTimer = new() { Interval = TimeSpan.FromMilliseconds(16) };
+    // 80 ms is imperceptible to the user and costs nothing: the check is one GetCursorPos call.
+    private readonly DispatcherTimer hoverTimer = new() { Interval = TimeSpan.FromMilliseconds(80) };
+    // Whether the pointer is currently holding the pill open. Separate from islandExpanded, so a
+    // dictation that starts while hovering still drives the shape normally.
+    private bool hoverExpanded;
     private readonly DispatcherTimer historyCleanupTimer = new() { Interval = TimeSpan.FromHours(1) };
     // Holds the recording endpoint open so Windows cannot suspend it while Ivy Say sits idle.
     // Without this, the first press after a few quiet minutes reliably failed: the endpoint had
@@ -93,10 +98,14 @@ public partial class MainWindow : Window
         _ = CleanupHistoryAsync();
         SourceInitialized += OnSourceInitialized;
         morphTimer.Tick += MorphTick;
+        hoverTimer.Tick += (_, _) => PollPillHover();
         idleHideTimer.Tick += (_, _) =>
         {
             idleHideTimer.Stop();
             if (recorder != null || busy) return; // Still working: the status path reschedules.
+            // A pointer resting near the bar is the user looking at it. Do not pull it back down
+            // from under them; the hover poll re-arms this when the pointer leaves.
+            if (hoverExpanded) return;
             // Resting comes first: a finished dictation shrinks back to the bar, and only a
             // user who asked for "hide when idle" never sees it happen.
             if (islandExpanded) ApplyIslandShape(false, animate: true);
@@ -117,6 +126,7 @@ public partial class MainWindow : Window
         {
             // Warm the microphone as soon as the app is usable, and again whenever the user
             // picks a different input, so the first press after any idle period just works.
+            hoverTimer.Start();
             var loaded = Preferences.Load();
             if (loaded.KeepMicrophoneReady) microphoneKeeper.Start(loaded.Microphone);
             keeperTimer.Start();
@@ -132,7 +142,7 @@ public partial class MainWindow : Window
             else if (startupLaunch && hotkeyRegistered && notificationArea != null) Hide();
             else ScheduleIdleHide();
         };
-        Closed += (_, _) => { updateCheckTimer.Stop(); updateInstallTimer.Stop(); if (stagedUpdate != null) AutomaticUpdates.DeleteStage(stagedUpdate.Directory); updater.Dispose(); levelTimer.Stop(); keeperTimer.Stop(); microphoneKeeper.Dispose(); notificationArea?.Dispose(); holdShortcut?.Dispose(); idleHideTimer.Stop(); morphTimer.Stop(); recordingTimer.Stop(); chunkTimer.Stop(); historyCleanupTimer.Stop(); DictationHistory.Invalidate(); lifetime.Cancel(); recordingCancellation?.Cancel(); recorder?.Dispose(); if (hotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, hotkeyId); if (selectionHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, selectionHotkeyId); if (quickNoteHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, quickNoteHotkeyId); if (modeHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, modeHotkeyId); if (commandHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, commandHotkeyId); if (menuHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, menuHotkeyId); SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged; source?.RemoveHook(Hook); provider.Dispose(); lifetime.Dispose(); };
+        Closed += (_, _) => { updateCheckTimer.Stop(); updateInstallTimer.Stop(); if (stagedUpdate != null) AutomaticUpdates.DeleteStage(stagedUpdate.Directory); updater.Dispose(); levelTimer.Stop(); keeperTimer.Stop(); microphoneKeeper.Dispose(); notificationArea?.Dispose(); holdShortcut?.Dispose(); idleHideTimer.Stop(); morphTimer.Stop(); hoverTimer.Stop(); recordingTimer.Stop(); chunkTimer.Stop(); historyCleanupTimer.Stop(); DictationHistory.Invalidate(); lifetime.Cancel(); recordingCancellation?.Cancel(); recorder?.Dispose(); if (hotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, hotkeyId); if (selectionHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, selectionHotkeyId); if (quickNoteHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, quickNoteHotkeyId); if (modeHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, modeHotkeyId); if (commandHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, commandHotkeyId); if (menuHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, menuHotkeyId); SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged; source?.RemoveHook(Hook); provider.Dispose(); lifetime.Dispose(); };
     }
     private async Task CheckForUpdatesAsync(bool manual = false)
     {
@@ -961,6 +971,38 @@ public partial class MainWindow : Window
         var preferences = Preferences.Load();
         if (preferences.KeepMicrophoneReady) microphoneKeeper.EnsureRunning(preferences.Microphone);
     }
+    // The resting bar is a 34 x 10 sliver. When the pointer comes near it, the full pill opens,
+    // so the status, stop button and menu are reachable without landing on a few pixels; when the
+    // pointer leaves, it goes back to the bar. Hover can only ever open the pill, never close
+    // something the user needs to read, and never runs while the pill is hidden.
+    private void PollPillHover()
+    {
+        if (!IsVisible || !IsLoaded) { hoverExpanded = false; return; }
+        if (!Native.GetCursorPos(out Native.Point point)) return;
+        // Screen pixels to device-independent units: the bar is positioned in DIPs.
+        double scaleX = 1, scaleY = 1;
+        try
+        {
+            var transform = PresentationSource.FromVisual(this)?.CompositionTarget?.TransformFromDevice;
+            if (transform is { } matrix) { scaleX = matrix.M11 == 0 ? 1 : matrix.M11; scaleY = matrix.M22 == 0 ? 1 : matrix.M22; }
+        }
+        catch { /* No composition target yet: fall back to 1:1. */ }
+        double x = point.X * scaleX, y = point.Y * scaleY;
+        // The surface's current bounds: the window's left plus the surface's own offset, and the
+        // window's top plus its canvas position. Using the live width and height means an open pill
+        // has a correspondingly larger zone, so a pointer already inside it never closes it.
+        double barWidth = PillSurface.ActualWidth > 0 ? PillSurface.ActualWidth : PillSurface.Width;
+        double barHeight = PillSurface.ActualHeight > 0 ? PillSurface.ActualHeight : PillSurface.Height;
+        double left = Left + SurfaceShift.X;
+        double top = Top + Canvas.GetTop(PillSurface);
+        bool near = PillHoverPolicy.IsNear(x, y, left, top, barWidth, barHeight, hoverExpanded);
+        if (near == hoverExpanded) return;
+        hoverExpanded = near;
+        UpdateIslandShape();
+        // Leaving re-arms the normal rest timer, so a hover session ends the same way a
+        // dictation does: back to the bar, then hidden if the user asked for that.
+        if (!near) ScheduleIdleHide();
+    }
     private void ScheduleIdleHide(TimeSpan? after = null)
     {
         idleHideTimer.Stop();
@@ -1285,6 +1327,8 @@ public partial class MainWindow : Window
     private void UpdateIslandShape(bool animate = true)
     {
         bool shouldExpand = !PillVisibilityPolicy.IsCollapsed(pillVisualState ?? "idle", Preferences.Load().HidePillWhenIdle, hotkeyRegistered, notificationArea != null);
+        // Hover opens the resting bar; it never collapses an active pill.
+        shouldExpand = PillHoverPolicy.ShouldExpand(shouldExpand, hoverExpanded, pillHidden: !IsVisible);
         if (!IsVisible) { ApplyIslandShape(shouldExpand, animate: false); return; }
         if (shouldExpand == islandExpanded)
         {

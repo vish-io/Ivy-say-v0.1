@@ -9,6 +9,10 @@ internal static class Native
     [DllImport("user32.dll", SetLastError = true)] public static extern bool RegisterHotKey(IntPtr hWnd, int id, uint modifiers, uint key);
     [DllImport("user32.dll")] public static extern bool UnregisterHotKey(IntPtr hWnd, int id);
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    // Pointer position in physical screen pixels. Kept here with the other user32 calls so the
+    // window code never talks to Win32 directly.
+    [StructLayout(LayoutKind.Sequential)] public struct Point { public int X; public int Y; }
+    [DllImport("user32.dll")] public static extern bool GetCursorPos(out Point point);
     // Shell broadcasts such as "TaskbarCreated" have no fixed message number; they are
     // registered by name so a restarted Explorer can be detected.
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern uint RegisterWindowMessage(string message);
