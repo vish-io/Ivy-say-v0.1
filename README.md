@@ -12,12 +12,14 @@ No account. Your key stays on your PC, encrypted. Audio goes to Groq while you d
 
 ## The first five minutes
 
-1. Install, then open Settings from the small bar at the top of your screen (right-click it, or click the Ivy Say icon near the clock).
+1. Install and launch. One small window appears asking for your key — nothing else.
 2. Paste your Groq key. That is the only thing you must do.
 3. Click a text box anywhere — a browser, a document, an email — and press **Oem3** (the key above Tab), or whatever shortcut you chose. Speak. Press it again.
 4. Your words appear where your cursor was.
 
-If something does not work, the bar tells you why in one short sentence. Right-click it and choose **Recover last dictation** to get text back.
+If something does not work, the bar tells you why in one short sentence. Right-click it and choose **Get last text back**. The first time you need that, Ivy Say offers to check each dictation before it types — once, and it never asks again.
+
+The bar remembers where you left it. Drag it anywhere along the top; double-click centres it.
 
 ## Making it yours
 
@@ -29,11 +31,15 @@ Everything on the Settings page is optional and explained in one line each. The 
 
 ## Notes and phrases
 
-Press **Ctrl + Alt + Win + W** (or choose **Notes** from the bar's menu) to open a notes window. There is nothing to set up: the folder is created for you at `%USERPROFILE%\Documents\Ivy Say Notes`, one Markdown file per note, readable in any editor and backed up with the rest of your Documents. Type, or speak into the note. Notes title themselves from their first few words, save a second after you stop typing, and can be searched, pinned, copied, restored from earlier versions, and deleted to a `Trash` folder that empties after seven days.
+Press **Ctrl + Alt + Win + W** (or choose **Notes** from the bar's menu) to open a notes window. There is nothing to set up: the folder is created for you at `%USERPROFILE%\Documents\Ivy Say Notes`, one Markdown file per note, readable in any editor and backed up with the rest of your Documents. Type, or speak into the note. Notes title themselves from their first few words, save a second after you stop typing, and can be searched, pinned, copied, and restored from earlier versions.
 
 **Shortcuts inside Notes:** `Ctrl+N` new note · `Ctrl+F` search · `Ctrl+S` save now · `Ctrl+W` or `Esc` close · `j`/`k` or arrows move · `Enter` edit · `c` create · `Delete` trash.
 
-Open Notes, choose **Make snippets**, and every note becomes a phrase you can say: the title is what you say, the body is what gets typed. Untick anything you don't want and press **Add these**.
+Open Notes, choose **Make a phrase**, and every note becomes something you can say: the title is what you say, the body is what gets typed. Untick anything you don't want and press **Add these**.
+
+Deleted notes go to **Trash** and stay there for seven days. Press **Trash** next to the search box to look inside, **Put back** to restore one, or **Empty Trash** to be sure it is gone.
+
+Dictation goes into the open note whenever Notes is in front of you — or when you start it with **Speak this note**. You can look something up in your browser with the note open and still dictate into the note, and the note will not steal your focus when the text arrives.
 
 Notes are stored as plain Markdown and are **not** encrypted, unlike dictation history and your personal words. Do not keep secrets in notes.
 
