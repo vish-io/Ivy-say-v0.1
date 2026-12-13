@@ -1,4 +1,4 @@
-# Ivy Say — a design review, and what was done about it
+﻿# Ivy Say — a design review, and what was done about it
 
 Written as an iOS design team would review it: started from what a person actually experiences,
 in order, on a machine they have never used before. Then a triage of what could be fixed now,
@@ -230,7 +230,7 @@ of spawning a replacement.
 ## Test coverage added
 
 - `FirstRunTests` — welcome shown once, never to an existing install.
-- `ReviewOfferTests` (in the same file) — the review offer fires once, only after a recovery.
+- The review offer (same file) — fires once, only after a recovery.
 - `IslandGeometryTests` — a remembered bar position is clamped; a stale one cannot strand the bar.
 - `PlainLanguageTests` — no line over fifteen words, no internal vocabulary, settings under budget.
 - `UiSmoke` — tab order, welcome screen layout, key-shape rejection, and that the finish button
