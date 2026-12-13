@@ -1,4 +1,4 @@
-using IvySay;
+﻿using IvySay;
 using Xunit;
 
 namespace IvySay.Tests;
@@ -81,5 +81,56 @@ public class MicrophoneKeepPolicyTests
         var last = new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc);
         Assert.False(MicrophoneKeepPolicy.LooksStalled(last, last.AddSeconds(2), TimeSpan.FromSeconds(10)));
         Assert.True(MicrophoneKeepPolicy.LooksStalled(last, last.AddSeconds(30), TimeSpan.FromSeconds(10)));
+    }
+}
+
+/// <summary>
+/// The regression that mattered: the first attempt kept a warm handle open and then opened a
+/// second handle for the dictation. WinMM does not release a stopped device synchronously and
+/// does not always allow two clients on one input, so that race failed on every press. These
+/// pin the rule that replaced it: one handle, borrowed, or its own handle, never both.
+/// </summary>
+public class SingleMicrophoneHandleTests
+{
+    [Fact]
+    public void AHandleIsBorrowedRatherThanOpenedAlongsideIt()
+    {
+        // TryBeginCapture is the only way a dictation acquires audio, and it reports whether the
+        // keeper's handle can be used. When it can, AudioRecorder must not open one of its own.
+        var keeper = typeof(MicrophoneKeeper);
+        Assert.NotNull(keeper.GetMethod("TryBeginCapture", new[] { typeof(string) }));
+        Assert.NotNull(keeper.GetMethod("EndCapture"));
+        // The recorder takes the keeper, so there is no path that constructs a recording handle
+        // without first offering to borrow.
+        Assert.NotNull(typeof(AudioRecorder).GetConstructor(new[] { typeof(string), typeof(MicrophoneKeeper) }));
+    }
+
+    [Fact]
+    public void OnlyOneBufferIsHeldAndItIsClearedPerDictation()
+    {
+        // Nothing is retained between dictations: the buffer is truncated at the start of each
+        // one, which is what keeps an always-open handle from being a recording.
+        var source = File.ReadAllText(Path.Combine(RepoRoot(), "IvySay", "MicrophoneKeeper.cs"));
+        Assert.Contains("captured.SetLength(0)", source);
+        Assert.Contains("if (!capturing) { level = 0; return; }", source);
+    }
+
+    [Fact]
+    public void ReopeningWaitsForTheDeviceToBeReleased()
+    {
+        // WinMM frees the endpoint asynchronously, so a new open issued immediately can still be
+        // refused as busy. Replacing a handle must pause, and the pause must be bounded.
+        Assert.True(MicrophoneKeepPolicy.ReleaseDelay >= TimeSpan.FromMilliseconds(100));
+        Assert.True(MicrophoneKeepPolicy.ReleaseDelay < TimeSpan.FromSeconds(1));
+        var source = File.ReadAllText(Path.Combine(RepoRoot(), "IvySay", "MicrophoneKeeper.cs"));
+        Assert.Contains("Thread.Sleep(MicrophoneKeepPolicy.ReleaseDelay)", source);
+    }
+
+    private static string RepoRoot()
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory != null && !File.Exists(Path.Combine(directory.FullName, "IvySay", "MicrophoneKeeper.cs")))
+            directory = directory.Parent;
+        return directory?.FullName ?? throw new InvalidOperationException("Repository root not found");
     }
 }

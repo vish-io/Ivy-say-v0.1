@@ -369,9 +369,10 @@ public partial class MainWindow : Window
                 chunkSession = new ChunkedTranscription(settingsSnapshot.ChunkThresholdSeconds, settingsSnapshot.CompressionKbps, hints,
                     (audio, opus, prompt, token) => session.TranscribeAsync(audio, opus, keySnapshot, settingsSnapshot.TranscriptionModel, settingsSnapshot.Language, prompt, token), recordingCancellation.Token);
                 startStage = "Microphone";
-                // Release the warm handle only for the moments a dictation needs the device.
-                microphoneKeeper.Stop();
-                recorder = new AudioRecorder(settingsSnapshot.Microphone);
+                // Borrow the handle the keeper already holds. Opening a second handle on the
+                // same input is what made the first press fail every time: WinMM does not
+                // release a stopped device synchronously, so the new open raced the old one.
+                recorder = new AudioRecorder(settingsSnapshot.Microphone, microphoneKeeper);
                 SetStatus("Preparing microphone…", "Wait for Listening before speaking");
                 await recorder.StartAsync(lifetime.Token);
                 recordingTimer.Start();

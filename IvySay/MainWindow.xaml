@@ -38,8 +38,12 @@
     <Grid>
     <!-- Collapsed bar: drag dots plus one live dot, shown while the island is closed. -->
     <StackPanel x:Name="IslandDots" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" Visibility="Collapsed">
-     <TextBlock Text="⠿" FontSize="9" Foreground="#A1A1AA" VerticalAlignment="Center" Margin="0,0,4,0"/>
-     <Ellipse Width="4" Height="4" Fill="#4ADE80" VerticalAlignment="Center"/>
+     <!-- The bar is 10 px tall. A 9 px braille glyph with its default line box is ~14 px and
+          was being clipped by the capsule's height, which is what turned the resting bar into a
+          sliver with a broken mark in it. Both marks are now smaller than the bar's inner
+          height (10 - 2×1 border), with a tighter line height. -->
+     <TextBlock Text="⠿" FontSize="7" Foreground="#A1A1AA" VerticalAlignment="Center" Margin="0,0,3,0" LineHeight="8" LineStackingStrategy="BlockLineHeight"/>
+     <Ellipse Width="3" Height="3" Fill="#4ADE80" VerticalAlignment="Center"/>
     </StackPanel>
     <StackPanel x:Name="PillContent" Orientation="Horizontal" Margin="14,0" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5"><StackPanel.RenderTransform><ScaleTransform x:Name="PillScale" ScaleX="1" ScaleY="1"/></StackPanel.RenderTransform>
    <TextBlock Text="⠿" FontSize="18" Foreground="#FAFAFA" VerticalAlignment="Center" Margin="0,0,10,0" ToolTip="Drag to move"/>

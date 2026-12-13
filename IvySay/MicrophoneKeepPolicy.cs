@@ -1,4 +1,4 @@
-namespace IvySay;
+﻿namespace IvySay;
 
 // The decisions the microphone keeper makes, separated from WinMM so they can be tested
 // anywhere. The keeper itself only opens and closes handles; everything worth getting wrong
@@ -22,6 +22,11 @@ internal static class MicrophoneKeepPolicy
         3 => TimeSpan.FromMinutes(4),
         _ => TimeSpan.FromMinutes(5),
     };
+
+    // How long to pause after releasing a handle before opening another one. WinMM frees the
+    // device asynchronously and there is no completion signal, so a new open issued in the same
+    // millisecond can still be refused as busy. Only paid when a handle is actually replaced.
+    public static readonly TimeSpan ReleaseDelay = TimeSpan.FromMilliseconds(250);
 
     // devices: what WinMM reports now. openedDevice: the index the live handle belongs to, or
     // int.MinValue when there is no handle.

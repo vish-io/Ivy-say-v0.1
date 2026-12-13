@@ -12,7 +12,7 @@ internal sealed class AudioRecorder : IDisposable
     private bool limitReached;
     private int level;
     // Latest microphone RMS only; not retained or sent as telemetry.
-    public double Level => Math.Min(1.0, System.Threading.Volatile.Read(ref level) / 7000.0);
+    public double Level => borrowed != null ? borrowed.Level : Math.Min(1.0, System.Threading.Volatile.Read(ref level) / 7000.0);
     // Bound memory usage and upload size to two minutes of 16 kHz mono PCM.
     private const int MaxBytes = 16000 * 2 * 120;
     // Which input the last recorder actually opened, and why it differs from the saved choice.
@@ -39,12 +39,30 @@ internal sealed class AudioRecorder : IDisposable
     // user's terms instead of a generic message.
     public static AudioCapture.Verdict? LastFault { get; private set; }
     private readonly bool pinnedDevice;
+    // Shared handle, borrowed for this dictation when the keeper holds one. Using it means
+    // there is only ever one open handle on the microphone, which is what the two-handle
+    // attempt got wrong.
+    private readonly MicrophoneKeeper? borrowed;
     // Which endpoint the handle in `input` actually belongs to. -1 means WAVE_MAPPER, and then a
     // "retry with the default" is pointless: it would retry the same device.
     private int openedDevice;
 
-    public AudioRecorder(string? microphone)
+    public AudioRecorder(string? microphone) : this(microphone, null) { }
+
+    public AudioRecorder(string? microphone, MicrophoneKeeper? keeper)
     {
+        if (keeper != null && keeper.TryBeginCapture(microphone))
+        {
+            borrowed = keeper;
+            pinnedDevice = false;
+            SelectionDetail = keeper.SelectionDetail;
+            SelectionFellBack = keeper.FellBack;
+            LastSelectionDetail = keeper.SelectionDetail;
+            LastSelectionFellBack = keeper.FellBack;
+            LastFault = null;
+            input = null!; // No handle of our own: the keeper's handle is in use.
+            return;
+        }
         // A saved device that has since been unplugged must not break dictation: fall back to
         // the Windows default input and say so, rather than throwing.
         var selection = MicrophoneSelection.Resolve(EnumerateDevices(), microphone);
@@ -183,6 +201,20 @@ internal sealed class AudioRecorder : IDisposable
 
     public async Task StartAsync(CancellationToken token)
     {
+        // Borrowed handle: already open and running, so this only waits for audio to flow.
+        if (borrowed != null)
+        {
+            try { await borrowed.WaitForAudioAsync(token); }
+            catch (TimeoutException)
+            {
+                // The handle is open but silent: muted input, a privacy block, or a device that
+                // is enumerated yet producing nothing. Say that, rather than blaming a key.
+                var verdict = AudioCapture.Classify(new TimeoutException(), pinnedDevice);
+                LastFault = verdict;
+                throw new AudioCapture.AudioCaptureException(verdict);
+            }
+            return;
+        }
         // StartRecording raises MmException for a device that opened but will not run: the
         // device was just removed, another app grabbed it, or Windows privacy settings block it.
         // Anything unclassified here used to reach the dialog as "Could not complete".
@@ -206,10 +238,13 @@ internal sealed class AudioRecorder : IDisposable
             throw new AudioCapture.AudioCaptureException(verdict, error);
         }
     }
-    public byte[] SnapshotPcm() { lock (sync) return pcm.ToArray(); }
-    public int CapturedBytes { get { lock (sync) return (int)pcm.Length; } }
+    public byte[] SnapshotPcm() => borrowed?.SnapshotPcm() ?? SnapshotOwn();
+    private byte[] SnapshotOwn() { lock (sync) return pcm.ToArray(); }
+    public int CapturedBytes => borrowed?.CapturedBytes ?? CapturedOwn();
+    private int CapturedOwn() { lock (sync) return (int)pcm.Length; }
     public async Task<byte[]> StopAsync()
     {
+        if (borrowed != null) return borrowed.EndCapture();
         Exception? error = null;
         try { input.StopRecording(); }
         catch (Exception stopError)
@@ -239,6 +274,7 @@ internal sealed class AudioRecorder : IDisposable
     }
     public void Dispose()
     {
+        if (borrowed != null) return; // The keeper keeps its handle; nothing here to release.
         // The handle may already be gone after a failed reopen; disposal must not throw while
         // the failure path is unwinding.
         try { input.Dispose(); } catch { /* Already released. */ }
