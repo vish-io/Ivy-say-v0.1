@@ -1,4 +1,4 @@
-namespace IvySay;
+﻿namespace IvySay;
 
 // Injected capabilities keep the coordinator independent of a particular provider or input API.
 internal interface ITranscriber
@@ -8,8 +8,8 @@ internal interface ITranscriber
 }
 internal interface IFormatter
 {
-    Task<string> FormatAsync(string text, string key, string model, Func<string, Task> onDelta, CancellationToken token, string? app, string? vocabulary, string? mode, string? style, string? nearby, string? snippetData = null);
-    Task<string> FormatEditsAsync(string text, string key, string model, Func<string, Task> onDelta, CancellationToken token, string? app, string? vocabulary, string? mode, string? style, string? nearby);
+    Task<string> FormatAsync(string text, string key, string model, Func<string, Task> onDelta, CancellationToken token, string? app, string? vocabulary, string? mode, string? style, string? nearby, string? snippetData = null, string? revoked = null);
+    Task<string> FormatEditsAsync(string text, string key, string model, Func<string, Task> onDelta, CancellationToken token, string? app, string? vocabulary, string? mode, string? style, string? nearby, string? revoked = null);
 }
 internal interface ITextInserter
 {

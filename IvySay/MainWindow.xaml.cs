@@ -454,6 +454,10 @@ public partial class MainWindow : Window
             // Layer I: explicit spoken formatting controls, only at the start or end.
             var spokenCommand = SpeechCommands.Parse(raw, preferences.VoiceCommandsEnabled && preferences.Polish);
             string commandSource = spokenCommand?.Remainder ?? raw;
+            // A spoken retraction is interpreted here, not left to the model: the revoked text is
+            // passed explicitly so the formatter is told what to remove, instead of being asked to
+            // work it out from a long transcript. This is the edit it most often gets wrong.
+            var retraction = RetractionGuard.Find(commandSource);
             // Layer B: conservative deterministic cleanup. Never rewrites ordinary words.
             var cleaned = SpeechCleanup.Apply(commandSource, preferences.CleanHesitations);
             if (preferences.CleanHesitations && cleaned.RemovedHesitations > 0 && SpeechCleanup.IsEmpty(cleaned.Text))
@@ -494,7 +498,7 @@ public partial class MainWindow : Window
                     string? editStyle = preferences.LearnAppStyles ? AppStyleProfiles.Hint(personal.AppStyles, editAppKey, corrected, preferences.FormattingMode) : null;
                     var editTimer = Stopwatch.StartNew();
                     string editOutput = await FormatterRouter.RunAsync(
-                        (model, callback, token) => session.FormatEditsAsync(corrected, key, model, callback, token, editAppName, formatterVocabulary, preferences.FormattingMode, editStyle, sharedNearby),
+                        (model, callback, token) => session.FormatEditsAsync(corrected, key, model, callback, token, editAppName, formatterVocabulary, preferences.FormattingMode, editStyle, sharedNearby, retraction.Found ? retraction.Revoked : null),
                         _ => Task.CompletedTask,
                         () => { usedFallback = true; },
                         false, sessionToken, formatterChoice.Model, model => formattingModel = model);
@@ -551,7 +555,7 @@ public partial class MainWindow : Window
                         session.Insert(text, target, targetControl, currentWordTimer.Observe, ValidateSettingsTarget);
                     });
                     string polished = await FormatterRouter.RunAsync(
-                        (model, callback, token) => session.FormatAsync(corrected, key, model, callback, token, appName, formatterVocabulary, preferences.FormattingMode, appStyle, sharedNearby, smartSnippets?.PromptData),
+                        (model, callback, token) => session.FormatAsync(corrected, key, model, callback, token, appName, formatterVocabulary, preferences.FormattingMode, appStyle, sharedNearby, smartSnippets?.PromptData, retraction.Found ? retraction.Revoked : null),
                         async fragment =>
                     {
                         firstDeltaTime ??= formattingTimer.Elapsed;
@@ -684,6 +688,10 @@ public partial class MainWindow : Window
             {
                 var polarity = NegationGuard.Compare(corrected, resultText);
                 if (polarity.NeedsReview) reviewReason ??= polarity.Explanation + " Nothing was typed automatically.";
+                // "No, delete all that" is an instruction about the text, and the one edit whose
+                // failure returns the user's own unwanted words. If they survived, do not type.
+                var retracted = RetractionGuard.Compare(corrected, resultText);
+                if (retracted.NeedsReview) reviewReason ??= retracted.Explanation + " Nothing was typed automatically; remove the revoked sentence before inserting.";
             }
             if (reviewReason != null)
             {
@@ -695,7 +703,8 @@ public partial class MainWindow : Window
                 ShortcutBinding reviewShortcut = currentShortcut;
                 // A polarity review is safe to insert from the review window (the user has read
                 // it), but it must never be inserted automatically.
-                bool polarityReview = !isSnippet && preferences.Polish && formattingError == null && NegationGuard.Compare(corrected, resultText).NeedsReview;
+                bool polarityReview = !isSnippet && preferences.Polish && formattingError == null &&
+                    (NegationGuard.Compare(corrected, resultText).NeedsReview || RetractionGuard.Compare(corrected, resultText).NeedsReview);
                 bool canInsert = (preferences.SecurityLevel == "ReviewAll" || smartMatched || polarityReview) && !riskyTarget && !targetUnknown && reviewTarget != IntPtr.Zero && reviewControl != IntPtr.Zero && reviewProcess != 0 && settingsTargetElement == null;
                 async Task<string?> InsertReviewed(string text, CancellationToken cancel)
                 {

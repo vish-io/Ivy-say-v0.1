@@ -1,12 +1,12 @@
-namespace IvySay;
+﻿namespace IvySay;
 
 internal sealed class GroqDictationProvider : ITranscriber, IFormatter, IDisposable
 {
     private readonly GroqClient client = new();
     public Task<string> TranscribeAsync(byte[] audio, bool opus, string key, string model, string language, string hints, CancellationToken token) => client.TranscribeAudioAsync(audio, opus, key, model, language, hints, token);
     public Task WarmAsync(string key, CancellationToken token) => client.WarmConnectionAsync(key, token);
-    public Task<string> FormatAsync(string text, string key, string model, Func<string, Task> onDelta, CancellationToken token, string? app, string? vocabulary, string? mode, string? style, string? nearby, string? snippetData = null) => client.PolishStreamingAsync(text, key, model, onDelta, token, app, vocabulary, mode, style, nearby, snippetData);
-    public Task<string> FormatEditsAsync(string text, string key, string model, Func<string, Task> onDelta, CancellationToken token, string? app, string? vocabulary, string? mode, string? style, string? nearby) => client.PolishEditsAsync(text, key, model, onDelta, token, app, vocabulary, mode, style, nearby);
+    public Task<string> FormatAsync(string text, string key, string model, Func<string, Task> onDelta, CancellationToken token, string? app, string? vocabulary, string? mode, string? style, string? nearby, string? snippetData = null, string? revoked = null) => client.PolishStreamingAsync(text, key, model, onDelta, token, app, vocabulary, mode, style, nearby, snippetData, revoked);
+    public Task<string> FormatEditsAsync(string text, string key, string model, Func<string, Task> onDelta, CancellationToken token, string? app, string? vocabulary, string? mode, string? style, string? nearby, string? revoked = null) => client.PolishEditsAsync(text, key, model, onDelta, token, app, vocabulary, mode, style, nearby, revoked);
     public void Dispose() => client.Dispose();
 }
 internal sealed class WindowsTextInserter : ITextInserter
