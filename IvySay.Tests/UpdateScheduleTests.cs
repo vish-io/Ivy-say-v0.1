@@ -49,6 +49,15 @@ public class UpdateScheduleTests
     }
 
     [Fact]
+    public void TheInstallPollIsFasterThanTheIdleGate()
+    {
+        // A poll as slow as the gate needs two gate-periods of quiet in the worst case, which is
+        // how "15 seconds is enough" would quietly still mean thirty.
+        Assert.True(5 < UpdatePolicy.IdleThresholdSeconds,
+            "the install poll must be quicker than the idle threshold it is testing");
+    }
+
+    [Fact]
     public void FindingSomethingResetsTheQuietCount()
     {
         Assert.Equal(3, UpdateSchedule.NextQuietCount(2, foundSomething: false));

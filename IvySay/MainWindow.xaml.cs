@@ -83,7 +83,10 @@ public partial class MainWindow : Window
     // than waiting for the next three-minute tick.
     private bool updateCheckAgain;
     private readonly DispatcherTimer updateCheckTimer = new() { Interval = TimeSpan.FromMinutes(3) };
-    private readonly DispatcherTimer updateInstallTimer = new() { Interval = TimeSpan.FromSeconds(15) };
+    // Polled more often than the idle threshold, so a pause of just over fifteen seconds is enough
+    // to be noticed; a 15 s poll against a 15 s gate would need thirty seconds of quiet in the
+    // worst case and would read as "it still never installs".
+    private readonly DispatcherTimer updateInstallTimer = new() { Interval = TimeSpan.FromSeconds(5) };
     private readonly DispatcherTimer recordingTimer = new() { Interval = TimeSpan.FromSeconds(115) };
     public MainWindow(bool startupLaunch = false) : this(startupLaunch, null, null, null) { }
     internal MainWindow(bool startupLaunch, ITranscriber? transcriber, IFormatter? formatter, ITextInserter? inserter)
@@ -163,12 +166,10 @@ public partial class MainWindow : Window
         lastUpdateCheckUtc = DateTime.UtcNow;
         quietUpdateChecks = UpdateSchedule.NextQuietCount(quietUpdateChecks, stagedUpdate != null);
     }
-    // Anything the user does means they are present: poll at the base interval again.
-    private void WakeUpdateCheck()
-    {
-        quietUpdateChecks = 0;
-        lastUpdateCheckUtc = DateTime.MinValue;
-    }
+    // Anything the user does means they are present: poll at the base interval again. The elapsed
+    // time is kept, so opening the menu repeatedly does not fire a GitHub check each time — it only
+    // stops the quiet back-off.
+    private void WakeUpdateCheck() => quietUpdateChecks = 0;
     private async Task CheckForUpdatesAsync(bool manual = false)
     {
         if (updateCheckRunning || !updater.Enabled) return;
@@ -221,15 +222,15 @@ public partial class MainWindow : Window
     private bool CanApplyUpdate(bool idle) => UpdatePolicy.CanInstall(stagedUpdate != null && !updateApplying, busy, recorder != null, holdSession, shortcutCapture, pendingRecovery != null,
         AnyOtherIvyWindowOpen() || MenuOpen(), idle);
     // The install pass. Two faults made updates stop arriving for some users:
-    //   1. It required a full minute with no user input, and the poll runs every 15 s. Someone who
-    //      uses Ivy Say every minute, or who is simply active at the machine, could go days
-    //      without ever presenting a moment that qualified. The user's own hands delayed the
-    //      update. Now the bar is lower: the install wait is shorter, and typing in another window
-    //      no longer resets the clock — only activity in Ivy Say's own windows does, because only
-    //      that can be interrupted in the middle of an install.
+    //   1. It required a full untouched minute of the whole machine, polled every fifteen seconds.
+    //      Someone who types, dictates or moves the mouse more often than once a minute never
+    //      presented a qualifying moment, so a verified installer sat in the temp folder and was
+    //      never used. The threshold is now fifteen seconds, and the poll runs every five, so an
+    //      ordinary pause is enough. What still protects a dictation is UpdatePolicy: no recording,
+    //      no processing, no recovery text, no open Ivy window, no open menu.
     //   2. A throw from the helper was swallowed into an anonymous "retry later", so a machine
-    //      whose install always failed looked like it merely never found one. The reason is kept
-    //      and shown in Settings.
+    //      whose install always failed looked like a machine that merely never found an update.
+    //      The reason is kept and shown in Settings.
     private async void TryApplyUpdate()
     {
         if (!CanApplyUpdate()) return;
