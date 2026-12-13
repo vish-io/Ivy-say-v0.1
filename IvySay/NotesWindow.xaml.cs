@@ -374,7 +374,9 @@ public partial class NotesWindow : Window
         BodyBox.CaretIndex = caret + prefix.Length + text.Length;
         dirty = true;
         _ = SaveCurrentAsync();
-        BodyBox.Focus();
+        // Focus is deliberately not stolen here. The text arrives while the user may be looking at
+        // whatever they were reading; pulling the window forward at that moment would interrupt
+        // them. The note is already saved, and the window is there when they return to it.
     }
 
     internal void FocusNoteBody() => BodyBox.Focus();

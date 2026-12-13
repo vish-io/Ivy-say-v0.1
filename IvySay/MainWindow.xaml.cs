@@ -464,11 +464,19 @@ public partial class MainWindow : Window
                         throw new InvalidOperationException("Click an editable text box before starting dictation. The API key field cannot be used for dictation.");
                     settingsTargetElement = editor;
                 }
-                if (noteInsertTarget != null && notesWindow is { IsVisible: true } && !quickNote && !voiceCommand)
+                if (!quickNote && !voiceCommand && notesWindow is { IsVisible: true })
                 {
-                    // The note editor keeps focus while dictating, so this is the same in-app
-                    // insertion the Settings path uses, with the note as its destination.
-                    target = IntPtr.Zero; targetControl = IntPtr.Zero;
+                    // Notes is open, so a dictation belongs to the note even after the user looks
+                    // away: reading something in a browser with a note open and pressing the
+                    // shortcut is the single most likely thing this feature is for, and it used
+                    // to type into the browser instead. Anything focused inside Notes wins; a
+                    // different app keeps its own insertion unless the note path was started
+                    // explicitly. This is the "capture into the open note" rule, applied plainly.
+                    noteInsertTarget ??= text => notesWindow?.InsertDictation(text);
+                    if (notesWindow.IsActive)
+                    {
+                        target = IntPtr.Zero; targetControl = IntPtr.Zero;
+                    }
                 }
                 string keySnapshot = KeyStore.Load();
                 recordingKey = keySnapshot;
@@ -507,7 +515,9 @@ public partial class MainWindow : Window
                 // which input is actually recording and how to change it.
                 string listeningDetail = voiceCommand ? "Press Ctrl + Alt + Win + V again to finish" : quickNote ? "Press Quick Note shortcut again to finish" : currentShortcut.Hold ? "Release your shortcut to finish" : "Press shortcut again to finish";
                 if (recorder?.SelectionFellBack == true) listeningDetail = recorder.SelectionDetail;
-                SetStatus(voiceCommand ? "Command listening…" : quickNote ? "Note listening…" : "Listening…", listeningDetail, PillState.Listening);
+                SetStatus(voiceCommand ? "Command listening…" : quickNote ? "Note listening…" : "Listening…",
+                    notesWindow is { IsVisible: true } && !quickNote && !voiceCommand ? "Goes into your open note" : listeningDetail,
+                    PillState.Listening);
                 // The chime is played through the speakers while the microphone is open, so a
                 // user who stops on the chime records the chime. Mark the window and let the
                 // stop path explain it instead of pretending the microphone failed.
