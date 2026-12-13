@@ -381,8 +381,12 @@ internal static class Program
     {
         var assembly = typeof(SettingsWindow).Assembly;
         var policy = assembly.GetType("IvySay.PillHoverPolicy") ?? throw new Exception("Pill hover policy missing");
-        if (policy.GetMethod("IsNear") == null || policy.GetMethod("ShouldExpand") == null)
+        // The policy's members are internal, so the lookup must include non-public statics.
+        const System.Reflection.BindingFlags PolicyFlags = System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic;
+        if (policy.GetMethod("IsNear", PolicyFlags) == null || policy.GetMethod("ShouldExpand", PolicyFlags) == null)
             throw new Exception("Pill hover policy lost its entry points");
+        if (policy.GetField("EngageMargin", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public) == null)
+            throw new Exception("Pill hover margins missing");
 
         var type = assembly.GetType("IvySay.MainWindow")!;
         const System.Reflection.BindingFlags Flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
