@@ -1,0 +1,286 @@
+﻿using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Threading;
+
+namespace IvySay;
+
+// Notes, with every step that used to need a decision removed.
+//
+// What a new user has to do: press the shortcut. That is the whole first-run. The folder exists
+// already (NotesStore creates it), the note is titled for them, and the text saves itself.
+public partial class NotesWindow : Window
+{
+    private sealed record Row(Note Note, string Title, string Preview, System.Windows.Visibility PinGlyph);
+
+    private readonly DispatcherTimer autoSave = new() { Interval = TimeSpan.FromMilliseconds(1200) };
+    private Note? current;
+    private bool loading;
+    private bool dirty;
+    private IReadOnlyList<Note> all = Array.Empty<Note>();
+
+    // Session hooks the pill window wires in. Null in design-time or when the app cannot record.
+    internal Func<Task>? StartDictation { get; set; }
+    // The host decides where snippets are stored and what the limits mean; this window only
+    // reports which notes the user asked for.
+    internal Func<IReadOnlyList<Note>, Task>? SnippetDraftRequested { get; set; }
+
+    public NotesWindow()
+    {
+        InitializeComponent();
+        autoSave.Tick += async (_, _) => await SaveCurrentAsync();
+        Loaded += async (_, _) => { await ReloadAsync(); FocusSearchOrFirst(); };
+        PreviewKeyDown += OnKeyDown;
+        Closed += (_, _) => { autoSave.Stop(); NoteList.ItemsSource = null; };
+        try { FolderHint.Text = "Saved in " + NotesStore.DefaultFolder; } catch { FolderHint.Text = "Saved in your Documents folder"; }
+    }
+
+    private void FocusSearchOrFirst()
+    {
+        if (all.Count == 0) { NewNote(this, new RoutedEventArgs()); return; }
+        NoteList.Focus();
+        if (NoteList.SelectedItem == null) NoteList.SelectedIndex = 0;
+    }
+
+    private async Task ReloadAsync(Guid? select = null)
+    {
+        loading = true;
+        try
+        {
+            all = NotesStore.List(null);
+            ApplyFilter();
+            var target = select ?? current?.Id ?? all.FirstOrDefault()?.Id;
+            if (target is { } id)
+            {
+                var note = all.FirstOrDefault(n => n.Id == id);
+                if (note != null) Show(note);
+                else Show(_blank());
+            }
+            else Show(_blank());
+            SaveState.Text = all.Count == 0 ? "No notes yet." : $"{all.Count} note{(all.Count == 1 ? "" : "s")}";
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            SaveState.Text = "Could not read the notes folder. Nothing has been lost; check that Documents is available.";
+        }
+        finally { loading = false; }
+    }
+
+    private void ApplyFilter()
+    {
+        string query = SearchBox.Text;
+        var matches = NotesStore.Search(all, query);
+        NoteList.ItemsSource = matches.Select(n => new Row(
+            n,
+            n.Title.Length > 0 ? n.Title : "Untitled",
+            FirstLine(n.Body),
+            n.Pinned ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed)).ToList();
+        ListStatus.Text = query.Length == 0
+            ? matches.Count == 0 ? "No notes yet — press New note." : ""
+            : matches.Count == 0 ? $"No notes match \u201c{query}\u201d." : $"{matches.Count} matching";
+        NoteList.Visibility = matches.Count == 0 && query.Length > 0 ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private static string FirstLine(string body)
+    {
+        string line = body.ReplaceLineEndings("\n").Split('\n').FirstOrDefault(l => l.Trim().Length > 0)?.Trim() ?? "";
+        return line.Length > 70 ? line[..70] + "…" : line;
+    }
+
+    private static Note _blank() => new() { Id = Guid.NewGuid(), CreatedUtc = DateTimeOffset.UtcNow, ModifiedUtc = DateTimeOffset.UtcNow };
+
+    private void Show(Note note)
+    {
+        current = note;
+        loading = true;
+        TitleBox.Text = note.TitleSetByUser ? note.Title : note.Title;
+        BodyBox.Text = note.Body;
+        PinButton.Content = note.Pinned ? "Unpin" : "Pin";
+        SaveState.Text = note.ModifiedUtc == default ? "New note" : "Saved " + note.ModifiedUtc.ToLocalTime().ToString("t");
+        EmptyState.Visibility = Visibility.Collapsed;
+        loading = false;
+        dirty = false;
+        var match = (NoteList.ItemsSource as IEnumerable<Row>)?.FirstOrDefault(r => r.Note.Id == note.Id);
+        if (match != null) NoteList.SelectedItem = match;
+    }
+
+    private void NewNote(object sender, RoutedEventArgs e)
+    {
+        var note = _blank();
+        all = all.Append(note).ToList();
+        Show(note);
+        SearchBox.Text = "";
+        ApplyFilter();
+        TitleBox.Focus();
+    }
+
+    private void SearchChanged(object sender, TextChangedEventArgs e) => ApplyFilter();
+
+    private void NoteSelected(object sender, SelectionChangedEventArgs e)
+    {
+        if (loading || NoteList.SelectedItem is not Row row) return;
+        _ = SaveCurrentAsync();
+        Show(row.Note);
+    }
+
+    // Typing pauses; the note saves. There is no Save button anywhere in this window on purpose.
+    private void BodyChanged(object sender, TextChangedEventArgs e)
+    {
+        if (loading || current == null) return;
+        dirty = true;
+        SaveState.Text = "Saving…";
+        autoSave.Stop();
+        autoSave.Start();
+        // An automatic title updates while the note is still unnamed, exactly as Wisp does, and
+        // stops the moment the user types a title of their own.
+        if (!current.TitleSetByUser)
+        {
+            string automatic = NotesStore.AutomaticTitle(BodyBox.Text);
+            if (automatic.Length > 0 && automatic != current.Title && TitleBox.Text != automatic)
+            {
+                loading = true;
+                TitleBox.Text = automatic;
+                current.Title = automatic;
+                loading = false;
+            }
+        }
+    }
+
+    private void TitleChanged(object sender, TextChangedEventArgs e)
+    {
+        if (loading || current == null) return;
+        dirty = true;
+        current.Title = TitleBox.Text;
+        // Any edit to the title field is the user choosing a name, including clearing it.
+        current.TitleSetByUser = true;
+        SaveState.Text = "Saving…";
+        autoSave.Stop();
+        autoSave.Start();
+    }
+
+    private async Task SaveCurrentAsync()
+    {
+        autoSave.Stop();
+        if (!dirty || current == null) return;
+        try
+        {
+            current.Body = BodyBox.Text;
+            var saved = await NotesStore.SaveAsync(null, current, CancellationToken.None);
+            // Empty notes are not worth keeping, and an empty note in a list is a mystery later.
+            if (string.IsNullOrWhiteSpace(saved.Body) && saved.Title.Length == 0)
+            {
+                await NotesStore.DeleteAsync(null, saved.Id, CancellationToken.None);
+                SaveState.Text = "Empty note discarded";
+                dirty = false;
+                return;
+            }
+            current = saved;
+            dirty = false;
+            SaveState.Text = "Saved " + saved.ModifiedUtc.ToLocalTime().ToString("t");
+            var existing = all.FirstOrDefault(n => n.Id == saved.Id);
+            if (existing != null) { existing.Title = saved.Title; existing.Body = saved.Body; existing.ModifiedUtc = saved.ModifiedUtc; }
+            ApplyFilter();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            SaveState.Text = "Could not save. Your text is still in this window; try Copy if it keeps failing.";
+        }
+    }
+
+    private void TogglePin(object sender, RoutedEventArgs e)
+    {
+        if (current == null) return;
+        current.Pinned = !current.Pinned;
+        PinButton.Content = current.Pinned ? "Unpin" : "Pin";
+        dirty = true;
+        _ = SaveCurrentAsync();
+    }
+
+    private void CopyNote(object sender, RoutedEventArgs e)
+    {
+        string text = BodyBox.Text.Trim();
+        if (text.Length == 0) { SaveState.Text = "Nothing to copy yet."; return; }
+        try { Clipboard.SetText(text); SaveState.Text = "Copied to clipboard"; }
+        catch { SaveState.Text = "Could not copy. Select the text and press Ctrl+C."; }
+    }
+
+    private async void DeleteNote(object sender, RoutedEventArgs e)
+    {
+        if (current == null) return;
+        if (IvyDialog.Show("Move this note to the notes folder's Trash? You can bring it back from there.", "Ivy Say · Notes", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+        await NotesStore.DeleteAsync(null, current.Id, CancellationToken.None);
+        dirty = false;
+        current = null;
+        await ReloadAsync();
+        if (all.Count == 0) NewNote(this, new RoutedEventArgs());
+    }
+
+    private void ShowVersions(object sender, RoutedEventArgs e)
+    {
+        if (current == null) return;
+        var versions = NotesStore.Versions(null, current.Id);
+        if (versions.Count == 0) { IvyDialog.Show("No earlier versions yet. One is kept each time the note is saved over.", "Ivy Say · Notes"); return; }
+        new NoteVersionsWindow(current, versions, restore: body =>
+        {
+            BodyBox.Text = body;
+            dirty = true;
+            _ = SaveCurrentAsync();
+        }).ShowDialog();
+    }
+
+    // "Make snippets…" is the whole point of the snippet work: it is reachable from the notes the
+    // user already wrote, instead of requiring them to learn a settings syntax first.
+    private void MakeSnippets(object sender, RoutedEventArgs e)
+    {
+        var selected = NoteList.SelectedItem as Row;
+        var notes = selected != null ? new[] { selected.Note } : all.ToArray();
+        if (notes.Length == 0) { IvyDialog.Show("Write a note first — then turn it into a snippet you can dictate.", "Ivy Say · Snippets"); return; }
+        // The draft dialog is owned by the window that can save snippets; this window only asks.
+        _ = OpenSnippetDialogAsync(notes);
+    }
+
+    private async void DictateNote(object sender, RoutedEventArgs e)
+    {
+        if (StartDictation == null) { SaveState.Text = "Dictation is not available in this window."; return; }
+        BodyBox.Focus();
+        try { await StartDictation(); }
+        catch { SaveState.Text = "Dictation could not start. Check Settings."; }
+    }
+
+    private async Task OpenSnippetDialogAsync(IReadOnlyList<Note> notes)
+    {
+        if (SnippetDraftRequested == null) return;
+        try { await SnippetDraftRequested(notes); }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { SaveState.Text = "Could not open the snippet dialog."; }
+    }
+
+    private async void OnKeyDown(object sender, KeyEventArgs e)
+    {
+        bool control = Keyboard.Modifiers == ModifierKeys.Control;
+        if (control && e.Key == Key.N) { NewNote(this, new RoutedEventArgs()); e.Handled = true; return; }
+        if (control && e.Key == Key.F) { SearchBox.Focus(); SearchBox.SelectAll(); e.Handled = true; return; }
+        if (control && e.Key == Key.S) { dirty = true; await SaveCurrentAsync(); e.Handled = true; return; }
+        if (control && e.Key == Key.W) { Close(); e.Handled = true; return; }
+        if (e.Key == Key.Escape && !SearchBox.IsKeyboardFocusWithin) { Close(); e.Handled = true; return; }
+        // The list is navigable the way Wisp's is: j/k or the arrows, Enter to open, c to create.
+        if (NoteList.IsKeyboardFocusWithin)
+        {
+            if (e.Key == Key.J || e.Key == Key.Down) { Move(1); e.Handled = true; }
+            else if (e.Key == Key.K || e.Key == Key.Up) { Move(-1); e.Handled = true; }
+            else if (e.Key == Key.C) { NewNote(this, new RoutedEventArgs()); e.Handled = true; }
+            else if (e.Key == Key.Enter && NoteList.SelectedItem is Row row) { BodyBox.Focus(); e.Handled = true; _ = row; }
+            else if (e.Key == Key.Delete && NoteList.SelectedItem is Row again) { _ = again; DeleteNote(this, new RoutedEventArgs()); e.Handled = true; }
+        }
+    }
+
+    private void Move(int delta)
+    {
+        if (NoteList.Items.Count == 0) return;
+        int index = Math.Clamp(NoteList.SelectedIndex + delta, 0, NoteList.Items.Count - 1);
+        NoteList.SelectedIndex = index;
+        NoteList.ScrollIntoView(NoteList.SelectedItem);
+    }
+
+    private void CloseWindow(object sender, RoutedEventArgs e) => Close();
+}

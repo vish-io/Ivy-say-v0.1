@@ -40,10 +40,10 @@ public partial class MainWindow : Window
     private bool busy => session.Busy;
     private bool hotkeyRegistered;
     private bool startupRegistrationFailed;
-    private bool selectionHotkeyRegistered, menuHotkeyRegistered;
+    private bool selectionHotkeyRegistered, menuHotkeyRegistered, notesHotkeyRegistered;
     private bool quickNoteHotkeyRegistered, modeHotkeyRegistered, commandHotkeyRegistered, recordingQuickNote, recordingVoiceCommand;
     private const int quickNoteHotkeyId = 9193, modeHotkeyId = 9194, commandHotkeyId = 9195;
-    private const int selectionHotkeyId = 9192, menuHotkeyId = 9196;
+    private const int selectionHotkeyId = 9192, menuHotkeyId = 9196, notesHotkeyId = 9197;
     private int selectionLookupActive;
     private int learningGeneration;
     private int hotkeyId = 1;
@@ -96,7 +96,7 @@ public partial class MainWindow : Window
         InitializeComponent();
         // The tray icon must exist before anything that can be slow or throw, and the pill
         // fallback is wired into it so a broken pill never strands the user.
-        try { notificationArea = new NotificationArea(ShowSettings, () => Application.Current.Shutdown(), RecoverLast, ChangeMode, () => pendingRecovery != null, () => FormattingModes.Label(Preferences.Load().FormattingMode), ShowRecoveryMenu); }
+        try { notificationArea = new NotificationArea(ShowSettings, () => Application.Current.Shutdown(), RecoverLast, ChangeMode, () => pendingRecovery != null, () => FormattingModes.Label(Preferences.Load().FormattingMode), ShowRecoveryMenu, ToggleNotes); }
         catch { notificationArea = null; } // Do not hide the only UI if the tray icon cannot be created.
         PinToTopEdge(SystemParameters.WorkArea.Left + SystemParameters.WorkArea.Width / 2);
         levelTimer.Tick += (_, _) => { if (recorder != null && InputMeter.IsVisible) InputMeter.Level = recorder.Level; };
@@ -276,6 +276,9 @@ public partial class MainWindow : Window
         commandHotkeyRegistered = Native.RegisterHotKey(source.Handle, commandHotkeyId, Native.MOD_CONTROL | Native.MOD_ALT | Native.MOD_WIN | Native.MOD_NOREPEAT, 0x56);
         // The way back in when the pill is hidden, off screen or not rendering at all.
         menuHotkeyRegistered = Native.RegisterHotKey(source.Handle, menuHotkeyId, RecoveryAccess.MenuModifiers, RecoveryAccess.MenuKey);
+        // Notes get their own shortcut, so opening them never depends on the pill, the tray, or
+        // finding a menu. Ctrl+Alt+Win+N.
+        notesHotkeyRegistered = Native.RegisterHotKey(source.Handle, notesHotkeyId, Native.MOD_CONTROL | Native.MOD_ALT | Native.MOD_WIN | Native.MOD_NOREPEAT, 0x4E);
         bool preferencesReadable = Preferences.TryLoad(out var preferences);
         if (preferencesReadable) { try { StartupRegistration.Set(preferences.StartOnLogin); } catch { startupRegistrationFailed = true; } }
         else startupRegistrationFailed = true;
@@ -336,6 +339,12 @@ public partial class MainWindow : Window
             handled = true;
             if (!busy && (recorder == null || recordingQuickNote)) _ = ToggleAsync(default, true);
             else if (recorder != null) SetStatus("Finish dictation first", "Quick Notes is a separate recording");
+            return IntPtr.Zero;
+        }
+        if (msg == Native.WM_HOTKEY && wParam.ToInt32() == notesHotkeyId && notesHotkeyRegistered)
+        {
+            handled = true;
+            Dispatcher.BeginInvoke(new Action(ToggleNotes));
             return IntPtr.Zero;
         }
         if (msg == Native.WM_HOTKEY && wParam.ToInt32() == menuHotkeyId && menuHotkeyRegistered)
@@ -416,7 +425,9 @@ public partial class MainWindow : Window
                 if (voiceCommand && (!Preferences.TryLoad(out var commandPreferences) || !commandPreferences.VoiceCommandsEnabled)) { recordingVoiceCommand = false; ShowPill(); IvyDialog.Show("Enable voice commands in Advanced settings first.", "Ivy Say · Voice commands"); return; }
                 var settingsSnapshot = Preferences.Load();
                 if (settingsSnapshot.LearnCorrections || settingsSnapshot.LearnAppStyles) LearningFeedback.Finish("No learning check has completed for the current dictation yet.");
-                if (quickNote && (!settingsSnapshot.QuickNotesEnabled || string.IsNullOrWhiteSpace(settingsSnapshot.QuickNotesFolder))) { recordingQuickNote = false; ShowPill(); IvyDialog.Show("Enable Quick Notes and choose a folder in Advanced settings first.", "Ivy Say"); return; }
+                // Quick Notes no longer requires a folder to have been chosen: the notes folder is
+                // created on first use, which is the friction this whole release removes.
+                if (quickNote && !settingsSnapshot.QuickNotesEnabled) { recordingQuickNote = false; ShowPill(); IvyDialog.Show("Turn on Quick Notes in Settings → Advanced first.", "Ivy Say"); return; }
                 if (quickNote && !settingsSnapshot.Polish) { recordingQuickNote = false; ShowPill(); IvyDialog.Show("Enable AI formatting before recording a Quick Note.", "Ivy Say"); return; }
                 target = captured.Window;
                 targetProcessId = captured.ProcessId;
@@ -717,7 +728,7 @@ public partial class MainWindow : Window
                     recoverableText = null;
                     return;
                 }
-                try { await QuickNotes.AppendAsync(preferences.QuickNotesFolder, recoverableText!, DateTimeOffset.Now, lifetime.Token); }
+                try { await QuickNotes.AppendAsync(NotesStore.EnsureFolder(preferences.QuickNotesFolder), recoverableText!, DateTimeOffset.Now, lifetime.Token); }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
                     SetStatus("Note save failed", "Check your notes folder");
@@ -728,7 +739,7 @@ public partial class MainWindow : Window
                 }
                 _ = UsageStatistics.Default.RecordAsync(recoverableText!, recordingDuration, DateTime.Now);
                 recoverableText = null;
-                SetStatus("Note saved", "Saved to inbox.md");
+                SetStatus("Note saved", "Saved to inbox.md in your notes folder");
                 notificationArea?.ShowSavedNote();
                 StatusSounds.Play(preferences.StatusSounds, 900);
                 return;
@@ -1119,6 +1130,86 @@ public partial class MainWindow : Window
         catch { IvyDialog.Show("Could not save formatting style.", "Ivy Say"); }
     }
     private void OpenSettings(object sender, RoutedEventArgs e) => ShowSettings();
+    private void OpenNotes(object sender, RoutedEventArgs e) { PillMenu.IsOpen = false; ToggleNotes(); }
+    // Notes: one window, reused, opened from anywhere.
+    private NotesWindow? notesWindow;
+    private void ToggleNotes()
+    {
+        try
+        {
+            if (notesWindow is { IsVisible: true })
+            {
+                // A second press hides it, which is what a toggle shortcut should do, and keeps
+                // the open note exactly where it was.
+                notesWindow.Hide();
+                ScheduleIdleHide();
+                return;
+            }
+            EnsurePillReachable();
+            if (notesWindow == null || !notesWindow.IsLoaded)
+            {
+                notesWindow = new NotesWindow
+                {
+                    Owner = notesWindow == null ? null : notesWindow.Owner,
+                    StartDictation = () => StartNotesDictationAsync(),
+                    SnippetDraftRequested = notes => ShowSnippetDraftAsync(notes)
+                };
+                notesWindow.Closed += (_, _) => notesWindow = null;
+            }
+            notesWindow.Show();
+            notesWindow.Activate();
+            notesWindow.WindowState = WindowState.Normal;
+        }
+        catch (Exception exception) { CrashGuard.Report(exception, "opening notes"); ShowPill(); }
+    }
+    // Dictating into a note is the same pipeline as everywhere else with one difference: the
+    // text is written into the note in this window instead of being sent to another app. The
+    // hook simply focuses the note editor before the normal shortcut path runs.
+    private Task StartNotesDictationAsync()
+    {
+        ShowPill();
+        SetStatus("Dictating into note", "Press the shortcut again to stop");
+        return Task.CompletedTask;
+    }
+    // Snippet drafting: the notes window proposes, this window owns the encrypted snippet store.
+    private async Task ShowSnippetDraftAsync(IReadOnlyList<Note> notes)
+    {
+        try
+        {
+            var data = PersonalizationStore.Load();
+            var existing = SnippetRules.Parse(data.Snippets).Entries.ToList();
+            var dialog = new SnippetDraftWindow(notes, existing, chosen => ApplySnippetDrafts(data, chosen))
+            {
+                Owner = notesWindow
+            };
+            dialog.ShowDialog();
+            await Task.CompletedTask;
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            IvyDialog.Show("Snippets could not be prepared from these notes. Your notes are unchanged.", "Ivy Say · Snippets");
+        }
+    }
+    // Save merged snippets, then turn expansion on if the user asked for it. A failure here must
+    // leave the existing snippets exactly as they were.
+    private (int Added, IReadOnlyList<string> Skipped) ApplySnippetDrafts(PersonalizationData data,
+        IReadOnlyList<(string Phrase, string Expansion)> chosen)
+    {
+        var (merged, added, skipped) = NoteSnippets.Merge(data.Snippets, chosen, candidate =>
+        {
+            SnippetRules.Parse(candidate);
+            if (candidate.Length > 10000) throw new ArgumentException("too long");
+        });
+        if (added > 0)
+        {
+            data.Snippets = merged;
+            PersonalizationStore.Save(data);
+            var preferences = Preferences.Load();
+            preferences.UseSnippets = true;
+            preferences.Save();
+        }
+        return (added, skipped);
+    }
     private void ShowSettings()
     {
         if (recorder != null || busy) { ShowPill(); SetStatus("Finish dictation first", "Press shortcut to stop recording"); return; }
@@ -1146,6 +1237,7 @@ public partial class MainWindow : Window
         settings.DownloadLatestUpdate = () => DownloadUpdateFromSettingsAsync();
         settings.LastUpdateProblem = () => LastUpdateProblem;
         settings.LastInstallProblem = () => LastInstallProblem;
+        settings.OpenNotes = ToggleNotes;
         settings.Closed += (_, _) => Dispatcher.BeginInvoke(new Action(() => ScheduleIdleHide()));
         settings.Show();
         settings.Activate();

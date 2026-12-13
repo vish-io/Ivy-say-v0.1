@@ -34,6 +34,8 @@
     <Compile Include="../IvySay/RetractionGuard.cs" Link="RetractionGuard.cs" />
     <Compile Include="../IvySay/PillHoverPolicy.cs" Link="PillHoverPolicy.cs" />
     <Compile Include="../IvySay/UpdateSchedule.cs" Link="UpdateSchedule.cs" />
+    <Compile Include="../IvySay/NotesStore.cs" Link="NotesStore.cs" />
+    <Compile Include="../IvySay/NoteSnippets.cs" Link="NoteSnippets.cs" />
     <Compile Include="../IvySay/IslandMorphState.cs" Link="IslandMorphState.cs" />
     <Compile Include="../IvySay/AppVersion.cs" Link="AppVersion.cs" />
     <Compile Include="../IvySay/MicrophoneSelection.cs" Link="MicrophoneSelection.cs" />

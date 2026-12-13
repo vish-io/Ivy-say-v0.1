@@ -189,6 +189,7 @@ public partial class SettingsWindow : Window
         VoiceCommandsAutoOpen.IsChecked = preferences.VoiceCommandsAutoOpen;
         QuickNotesEnabled.IsChecked = preferences.QuickNotesEnabled;
         QuickNotesFolder.Text = preferences.QuickNotesFolder;
+        ShowNotesFolder(preferences.QuickNotesFolder);
         UseAppContext.IsChecked = preferences.UseAppContext;
         UseNearbyText.IsChecked = preferences.UseNearbyText;
         ShareNearbyText.IsChecked = preferences.ShareNearbyText;
@@ -243,8 +244,14 @@ public partial class SettingsWindow : Window
             if (VoiceCommandsAutoOpen.IsChecked == true && VoiceCommandsEnabled.IsChecked != true) { IvyDialog.Show("Enable voice commands before allowing automatic opening.", "Ivy Say"); return; }
             if (VoiceCommandsEnabled.IsChecked == true && !existing.VoiceCommandsEnabled && IvyDialog.Show("Voice commands use a separate shortcut. Audio is sent to Groq for transcription. Recognized commands can open apps or run shell commands after your confirmation. Transcription can be wrong; carefully review every action. Enable?", "Ivy Say · Voice commands", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
             if (VoiceCommandsAutoOpen.IsChecked == true && !existing.VoiceCommandsAutoOpen && IvyDialog.Show("Allow the four built-in open actions to run without confirmation? Speech can be misrecognized, and opening a website sends a request to that site.", "Ivy Say · Voice commands", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
-            if (QuickNotesEnabled.IsChecked == true && (string.IsNullOrWhiteSpace(QuickNotesFolder.Text) || !System.IO.Directory.Exists(QuickNotesFolder.Text))) { IvyDialog.Show("Choose an existing folder for Quick Notes first.", "Ivy Say"); return; }
-            if (QuickNotesEnabled.IsChecked == true && !existing.QuickNotesEnabled && IvyDialog.Show("Quick Notes saves your dictated text unencrypted in the selected folder. Anyone with access to that folder may read it. Enable?", "Ivy Say · Quick Notes", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
+            // A missing folder is not an error: it is created. Only an unusable path stops a save.
+            if (QuickNotesEnabled.IsChecked == true)
+            {
+                try { NotesStore.EnsureFolder(QuickNotesFolder.Text); }
+                catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException)
+                { IvyDialog.Show("The notes folder could not be created. Choose another folder, or check that Documents is available.", "Ivy Say · Notes"); return; }
+            }
+            if (QuickNotesEnabled.IsChecked == true && !existing.QuickNotesEnabled && IvyDialog.Show("Quick Notes saves your dictated text unencrypted in the notes folder. Anyone with access to that folder may read it. Enable?", "Ivy Say · Quick Notes", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
             if (!int.TryParse(ChunkThreshold.Text, out int threshold) || threshold < 14 || threshold > 120) { IvyDialog.Show("Chunk threshold must be between 14 and 120 seconds.", "Ivy Say"); return; }
             if (!int.TryParse(FormatterWordThreshold.Text, out int formatterThreshold) || formatterThreshold is < 20 or > 500) { IvyDialog.Show("Formatter word threshold must be between 20 and 500.", "Ivy Say"); return; }
             string security = SecurityLevel.SelectedIndex switch { 0 => "Unrestricted", 2 => "ReviewAll", _ => "Guarded" };
@@ -313,10 +320,38 @@ public partial class SettingsWindow : Window
         catch { /* Existing history is retained if cleanup fails. */ }
     }
     private void OpenHistory(object sender, RoutedEventArgs e) => new HistoryWindow { Owner = this }.Show();
+    // The folder is not a prerequisite any more: it is created before it is needed, and this
+    // label only says where it is. Changing it remains possible, but it is an option, not a step.
+    private void ShowNotesFolder(string configured)
+    {
+        string folder;
+        try { folder = NotesStore.EnsureFolder(configured); }
+        catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException)
+        {
+            folder = NotesStore.Folder(configured);
+            QuickNotesFolderLabel.Text = "The notes folder could not be created. Check that Documents is available.";
+            return;
+        }
+        NotesFolderHint.Text = "Notes are saved in " + folder;
+        QuickNotesFolderLabel.Text = "Notes folder: " + folder + (string.IsNullOrWhiteSpace(configured) ? " (created for you)" : "");
+    }
+    private void OpenNotesFromSettings(object sender, RoutedEventArgs e)
+    {
+        if (OpenNotes == null) { IvyDialog.Show("The notes window is not available right now.", "Ivy Say"); return; }
+        OpenNotes();
+        Close();
+    }
+    // The same window, opened on the snippet action, so "make snippets from a note" is one path
+    // from the settings page where snippets live.
+    private void OpenNotesForSnippets(object sender, RoutedEventArgs e) => OpenNotesFromSettings(sender, e);
     private void ChooseNotesFolder(object sender, RoutedEventArgs e)
     {
-        using var dialog = new System.Windows.Forms.FolderBrowserDialog { Description = "Choose where unencrypted Quick Notes are saved", UseDescriptionForTitle = true };
-        if (dialog.ShowDialog() == System.Windows.Forms.DialogResult.OK) QuickNotesFolder.Text = dialog.SelectedPath;
+        using var dialog = new System.Windows.Forms.FolderBrowserDialog { Description = "Where should Ivy Say keep your notes? The default is inside Documents.", UseDescriptionForTitle = true };
+        if (dialog.ShowDialog() == System.Windows.Forms.DialogResult.OK)
+        {
+            QuickNotesFolder.Text = dialog.SelectedPath;
+            ShowNotesFolder(dialog.SelectedPath);
+        }
     }
     // Sub-options that only make sense with their parent switch are disabled rather than
     // hidden, so the layout does not jump and the relationship stays visible.
@@ -535,6 +570,8 @@ public partial class SettingsWindow : Window
     private bool updateBusy;
 
     internal Func<Task<bool>>? CheckForUpdates { get; set; }
+    // Opening the notes window is the host's job; Settings only asks.
+    internal Action? OpenNotes { get; set; }
     internal Func<Task<bool>>? DownloadLatestUpdate { get; set; }
     internal Func<string?>? LastUpdateProblem { get; set; }
     internal Func<string?>? LastInstallProblem { get; set; }

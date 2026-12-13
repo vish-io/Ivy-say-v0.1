@@ -102,6 +102,16 @@
           <Button Content="Save learning settings and words" Click="SavePersonalization" HorizontalAlignment="Left" Margin="0,16,0,0"/>
         </StackPanel></Border>
         <Border Style="{StaticResource Card}"><StackPanel>
+          <TextBlock Text="Notes" Style="{StaticResource SectionTitle}"/>
+          <TextBlock Text="Type or dictate notes without leaving Ivy Say. Notes are Markdown files in a folder Ivy Say creates inside Documents, so they open in any editor and are backed up with the rest of your files." TextWrapping="Wrap" Foreground="{StaticResource mutedForeground}" FontSize="12" Margin="0,10,0,0"/>
+          <TextBlock x:Name="NotesFolderHint" TextWrapping="Wrap" Foreground="{StaticResource mutedForeground}" FontSize="12" Margin="0,8,0,0"/>
+          <WrapPanel Margin="0,14,0,0">
+            <Button Content="Open notes" Click="OpenNotesFromSettings" Background="{StaticResource foreground}" Foreground="{StaticResource card}"/>
+            <Button Content="Make snippets from a note…" Click="OpenNotesForSnippets" Background="{StaticResource secondary}" Foreground="{StaticResource foreground}" Margin="8,0,0,0"/>
+          </WrapPanel>
+          <TextBlock Text="Shortcut: Ctrl + Alt + Win + N. A snippet is a phrase you say once and Ivy Say types out in full — make one from any note in two clicks." TextWrapping="Wrap" Foreground="{StaticResource mutedForeground}" FontSize="12" Margin="0,10,0,0"/>
+        </StackPanel></Border>
+        <Border Style="{StaticResource Card}"><StackPanel>
           <TextBlock Text="Snippets" Style="{StaticResource SectionTitle}"/>
           <CheckBox x:Name="UseSnippets" Content="Expand exact spoken phrases without AI formatting" Margin="0,16,0,0"/>
           <TextBlock Text="One per line: spoken phrase =&gt; text to insert" Style="{StaticResource FieldLabel}" Margin="0,16,0,7"/>
@@ -211,10 +221,15 @@
             <TextBlock Text="Spoken formatting words such as bullet point, new line or period also work at the start or end of dictation while this is on." Style="{StaticResource IndentedHint}" Margin="0,10,0,0"/>
           </StackPanel>
           <CheckBox x:Name="QuickNotesEnabled" Content="Enable Quick Notes" Margin="0,16,0,0"/>
-          <TextBlock Text="Ctrl + Alt + Win + N writes a note instead of typing into the current app. Notes are saved unencrypted in inbox.md in the folder you choose." Style="{StaticResource IndentedHint}"/>
+          <TextBlock Text="A separate shortcut records a note instead of typing into the current app. Notes are saved unencrypted in inbox.md in your notes folder, which Ivy Say creates for you." Style="{StaticResource IndentedHint}"/>
           <StackPanel x:Name="QuickNoteOptions" Margin="20,0,0,0">
-            <TextBox x:Name="QuickNotesFolder" IsReadOnly="True" Margin="0,12,0,0" ToolTip="Quick Notes folder" AutomationProperties.Name="Quick Notes folder"/>
-            <Button Content="Choose notes folder" Click="ChooseNotesFolder" HorizontalAlignment="Left" Margin="0,8,0,0"/>
+            <!-- No folder picker: the folder exists already, and asking for one was the single
+                 biggest reason people never used the old feature. A move is offered, not demanded. -->
+            <TextBlock x:Name="QuickNotesFolderLabel" Margin="0,12,0,0" TextWrapping="Wrap" Foreground="{StaticResource mutedForeground}" FontSize="12"/>
+            <WrapPanel Margin="0,8,0,0">
+              <Button Content="Open notes window" Click="OpenNotesFromSettings" AutomationProperties.Name="Open the notes window"/>
+              <Button Content="Change folder…" Click="ChooseNotesFolder" Background="{StaticResource secondary}" Foreground="{StaticResource foreground}" Margin="8,0,0,0" ToolTip="Optional. The default folder is inside your Documents folder."/>
+            </WrapPanel>
           </StackPanel>
         </StackPanel></Border>
       </StackPanel></ScrollViewer></TabItem>
