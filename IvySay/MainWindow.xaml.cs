@@ -1277,7 +1277,7 @@ public partial class MainWindow : Window
         settings.LastUpdateProblem = () => LastUpdateProblem;
         settings.LastInstallProblem = () => LastInstallProblem;
         settings.OpenNotes = ToggleNotes;
-        settings.OpenNotesForSnippets = () =>
+        settings.OpenNotesForSnippetsRequested = () =>
         {
             ToggleNotes();
             // The window is created on the first call, so this runs after Show.

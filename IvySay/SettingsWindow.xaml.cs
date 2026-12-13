@@ -345,8 +345,8 @@ public partial class SettingsWindow : Window
     // from the settings page where snippets live.
     private void OpenNotesForSnippets(object sender, RoutedEventArgs e)
     {
-        if (OpenNotesForSnippets == null) { OpenNotesFromSettings(sender, e); return; }
-        OpenNotesForSnippets();
+        if (OpenNotesForSnippetsRequested == null) { OpenNotesFromSettings(sender, e); return; }
+        OpenNotesForSnippetsRequested();
         Close();
     }
     private void ChooseNotesFolder(object sender, RoutedEventArgs e)
@@ -577,7 +577,8 @@ public partial class SettingsWindow : Window
     internal Func<Task<bool>>? CheckForUpdates { get; set; }
     // Opening the notes window is the host's job; Settings only asks.
     internal Action? OpenNotes { get; set; }
-    internal Action? OpenNotesForSnippets { get; set; }
+    // Ask the host to open notes and go straight to the snippet dialog.
+    internal Action? OpenNotesForSnippetsRequested { get; set; }
     // The notes folder, which is only ever changed deliberately. Empty means "use the default".
     private string chosenNotesFolder = "";
     internal Func<Task<bool>>? DownloadLatestUpdate { get; set; }
