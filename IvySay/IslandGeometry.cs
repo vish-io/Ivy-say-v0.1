@@ -24,10 +24,16 @@ internal static class IslandGeometry
     // Everything else (idle, nothing to report) keeps the old, calmer delay.
     public static readonly TimeSpan RestWhenIdle = TimeSpan.FromSeconds(5);
     // The morph itself. The return is quicker than the arrival so the bar appears to settle.
-    public static readonly TimeSpan ExpandDuration = TimeSpan.FromMilliseconds(360);
-    public static readonly TimeSpan CollapseDuration = TimeSpan.FromMilliseconds(240);
+    //
+    // These are noticeably longer than the 360/240 ms they replace, and that is the point: a
+    // shape that has to travel 34 px of height in under a third of a second is moving fast enough
+    // that the eye cannot follow which edge is which, which is what reads as "abrupt". Longer, with
+    // a smooth curve over a frame-locked driver, is what reads as liquid. The collapse stays
+    // quicker than the expansion so the resting bar still feels like a settle rather than a retreat.
+    public static readonly TimeSpan ExpandDuration = TimeSpan.FromMilliseconds(420);
+    public static readonly TimeSpan CollapseDuration = TimeSpan.FromMilliseconds(300);
     // A status change inside the open pill only changes its width.
-    public static readonly TimeSpan WidenDuration = TimeSpan.FromMilliseconds(220);
+    public static readonly TimeSpan WidenDuration = TimeSpan.FromMilliseconds(260);
 
     // The window is a fixed box around the largest surface, with a few pixels of breathing
     // space so the capsule's rim is never clipped.

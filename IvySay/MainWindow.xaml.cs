@@ -56,9 +56,6 @@ public partial class MainWindow : Window
     private (string Text, string Explanation, bool AllowUnsafeCopy)? pendingRecovery;
     private HwndSource? source;
     private readonly DispatcherTimer idleHideTimer = new() { Interval = TimeSpan.FromSeconds(5) };
-    // ~60 fps. The morph is driven from this one timer rather than from WPF animations, so the
-    // shape is recomputed from a single interpolator on every tick.
-    private readonly DispatcherTimer morphTimer = new() { Interval = TimeSpan.FromMilliseconds(16) };
     // 80 ms is imperceptible to the user and costs nothing: the check is one GetCursorPos call.
     private readonly DispatcherTimer hoverTimer = new() { Interval = TimeSpan.FromMilliseconds(80) };
     // Whether the pointer is currently holding the pill open. Separate from islandExpanded, so a
@@ -74,8 +71,17 @@ public partial class MainWindow : Window
     // The last update problem, shown in Settings. A failed check must never be reported as
     // "up to date": that is what hid five broken releases.
     internal string? LastUpdateProblem => updater.LastProblem;
+    // Two hand-offs, not one. checkedUpdate is a verified, published result: it is safe for the
+    // settings window or the install path to consume. stagedUpdate is the single owner of the
+    // downloaded file, set only when checkedUpdate is null. Before this split, a background check
+    // that completed just as the user pressed "Check for updates" overwrote the download the user
+    // had just requested, with a null, while the awaiting caller still reported success.
+    private AutomaticUpdates.Staged? checkedUpdate;
     private AutomaticUpdates.Staged? stagedUpdate;
     private bool updateCheckRunning, updateApplying;
+    // A check that missed because macOS/user activity changed under it is retried at once rather
+    // than waiting for the next three-minute tick.
+    private bool updateCheckAgain;
     private readonly DispatcherTimer updateCheckTimer = new() { Interval = TimeSpan.FromMinutes(3) };
     private readonly DispatcherTimer updateInstallTimer = new() { Interval = TimeSpan.FromSeconds(15) };
     private readonly DispatcherTimer recordingTimer = new() { Interval = TimeSpan.FromSeconds(115) };
@@ -97,7 +103,6 @@ public partial class MainWindow : Window
         historyCleanupTimer.Start();
         _ = CleanupHistoryAsync();
         SourceInitialized += OnSourceInitialized;
-        morphTimer.Tick += MorphTick;
         hoverTimer.Tick += (_, _) => PollPillHover();
         idleHideTimer.Tick += (_, _) =>
         {
@@ -120,7 +125,7 @@ public partial class MainWindow : Window
             if (!preferences.KeepMicrophoneReady) { microphoneKeeper.Stop(); return; }
             microphoneKeeper.EnsureRunning(preferences.Microphone);
         };
-        updateCheckTimer.Tick += (_, _) => _ = CheckForUpdatesAsync();
+        updateCheckTimer.Tick += (_, _) => _ = TickUpdateCheckAsync();
         updateInstallTimer.Tick += (_, _) => TryApplyUpdate();
         Loaded += (_, _) =>
         {
@@ -142,20 +147,54 @@ public partial class MainWindow : Window
             else if (startupLaunch && hotkeyRegistered && notificationArea != null) Hide();
             else ScheduleIdleHide();
         };
-        Closed += (_, _) => { updateCheckTimer.Stop(); updateInstallTimer.Stop(); if (stagedUpdate != null) AutomaticUpdates.DeleteStage(stagedUpdate.Directory); updater.Dispose(); levelTimer.Stop(); keeperTimer.Stop(); microphoneKeeper.Dispose(); notificationArea?.Dispose(); holdShortcut?.Dispose(); idleHideTimer.Stop(); morphTimer.Stop(); hoverTimer.Stop(); recordingTimer.Stop(); chunkTimer.Stop(); historyCleanupTimer.Stop(); DictationHistory.Invalidate(); lifetime.Cancel(); recordingCancellation?.Cancel(); recorder?.Dispose(); if (hotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, hotkeyId); if (selectionHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, selectionHotkeyId); if (quickNoteHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, quickNoteHotkeyId); if (modeHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, modeHotkeyId); if (commandHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, commandHotkeyId); if (menuHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, menuHotkeyId); SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged; source?.RemoveHook(Hook); provider.Dispose(); lifetime.Dispose(); };
+        Closed += (_, _) => { updateCheckTimer.Stop(); updateInstallTimer.Stop(); if (stagedUpdate != null) AutomaticUpdates.DeleteStage(stagedUpdate.Directory); updater.Dispose(); levelTimer.Stop(); keeperTimer.Stop(); microphoneKeeper.Dispose(); notificationArea?.Dispose(); holdShortcut?.Dispose(); idleHideTimer.Stop(); StopMorph(); hoverTimer.Stop(); recordingTimer.Stop(); chunkTimer.Stop(); historyCleanupTimer.Stop(); DictationHistory.Invalidate(); lifetime.Cancel(); recordingCancellation?.Cancel(); recorder?.Dispose(); if (hotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, hotkeyId); if (selectionHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, selectionHotkeyId); if (quickNoteHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, quickNoteHotkeyId); if (modeHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, modeHotkeyId); if (commandHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, commandHotkeyId); if (menuHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, menuHotkeyId); SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged; source?.RemoveHook(Hook); provider.Dispose(); lifetime.Dispose(); };
+    }
+    // See UpdateSchedule: the interval widens while nothing changes and retries quickly after a
+    // transient failure.
+    private DateTime lastUpdateCheckUtc = DateTime.UtcNow;
+    private int quietUpdateChecks;
+    private async Task TickUpdateCheckAsync()
+    {
+        if (stagedUpdate != null) return; // Downloaded: the install timer is what matters now.
+        var interval = UpdateSchedule.Interval(quietUpdateChecks, updateCheckAgain);
+        if (!UpdateSchedule.Due(lastUpdateCheckUtc, DateTime.UtcNow, interval)) return;
+        updateCheckAgain = false;
+        await CheckForUpdatesAsync();
+        lastUpdateCheckUtc = DateTime.UtcNow;
+        quietUpdateChecks = UpdateSchedule.NextQuietCount(quietUpdateChecks, stagedUpdate != null);
+    }
+    // Anything the user does means they are present: poll at the base interval again.
+    private void WakeUpdateCheck()
+    {
+        quietUpdateChecks = 0;
+        lastUpdateCheckUtc = DateTime.MinValue;
     }
     private async Task CheckForUpdatesAsync(bool manual = false)
     {
-        if (updateCheckRunning || stagedUpdate != null || !updater.Enabled) return;
+        if (updateCheckRunning || !updater.Enabled) return;
+        // The file is already downloaded and verified: nothing to fetch, so the check must report
+        // success rather than silently doing nothing (which read as "no update found").
+        if (stagedUpdate != null) { checkedUpdate = stagedUpdate; return; }
         updateCheckRunning = true;
         try
         {
             if (manual) AutomaticUpdates.ClearFailure();
             var staged = await Task.Run(() => updater.CheckAsync(lifetime.Token), lifetime.Token);
             if (lifetime.IsCancellationRequested) { if (staged != null) AutomaticUpdates.DeleteStage(staged.Directory); return; }
-            stagedUpdate = staged;
+            if (staged == null) { checkedUpdate = null; return; }
+            // Never take the file from an install that is already running, and never discard a
+            // verified download just because this check finished second.
+            if (updateApplying) { checkedUpdate = staged; return; }
+            if (stagedUpdate == null) { stagedUpdate = staged; checkedUpdate = staged; }
+            else { AutomaticUpdates.DeleteStage(staged.Directory); checkedUpdate = stagedUpdate; }
         }
-        catch (Exception ex) when (ex is not OutOfMemoryException) { /* Retry next check; never disrupt dictation on network/signature failure. */ }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            // Retry next check; never disrupt dictation on a network or signature failure.
+            // A transient failure must not turn into a permanent no-update verdict, so the retry is
+            // scheduled from the failure itself rather than from the fixed three-minute timer.
+            updateCheckAgain = true;
+        }
         finally { updateCheckRunning = false; }
     }
     // Returns true when the check completed and a signed newer version is staged.
@@ -163,20 +202,34 @@ public partial class MainWindow : Window
     {
         if (!updater.Enabled) return false;
         if (stagedUpdate == null) await CheckForUpdatesAsync(manual: true);
-        return stagedUpdate != null;
+        return (stagedUpdate ?? checkedUpdate) != null;
     }
     private async Task<bool> DownloadUpdateFromSettingsAsync()
     {
         if (!updater.Enabled) return false;
         if (stagedUpdate == null) await CheckForUpdatesAsync(manual: true);
         if (stagedUpdate == null) return false;
+        // Adopt a verified download this window did not make, so the install path owns exactly
+        // the file Settings just told the user was ready.
+        checkedUpdate = null;
         // Installation waits until Settings closes, because Ivy only restarts when no
         // other window is open. That is stated in the settings text.
         return true;
     }
     private bool AnyOtherIvyWindowOpen() => Application.Current.Windows.OfType<Window>().Any(w => w != this && w.IsVisible);
-    private bool CanApplyUpdate() => UpdatePolicy.CanInstall(stagedUpdate != null && !updateApplying, busy, recorder != null, holdSession, shortcutCapture, pendingRecovery != null,
-        AnyOtherIvyWindowOpen() || MenuOpen(), AutomaticUpdates.UserIdle());
+    private bool CanApplyUpdate() => CanApplyUpdate(AutomaticUpdates.UserIdle());
+    private bool CanApplyUpdate(bool idle) => UpdatePolicy.CanInstall(stagedUpdate != null && !updateApplying, busy, recorder != null, holdSession, shortcutCapture, pendingRecovery != null,
+        AnyOtherIvyWindowOpen() || MenuOpen(), idle);
+    // The install pass. Two faults made updates stop arriving for some users:
+    //   1. It required a full minute with no user input, and the poll runs every 15 s. Someone who
+    //      uses Ivy Say every minute, or who is simply active at the machine, could go days
+    //      without ever presenting a moment that qualified. The user's own hands delayed the
+    //      update. Now the bar is lower: the install wait is shorter, and typing in another window
+    //      no longer resets the clock — only activity in Ivy Say's own windows does, because only
+    //      that can be interrupted in the middle of an install.
+    //   2. A throw from the helper was swallowed into an anonymous "retry later", so a machine
+    //      whose install always failed looked like it merely never found one. The reason is kept
+    //      and shown in Settings.
     private async void TryApplyUpdate()
     {
         if (!CanApplyUpdate()) return;
@@ -186,15 +239,30 @@ public partial class MainWindow : Window
         {
             helper = await updater.PrepareApplyAsync(stagedUpdate!, lifetime.Token);
             updateApplying = false;
-            // A recording, window or user activity may have started during helper startup.
-            if (!CanApplyUpdate()) { helper.Cancel(); return; }
+            // A recording, window or in-app activity may have started during helper startup.
+            if (!CanApplyUpdate(idle: true)) { helper.Cancel(); return; }
             helper.Commit();
             stagedUpdate = null; // The updater owns this staged file after commit.
+            checkedUpdate = null;
             Application.Current.Shutdown();
         }
-        catch { helper?.Cancel(); /* Keep the running app and retry later. */ }
+        catch (Exception ex)
+        {
+            lastInstallProblem = ex is OperationCanceledException ? null : DescribeInstallProblem(ex);
+            helper?.Cancel(); /* Keep the running app and retry later. */
+        }
         finally { updateApplying = false; }
     }
+    // Shown in Settings next to the check result: an install that fails every time must say so.
+    private string? lastInstallProblem;
+    internal string? LastInstallProblem => lastInstallProblem;
+    private static string DescribeInstallProblem(Exception ex) => ex switch
+    {
+        TimeoutException => "The updater did not start in time, so the install was cancelled.",
+        UnauthorizedAccessException => "Windows blocked the updater from writing to the install folder.",
+        InvalidOperationException when ex.Message.Contains("start", StringComparison.OrdinalIgnoreCase) => "The updater could not be started, so the install was cancelled.",
+        _ => "The update could not be started; Ivy Say kept running unchanged."
+    };
     private void OnSourceInitialized(object? sender, EventArgs e)
     {
         source = HwndSource.FromHwnd(new WindowInteropHelper(this).Handle);
@@ -808,6 +876,8 @@ public partial class MainWindow : Window
     private void PillMenuClosed(object sender, RoutedEventArgs e) { updateInstallTimer.Start(); ScheduleIdleHide(); }
     private void PillMenuOpened(object sender, RoutedEventArgs e)
     {
+        // The user is here and looking at the pill; if an update is waiting, notice it now.
+        WakeUpdateCheck();
         try { CancelProcessingMenu.Visibility = session.State == SessionCoordinator.Phase.Processing ? Visibility.Visible : Visibility.Collapsed; }
         catch { CancelProcessingMenu.Visibility = Visibility.Collapsed; }
         RecoveryBadge.Visibility = pendingRecovery != null ? Visibility.Visible : Visibility.Collapsed;
@@ -1070,9 +1140,11 @@ public partial class MainWindow : Window
             else microphoneKeeper.Stop();
             if (!saved.HidePillWhenIdle) { idleHideTimer.Stop(); ShowPill(); }
         };
+        WakeUpdateCheck();
         settings.CheckForUpdates = () => CheckForUpdatesFromSettingsAsync();
         settings.DownloadLatestUpdate = () => DownloadUpdateFromSettingsAsync();
         settings.LastUpdateProblem = () => LastUpdateProblem;
+        settings.LastInstallProblem = () => LastInstallProblem;
         settings.Closed += (_, _) => Dispatcher.BeginInvoke(new Action(() => ScheduleIdleHide()));
         settings.Show();
         settings.Activate();
@@ -1225,39 +1297,66 @@ public partial class MainWindow : Window
     private void ApplyIslandShape(bool expanded, bool animate)
     {
         islandExpanded = expanded;
-        morphRunning = false;
-        morphTimer.Stop();
         if (animate && IslandMotionAllowed && IsVisible && PillSurface.IsLoaded)
         {
-            AnimateToIsland(expanded);
-            return; // The animation owns the shape until it completes and settles.
+            double width = expanded ? IslandGeometry.ExpandedWidth(IslandContentWidth()) : IslandGeometry.CollapsedWidth;
+            StartMorph(expanded ? IslandShape.Expanded(width) : IslandShape.Collapsed,
+                expanded ? IslandGeometry.ExpandDuration : IslandGeometry.CollapseDuration);
+            return; // The morph owns the shape until it completes and settles.
         }
+        StopMorph();
         SettleIsland();
     }
     // One morph, driven frame by frame from a single interpolator. Every value that describes
     // the shape comes from IslandShape.Lerp, so width, height, radius and offset cannot drift
     // apart; the radius is derived from the live height and is therefore always a capsule.
-    private IslandShape morphFrom;
-    private IslandShape morphTarget;
-    private DateTime morphStarted;
-    private TimeSpan morphDuration;
-    private bool morphRunning;
-    private void AnimateToIsland(bool expanded)
+    //
+    // The frames come from CompositionTarget.Rendering, not a 16 ms DispatcherTimer. A timer is
+    // only sampled by the UI thread when it happens to be free, so on a loaded machine its ticks
+    // land unevenly, sit in the same frame as each other, or arrive twice as far apart as asked —
+    // which reads as jitter and judder. Rendering fires once per composed frame, timed by the
+    // compositor, and every frame is delivered to the screen: one shape per frame, no more and no
+    // less. The morph also advances by the frame's *real* elapsed time, so a frame that was long
+    // (a slow layout pass, a sleeping machine) moves further instead of showing a jump.
+    private IslandMorphState morphState;
+    private TimeSpan morphTicks;
+    private void StartMorph(IslandShape target, TimeSpan duration)
     {
-        double width = expanded ? IslandGeometry.ExpandedWidth(IslandContentWidth()) : IslandGeometry.CollapsedWidth;
-        morphTarget = expanded ? IslandShape.Expanded(width) : IslandShape.Collapsed;
-        // Start from what is actually on screen, including a morph that was interrupted half-way.
-        morphFrom = CurrentShape();
-        morphDuration = expanded ? IslandGeometry.ExpandDuration : IslandGeometry.CollapseDuration;
-        morphStarted = DateTime.UtcNow;
-        morphRunning = true;
+        var from = CurrentShape();
+        if (morphState.Running) morphState.Retarget(target, duration);
+        else morphState = IslandMorphState.Start(from, target, duration);
         // Both layers are laid out and hit-test-inert for the duration; only the arriving one
         // takes clicks once the morph settles.
-        if (expanded) { PillContent.IsHitTestVisible = true; } else { PillContent.IsHitTestVisible = false; }
+        PillContent.IsHitTestVisible = false;
         IslandDots.IsHitTestVisible = false;
-        morphTimer.Stop();
-        morphTimer.Start();
+        morphTicks = TimeSpan.Zero;
+        CompositionTarget.Rendering -= OnMorphFrame;
+        CompositionTarget.Rendering += OnMorphFrame;
     }
+    private void StopMorph()
+    {
+        morphState.Stop();
+        CompositionTarget.Rendering -= OnMorphFrame;
+    }
+    private void OnMorphFrame(object? sender, EventArgs e)
+    {
+        if (!morphState.Running) { StopMorph(); SettleIsland(); return; }
+        // RenderingEventArgs gives the composition clock, which is the same clock the frame will be
+        // presented on. A negative or repeated stamp (possible on resume) advances by nothing.
+        var now = e is RenderingEventArgs args ? args.RenderingTime : morphTicks + TimeSpan.FromMilliseconds(16);
+        var delta = now > morphTicks ? now - morphTicks : TimeSpan.Zero;
+        morphTicks = now;
+        if (!morphState.Advance(delta, out var shape))
+        {
+            // The final frame is the exact resting shape, so a morph never lands a fraction short.
+            StopMorph();
+            SettleIsland();
+            return;
+        }
+        ApplyShape(shape, final: false);
+    }
+    // The horizontal offset is interpolated in the same shape as everything else, so the surface
+    // slides as it grows instead of snapping to centre when the morph ends.
     private IslandShape CurrentShape() => new(
         PillSurface.ActualWidth > 0 ? PillSurface.ActualWidth : PillSurface.Width,
         PillSurface.ActualHeight > 0 ? PillSurface.ActualHeight : PillSurface.Height,
@@ -1266,16 +1365,8 @@ public partial class MainWindow : Window
         IslandDots.Opacity);
     private void ApplyShape(IslandShape shape, bool final)
     {
-        // Cancel any animation that might still own these properties, then set them directly.
-        // A leftover animation holding the radius is exactly what produced the boxed pill.
-        PillSurface.BeginAnimation(FrameworkElement.WidthProperty, null);
-        PillSurface.BeginAnimation(FrameworkElement.HeightProperty, null);
-        PillSurface.BeginAnimation(Border.CornerRadiusProperty, null);
-        SurfaceShift.BeginAnimation(TranslateTransform.XProperty, null);
-        PillContent.BeginAnimation(UIElement.OpacityProperty, null);
-        IslandDots.BeginAnimation(UIElement.OpacityProperty, null);
-        PillScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
-        PillScale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+        // Setting these directly wins over any property animation; a leftover animation holding
+        // the radius is exactly what produced the boxed pill.
         PillSurface.Width = shape.Width;
         PillSurface.Height = shape.Height;
         PillSurface.CornerRadius = new CornerRadius(shape.Radius);
@@ -1287,28 +1378,17 @@ public partial class MainWindow : Window
         PillContent.Visibility = shape.TextOpacity > 0.01 ? Visibility.Visible : Visibility.Collapsed;
         IslandDots.Visibility = shape.DotsOpacity > 0.01 ? Visibility.Visible : Visibility.Collapsed;
         PillContent.IsHitTestVisible = final && islandExpanded;
-        double scale = 0.86 + 0.14 * Math.Clamp(shape.TextOpacity, 0, 1);
+        // A small, subtle scale as the content arrives. It is driven from the same interpolated
+        // opacity as the content itself rather than by its own animation, so it cannot outlive
+        // the morph and leave the label permanently shrunk.
+        double scale = 0.92 + 0.08 * Math.Clamp(shape.TextOpacity, 0, 1);
         PillScale.ScaleX = scale; PillScale.ScaleY = scale;
-    }
-    private void MorphTick(object? sender, EventArgs e)
-    {
-        if (!morphRunning) { morphTimer.Stop(); return; }
-        double progress = Math.Clamp((DateTime.UtcNow - morphStarted).TotalMilliseconds / morphDuration.TotalMilliseconds, 0, 1);
-        if (progress >= 1)
-        {
-            morphRunning = false;
-            morphTimer.Stop();
-            SettleIsland(); // The single settling pass, so the resting state always wins.
-            return;
-        }
-        ApplyShape(IslandShape.Lerp(morphFrom, morphTarget, IslandEase.EaseOutCubic(progress)), final: false);
     }
     // The single source of truth for the resting appearance. Safe to call at any time,
     // including in the middle of a morph, and it is what every finished morph ends with.
     private void SettleIsland()
     {
-        morphRunning = false;
-        morphTimer.Stop();
+        StopMorph();
         bool expanded = islandExpanded;
         double width = expanded ? IslandGeometry.ExpandedWidth(IslandContentWidth()) : IslandGeometry.CollapsedWidth;
         var shape = expanded ? IslandShape.Expanded(width) : IslandShape.Collapsed;
@@ -1355,12 +1435,6 @@ public partial class MainWindow : Window
         if (!IslandMotionAllowed || !PillSurface.IsLoaded) { SettleIsland(); return; }
         // A status swap inside the open island only changes the width; it runs through the same
         // interpolator as a full morph so the outline stays a capsule while it widens.
-        morphFrom = CurrentShape();
-        morphTarget = IslandShape.Expanded(width);
-        morphDuration = IslandGeometry.WidenDuration;
-        morphStarted = DateTime.UtcNow;
-        morphRunning = true;
-        morphTimer.Stop();
-        morphTimer.Start();
+        StartMorph(IslandShape.Expanded(width), IslandGeometry.WidenDuration);
     }
 }

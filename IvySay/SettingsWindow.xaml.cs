@@ -537,6 +537,7 @@ public partial class SettingsWindow : Window
     internal Func<Task<bool>>? CheckForUpdates { get; set; }
     internal Func<Task<bool>>? DownloadLatestUpdate { get; set; }
     internal Func<string?>? LastUpdateProblem { get; set; }
+    internal Func<string?>? LastInstallProblem { get; set; }
 
     private static string VersionText() => AppVersion.Short;
 
@@ -545,7 +546,7 @@ public partial class SettingsWindow : Window
         var sb = new System.Text.StringBuilder();
         sb.Append("Version ").Append(AppVersion.Stamp).Append(". ");
         sb.Append(updates.Enabled
-            ? "Checks for signed releases about every 3 minutes and installs them when Ivy Say is idle; the app restarts to finish. Dictation and your key are never sent when checking."
+            ? "Checks for signed releases every few minutes while you are using Ivy Say (less often while it sits idle) and installs them when Ivy Say is not recording or showing a window, after about fifteen seconds without activity in Ivy Say itself; the app restarts to finish. Dictation and your key are never sent when checking."
             : "Automatic updates are not configured for this build or installation. Install an updater-enabled release to receive updates.");
         sb.Append(" Last checked: ").Append(lastUpdateCheck.HasValue ? lastUpdateCheck.Value.ToString("t", System.Globalization.CultureInfo.CurrentCulture) : "on startup").Append('.');
         if (DownloadUpdateButton.Visibility == Visibility.Visible)
@@ -553,6 +554,9 @@ public partial class SettingsWindow : Window
         if (AutomaticUpdates.HasRecentFailure()) sb.Append(" The last installation failed; automatic retries resume after 24 hours. You can reinstall from the official release.");
         // Surface why an automatic check produced nothing, instead of implying success.
         if (LastUpdateProblem?.Invoke() is { Length: > 0 } problem) sb.Append(" Last check: ").Append(problem);
+        // An install that fails is different from a check that finds nothing, and the old text
+        // conflated the two: the failure was swallowed and the app simply kept running.
+        if (LastInstallProblem?.Invoke() is { Length: > 0 } install) sb.Append(" Install: ").Append(install).Append(" It will retry on its own; if it keeps failing, reinstall from the official release.");
         return sb.ToString();
     }
 

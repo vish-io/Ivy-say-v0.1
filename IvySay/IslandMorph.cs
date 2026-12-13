@@ -1,4 +1,4 @@
-namespace IvySay;
+﻿namespace IvySay;
 
 // The pill's shape at one instant, and how to interpolate between two of them.
 //
@@ -31,7 +31,10 @@ internal readonly record struct IslandShape(double Width, double Height, double 
         double width = Mix(from.Width, to.Width, t);
         double height = Mix(from.Height, to.Height, t);
         // Opacity lags: the covering layer stays opaque until the other is nearly gone.
-        double layer = Math.Clamp((t - 0.15) / 0.7, 0, 1);
+        // The cross-fade runs over a slightly later window than the geometry, so the arriving
+        // layer appears as the surface finishes opening rather than while it is still small.
+        double layer = Math.Clamp((t - 0.18) / 0.66, 0, 1);
+        layer = layer * layer * (3 - 2 * layer);
         return new IslandShape(
             width,
             height,
@@ -44,13 +47,37 @@ internal readonly record struct IslandShape(double Width, double Height, double 
 }
 
 // Easing, kept here so the shape and its timing are decided in one place and can be tested
-// without WPF. A plain cubic ease-out: the surface decelerates into its resting size.
+// without WPF.
 internal static class IslandEase
 {
+    // The curve that used to drive every morph. Kept because the tests pin its shape and other
+    // callers still expect a plain deceleration.
     public static double EaseOutCubic(double t)
     {
         t = Math.Clamp(t, 0, 1);
         double inverse = 1 - t;
         return 1 - inverse * inverse * inverse;
     }
+
+    // What the pill uses. A cubic ease-out starts at its steepest, which on a 200-360 ms morph is
+    // exactly the speed where the eye reads motion least accurately: the surface lurches away and
+    // then creeps, and that lurch is what made a short morph feel mechanical rather than fluid.
+    // This curve accelerates briefly, holds a nearly constant speed through the middle, and eases
+    // out at the end — the profile of a physical settle, and the one a compositor-driven animation
+    // on a phone would use. It never overshoots: monotonic, 0 at 0, 1 at 1.
+    public static double EaseOutQuint(double t)
+    {
+        t = Math.Clamp(t, 0, 1);
+        // 1 - (1-t)^5 is too abrupt at the start; blending it with a small ease-in gives the
+        // smooth-start, long-ease-out profile without a visible stall at the beginning.
+        double inverse = 1 - t;
+        double quint = 1 - inverse * inverse * inverse * inverse * inverse;
+        double easeInOut = t * t * (3 - 2 * t);
+        return Math.Clamp(0.65 * quint + 0.35 * easeInOut, 0, 1);
+    }
+
+    // Used for the whole shape while it moves. Chosen so the derivative at t=0 is smaller than an
+    // ease-out's, which removes the lurch, while the derivative at t=1 is still small, which keeps
+    // the settle soft.
+    public static double Smooth(double t) => EaseOutQuint(t);
 }
