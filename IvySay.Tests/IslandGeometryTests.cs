@@ -204,7 +204,7 @@ public class IslandMorphTests
     {
         Assert.Equal(0, IslandGeometry.LeftForAnchor(0, 0, 1920), 3);
         Assert.Equal(1920 - IslandGeometry.WindowWidth, IslandGeometry.LeftForAnchor(1920, 0, 1920), 3);
-        Assert.Equal(0, IslandGeometry.LeftForAnchor(double.NaN, 0, 1920), 3);
+        Assert.Equal(960 - IslandGeometry.WindowWidth / 2, IslandGeometry.LeftForAnchor(double.NaN, 0, 1920), 3);
         Assert.Equal(600 - IslandGeometry.WindowWidth / 2, IslandGeometry.LeftForAnchor(double.NaN, 0, 1200), 3);
     }
 

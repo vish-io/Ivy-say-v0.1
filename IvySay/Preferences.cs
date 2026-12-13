@@ -55,9 +55,9 @@ internal sealed class Preferences
     // Written the first time the welcome screen is answered. Its only job is to stop the app
     // from re-teaching a first run it has already taught.
     public bool WelcomeSeen { get; set; }
-    // Where the bar was left. NaN means "never moved", so the first launch still centres it.
-    // Only horizontal: the bar lives on the top edge by design.
-    public double PillAnchorX { get; set; } = double.NaN;
+    // Where the bar was left, or null when it has never been moved, so a first launch still
+    // centres it. Only horizontal: the bar lives on the top edge by design.
+    public double? PillAnchorX { get; set; }
     // Set the first time the safer review mode is offered after a recovery. Offered once, so it
     // cannot become a prompt the user has to keep dismissing.
     public bool ReviewOfferSeen { get; set; }

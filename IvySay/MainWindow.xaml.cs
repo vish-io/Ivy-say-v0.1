@@ -106,7 +106,7 @@ public partial class MainWindow : Window
         {
             var savedPreferences = Preferences.Load();
             // A saved anchor from a monitor that no longer exists is clamped, not honoured.
-            if (!double.IsNaN(savedPreferences.PillAnchorX)) startAnchor = savedPreferences.PillAnchorX;
+            if (savedPreferences.PillAnchorX is double saved && !double.IsNaN(saved)) startAnchor = saved;
         }
         catch { }
         PinToTopEdge(startAnchor, SystemParameters.WorkArea);
@@ -1475,7 +1475,7 @@ public partial class MainWindow : Window
         try
         {
             var preferences = Preferences.Load();
-            if (Math.Abs(preferences.PillAnchorX - islandAnchorX) < 1) return;
+            if (preferences.PillAnchorX is double existing && Math.Abs(existing - islandAnchorX) < 1) return;
             preferences.PillAnchorX = islandAnchorX;
             preferences.Save();
         }

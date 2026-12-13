@@ -22,6 +22,11 @@ public class PreferenceDefaultsTests
         // The pipeline & comparison window is diagnostic, not part of dictating.
         Assert.False(p.ShowComparison);
         Assert.DoesNotContain("WarmConnection", JsonSerializer.Serialize(p));
+        // A first launch centres the bar: no remembered position, and no first-run screen for
+        // somebody who is not actually on a first run.
+        Assert.Null(p.PillAnchorX);
+        Assert.False(p.WelcomeSeen);
+        Assert.False(p.ReviewOfferSeen);
     }
     [Fact] public void ExistingSavedChoicesArePreserved()
     {
