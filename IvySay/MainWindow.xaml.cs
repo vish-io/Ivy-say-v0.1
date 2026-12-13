@@ -101,7 +101,15 @@ public partial class MainWindow : Window
         // fallback is wired into it so a broken pill never strands the user.
         try { notificationArea = new NotificationArea(ShowSettings, () => Application.Current.Shutdown(), RecoverLast, ChangeMode, () => pendingRecovery != null, () => FormattingModes.Label(Preferences.Load().FormattingMode), ShowRecoveryMenu, ToggleNotes); }
         catch { notificationArea = null; } // Do not hide the only UI if the tray icon cannot be created.
-        PinToTopEdge(SystemParameters.WorkArea.Left + SystemParameters.WorkArea.Width / 2);
+        double startAnchor = SystemParameters.WorkArea.Left + SystemParameters.WorkArea.Width / 2;
+        try
+        {
+            var savedPreferences = Preferences.Load();
+            // A saved anchor from a monitor that no longer exists is clamped, not honoured.
+            if (!double.IsNaN(savedPreferences.PillAnchorX)) startAnchor = savedPreferences.PillAnchorX;
+        }
+        catch { }
+        PinToTopEdge(startAnchor, SystemParameters.WorkArea);
         levelTimer.Tick += (_, _) =>
         {
             if (recorder == null || !InputMeter.IsVisible) return;
@@ -1457,14 +1465,29 @@ public partial class MainWindow : Window
         Left = IslandGeometry.LeftForAnchor(anchorCenterX, left, right);
         islandAnchorX = Left + IslandGeometry.WindowWidth / 2;
         Top = IslandGeometry.TopFor(top);
+        RememberPlacement();
+    }
+    // The bar came back to the middle of the screen on every launch. Moving it is a preference —
+    // people put it where their cursor lives — so the position is remembered and restored.
+    // Only the horizontal anchor: the vertical position is always the top edge by design.
+    private void RememberPlacement()
+    {
+        try
+        {
+            var preferences = Preferences.Load();
+            if (Math.Abs(preferences.PillAnchorX - islandAnchorX) < 1) return;
+            preferences.PillAnchorX = islandAnchorX;
+            preferences.Save();
+        }
+        catch { /* A remembered position is a convenience, never a requirement. */ }
     }
     private void DragPill(object sender, MouseButtonEventArgs e)
     {
         if (e.ButtonState != MouseButtonState.Pressed) return;
-        if (e.ClickCount == 2) { PinToTopEdge(SystemParameters.WorkArea.Left + SystemParameters.WorkArea.Width / 2); return; }
+        if (e.ClickCount == 2) { PinToTopEdge(SystemParameters.WorkArea.Left + SystemParameters.WorkArea.Width / 2, SystemParameters.WorkArea); return; }
         try { DragMove(); }
         catch (InvalidOperationException) { return; } // Button released between press and drag.
-        PinToTopEdge(Left + IslandGeometry.WindowWidth / 2);
+        PinToTopEdge(Left + IslandGeometry.WindowWidth / 2, SystemParameters.WorkArea);
     }
 
     // Dynamic Island style morph. The surface's bounds are the real animated property, so

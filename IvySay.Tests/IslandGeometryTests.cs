@@ -195,4 +195,25 @@ public class IslandMorphTests
         Assert.Equal(1, IslandEase.EaseOutCubic(3), 6);
         Assert.Equal(0, IslandEase.EaseOutCubic(-3), 6);
     }
+
+    // The bar now remembers where it was left. Two things must never happen as a result: a
+    // remembered position that no longer exists on any monitor must not strand the bar off
+    // screen, and a window wider than the work area must still be reachable.
+    [Fact]
+    public void ARememberedPositionIsClampedToTheScreen()
+    {
+        Assert.Equal(0, IslandGeometry.LeftForAnchor(0, 0, 1920), 3);
+        Assert.Equal(1920 - IslandGeometry.WindowWidth, IslandGeometry.LeftForAnchor(1920, 0, 1920), 3);
+        Assert.Equal(0, IslandGeometry.LeftForAnchor(double.NaN, 0, 1920), 3);
+        Assert.Equal(600 - IslandGeometry.WindowWidth / 2, IslandGeometry.LeftForAnchor(double.NaN, 0, 1200), 3);
+    }
+
+    [Fact]
+    public void APositionForAMonitorThatIsGoneFallsBackToTheMiddle()
+    {
+        // A saved anchor from a 4K monitor, restored on a laptop screen.
+        double left = IslandGeometry.LeftForAnchor(3400, 0, 1440);
+        Assert.Equal(1440 - IslandGeometry.WindowWidth, left, 3);
+        Assert.True(left >= 0);
+    }
 }

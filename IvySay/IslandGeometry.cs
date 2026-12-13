@@ -72,6 +72,13 @@ internal static class IslandGeometry
     public static double LeftForAnchor(double anchorCenterX, double workLeft = 0, double workRight = double.PositiveInfinity)
     {
         double half = WindowWidth / 2;
+        // A remembered position from a monitor that is no longer connected must land on screen,
+        // not off the left edge where nobody can reach it.
+        if (double.IsNaN(anchorCenterX) || double.IsInfinity(anchorCenterX)) anchorCenterX = workLeft + (workRight - workLeft) / 2;
+        // Clamped to the usable range only when the window actually fits; the narrow case is
+        // handled below by the original rule, which pins it to the left edge.
+        if (workRight - workLeft >= WindowWidth)
+            anchorCenterX = Math.Clamp(anchorCenterX, workLeft + half, workRight - half);
         if (double.IsPositiveInfinity(workRight)) return anchorCenterX - half;
         // A work area narrower than the window cannot fit it, so the left edge wins.
         return Math.Clamp(anchorCenterX - half, workLeft, Math.Max(workLeft, workRight - WindowWidth));
