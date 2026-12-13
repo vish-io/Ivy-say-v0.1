@@ -305,7 +305,9 @@
             </Border>
             <!-- The page scrolls, not each tab: six tabs each carrying their own ScrollViewer
                  meant six scroll positions and six places to forget one. -->
-            <ScrollViewer Grid.Row="1" x:Name="PART_SelectedContentHost" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" ContentSource="SelectedContent"/>
+            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+              <ContentPresenter x:Name="PART_SelectedContentHost" ContentSource="SelectedContent"/>
+            </ScrollViewer>
           </Grid>
         </ControlTemplate>
       </Setter.Value>
