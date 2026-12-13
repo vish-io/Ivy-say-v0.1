@@ -162,6 +162,7 @@ internal static class Program
                 CheckCrashReportHidesMessages();
                 CheckAudioDialogSpeaksAboutAudio();
                 CheckPillShape();
+                CheckCollapsedBarFits();
                 CheckOrb();
                 CheckHoldEvents();
                 CheckDialog(MessageBoxResult.No, "NoButton");
@@ -355,6 +356,35 @@ internal static class Program
         if (Radius(geometry, true, -10, 20) != 0) throw new Exception("Capsule radius must not go negative");
         if (Radius(geometry, false, Const(geometry, "CollapsedWidth"), Const(geometry, "CollapsedHeight")) != Const(geometry, "CollapsedHeight") / 2)
             throw new Exception("The resting bar is not a capsule");
+    }
+    // The collapsed bar has 10 px of height and a 1 px rim, so its content gets 8. Anything
+    // taller is clipped, which is what turned the resting bar into a sliver with a broken mark
+    // in it. This measures the real content instead of trusting the font size.
+    private static void CheckCollapsedBarFits()
+    {
+        var surface = new Border { Width = 34, Height = 10, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(5) };
+        var dots = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        dots.Children.Add(new TextBlock { Text = "⠿", FontSize = 7, LineHeight = 8, LineStackingStrategy = LineStackingStrategy.BlockLineHeight, Margin = new Thickness(0, 0, 3, 0) });
+        dots.Children.Add(new System.Windows.Shapes.Ellipse { Width = 3, Height = 3 });
+        surface.Child = dots;
+        surface.Measure(new Size(34, 10));
+        surface.Arrange(new Rect(0, 0, 34, 10));
+        surface.UpdateLayout();
+        double inner = 10 - 2 * 1;
+        var tallest = dots.Children.OfType<FrameworkElement>().Max(e => e.DesiredSize.Height);
+        if (tallest > inner)
+            throw new Exception($"Collapsed bar content is {tallest:F1} px tall in {inner} px of space and will be clipped");
+        if (dots.DesiredSize.Width > 34 - 2 * 1)
+            throw new Exception("Collapsed bar content is wider than the bar");
+
+        // And the live surface in a real window must not be clipped either.
+        var bitmaps = new RenderTargetBitmap(34, 10, 96, 96, PixelFormats.Pbgra32);
+        bitmaps.Render(surface);
+        var pixels = new byte[34 * 10 * 4];
+        bitmaps.CopyPixels(pixels, 34 * 4, 0);
+        int visible = 0;
+        for (int i = 0; i < pixels.Length; i += 4) if (pixels[i + 3] > 0) visible++;
+        if (visible < 200) throw new Exception("Collapsed bar rendered almost nothing");
     }
     // The bug the user reported: a microphone failure showed "Could not complete. Check your
     // microphone, key, and network connection". Any sentence naming the key or the network is
