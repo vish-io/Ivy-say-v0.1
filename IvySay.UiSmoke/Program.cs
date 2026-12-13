@@ -497,7 +497,7 @@ internal static class Program
         }
         Click("Ivy Say menu…");
         Click("Settings");
-        Click("Quit");
+        Click("Quit Ivy Say");
         // Notes must be reachable from the tray: it is the fallback when the pill is hidden.
         if (!menu.Items.OfType<System.Windows.Forms.ToolStripItem>().Any(i => i.Text == "Notes"))
             throw new Exception("The tray menu has no Notes entry");
