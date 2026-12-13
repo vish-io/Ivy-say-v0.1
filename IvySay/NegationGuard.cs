@@ -1,4 +1,4 @@
-using System.Text.RegularExpressions;
+﻿using System.Text.RegularExpressions;
 
 namespace IvySay;
 
@@ -24,6 +24,13 @@ internal static partial class NegationGuard
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, 200)]
     private static partial Regex Negations();
 
+    // Spoken correction markers. "no wait, move it to tuesday" is the user revising themselves,
+    // which the formatter is allowed to collapse; the bare "no" there carries no polarity. These
+    // are removed before counting so a legitimate correction is never mistaken for a flip.
+    [GeneratedRegex(@"\bno[\s,]+(?=(?:wait|sorry|i mean|actually|hold on)\b)|\bor rather\b",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, 100)]
+    private static partial Regex CorrectionMarker();
+
     // "n't" as a suffix, including the curly apostrophe a model may emit.
     [GeneratedRegex(@"\w(?:n['’]t)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, 200)]
     private static partial Regex ContractionNt();
@@ -42,6 +49,7 @@ internal static partial class NegationGuard
     internal static int Count(string? text)
     {
         if (string.IsNullOrWhiteSpace(text)) return 0;
+        text = CorrectionMarker().Replace(text, " ");
         // Contraction and word forms can both match the same token ("can't" and "cant" are
         // different tokens, but "n't" inside "don't" also matches the word list only if the
         // list contains the contraction, which it does not) so bound the count to real tokens.
