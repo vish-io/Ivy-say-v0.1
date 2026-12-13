@@ -456,7 +456,6 @@ public partial class MainWindow : Window
                     // insertion the Settings path uses, with the note as its destination.
                     target = IntPtr.Zero; targetControl = IntPtr.Zero;
                 }
-                }
                 string keySnapshot = KeyStore.Load();
                 recordingKey = keySnapshot;
                 var personal = (!voiceCommand && (settingsSnapshot.UsePersonalization || settingsSnapshot.UseSnippets || settingsSnapshot.LearnCorrections || settingsSnapshot.LearnAppStyles)) ? PersonalizationStore.Load() : new PersonalizationData();
