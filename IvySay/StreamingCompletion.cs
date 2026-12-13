@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.Text;
 using System.Text.Json;
 
@@ -10,8 +10,12 @@ internal static class StreamingCompletion
     private const int MaxStreamChars = 256 * 1024;
     private const int MaxEventChars = 64 * 1024;
     private const int MaxOutputChars = 64 * 1024;
+    // Set when the model sent reasoning tokens during the last stream. Diagnostic only: the
+    // text itself is discarded, never inserted, and never written anywhere.
+    public static bool ReasoningSeen { get; private set; }
     public static async Task<string> ReadAsync(Stream stream, Func<string, Task> onDelta, CancellationToken token)
     {
+        ReasoningSeen = false; // Per response, not per process.
         using var reader = new StreamReader(stream, new UTF8Encoding(false, true), false, 4096, leaveOpen: true);
         var line = new StringBuilder();
         var data = new StringBuilder();
@@ -31,6 +35,14 @@ internal static class StreamingCompletion
             if (choices.GetArrayLength() == 0) return;
             if (finished) throw new InvalidOperationException("Unexpected data after stream completion.");
             var choice = choices[0];
+            // groq-style reasoning models emit their thinking on a separate channel. It is
+            // never shown or inserted, but noticing it is how the app can say whether the
+            // formatter reasoned at all — which is the first question to ask when an edit is
+            // wrong, and previously impossible to answer from inside Ivy Say.
+            if (choice.TryGetProperty("delta", out var reasoningDelta) && reasoningDelta.ValueKind == JsonValueKind.Object &&
+                reasoningDelta.TryGetProperty("reasoning", out var reasoning) && reasoning.ValueKind == JsonValueKind.String &&
+                (reasoning.GetString()?.Length ?? 0) > 0)
+                ReasoningSeen = true;
             if (choice.TryGetProperty("delta", out var delta) && delta.ValueKind == JsonValueKind.Object && delta.TryGetProperty("content", out var content) && content.ValueKind != JsonValueKind.Null)
             {
                 if (content.ValueKind != JsonValueKind.String) throw new InvalidOperationException("Invalid formatting stream content.");

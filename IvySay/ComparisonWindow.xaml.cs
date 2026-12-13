@@ -1,4 +1,4 @@
-using System.Windows;
+﻿using System.Windows;
 using System.IO;
 using NAudio.Wave;
 namespace IvySay;
@@ -7,6 +7,11 @@ public partial class ComparisonWindow : Window
     private byte[]? capturedWav;
     private WaveOutEvent? player;
     private WaveFileReader? reader;
+    private static string StreamReasoningNote() =>
+        "\nFormatter reasoning: " + (StreamingCompletion.ReasoningSeen
+            ? "on (the model reasoned before editing; the reasoning text is discarded and never inserted)."
+            : "off or absent for this response. A model that answers in one pass is more likely to miss small edits such as a dropped \"not\" on a long dictation.");
+
     public ComparisonWindow(string raw, string corrected, string? polished, string model, TimeSpan transcriptionTime, TimeSpan? formattingTime, TimeSpan? firstDeltaTime, string? error, string formattingModel, bool usedFallback, bool polishEnabled, bool personalized, byte[] wav, string microphone, string routingReason, string? snippetOutput = null)
     {
         InitializeComponent();
@@ -33,6 +38,10 @@ public partial class ComparisonWindow : Window
             OutputText.Text = corrected;
             Summary.Text = $"{model}: {transcriptionTime.TotalSeconds:F2}s · " + (polishEnabled ? $"{formattingModel}{(usedFallback ? " (fallback attempted)" : " (selected)")} · routing: {routingReason} · Formatting not used: {error ?? "unknown error"}." : "AI formatting is disabled in settings.");
         }
+        // Whether the formatter reasoned is the first thing to check when a long dictation came
+        // back with the wrong edit: it usually means the model skipped reasoning, not that it
+        // could not do the edit. Reported from the stream, not guessed.
+        Summary.Text += StreamReasoningNote();
         Summary.Text += "\nCompare this output with the target app; Windows accepting input does not guarantee it was entered correctly.";
         Summary.Text += $"\nInput: {microphone} · {AudioSignal.Measure(wav.AsSpan(44)).Description}. Playback is the original WAV, before any optional compression.";
     }

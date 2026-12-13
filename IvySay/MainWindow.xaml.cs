@@ -675,6 +675,16 @@ public partial class MainWindow : Window
             var (riskyTarget, targetUnknown) = allowUnsafeCopy && !smartMatched ? (false, false) : Native.AssessTarget(target);
             string? reviewReason = InsertionGuard.ReviewReason(resultText, riskyTarget, targetUnknown || targetControl == IntPtr.Zero, preferences.SecurityLevel);
             if (smartMatched) reviewReason ??= "A possible snippet match was found. Check the text and approve before inserting.";
+            // The formatter is not allowed to change polarity. When the count of negations in
+            // the output differs from the transcript it was given, the text is held for review
+            // rather than typed: a dropped "not" silently reverses what the user said, and no
+            // later stage can detect it. Applies at every security level, because this is a
+            // correctness check, not a sandbox.
+            if (!isSnippet && preferences.Polish && formattingError == null)
+            {
+                var polarity = NegationGuard.Compare(corrected, resultText);
+                if (polarity.NeedsReview) reviewReason ??= polarity.Explanation + " Nothing was typed automatically.";
+            }
             if (reviewReason != null)
             {
                 SetStatus("Review before inserting", "Nothing typed automatically");
@@ -683,7 +693,10 @@ public partial class MainWindow : Window
                 IntPtr reviewTarget = target, reviewControl = targetControl;
                 uint reviewProcess = targetProcessId;
                 ShortcutBinding reviewShortcut = currentShortcut;
-                bool canInsert = (preferences.SecurityLevel == "ReviewAll" || smartMatched) && !riskyTarget && !targetUnknown && reviewTarget != IntPtr.Zero && reviewControl != IntPtr.Zero && reviewProcess != 0 && settingsTargetElement == null;
+                // A polarity review is safe to insert from the review window (the user has read
+                // it), but it must never be inserted automatically.
+                bool polarityReview = !isSnippet && preferences.Polish && formattingError == null && NegationGuard.Compare(corrected, resultText).NeedsReview;
+                bool canInsert = (preferences.SecurityLevel == "ReviewAll" || smartMatched || polarityReview) && !riskyTarget && !targetUnknown && reviewTarget != IntPtr.Zero && reviewControl != IntPtr.Zero && reviewProcess != 0 && settingsTargetElement == null;
                 async Task<string?> InsertReviewed(string text, CancellationToken cancel)
                 {
                     // User explicitly returns focus to the original field. Do not force focus or paste.
