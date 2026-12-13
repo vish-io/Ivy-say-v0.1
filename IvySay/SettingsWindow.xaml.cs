@@ -343,7 +343,12 @@ public partial class SettingsWindow : Window
     }
     // The same window, opened on the snippet action, so "make snippets from a note" is one path
     // from the settings page where snippets live.
-    private void OpenNotesForSnippets(object sender, RoutedEventArgs e) => OpenNotesFromSettings(sender, e);
+    private void OpenNotesForSnippets(object sender, RoutedEventArgs e)
+    {
+        if (OpenNotesForSnippets == null) { OpenNotesFromSettings(sender, e); return; }
+        OpenNotesForSnippets();
+        Close();
+    }
     private void ChooseNotesFolder(object sender, RoutedEventArgs e)
     {
         using var dialog = new System.Windows.Forms.FolderBrowserDialog { Description = "Where should Ivy Say keep your notes? The default is inside Documents.", UseDescriptionForTitle = true };
@@ -572,6 +577,7 @@ public partial class SettingsWindow : Window
     internal Func<Task<bool>>? CheckForUpdates { get; set; }
     // Opening the notes window is the host's job; Settings only asks.
     internal Action? OpenNotes { get; set; }
+    internal Action? OpenNotesForSnippets { get; set; }
     // The notes folder, which is only ever changed deliberately. Empty means "use the default".
     private string chosenNotesFolder = "";
     internal Func<Task<bool>>? DownloadLatestUpdate { get; set; }

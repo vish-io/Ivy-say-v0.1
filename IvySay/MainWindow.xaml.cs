@@ -1277,6 +1277,12 @@ public partial class MainWindow : Window
         settings.LastUpdateProblem = () => LastUpdateProblem;
         settings.LastInstallProblem = () => LastInstallProblem;
         settings.OpenNotes = ToggleNotes;
+        settings.OpenNotesForSnippets = () =>
+        {
+            ToggleNotes();
+            // The window is created on the first call, so this runs after Show.
+            notesWindow?.PromptSnippets();
+        };
         settings.Closed += (_, _) => Dispatcher.BeginInvoke(new Action(() => ScheduleIdleHide()));
         settings.Show();
         settings.Activate();

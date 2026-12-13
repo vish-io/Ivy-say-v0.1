@@ -307,5 +307,13 @@ public partial class NotesWindow : Window
 
     internal void FocusNoteBody() => BodyBox.Focus();
 
+    // Called when the user arrives from Settings → My words → "Make snippets from a note…":
+    // they asked for snippets, so open that dialog rather than making them find the button.
+    internal void PromptSnippets()
+    {
+        if (all.Count == 0) { NewNote(this, new RoutedEventArgs()); SaveState.Text = "Write or dictate a note, then press Make snippets."; return; }
+        MakeSnippets(this, new RoutedEventArgs());
+    }
+
     private void CloseWindow(object sender, RoutedEventArgs e) => Close();
 }
