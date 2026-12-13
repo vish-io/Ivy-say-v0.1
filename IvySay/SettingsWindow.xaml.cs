@@ -188,8 +188,8 @@ public partial class SettingsWindow : Window
         VoiceCommandsEnabled.IsChecked = preferences.VoiceCommandsEnabled;
         VoiceCommandsAutoOpen.IsChecked = preferences.VoiceCommandsAutoOpen;
         QuickNotesEnabled.IsChecked = preferences.QuickNotesEnabled;
-        QuickNotesFolder.Text = preferences.QuickNotesFolder;
-        ShowNotesFolder(preferences.QuickNotesFolder);
+        chosenNotesFolder = preferences.QuickNotesFolder ?? "";
+        ShowNotesFolder(chosenNotesFolder);
         UseAppContext.IsChecked = preferences.UseAppContext;
         UseNearbyText.IsChecked = preferences.UseNearbyText;
         ShareNearbyText.IsChecked = preferences.ShareNearbyText;
@@ -247,8 +247,8 @@ public partial class SettingsWindow : Window
             // A missing folder is not an error: it is created. Only an unusable path stops a save.
             if (QuickNotesEnabled.IsChecked == true)
             {
-                try { NotesStore.EnsureFolder(QuickNotesFolder.Text); }
-                catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException)
+                try { NotesStore.EnsureFolder(chosenNotesFolder); }
+                catch (Exception folderError) when (folderError is System.IO.IOException or UnauthorizedAccessException)
                 { IvyDialog.Show("The notes folder could not be created. Choose another folder, or check that Documents is available.", "Ivy Say · Notes"); return; }
             }
             if (QuickNotesEnabled.IsChecked == true && !existing.QuickNotesEnabled && IvyDialog.Show("Quick Notes saves your dictated text unencrypted in the notes folder. Anyone with access to that folder may read it. Enable?", "Ivy Say · Quick Notes", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
@@ -281,7 +281,7 @@ public partial class SettingsWindow : Window
                 }
             }
             DictationHistory.Invalidate();
-            try { new Preferences { ShortcutKey = proposed.Key, ShortcutModifiers = proposed.Modifiers, ShortcutMode = proposed.Hold ? "Hold" : "Toggle", HidePillWhenIdle = HidePillWhenIdle.IsChecked == true, KeepMicrophoneReady = KeepMicrophoneReady.IsChecked == true, StartOnLogin = startOnLogin, SmartFormatterRouting = SmartFormatterRouting.IsChecked == true, FormatterWordThreshold = formatterThreshold, CompressionKbps = Compression.SelectedIndex switch { 1 => 24, 2 => 32, 3 => 48, _ => 0 }, EnableChunking = EnableChunking.IsChecked == true, ChunkThresholdSeconds = threshold, StreamDirect = StreamingMode.SelectedIndex == 1, SecurityLevel = security, UsePersonalization = existing.UsePersonalization, LearnCorrections = existing.LearnCorrections, LearnAppStyles = existing.LearnAppStyles, UseSnippets = existing.UseSnippets, SmartSnippets = existing.SmartSnippets, EditBasedFormatting = EditBasedFormatting.IsChecked == true, CleanHesitations = CleanHesitations.IsChecked == true, FormattingMode = existing.FormattingMode, StatusSounds = StatusSounds.IsChecked == true, VoiceCommandsEnabled = VoiceCommandsEnabled.IsChecked == true, VoiceCommandsAutoOpen = VoiceCommandsAutoOpen.IsChecked == true && VoiceCommandsEnabled.IsChecked == true, QuickNotesEnabled = QuickNotesEnabled.IsChecked == true, QuickNotesFolder = QuickNotesFolder.Text, Language = SpokenLanguage.SelectedIndex switch { 1 => "en", 2 => "hi", 3 => "pa", _ => "auto" }, SpellingHints = SpellingHints.Text.Trim(), TranscriptionModel = Model.SelectedIndex == 1 ? "whisper-large-v3-turbo" : "whisper-large-v3", Microphone = (Microphone.SelectedItem as MicrophoneOption)?.DeviceName, Polish = Polish.IsChecked == true, ShowComparison = ShowComparison.IsChecked == true, ComparisonSettingMigrated = true, ShowTestingTools = ShowTestingTools.IsChecked == true, UseAppContext = UseAppContext.IsChecked == true, UseNearbyText = UseNearbyText.IsChecked == true, ShareNearbyText = ShareNearbyText.IsChecked == true && UseNearbyText.IsChecked == true, HistoryEnabled = HistoryEnabled.IsChecked == true, HistoryAudioEnabled = HistoryAudioEnabled.IsChecked == true && HistoryEnabled.IsChecked == true, HistoryDays = HistoryDays.SelectedIndex switch { 0 => 7, 2 => 90, _ => 30 }, Shortcut = existing.Shortcut }.Save(); }
+            try { new Preferences { ShortcutKey = proposed.Key, ShortcutModifiers = proposed.Modifiers, ShortcutMode = proposed.Hold ? "Hold" : "Toggle", HidePillWhenIdle = HidePillWhenIdle.IsChecked == true, KeepMicrophoneReady = KeepMicrophoneReady.IsChecked == true, StartOnLogin = startOnLogin, SmartFormatterRouting = SmartFormatterRouting.IsChecked == true, FormatterWordThreshold = formatterThreshold, CompressionKbps = Compression.SelectedIndex switch { 1 => 24, 2 => 32, 3 => 48, _ => 0 }, EnableChunking = EnableChunking.IsChecked == true, ChunkThresholdSeconds = threshold, StreamDirect = StreamingMode.SelectedIndex == 1, SecurityLevel = security, UsePersonalization = existing.UsePersonalization, LearnCorrections = existing.LearnCorrections, LearnAppStyles = existing.LearnAppStyles, UseSnippets = existing.UseSnippets, SmartSnippets = existing.SmartSnippets, EditBasedFormatting = EditBasedFormatting.IsChecked == true, CleanHesitations = CleanHesitations.IsChecked == true, FormattingMode = existing.FormattingMode, StatusSounds = StatusSounds.IsChecked == true, VoiceCommandsEnabled = VoiceCommandsEnabled.IsChecked == true, VoiceCommandsAutoOpen = VoiceCommandsAutoOpen.IsChecked == true && VoiceCommandsEnabled.IsChecked == true, QuickNotesEnabled = QuickNotesEnabled.IsChecked == true, QuickNotesFolder = chosenNotesFolder, Language = SpokenLanguage.SelectedIndex switch { 1 => "en", 2 => "hi", 3 => "pa", _ => "auto" }, SpellingHints = SpellingHints.Text.Trim(), TranscriptionModel = Model.SelectedIndex == 1 ? "whisper-large-v3-turbo" : "whisper-large-v3", Microphone = (Microphone.SelectedItem as MicrophoneOption)?.DeviceName, Polish = Polish.IsChecked == true, ShowComparison = ShowComparison.IsChecked == true, ComparisonSettingMigrated = true, ShowTestingTools = ShowTestingTools.IsChecked == true, UseAppContext = UseAppContext.IsChecked == true, UseNearbyText = UseNearbyText.IsChecked == true, ShareNearbyText = ShareNearbyText.IsChecked == true && UseNearbyText.IsChecked == true, HistoryEnabled = HistoryEnabled.IsChecked == true, HistoryAudioEnabled = HistoryAudioEnabled.IsChecked == true && HistoryEnabled.IsChecked == true, HistoryDays = HistoryDays.SelectedIndex switch { 0 => 7, 2 => 90, _ => 30 }, Shortcut = existing.Shortcut }.Save(); }
             catch
             {
                 if (proposed != oldShortcut) ApplyShortcut?.Invoke(oldShortcut);
@@ -349,8 +349,8 @@ public partial class SettingsWindow : Window
         using var dialog = new System.Windows.Forms.FolderBrowserDialog { Description = "Where should Ivy Say keep your notes? The default is inside Documents.", UseDescriptionForTitle = true };
         if (dialog.ShowDialog() == System.Windows.Forms.DialogResult.OK)
         {
-            QuickNotesFolder.Text = dialog.SelectedPath;
-            ShowNotesFolder(dialog.SelectedPath);
+            chosenNotesFolder = dialog.SelectedPath;
+            ShowNotesFolder(chosenNotesFolder);
         }
     }
     // Sub-options that only make sense with their parent switch are disabled rather than
@@ -572,6 +572,8 @@ public partial class SettingsWindow : Window
     internal Func<Task<bool>>? CheckForUpdates { get; set; }
     // Opening the notes window is the host's job; Settings only asks.
     internal Action? OpenNotes { get; set; }
+    // The notes folder, which is only ever changed deliberately. Empty means "use the default".
+    private string chosenNotesFolder = "";
     internal Func<Task<bool>>? DownloadLatestUpdate { get; set; }
     internal Func<string?>? LastUpdateProblem { get; set; }
     internal Func<string?>? LastInstallProblem { get; set; }

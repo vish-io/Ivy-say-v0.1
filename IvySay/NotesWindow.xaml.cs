@@ -94,7 +94,7 @@ public partial class NotesWindow : Window
     {
         current = note;
         loading = true;
-        TitleBox.Text = note.TitleSetByUser ? note.Title : note.Title;
+        TitleBox.Text = note.Title;
         BodyBox.Text = note.Body;
         PinButton.Content = note.Pinned ? "Unpin" : "Pin";
         SaveState.Text = note.ModifiedUtc == default ? "New note" : "Saved " + note.ModifiedUtc.ToLocalTime().ToString("t");
@@ -269,8 +269,8 @@ public partial class NotesWindow : Window
             if (e.Key == Key.J || e.Key == Key.Down) { Move(1); e.Handled = true; }
             else if (e.Key == Key.K || e.Key == Key.Up) { Move(-1); e.Handled = true; }
             else if (e.Key == Key.C) { NewNote(this, new RoutedEventArgs()); e.Handled = true; }
-            else if (e.Key == Key.Enter && NoteList.SelectedItem is Row row) { BodyBox.Focus(); e.Handled = true; _ = row; }
-            else if (e.Key == Key.Delete && NoteList.SelectedItem is Row again) { _ = again; DeleteNote(this, new RoutedEventArgs()); e.Handled = true; }
+            else if (e.Key == Key.Enter) { BodyBox.Focus(); e.Handled = true; }
+            else if (e.Key == Key.Delete) { DeleteNote(this, new RoutedEventArgs()); e.Handled = true; }
         }
     }
 
