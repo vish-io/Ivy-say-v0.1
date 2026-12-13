@@ -65,6 +65,27 @@ public class GroqClientTests
         Assert.Equal("hello", await client.TranscribeAsync(new byte[] { 1, 2 }, "test-key", "whisper-large-v3", "auto", "", CancellationToken.None));
     }
     [Fact]
+    [Fact]
+    public async Task TheRevokedSentenceIsSentAsDataAndNeverAsInstruction()
+    {
+        // The retraction is interpreted by Ivy Say and handed over as escaped data, so the model
+        // is told what to cut instead of being asked to spot it in a wall of text.
+        using var client = new GroqClient(new StubHandler(async (request, token) =>
+        {
+            string body = await request.Content!.ReadAsStringAsync(token);
+            using var payload = JsonDocument.Parse(body);
+            string user = payload.RootElement.GetProperty("messages")[1].GetProperty("content").GetString()!;
+            Assert.Contains("<revoked>", user);
+            Assert.Contains("brain &lt; reasoning", user); // escaped, not interpreted
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("data: {\"choices\":[{\"delta\":{\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n", Encoding.UTF8, "text/event-stream")
+            };
+        }));
+        await client.PolishStreamingAsync("send it", "k", FormatterRouter.Primary, _ => Task.CompletedTask,
+            CancellationToken.None, revoked: "brain < reasoning");
+    }
+
     public async Task FormatterSendsTranscriptAsUserData()
     {
         using var client = new GroqClient(new StubHandler(async (request, token) =>
