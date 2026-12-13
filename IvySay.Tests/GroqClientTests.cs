@@ -1,4 +1,4 @@
-using System.Net;
+﻿using System.Net;
 using System.Text;
 using System.Text.Json;
 using IvySay;
@@ -81,7 +81,10 @@ public class GroqClientTests
             Assert.Equal(2, messages.GetArrayLength());
             Assert.Equal("system", messages[0].GetProperty("role").GetString());
             string prompt = messages[0].GetProperty("content").GetString()!;
-            Assert.True(prompt.Length < 3100, "The formatter prompt should remain compact.");
+            // The prompt grew by the retraction rule, which costs tokens on every dictation. The
+            // ceiling is a budget guard: past roughly this size the system prompt starts crowding
+            // out the transcript on long dictations.
+            Assert.True(prompt.Length < 3800, "The formatter prompt should remain reasonably compact.");
             Assert.Contains("Self-corrections", prompt);
             Assert.Contains("even across sentences", prompt);
             Assert.Contains("Ship on Tuesday and keep the tests, since Monday won't work.", prompt);

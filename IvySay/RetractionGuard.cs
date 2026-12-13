@@ -1,4 +1,4 @@
-using System.Text.RegularExpressions;
+﻿using System.Text.RegularExpressions;
 
 namespace IvySay;
 
@@ -58,7 +58,7 @@ internal static partial class RetractionGuard
     {
         internal bool NeedsReview => StillPresent;
         internal string Explanation =>
-            $"You retracted \"{Evidence}\", and that wording still appears in the formatted text. It was not removed automatically.";
+            $"You retracted \"{Evidence}\", and that sentence still appears in the formatted text. It was not removed automatically.";
     }
 
     // reviewed: the text handed to the formatter (after cleanup).
@@ -69,12 +69,38 @@ internal static partial class RetractionGuard
         if (!retraction.Found) return new Check(false, 0, 0, "");
         var words = ContentWords(retraction.Revoked);
         if (words.Count == 0) return new Check(false, 0, 0, "");
-        string result = output ?? "";
-        var present = words.Where(w => Word().IsMatch(result) && Regex.IsMatch(result, $@"\b{Regex.Escape(w)}\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)).ToArray();
-        // A majority of the revoked sentence surviving means the retraction was ignored. A single
-        // shared word is not evidence: the corrected sentence often repeats the same nouns.
-        bool still = present.Length * 2 > words.Count;
-        return new Check(still, present.Length, words.Count, Shorten(retraction.Revoked));
+        var kept = LongestSharedRun(words, output ?? "");
+        // One shared phrase is not evidence: a corrected sentence legitimately repeats its own
+        // nouns ("I then selected the Groq API for reasoning"). What distinguishes an ignored
+        // retraction is a long verbatim stretch of the revoked sentence surviving, or nearly all
+        // of its distinct words surviving in order.
+        bool still = kept >= 4 || kept * 10 >= words.Count * 6;
+        return new Check(still, kept, words.Count, Shorten(retraction.Revoked));
+    }
+
+    // Longest run of consecutive revoked content words that appears in the output in the same
+    // order. Order matters: "for brain and reasoning" surviving is evidence; the same words
+    // scattered through a rewritten sentence are not.
+    private static int LongestSharedRun(IReadOnlyList<string> words, string output)
+    {
+        int best = 0;
+        // Simple quadratic scan: find each starting word in the output, then extend while the
+        // following revoked words appear after it, in order.
+        for (int start = 0; start < words.Count; start++)
+        {
+            var m = Regex.Match(output, $@"\b{Regex.Escape(words[start])}\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+            if (!m.Success) continue;
+            int run = 1, cursor = m.Index + m.Length;
+            for (int next = start + 1; next < words.Count; next++)
+            {
+                var n = Regex.Match(output[cursor..], $@"\b{Regex.Escape(words[next])}\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+                if (!n.Success) break;
+                run++;
+                cursor += n.Index + n.Length;
+            }
+            best = Math.Max(best, run);
+        }
+        return best;
     }
 
     private static string Shorten(string text) => text.Length <= 60 ? text : text[..57] + "…";
