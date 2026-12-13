@@ -282,5 +282,26 @@ public partial class NotesWindow : Window
         NoteList.ScrollIntoView(NoteList.SelectedItem);
     }
 
+    // Dictation completion arrives here. The caret position is used, so a note can be dictated
+    // into the middle of a sentence, and the note is saved immediately rather than waiting for
+    // the autosave pause: losing a dictated paragraph to a crash would be the worst outcome here.
+    internal void InsertDictation(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return;
+        int caret = BodyBox.CaretIndex;
+        string body = BodyBox.Text;
+        if (caret < 0 || caret > body.Length) caret = body.Length;
+        // A space before the insertion unless we are at the start or after whitespace, so spoken
+        // sentences do not run into existing words.
+        string prefix = caret > 0 && !char.IsWhiteSpace(body[caret - 1]) ? " " : "";
+        BodyBox.Text = body.Insert(caret, prefix + text);
+        BodyBox.CaretIndex = caret + prefix.Length + text.Length;
+        dirty = true;
+        _ = SaveCurrentAsync();
+        BodyBox.Focus();
+    }
+
+    internal void FocusNoteBody() => BodyBox.Focus();
+
     private void CloseWindow(object sender, RoutedEventArgs e) => Close();
 }

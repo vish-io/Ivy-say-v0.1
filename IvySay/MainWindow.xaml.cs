@@ -30,6 +30,9 @@ public partial class MainWindow : Window
     private Task<HistoryFieldSafety.Target?>? recordingHistoryTarget;
     private long recordingHistoryGeneration;
     private IInputElement? settingsTargetElement;
+    // Set while dictating into the notes window: the finished text is written into the note that
+    // is open, at the caret, instead of being pasted into another application.
+    private Action<string>? noteInsertTarget;
     private readonly DispatcherTimer levelTimer = new() { Interval = TimeSpan.FromMilliseconds(80) };
     private readonly DispatcherTimer chunkTimer = new() { Interval = TimeSpan.FromSeconds(1) };
     private IntPtr target;
@@ -105,6 +108,8 @@ public partial class MainWindow : Window
         historyCleanupTimer.Tick += (_, _) => _ = CleanupHistoryAsync();
         historyCleanupTimer.Start();
         _ = CleanupHistoryAsync();
+        // Deleted notes are kept for a week, then removed, so Trash does not grow forever.
+        try { Task.Run(() => NotesStore.CleanTrash(null, TimeSpan.FromDays(7))); } catch { }
         SourceInitialized += OnSourceInitialized;
         hoverTimer.Tick += (_, _) => PollPillHover();
         idleHideTimer.Tick += (_, _) =>
@@ -277,8 +282,9 @@ public partial class MainWindow : Window
         // The way back in when the pill is hidden, off screen or not rendering at all.
         menuHotkeyRegistered = Native.RegisterHotKey(source.Handle, menuHotkeyId, RecoveryAccess.MenuModifiers, RecoveryAccess.MenuKey);
         // Notes get their own shortcut, so opening them never depends on the pill, the tray, or
-        // finding a menu. Ctrl+Alt+Win+N.
-        notesHotkeyRegistered = Native.RegisterHotKey(source.Handle, notesHotkeyId, Native.MOD_CONTROL | Native.MOD_ALT | Native.MOD_WIN | Native.MOD_NOREPEAT, 0x4E);
+        // finding a menu. Ctrl+Alt+Win+W: N is already taken by the Quick Notes recording shortcut,
+        // and two registrations of the same key would silently mean only one of them ever fires.
+        notesHotkeyRegistered = Native.RegisterHotKey(source.Handle, notesHotkeyId, Native.MOD_CONTROL | Native.MOD_ALT | Native.MOD_WIN | Native.MOD_NOREPEAT, 0x57);
         bool preferencesReadable = Preferences.TryLoad(out var preferences);
         if (preferencesReadable) { try { StartupRegistration.Set(preferences.StartOnLogin); } catch { startupRegistrationFailed = true; } }
         else startupRegistrationFailed = true;
@@ -443,6 +449,13 @@ public partial class MainWindow : Window
                     if (Keyboard.FocusedElement is not TextBoxBase editor || !editor.IsEnabled || editor.IsReadOnly || settings.IsSecretEditor(editor))
                         throw new InvalidOperationException("Click an editable text box before starting dictation. The API key field cannot be used for dictation.");
                     settingsTargetElement = editor;
+                }
+                if (noteInsertTarget != null && notesWindow is { IsVisible: true } && !quickNote && !voiceCommand)
+                {
+                    // The note editor keeps focus while dictating, so this is the same in-app
+                    // insertion the Settings path uses, with the note as its destination.
+                    target = IntPtr.Zero; targetControl = IntPtr.Zero;
+                }
                 }
                 string keySnapshot = KeyStore.Load();
                 recordingKey = keySnapshot;
@@ -753,6 +766,18 @@ public partial class MainWindow : Window
                 ClearReportedProblem();
                 SetCompletionStatus(firstWordTimer, formattingModel, usedFallback);
                 StatusSounds.Play(preferences.StatusSounds, 900);
+                if (noteInsertTarget != null)
+                {
+                    // Direct streaming into a note is not offered: a note is a document, and
+                    // partial sentences appearing in it are worse than waiting a moment.
+                    noteInsertTarget(polishedText!);
+                    noteInsertTarget = null;
+                    recoverableText = null;
+                    ClearReportedProblem();
+                    SetStatus("Note updated", "Saved automatically");
+                    StatusSounds.Play(preferences.StatusSounds, 900);
+                    return;
+                }
                 if (preferences.ShowComparison)
                     new ComparisonWindow(raw, corrected, polishedText, preferences.TranscriptionModel + (chunkSession!.UsedFullRecordingFallback ? " · full WAV retry" : chunkSession.ChunkCount > 0 ? " · chunked" : " · full recording"), transcriptionTimer.Elapsed, formattingTime, firstDeltaTime, formattingError, ModelLabel(formattingModel), usedFallback, preferences.Polish && !isSnippet, preferences.UsePersonalization, wav, preferences.Microphone ?? "Windows default (may change after restart)", formatterChoice.Reason, isSnippet ? expansion : null).Show();
                 return;
@@ -833,6 +858,14 @@ public partial class MainWindow : Window
             {
                 try { learningSnapshot = await CorrectionReader.TryAsync(() => CorrectionReader.Before(learningTarget.Window, learningTarget.ProcessId)).WaitAsync(TimeSpan.FromMilliseconds(150), lifetime.Token); }
                 catch (TimeoutException) { }
+            }
+            if (noteInsertTarget != null)
+            {
+                noteInsertTarget(insertedText);
+                noteInsertTarget = null;
+                SetStatus("Note updated", "Saved automatically");
+                StatusSounds.Play(preferences.StatusSounds, 900);
+                return;
             }
             session.Insert(insertedText, target, targetControl, polishedText != null && firstWordTimer != null ? firstWordTimer.Observe : null, ValidateSettingsTarget);
             if (learningSnapshot != null)
@@ -1167,8 +1200,15 @@ public partial class MainWindow : Window
     // hook simply focuses the note editor before the normal shortcut path runs.
     private Task StartNotesDictationAsync()
     {
+        if (busy || recorder != null) { SetStatus("Finish dictation first", "One recording at a time"); return Task.CompletedTask; }
+        if (notesWindow == null) return Task.CompletedTask;
+        // The text lands in the open note, so no other app needs focus. The window stays put
+        // while the pill reports listening, which is what makes "dictate this note" one action.
+        noteInsertTarget = text => notesWindow?.InsertDictation(text);
+        notesWindow.FocusNoteBody();
         ShowPill();
         SetStatus("Dictating into note", "Press the shortcut again to stop");
+        _ = ToggleAsync(default);
         return Task.CompletedTask;
     }
     // Snippet drafting: the notes window proposes, this window owns the encrypted snippet store.

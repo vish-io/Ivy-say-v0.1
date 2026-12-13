@@ -109,7 +109,7 @@
             <Button Content="Open notes" Click="OpenNotesFromSettings" Background="{StaticResource foreground}" Foreground="{StaticResource card}"/>
             <Button Content="Make snippets from a note…" Click="OpenNotesForSnippets" Background="{StaticResource secondary}" Foreground="{StaticResource foreground}" Margin="8,0,0,0"/>
           </WrapPanel>
-          <TextBlock Text="Shortcut: Ctrl + Alt + Win + N. A snippet is a phrase you say once and Ivy Say types out in full — make one from any note in two clicks." TextWrapping="Wrap" Foreground="{StaticResource mutedForeground}" FontSize="12" Margin="0,10,0,0"/>
+          <TextBlock Text="Shortcut: Ctrl + Alt + Win + W. A snippet is a phrase you say once and Ivy Say types out in full — make one from any note in two clicks." TextWrapping="Wrap" Foreground="{StaticResource mutedForeground}" FontSize="12" Margin="0,10,0,0"/>
         </StackPanel></Border>
         <Border Style="{StaticResource Card}"><StackPanel>
           <TextBlock Text="Snippets" Style="{StaticResource SectionTitle}"/>

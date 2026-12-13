@@ -1,4 +1,4 @@
-# Notes — the plan
+﻿# Notes — the plan
 
 ## What Wisp's note-taking actually is
 
@@ -53,7 +53,7 @@ configured, it keeps working; new users never see it.
 | Wisp feature | Ivy Say |
 
 |---|---|
-| Global shortcut opens notes | **New:** `Ctrl+Alt+Win+N` opens the Notes window; it can be changed like the other shortcuts. |
+| Global shortcut opens notes | **New:** `Ctrl+Alt+Win+W` opens the Notes window; it can be changed like the other shortcuts. |
 | Short tap hides, hold dictates | **New:** tap toggles the window; a second shortcut inside Notes records straight into the open note. |
 | Auto titles | **New:** first three words at 10+ characters, never overwriting a title the user typed. |
 | Autosave, blank notes skipped | **New:** 1.2 s after the last keystroke; empty notes are discarded. |
