@@ -34,7 +34,14 @@ internal sealed class Preferences
     public bool UseNearbyText { get; set; } = true;
     public bool ShareNearbyText { get; set; } = true;
     public bool StreamDirect { get; set; }
+    // The pipeline & comparison window is a diagnostic surface, not part of dictating. Off
+    // unless asked for; the switch lives in Advanced and is reachable without opening the
+    // testing panel.
     public bool ShowComparison { get; set; }
+    // Written once when this setting moved out of the testing panel. Files older than that
+    // cannot tell "the user chose this" from "a build shipped it on", so an inherited true is
+    // reset to the intended default exactly once and never again after that.
+    public bool ComparisonSettingMigrated { get; set; }
     // Test-only surfaces stay hidden for ordinary users unless they opt in.
     public bool ShowTestingTools { get; set; }
     public bool HistoryEnabled { get; set; }
@@ -90,6 +97,11 @@ internal sealed class Preferences
         if (value.CompressionKbps is not (0 or 24 or 32 or 48)) value.CompressionKbps = 0;
         if (value.ChunkThresholdSeconds < 14 || value.ChunkThresholdSeconds > 120) value.ChunkThresholdSeconds = 14;
         if (value.FormatterWordThreshold is < 20 or > 500) value.FormatterWordThreshold = 20;
+        if (!value.ComparisonSettingMigrated)
+        {
+            value.ShowComparison = false;
+            value.ComparisonSettingMigrated = true;
+        }
         value.SecurityLevel = NormalizeSecurityLevel(value.SecurityLevel, value.AlwaysReview);
         value.AlwaysReview = false;
         if (value.Shortcut is not ("Oem3" or "CtrlWinSpace" or "CtrlShiftSpace" or "AltShiftSpace")) value.Shortcut = "CtrlWinSpace";

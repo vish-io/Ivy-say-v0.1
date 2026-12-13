@@ -19,6 +19,8 @@ public class PreferenceDefaultsTests
         // The microphone is held open by default: a sleeping endpoint was the cause of the
         // "fails after a few minutes" bug, so the fix must not be opt-in.
         Assert.True(p.KeepMicrophoneReady);
+        // The pipeline & comparison window is diagnostic, not part of dictating.
+        Assert.False(p.ShowComparison);
         Assert.DoesNotContain("WarmConnection", JsonSerializer.Serialize(p));
     }
     [Fact] public void ExistingSavedChoicesArePreserved()
@@ -36,5 +38,39 @@ public class PreferenceDefaultsTests
         Assert.Equal("whisper-large-v3", p.TranscriptionModel); Assert.Equal(20, p.FormatterWordThreshold);
         Assert.True(p.UseAppContext); Assert.False(p.StatusSounds);
         Assert.Equal(new ShortcutBinding(0x20, 10, false), ShortcutBinding.From(p));
+    }
+}
+
+/// <summary>
+/// The pipeline &amp; comparison window shipped reachable only through the testing-tools panel,
+/// so a preference already saved as true kept opening it with nothing visible to turn it off.
+/// These pin both halves of the fix: it is off by default, and one inherited true is reset once.
+/// </summary>
+public class ComparisonWindowPreferenceTests
+{
+    [Fact]
+    public void NewInstallationDoesNotOpenTheComparisonWindow()
+    {
+        var preferences = new Preferences();
+        Assert.False(preferences.ShowComparison);
+        Assert.False(preferences.ComparisonSettingMigrated);
+    }
+
+    [Fact]
+    public void AnInheritedTrueIsResetOnceAndOnlyOnce()
+    {
+        // A file from a build that enabled it: no migration marker, ShowComparison true.
+        var legacy = Preferences.ParseExisting("{\"ShowComparison\":true}");
+        Assert.False(legacy.ShowComparison);
+        Assert.True(legacy.ComparisonSettingMigrated);
+
+        // The user then turns it on deliberately; the marker is now written, so their choice
+        // survives every later load.
+        string chosen = "{\"ShowComparison\":true,\"ComparisonSettingMigrated\":true}";
+        Assert.True(Preferences.ParseExisting(chosen).ShowComparison);
+        Assert.True(Preferences.ParseExisting(chosen).ShowComparison);
+
+        // And turning it off stays off.
+        Assert.False(Preferences.ParseExisting("{\"ShowComparison\":false,\"ComparisonSettingMigrated\":true}").ShowComparison);
     }
 }

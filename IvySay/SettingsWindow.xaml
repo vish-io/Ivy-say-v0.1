@@ -116,11 +116,19 @@
         <TextBlock Text="These controls change how Ivy Say listens, formats and stores text. The defaults are chosen for everyday use; change them only if you know what they do." Foreground="{StaticResource mutedForeground}" Margin="0,5,0,18" TextWrapping="Wrap"/>
 
         <Border Style="{StaticResource Card}"><StackPanel>
+          <TextBlock Text="After a dictation" Style="{StaticResource SectionTitle}"/>
+          <!-- The comparison window is off unless the user asks for it. This switch has to be
+               reachable on its own: it used to live inside the testing-tools panel, so a value
+               already saved as true kept opening the window with nothing visible to turn off. -->
+          <CheckBox x:Name="ShowComparison" Content="Show the pipeline &amp; comparison window after each dictation" Margin="0,10,0,0" ToolTip="Shows the raw transcript, the corrected text and the final output, plus local audio playback."/>
+          <TextBlock Text="Off by default. When off, a dictation only shows its result in the bar; nothing else opens. When on, a window appears with the raw transcript, your corrections and the text sent to the app, and can play back the captured audio locally." Style="{StaticResource IndentedHint}"/>
+        </StackPanel></Border>
+
+        <Border Style="{StaticResource Card}"><StackPanel>
           <CheckBox x:Name="ShowTestingTools" Content="Show testing and diagnostic tools" FontWeight="Medium" Checked="TestingToolsToggled" Unchecked="TestingToolsToggled"/>
-          <TextBlock Text="Adds comparison details and diagnostic controls that most people never need." Style="{StaticResource IndentedHint}"/>
+          <TextBlock Text="Adds diagnostic and maintenance controls that most people never need." Style="{StaticResource IndentedHint}"/>
           <StackPanel x:Name="TestingTools" Visibility="Collapsed" Margin="0,4,0,0">
-            <CheckBox x:Name="ShowComparison" Content="Show transcription and formatting details after each dictation" Margin="0,12,0,0" ToolTip="Shows text and allows local audio playback after insertion."/>
-            <TextBlock Text="Opens a comparison window with the raw transcript, the corrected text and the final output, plus local audio playback. Each window remembers its own size and position." Style="{StaticResource IndentedHint}"/>
+            <TextBlock Text="Diagnostic options appear here once they are enabled." Style="{StaticResource IndentedHint}"/>
           </StackPanel>
         </StackPanel></Border>
 

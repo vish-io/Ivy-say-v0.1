@@ -66,6 +66,11 @@ internal static class Program
                 // Testing tools are opt-in, and the comparison option hides until enabled.
                 if (((CheckBox)window.FindName("ShowTestingTools")).IsChecked != false) throw new Exception("Testing tools must be off by default");
                 if (((StackPanel)window.FindName("TestingTools")).Visibility != Visibility.Collapsed) throw new Exception("Diagnostic controls must start hidden");
+                // The comparison window is a diagnostic surface that used to be reachable only by
+                // first opening the testing panel. It must be off, and switchable on its own.
+                var comparisonSwitch = (CheckBox)window.FindName("ShowComparison");
+                if (comparisonSwitch.IsChecked != false) throw new Exception("The comparison window must be off by default");
+                if (!comparisonSwitch.IsVisible) throw new Exception("The comparison switch must be visible without opening the testing panel");
                 tabs.SelectedIndex = 1;
                 window.UpdateLayout();
                 Check(window, "Writing");
