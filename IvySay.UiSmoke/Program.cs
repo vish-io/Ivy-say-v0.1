@@ -377,14 +377,22 @@ internal static class Program
         if (dots.DesiredSize.Width > 34 - 2 * 1)
             throw new Exception("Collapsed bar content is wider than the bar");
 
-        // And the live surface in a real window must not be clipped either.
-        var bitmaps = new RenderTargetBitmap(34, 10, 96, 96, PixelFormats.Pbgra32);
-        bitmaps.Render(surface);
-        var pixels = new byte[34 * 10 * 4];
-        bitmaps.CopyPixels(pixels, 34 * 4, 0);
+        // Render the content on its own: a border with no background paints only its rim, so
+        // measuring the border would prove nothing about whether the marks are visible.
+        dots.Measure(new Size(34, 10));
+        dots.Arrange(new Rect(0, 0, dots.DesiredSize.Width, dots.DesiredSize.Height));
+        dots.UpdateLayout();
+        int w = Math.Max(1, (int)Math.Ceiling(dots.ActualWidth)), h = Math.Max(1, (int)Math.Ceiling(dots.ActualHeight));
+        var bitmap = new RenderTargetBitmap(w, h, 96, 96, PixelFormats.Pbgra32);
+        bitmap.Render(dots);
+        var pixels = new byte[w * h * 4];
+        bitmap.CopyPixels(pixels, w * 4, 0);
         int visible = 0;
-        for (int i = 0; i < pixels.Length; i += 4) if (pixels[i + 3] > 0) visible++;
-        if (visible < 200) throw new Exception("Collapsed bar rendered almost nothing");
+        for (int i = 0; i < pixels.Length; i += 4) if (pixels[i + 3] > 40) visible++;
+        if (visible < 12)
+            throw new Exception($"Collapsed bar content rendered {visible} visible pixels in {w}x{h}");
+        if (h > inner)
+            throw new Exception($"Collapsed bar content is {h} px tall in {inner} px of space");
     }
     // The bug the user reported: a microphone failure showed "Could not complete. Check your
     // microphone, key, and network connection". Any sentence naming the key or the network is
