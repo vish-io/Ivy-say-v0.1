@@ -95,7 +95,7 @@ public partial class SnippetDraftWindow : Window
             string text = phrase.Text.Trim();
             bool ok = text.Length is > 0 and <= NoteSnippets.MaxPhrase;
             count.Text = ok ? $"{draft.Expansion.Length} of {NoteSnippets.MaxExpansion} characters · “{draft.Note.Title}”"
-                            : "The phrase must be between 1 and 80 characters.";
+                            : "Keep the phrase under 80 characters.";
             count.Foreground = (Brush)FindResource(ok ? "mutedForeground" : "StatusWarning");
         };
         panel.Children.Add(include);
@@ -126,7 +126,7 @@ public partial class SnippetDraftWindow : Window
             .Select(r => (Phrase: NoteSnippets.Normalize(r.Phrase.Text), Expansion: r.Draft.Expansion))
             .Where(r => r.Phrase.Length > 0)
             .ToList();
-        if (chosen.Count == 0) { StatusText.Text = "Tick at least one note to add."; return; }
+        if (chosen.Count == 0) { StatusText.Text = "Tick at least one note first."; return; }
         var (added, skipped) = commit(chosen);
         if (added == 0)
         {

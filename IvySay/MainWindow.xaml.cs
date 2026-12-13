@@ -102,7 +102,13 @@ public partial class MainWindow : Window
         try { notificationArea = new NotificationArea(ShowSettings, () => Application.Current.Shutdown(), RecoverLast, ChangeMode, () => pendingRecovery != null, () => FormattingModes.Label(Preferences.Load().FormattingMode), ShowRecoveryMenu, ToggleNotes); }
         catch { notificationArea = null; } // Do not hide the only UI if the tray icon cannot be created.
         PinToTopEdge(SystemParameters.WorkArea.Left + SystemParameters.WorkArea.Width / 2);
-        levelTimer.Tick += (_, _) => { if (recorder != null && InputMeter.IsVisible) InputMeter.Level = recorder.Level; };
+        levelTimer.Tick += (_, _) =>
+        {
+            if (recorder == null || !InputMeter.IsVisible) return;
+            InputMeter.Level = recorder.Level;
+            // While the room is quiet the bars still move gently: a dead meter reads as a dead app.
+            if (Lively.MotionAllowed) InputMeter.Repaint();
+        };
         chunkTimer.Tick += (_, _) => { if (recorder != null && recordingPreferences?.EnableChunking == true) chunkSession?.Update(recorder.SnapshotPcm()); };
         recordingTimer.Tick += async (_, _) => { recordingTimer.Stop(); if (recorder != null) await ToggleAsync(); };
         historyCleanupTimer.Tick += (_, _) => _ = CleanupHistoryAsync();
@@ -384,7 +390,7 @@ public partial class MainWindow : Window
         catch (TimeoutException) { }
         catch { }
         if (settings?.IsVisible == true) { IvyDialog.Show("Close Settings before adding a selection, so unsaved edits are not overwritten.", "Ivy Say"); return; }
-        if (string.IsNullOrEmpty(value)) { IvyDialog.Show("Could not read a short text selection. Select a word or phrase in an accessible text field and try again.", "Ivy Say"); return; }
+        if (string.IsNullOrEmpty(value)) { IvyDialog.Show("Couldn't read that selection. Select a word in a text box and try again.", "Ivy Say"); return; }
         if (IvyDialog.Show($"Add this selection to your encrypted dictionary?\n\n{value}\n\nWhen personal words are enabled, it may be sent to Groq.", "Ivy Say", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
         try
         {
@@ -393,9 +399,9 @@ public partial class MainWindow : Window
             if (terms.Contains(value, StringComparer.OrdinalIgnoreCase)) { IvyDialog.Show("That word is already in your dictionary.", "Ivy Say"); return; }
             data.Vocabulary = string.IsNullOrWhiteSpace(data.Vocabulary) ? value : data.Vocabulary.TrimEnd() + "\n" + value;
             PersonalizationStore.Save(data);
-            IvyDialog.Show("Added. Enable personal words in Settings to use it for dictation.", "Ivy Say");
+            IvyDialog.Show("Added. Turn on 'Use my words' in Settings to use it.", "Ivy Say");
         }
-        catch { IvyDialog.Show("Could not add the selection securely. Check that your dictionary is readable and has room.", "Ivy Say"); }
+        catch { IvyDialog.Show("Couldn't add that word. Check that your saved words can still be read.", "Ivy Say"); }
     }
     private async void HoldPressed((IntPtr Window, uint ProcessId) captured)
     {
@@ -428,13 +434,13 @@ public partial class MainWindow : Window
             {
                 recordingQuickNote = quickNote;
                 recordingVoiceCommand = voiceCommand;
-                if (voiceCommand && (!Preferences.TryLoad(out var commandPreferences) || !commandPreferences.VoiceCommandsEnabled)) { recordingVoiceCommand = false; ShowPill(); IvyDialog.Show("Enable voice commands in Advanced settings first.", "Ivy Say · Voice commands"); return; }
+                if (voiceCommand && (!Preferences.TryLoad(out var commandPreferences) || !commandPreferences.VoiceCommandsEnabled)) { recordingVoiceCommand = false; ShowPill(); IvyDialog.Show("Turn on voice commands in Advanced first.", "Ivy Say · Voice commands"); return; }
                 var settingsSnapshot = Preferences.Load();
                 if (settingsSnapshot.LearnCorrections || settingsSnapshot.LearnAppStyles) LearningFeedback.Finish("No learning check has completed for the current dictation yet.");
                 // Quick Notes no longer requires a folder to have been chosen: the notes folder is
                 // created on first use, which is the friction this whole release removes.
                 if (quickNote && !settingsSnapshot.QuickNotesEnabled) { recordingQuickNote = false; ShowPill(); IvyDialog.Show("Turn on Quick Notes in Settings → Advanced first.", "Ivy Say"); return; }
-                if (quickNote && !settingsSnapshot.Polish) { recordingQuickNote = false; ShowPill(); IvyDialog.Show("Enable AI formatting before recording a Quick Note.", "Ivy Say"); return; }
+                if (quickNote && !settingsSnapshot.Polish) { recordingQuickNote = false; ShowPill(); IvyDialog.Show("Turn on 'Make my words clear and polished' first.", "Ivy Say"); return; }
                 target = captured.Window;
                 targetProcessId = captured.ProcessId;
                 if (!quickNote && !voiceCommand && (target == IntPtr.Zero || target == source?.Handle)) throw new InvalidOperationException("Focus the app where you want to type first.");
@@ -591,7 +597,7 @@ public partial class MainWindow : Window
             string? editSummary = null;
             if (preferences.Polish && preferences.EditBasedFormatting && !isSnippet && smartSnippets == null)
             {
-                SetStatus("Thinking…", "Checking your words");
+                SetStatus("Thinking…", "Tidying your words");
                 try
                 {
                     // Never wait for context lookup; omission beats delaying dictation.
@@ -633,7 +639,7 @@ public partial class MainWindow : Window
             }
             if (preferences.Polish && !isSnippet && !preferences.EditBasedFormatting)
             {
-                SetStatus("Thinking…", "Polishing your words");
+                SetStatus("Thinking…", "Tidying your words");
                 bool direct = !smartEnabled && NearbyContext.CanStreamDirect(preferences.StreamDirect, allowUnsafeCopy, recordingQuickNote, guardedQuestion, sharedNearby);
                 bool directAttempted = false;
                 var streamed = new StringBuilder();
@@ -675,7 +681,7 @@ public partial class MainWindow : Window
                         usedFallback = true;
                         streamed.Clear();
                         firstDeltaTime = null;
-                        SetStatus("Switching formatter…", "Trying another formatter");
+                        SetStatus("Trying again…", "Trying again");
                     }, direct, sessionToken, formatterChoice.Model, model => formattingModel = model);
                     formattingTime = formattingTimer.Elapsed;
                     if (string.IsNullOrWhiteSpace(polished)) throw new InvalidOperationException("Formatting returned an empty result.");
@@ -683,7 +689,7 @@ public partial class MainWindow : Window
                     {
                         if (!smartSnippets.TryExpand(polished, out var expanded, out smartMatched))
                         {
-                            SetStatus("Check your dictation", "Snippet matching could not be verified");
+                            SetStatus("Check your dictation", "Snippet check didn't finish");
                             SaveRecovery(corrected, "Snippet matching returned an invalid result. Nothing was inserted; review the transcript before copying.", allowUnsafeCopy);
                             recoverableText = null;
                             return;
@@ -710,7 +716,7 @@ public partial class MainWindow : Window
                     if (directAttempted)
                     {
                         StatusSounds.Play(preferences.StatusSounds, 250);
-                        SetStatus("Stream interrupted", "Check text already inserted");
+                        SetStatus("Stream interrupted", "Some text may already be there");
                         SaveRecovery(streamed.ToString(), "Streaming stopped before completion. Some or all of this partial text may already be in the original app. Check it before copying; do not blindly paste it again.", allowUnsafeCopy);
                         recoverableText = null;
                         return;
@@ -785,14 +791,14 @@ public partial class MainWindow : Window
             // non-null invariant explicit after the early-return streaming paths.
             if (recoverableText is not string resultText)
             {
-                SetStatus("Nothing to insert", "No completed text was available");
+                SetStatus("Nothing to insert", "There was no finished text");
                 StatusSounds.Play(preferences.StatusSounds, 250);
                 return;
             }
             // In unrestricted mode, skip the extra process lookup and optional review checks.
             var (riskyTarget, targetUnknown) = allowUnsafeCopy && !smartMatched ? (false, false) : Native.AssessTarget(target);
             string? reviewReason = InsertionGuard.ReviewReason(resultText, riskyTarget, targetUnknown || targetControl == IntPtr.Zero, preferences.SecurityLevel);
-            if (smartMatched) reviewReason ??= "A possible snippet match was found. Check the text and approve before inserting.";
+            if (smartMatched) reviewReason ??= "A saved phrase may have matched. Check it before it's typed.";
             // The formatter is not allowed to change polarity. When the count of negations in
             // the output differs from the transcript it was given, the text is held for review
             // rather than typed: a dropped "not" silently reverses what the user said, and no
@@ -890,7 +896,7 @@ public partial class MainWindow : Window
         catch (Exception ex) when (ex is TimeoutException || (ex is OperationCanceledException && sessionToken.IsCancellationRequested))
         {
             if (recoverableText != null) { SaveRecovery(recoverableText, "Processing was cancelled or timed out. Check the target before copying; text may already have been sent.", allowUnsafeCopy); recoverableText = null; }
-            else SetStatus("Processing cancelled", "Nothing further was sent");
+            else SetStatus("Processing cancelled", "Stopped");
         }
         catch (Exception ex)
         {
@@ -898,7 +904,7 @@ public partial class MainWindow : Window
             if (recoverableText != null)
             {
                 if (recordingPreferences?.LearnCorrections == true || recordingPreferences?.LearnAppStyles == true) LearningFeedback.Finish("Learning skipped because insertion did not complete.");
-                SetStatus("Review dictation", "Text was not fully inserted");
+                SetStatus("Review dictation", "Some text may not have been typed");
                 SaveRecovery(recoverableText, "Text could not be fully inserted into the original window. Some text may already have been inserted.", allowUnsafeCopy);
             }
             else ShowError(ex, stage);
@@ -910,7 +916,7 @@ public partial class MainWindow : Window
     {
         pendingRecovery = (text, explanation, allowUnsafeCopy);
         ShowPill();
-        SetStatus("Text needs attention", "Right-click Ivy Say and choose Recover last dictation");
+        SetStatus("Text needs attention", "Right-click the bar and choose Recover last dictation");
         notificationArea?.ShowRecoveryAvailable();
     }
     // Runs on every right-click. Anything thrown here used to propagate on the UI thread and
@@ -936,13 +942,13 @@ public partial class MainWindow : Window
     private void RecoverLastClicked(object sender, RoutedEventArgs e) => RecoverLast();
     private void RecoverLast()
     {
-        if (pendingRecovery is not { } item) { ShowPill(); SetStatus("Nothing to recover", "No failed dictation is held in memory"); return; }
+        if (pendingRecovery is not { } item) { ShowPill(); SetStatus("Nothing to recover", "There's nothing waiting to recover"); return; }
         new RecoveryWindow(item.Text, item.Explanation, item.AllowUnsafeCopy).Show();
     }
 
     private Task WaitForShortcutReleaseAsync(CancellationToken token) => ShortcutReleaseWait.WaitAsync(
         () => Native.ShortcutHeld(currentShortcut, currentShortcut.Hold ? holdShortcut?.TriggerHeld : null),
-        () => SetStatus("Release keys…", "Release your shortcut, or right-click to cancel processing"),
+        () => SetStatus("Let go of the keys…", "Let go of the shortcut, or right-click to cancel"),
         TimeSpan.FromSeconds(10), token);
     private void CancelProcessing(object sender, RoutedEventArgs e)
     {
@@ -1021,6 +1027,17 @@ public partial class MainWindow : Window
         if (timer?.FirstWord is TimeSpan elapsed) SetStatus($"Sent · {elapsed.TotalSeconds:F1}s", $"{detail} · time from formatter request to first word accepted by Windows; target rendering is not verified");
         else SetStatus("Sent to app", detail + " · Windows accepted input; target rendering is not verified");
     }
+    // One 320 ms pulse, only on success, only when motion is allowed.
+    private void Breathe()
+    {
+        if (!Lively.MotionAllowed) return;
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        var up = new DoubleAnimationUsingKeyFrames();
+        up.KeyFrames.Add(new EasingDoubleKeyFrame(1.06, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(110))) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+        up.KeyFrames.Add(new EasingDoubleKeyFrame(1, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(320))) { EasingFunction = ease });
+        PillLayersScale.BeginAnimation(ScaleTransform.ScaleXProperty, up);
+        PillLayersScale.BeginAnimation(ScaleTransform.ScaleYProperty, up.Clone());
+    }
     private void SetStatus(string title, string detail)
     {
         StatusTitle.Text = title; StatusTitle.Tag = detail;
@@ -1053,6 +1070,9 @@ public partial class MainWindow : Window
         StatusRing.Fill = done && !problem ? Palette.Brush(statusColor) : System.Windows.Media.Brushes.Transparent;
         if (done && !problem) StateGlyph.Foreground = Palette.Brush(Palette.Card);
         PillSurface.BorderBrush = Palette.Brush(problem ? Palette.Destructive : listening || done ? Palette.Ring : Palette.Input);
+        // A finished dictation gets one small breath outward and back. It is the difference between
+        // "the text was typed" and "the app noticed and is pleased about it".
+        if (done && !problem) Breathe();
         StateDisc.Background = Palette.Brush(listening ? Palette.Foreground : Palette.Muted);
         MicGlyph.Stroke = Palette.Brush(listening ? Palette.Card : Palette.Foreground);
         InputMeter.Visibility = listening ? Visibility.Visible : Visibility.Collapsed;
@@ -1226,7 +1246,7 @@ public partial class MainWindow : Window
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
-            IvyDialog.Show("Snippets could not be prepared from these notes. Your notes are unchanged.", "Ivy Say · Snippets");
+            IvyDialog.Show("Couldn't make snippets from those notes. Your notes are fine.", "Ivy Say · Snippets");
         }
     }
     // Save merged snippets, then turn expansion on if the user asked for it. A failure here must
@@ -1350,7 +1370,7 @@ public partial class MainWindow : Window
         {
             // A context menu cannot open without a live window; Settings still must open.
             try { ShowSettings(); }
-            catch (Exception inner) when (inner is not OutOfMemoryException) { IvyDialog.Show("Ivy Say is running, but its menu and Settings could not be opened. Quit Ivy Say from the notification area and start it again.", "Ivy Say"); }
+            catch (Exception inner) when (inner is not OutOfMemoryException) { IvyDialog.Show("Ivy Say can't open its menu or Settings. Quit it from the tray icon and start again.", "Ivy Say"); }
         }
     }
     private Forms.Screen? CurrentScreen()
@@ -1466,6 +1486,8 @@ public partial class MainWindow : Window
         // takes clicks once the morph settles.
         PillContent.IsHitTestVisible = false;
         IslandDots.IsHitTestVisible = false;
+        // Opening stops the resting pulse: two independent motions over one surface read as noise.
+        if (islandExpanded) IdleDot.BeginAnimation(UIElement.OpacityProperty, null);
         morphTicks = TimeSpan.Zero;
         CompositionTarget.Rendering -= OnMorphFrame;
         CompositionTarget.Rendering += OnMorphFrame;
@@ -1533,11 +1555,25 @@ public partial class MainWindow : Window
         PillSurface.Cursor = expanded ? AppCursors.Hand : AppCursors.Arrow;
         PillContent.IsHitTestVisible = true;
         IslandDots.IsHitTestVisible = false;
-        if (!expanded) { PillContent.Visibility = Visibility.Collapsed; PillContent.Opacity = 0; IslandDots.Visibility = Visibility.Visible; IslandDots.Opacity = 1; }
+        if (!expanded) { PillContent.Visibility = Visibility.Collapsed; PillContent.Opacity = 0; IslandDots.Visibility = Visibility.Visible; IslandDots.Opacity = 1; PulseIdleDot(); }
         else { IslandDots.Visibility = Visibility.Collapsed; IslandDots.Opacity = 0; PillContent.Visibility = Visibility.Visible; PillContent.Opacity = 1; }
         PillScale.ScaleX = 1; PillScale.ScaleY = 1;
         // Re-anchor so the window's edge never drifts off screen as the surface grows.
         if (!double.IsNaN(islandAnchorX) && IsLoaded) PinToTopEdge(islandAnchorX);
+    }
+    // The resting bar's green dot breathes slowly, so the app looks awake even when nothing is
+    // happening. 2.6 s is slow enough to read as calm rather than as a notification demanding
+    // attention, and it stops the moment the pill opens so the two motions never compete.
+    private void PulseIdleDot()
+    {
+        if (!Lively.MotionAllowed) { IdleDot.Opacity = 1; return; }
+        var breathe = new DoubleAnimation(1, 0.35, TimeSpan.FromSeconds(1.3))
+        {
+            AutoReverse = true,
+            RepeatBehavior = RepeatBehavior.Forever,
+            EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut }
+        };
+        IdleDot.BeginAnimation(UIElement.OpacityProperty, breathe);
     }
     // Called after every status change. A status swap inside the open island only re-measures
     // and nudges the width; only a collapsed <-> expanded flip runs the morph.

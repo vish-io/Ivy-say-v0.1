@@ -36,6 +36,9 @@
    </ContextMenu>
   </Border.ContextMenu>
     <!-- One child only: a Border accepts a single child, so both layers live in one grid. -->
+    <!-- PillLayers is what the success breath scales. It is separate from PillScale (the content
+         cross-fade) and from SurfaceShift (the centring offset) so no two effects share a transform. -->
+    <Grid x:Name="PillLayers" RenderTransformOrigin="0.5,0.5"><Grid.RenderTransform><ScaleTransform x:Name="PillLayersScale" ScaleX="1" ScaleY="1"/></Grid.RenderTransform>
     <Grid>
     <!-- Collapsed bar: drag dots plus one live dot, shown while the island is closed. -->
     <StackPanel x:Name="IslandDots" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" Visibility="Collapsed">
@@ -44,7 +47,7 @@
           sliver with a broken mark in it. Both marks are now smaller than the bar's inner
           height (10 - 2×1 border), with a tighter line height. -->
      <TextBlock Text="⠿" FontSize="7" Foreground="#A1A1AA" VerticalAlignment="Center" Margin="0,0,3,0" LineHeight="8" LineStackingStrategy="BlockLineHeight"/>
-     <Ellipse Width="3" Height="3" Fill="#4ADE80" VerticalAlignment="Center"/>
+     <Ellipse x:Name="IdleDot" Width="3" Height="3" Fill="#4ADE80" VerticalAlignment="Center"/>
     </StackPanel>
     <StackPanel x:Name="PillContent" Orientation="Horizontal" Margin="14,0" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5"><StackPanel.RenderTransform><ScaleTransform x:Name="PillScale" ScaleX="1" ScaleY="1"/></StackPanel.RenderTransform>
    <TextBlock Text="⠿" FontSize="18" Foreground="#FAFAFA" VerticalAlignment="Center" Margin="0,0,10,0" ToolTip="Drag to move"/>
@@ -59,7 +62,7 @@
    <Button x:Name="StopButton" Visibility="Collapsed" Click="StopPillRecording" Focusable="False" Background="Transparent" BorderThickness="0" Padding="0" Margin="10,0,0,0" Width="18" Height="18" ToolTip="Stop recording" AutomationProperties.Name="Stop recording"><Button.Template><ControlTemplate TargetType="Button"><Grid><Ellipse Stroke="#A1A1AA" StrokeThickness="1.4"/><Rectangle Fill="#A1A1AA" Width="7" Height="7" RadiusX="1" RadiusY="1"/></Grid></ControlTemplate></Button.Template></Button>
    <Button x:Name="RecoveryButton" Visibility="Collapsed" Click="RecoverLastClicked" Focusable="False" Margin="10,0,0,0" Padding="9,2" Background="#7F1D1D" Foreground="#FEE2E2" FontSize="11" ToolTip="View recoverable text"><Button.Template><ControlTemplate TargetType="Button"><Border Background="{TemplateBinding Background}" CornerRadius="12" Padding="{TemplateBinding Padding}"><ContentPresenter/></Border></ControlTemplate></Button.Template>View</Button>
   </StackPanel>
-    </Grid>
+    </Grid></Grid>
    </Border>
   </Canvas>
  </Grid>

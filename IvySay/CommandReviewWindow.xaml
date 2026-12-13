@@ -2,7 +2,7 @@
  <Window.Resources><ResourceDictionary><ResourceDictionary.MergedDictionaries><ResourceDictionary Source="ObsidianTheme.xaml"/></ResourceDictionary.MergedDictionaries></ResourceDictionary></Window.Resources>
  <Grid Margin="24"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
  <TextBlock Text="Review command before running" FontSize="18" FontWeight="SemiBold"/>
- <TextBlock Grid.Row="1" Text="Speech can be misheard. This runs in Windows Command Prompt with your account's permissions and can delete files or use the network. Edit it if necessary; never run a command you don't understand." TextWrapping="Wrap" Foreground="{DynamicResource StatusWarning}" Margin="0,12,0,12"/>
+ <TextBlock Grid.Row="1" Text="Speech can be misheard. This runs as you, and can delete files. Check it first." TextWrapping="Wrap" Foreground="{DynamicResource StatusWarning}" Margin="0,12,0,12"/>
  <TextBox x:Name="CommandText" Grid.Row="2" AcceptsReturn="False" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" FontFamily="Consolas" FontSize="14"/>
  <TextBlock x:Name="ErrorText" Grid.Row="3" Foreground="{DynamicResource StatusDanger}" TextWrapping="Wrap" Margin="0,8,0,0"/>
  <StackPanel Grid.Row="4" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0"><!-- Safe choice is the quiet, default button; the irreversible one carries the destructive colour. -->
