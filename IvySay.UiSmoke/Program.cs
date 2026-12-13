@@ -487,9 +487,20 @@ internal static class Program
         // it must work: opening the pill menu, opening Settings and quitting.
         using var tray = (IDisposable)(Activator.CreateInstance(type, new Action(() => opened = true), new Action(() => quit = true), new Action(() => { }), new Action(() => { }), new Func<bool>(() => false), new Func<string>(() => "Clean"), new Action(() => menuOpened = true)) ?? throw new Exception("Notification area could not be constructed"));
         var menu = (System.Windows.Forms.ContextMenuStrip)(type.GetField("menu", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)?.GetValue(tray) ?? throw new Exception("Notification menu missing"));
-        menu.Items[0].PerformClick(); // Ivy Say menu…
-        menu.Items[1].PerformClick(); // Settings
-        menu.Items[5].PerformClick(); // Quit
+        // Looked up by label, not index: adding Notes to the tray moved every later item, and an
+        // index-based test would have "passed" by clicking the wrong thing.
+        void Click(string label)
+        {
+            var item = menu.Items.OfType<System.Windows.Forms.ToolStripItem>().FirstOrDefault(i => i.Text == label)
+                ?? throw new Exception($"Tray menu is missing \"{label}\"");
+            item.PerformClick();
+        }
+        Click("Ivy Say menu…");
+        Click("Settings");
+        Click("Quit");
+        // Notes must be reachable from the tray: it is the fallback when the pill is hidden.
+        if (!menu.Items.OfType<System.Windows.Forms.ToolStripItem>().Any(i => i.Text == "Notes"))
+            throw new Exception("The tray menu has no Notes entry");
         // The tray is WinForms, so the obsidian palette has to be asserted here rather than in the theme tests.
         if (menu.BackColor != System.Drawing.Color.FromArgb(9, 9, 11) || menu.ForeColor != System.Drawing.Color.FromArgb(250, 250, 250))
             throw new Exception("Tray menu is not using the obsidian surface colours");
