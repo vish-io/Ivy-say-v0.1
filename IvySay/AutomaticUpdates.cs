@@ -191,17 +191,8 @@ internal sealed class AutomaticUpdates : IDisposable
     }
     [StructLayout(LayoutKind.Sequential)] private struct LastInputInfo { public uint Size; public uint Tick; }
     [DllImport("user32.dll")] private static extern bool GetLastInputInfo(ref LastInputInfo info);
-    // How long the whole system must be untouched before Ivy Say replaces itself.
-    //
-    // This was one full minute, polled every fifteen seconds, and it is why updates reached some
-    // users and not others: a person who types, dictates or moves the mouse more often than once
-    // a minute never presents a qualifying moment, so the app kept a verified installer staged and
-    // never used it. Reported as "it never updates automatically". The install is guarded against
-    // interruption by the checks in UpdatePolicy; this threshold only decides when replacing the
-    // app underneath the user is polite. Fifteen seconds is long enough not to grab the machine
-    // mid-keystroke and short enough that an ordinary pause qualifies.
-    public const int IdleThresholdSeconds = 15;
-    public static bool UserIdle() => UserIdle(IdleThresholdSeconds);
+    // See UpdatePolicy.IdleThresholdSeconds for why this is fifteen seconds and not sixty.
+    public static bool UserIdle() => UserIdle(UpdatePolicy.IdleThresholdSeconds);
     // Seconds since the last input of any kind, or null when Windows cannot say.
     public static int? IdleSeconds()
     {

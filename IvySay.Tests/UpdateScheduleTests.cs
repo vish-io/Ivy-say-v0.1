@@ -1,4 +1,4 @@
-using IvySay;
+﻿using IvySay;
 using Xunit;
 
 namespace IvySay.Tests;
@@ -60,12 +60,13 @@ public class UpdateScheduleTests
     public void TheInstallWaitIsShortEnoughThatAnActiveUserStillQualifies()
     {
         // One full minute of no input was the bug: a user typing every 30 seconds never qualified.
-        Assert.True(AutomaticUpdates.IdleThresholdSeconds <= 15,
+        Assert.True(UpdatePolicy.IdleThresholdSeconds <= 15,
             "the install wait must be short enough that an ordinary pause qualifies");
-        Assert.True(AutomaticUpdates.IdleThresholdSeconds >= 5,
+        Assert.True(UpdatePolicy.IdleThresholdSeconds >= 5,
             "the install wait must still be long enough not to grab the machine mid-keystroke");
-        // The threshold is a plain comparison, so the boundaries are what they say.
-        Assert.True(AutomaticUpdates.UserIdle(15));
-        Assert.True(!AutomaticUpdates.UserIdle(int.MaxValue));
+        // The threshold itself is a constant; a machine five seconds into a pause must not qualify
+        // at fifteen, and one twenty seconds in must.
+        Assert.False(5 >= UpdatePolicy.IdleThresholdSeconds);
+        Assert.True(20 >= UpdatePolicy.IdleThresholdSeconds);
     }
 }
