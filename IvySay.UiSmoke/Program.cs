@@ -70,7 +70,8 @@ internal static class Program
                 // first opening the testing panel. It must be off, and switchable on its own.
                 var comparisonSwitch = (CheckBox)window.FindName("ShowComparison");
                 if (comparisonSwitch.IsChecked != false) throw new Exception("The comparison window must be off by default");
-                if (!comparisonSwitch.IsVisible) throw new Exception("The comparison switch must be visible without opening the testing panel");
+                // Asserted on the Advanced tab (below): IsVisible is false for any element in a
+                // tab that is not selected yet, so the placement check belongs there.
                 tabs.SelectedIndex = 1;
                 window.UpdateLayout();
                 Check(window, "Writing");
@@ -113,6 +114,11 @@ internal static class Program
                 tabs.SelectedIndex = 4;
                 window.UpdateLayout();
                 Check(window, "Advanced");
+                // On the tab it lives on, the comparison switch must be reachable while the
+                // testing panel is still closed: it used to be inside that panel, which is how a
+                // saved true kept opening the window with no way to turn it off.
+                if (!comparisonSwitch.IsVisible) throw new Exception("The comparison switch must be visible without opening the testing panel");
+                if (((CheckBox)window.FindName("ShowTestingTools")).IsChecked != false) throw new Exception("The testing panel must still be closed here");
                 ((CheckBox)window.FindName("ShowTestingTools")).IsChecked = true;
                 window.UpdateLayout();
                 if (((StackPanel)window.FindName("TestingTools")).Visibility != Visibility.Visible) throw new Exception("Diagnostic controls did not appear");
