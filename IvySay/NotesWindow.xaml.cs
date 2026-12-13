@@ -311,7 +311,7 @@ public partial class NotesWindow : Window
         var selected = NoteList.SelectedItem as Row ?? (current != null ? new Row(current, current.Title, "", Visibility.Collapsed) : null);
         var ordered = all.OrderByDescending(n => n.Id == selected?.Note.Id).ToArray();
         var notes = ordered.Length > 0 ? ordered : all.ToArray();
-        if (notes.Length == 0) { IvyDialog.Show("Write a note first, then you can turn it into a snippet.", "Ivy Say · Snippets"); return; }
+        if (notes.Length == 0) { IvyDialog.Show("Write a note first, then you can turn it into a phrase.", "Ivy Say · Phrases"); return; }
         // The draft dialog is owned by the window that can save snippets; this window only asks.
         _ = OpenSnippetDialogAsync(notes);
     }
@@ -328,7 +328,7 @@ public partial class NotesWindow : Window
     {
         if (SnippetDraftRequested == null) return;
         try { await SnippetDraftRequested(notes); }
-        catch (Exception ex) when (ex is not OutOfMemoryException) { SaveState.Text = "Couldn't open the snippet window."; }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { SaveState.Text = "Couldn't open the phrase window."; }
     }
 
     private async void OnKeyDown(object sender, KeyEventArgs e)
@@ -338,7 +338,15 @@ public partial class NotesWindow : Window
         if (control && e.Key == Key.F) { SearchBox.Focus(); SearchBox.SelectAll(); e.Handled = true; return; }
         if (control && e.Key == Key.S) { dirty = true; await SaveCurrentAsync(); e.Handled = true; return; }
         if (control && e.Key == Key.W) { Close(); e.Handled = true; return; }
-        if (e.Key == Key.Escape && !SearchBox.IsKeyboardFocusWithin) { Close(); e.Handled = true; return; }
+        if (e.Key == Key.Escape)
+        {
+            e.Handled = true;
+            // Escape backs out one step at a time: out of Trash first, then out of the window.
+            if (showingTrash) { ToggleTrash(this, new RoutedEventArgs()); return; }
+            if (!SearchBox.IsKeyboardFocusWithin) Close();
+            else { SearchBox.Text = ""; BodyBox.Focus(); }
+            return;
+        }
         // The list is navigable the way Wisp's is: j/k or the arrows, Enter to open, c to create.
         if (NoteList.IsKeyboardFocusWithin)
         {
@@ -385,7 +393,7 @@ public partial class NotesWindow : Window
     // they asked for snippets, so open that dialog rather than making them find the button.
     internal void PromptSnippets()
     {
-        if (all.Count == 0) { NewNote(this, new RoutedEventArgs()); SaveState.Text = "Write or dictate a note, then press Make snippets."; return; }
+        if (all.Count == 0) { NewNote(this, new RoutedEventArgs()); SaveState.Text = "Write or dictate a note, then press Make a phrase."; return; }
         MakeSnippets(this, new RoutedEventArgs());
     }
 
