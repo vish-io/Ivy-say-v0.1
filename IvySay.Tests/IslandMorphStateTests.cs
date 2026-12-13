@@ -46,7 +46,6 @@ public class IslandMorphStateTests
         var fast = IslandMorphState.Start(IslandShape.Collapsed, Open, Duration);
         Run(slow, TimeSpan.FromMilliseconds(16.67), 8);
         Run(fast, TimeSpan.FromMilliseconds(6.94), 19); // ~same 133 ms
-        slow.Snapshot();
         var a = slow.Snapshot();
         var b = fast.Snapshot();
         Assert.Equal(a.Height, b.Height, 0);

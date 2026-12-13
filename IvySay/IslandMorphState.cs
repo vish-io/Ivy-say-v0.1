@@ -13,7 +13,12 @@
 // turns the corner instead of resetting. It also accepts the frame's real elapsed time, so a
 // dropped frame (a busy UI thread, a sleeping machine) is compensated for instead of showing up
 // as a jump.
-internal struct IslandMorphState
+//
+// A class, not a struct, deliberately: this is mutable state that is advanced from a timer and
+// read from elsewhere. As a struct it was silently copied by every helper that took it as a
+// parameter, so an "advanced" copy left the real one at rest — a mistake that would have been
+// invisible on screen until the pill stopped animating for no obvious reason.
+internal sealed class IslandMorphState
 {
     // The target the motion is currently aiming at.
     public IslandShape From { get; private set; }
@@ -26,19 +31,16 @@ internal struct IslandMorphState
     // only to select the opening speed of the next segment.
     private double speed;
 
-    public static IslandMorphState Start(IslandShape from, IslandShape target, TimeSpan duration)
+    public static IslandMorphState Start(IslandShape from, IslandShape target, TimeSpan duration) => new()
     {
-        var state = default(IslandMorphState);
-        state.From = from;
-        state.Target = target;
-        state.Duration = duration <= TimeSpan.Zero ? TimeSpan.FromMilliseconds(1) : duration;
-        state.elapsedMs = 0;
-        state.Running = true;
-        // A morph started while another is in flight inherits its speed, so an interruption is a
-        // bend in the path rather than a stop. A morph started from rest has none.
-        state.speed = 0;
-        return state;
-    }
+        From = from,
+        Target = target,
+        Duration = duration <= TimeSpan.Zero ? TimeSpan.FromMilliseconds(1) : duration,
+        elapsedMs = 0,
+        Running = true,
+        // A morph started from rest has no velocity to carry.
+        speed = 0
+    };
 
     // Re-aim an in-flight morph. The new segment starts from wherever the surface currently is
     // (which is in From), so there is no jump, and it starts already moving at the speed the

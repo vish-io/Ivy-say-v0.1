@@ -1318,13 +1318,12 @@ public partial class MainWindow : Window
     // compositor, and every frame is delivered to the screen: one shape per frame, no more and no
     // less. The morph also advances by the frame's *real* elapsed time, so a frame that was long
     // (a slow layout pass, a sleeping machine) moves further instead of showing a jump.
-    private IslandMorphState morphState;
+    private IslandMorphState? morphState;
     private TimeSpan morphTicks;
     private void StartMorph(IslandShape target, TimeSpan duration)
     {
-        var from = CurrentShape();
-        if (morphState.Running) morphState.Retarget(target, duration);
-        else morphState = IslandMorphState.Start(from, target, duration);
+        if (morphState is { Running: true }) morphState.Retarget(target, duration);
+        else morphState = IslandMorphState.Start(CurrentShape(), target, duration);
         // Both layers are laid out and hit-test-inert for the duration; only the arriving one
         // takes clicks once the morph settles.
         PillContent.IsHitTestVisible = false;
@@ -1335,12 +1334,12 @@ public partial class MainWindow : Window
     }
     private void StopMorph()
     {
-        morphState.Stop();
+        morphState?.Stop();
         CompositionTarget.Rendering -= OnMorphFrame;
     }
     private void OnMorphFrame(object? sender, EventArgs e)
     {
-        if (!morphState.Running) { StopMorph(); SettleIsland(); return; }
+        if (morphState is not { Running: true }) { StopMorph(); SettleIsland(); return; }
         // RenderingEventArgs gives the composition clock, which is the same clock the frame will be
         // presented on. A negative or repeated stamp (possible on resume) advances by nothing.
         var now = e is RenderingEventArgs args ? args.RenderingTime : morphTicks + TimeSpan.FromMilliseconds(16);
