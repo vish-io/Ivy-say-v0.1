@@ -56,6 +56,9 @@ public partial class MainWindow : Window
     private (string Text, string Explanation, bool AllowUnsafeCopy)? pendingRecovery;
     private HwndSource? source;
     private readonly DispatcherTimer idleHideTimer = new() { Interval = TimeSpan.FromSeconds(5) };
+    // ~60 fps. The morph is driven from this one timer rather than from WPF animations, so the
+    // shape is recomputed from a single interpolator on every tick.
+    private readonly DispatcherTimer morphTimer = new() { Interval = TimeSpan.FromMilliseconds(16) };
     private readonly DispatcherTimer historyCleanupTimer = new() { Interval = TimeSpan.FromHours(1) };
     // Holds the recording endpoint open so Windows cannot suspend it while Ivy Say sits idle.
     // Without this, the first press after a few quiet minutes reliably failed: the endpoint had
@@ -89,6 +92,7 @@ public partial class MainWindow : Window
         historyCleanupTimer.Start();
         _ = CleanupHistoryAsync();
         SourceInitialized += OnSourceInitialized;
+        morphTimer.Tick += MorphTick;
         idleHideTimer.Tick += (_, _) =>
         {
             idleHideTimer.Stop();
@@ -128,7 +132,7 @@ public partial class MainWindow : Window
             else if (startupLaunch && hotkeyRegistered && notificationArea != null) Hide();
             else ScheduleIdleHide();
         };
-        Closed += (_, _) => { updateCheckTimer.Stop(); updateInstallTimer.Stop(); if (stagedUpdate != null) AutomaticUpdates.DeleteStage(stagedUpdate.Directory); updater.Dispose(); levelTimer.Stop(); keeperTimer.Stop(); microphoneKeeper.Dispose(); notificationArea?.Dispose(); holdShortcut?.Dispose(); idleHideTimer.Stop(); recordingTimer.Stop(); chunkTimer.Stop(); historyCleanupTimer.Stop(); DictationHistory.Invalidate(); lifetime.Cancel(); recordingCancellation?.Cancel(); recorder?.Dispose(); if (hotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, hotkeyId); if (selectionHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, selectionHotkeyId); if (quickNoteHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, quickNoteHotkeyId); if (modeHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, modeHotkeyId); if (commandHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, commandHotkeyId); if (menuHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, menuHotkeyId); SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged; source?.RemoveHook(Hook); provider.Dispose(); lifetime.Dispose(); };
+        Closed += (_, _) => { updateCheckTimer.Stop(); updateInstallTimer.Stop(); if (stagedUpdate != null) AutomaticUpdates.DeleteStage(stagedUpdate.Directory); updater.Dispose(); levelTimer.Stop(); keeperTimer.Stop(); microphoneKeeper.Dispose(); notificationArea?.Dispose(); holdShortcut?.Dispose(); idleHideTimer.Stop(); morphTimer.Stop(); recordingTimer.Stop(); chunkTimer.Stop(); historyCleanupTimer.Stop(); DictationHistory.Invalidate(); lifetime.Cancel(); recordingCancellation?.Cancel(); recorder?.Dispose(); if (hotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, hotkeyId); if (selectionHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, selectionHotkeyId); if (quickNoteHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, quickNoteHotkeyId); if (modeHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, modeHotkeyId); if (commandHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, commandHotkeyId); if (menuHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, menuHotkeyId); SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged; source?.RemoveHook(Hook); provider.Dispose(); lifetime.Dispose(); };
     }
     private async Task CheckForUpdatesAsync(bool manual = false)
     {
@@ -1157,7 +1161,8 @@ public partial class MainWindow : Window
     private void ApplyIslandShape(bool expanded, bool animate)
     {
         islandExpanded = expanded;
-        settleTimer?.Stop();
+        morphRunning = false;
+        morphTimer.Stop();
         if (animate && IslandMotionAllowed && IsVisible && PillSurface.IsLoaded)
         {
             AnimateToIsland(expanded);
@@ -1165,94 +1170,91 @@ public partial class MainWindow : Window
         }
         SettleIsland();
     }
+    // One morph, driven frame by frame from a single interpolator. Every value that describes
+    // the shape comes from IslandShape.Lerp, so width, height, radius and offset cannot drift
+    // apart; the radius is derived from the live height and is therefore always a capsule.
+    private IslandShape morphFrom;
+    private IslandShape morphTarget;
+    private DateTime morphStarted;
+    private TimeSpan morphDuration;
+    private bool morphRunning;
     private void AnimateToIsland(bool expanded)
     {
         double width = expanded ? IslandGeometry.ExpandedWidth(IslandContentWidth()) : IslandGeometry.CollapsedWidth;
-        double height = expanded ? IslandGeometry.ExpandedHeight : IslandGeometry.CollapsedHeight;
-        double radius = IslandGeometry.RadiusFor(expanded, width, height);
-        double left = IslandGeometry.LeftFor(width);
-        var easing = new CubicEase { EasingMode = EasingMode.EaseOut };
-        var duration = expanded ? IslandGeometry.ExpandDuration : IslandGeometry.CollapseDuration;
-        // No BackEase on the shape: overshoot made the width and height briefly exceed the
-        // capsule the radius was computed for, which read as a square-cornered flash. The
-        // subtle bounce lives in the content scale instead, where it cannot alter the outline.
-        IEasingFunction shapeEase = easing;
-        // The animation's own completion reasserts the resting state, so even an animation
-        // clock that stops early can never leave the pill half-open.
-        // The shape animations start from whatever is on screen now, including a morph that was
-        // interrupted half-way, so an interrupted grow cannot snap back before shrinking.
-        var shape = new DoubleAnimation(width, duration) { EasingFunction = shapeEase };
-        PillSurface.BeginAnimation(FrameworkElement.WidthProperty, shape);
-        PillSurface.BeginAnimation(FrameworkElement.HeightProperty, new DoubleAnimation(height, duration) { EasingFunction = shapeEase });
-        // Height and radius share one duration and one easing, and the radius is half the
-        // height, so the surface is a capsule on every interpolated frame. Previously the
-        // radius animated from a small fixed value, so a tall, wide pill passed through a
-        // visibly square shape on its way open.
-        PillSurface.BeginAnimation(Border.CornerRadiusProperty, new DoubleAnimation(radius, duration) { EasingFunction = shapeEase });
-        SurfaceShift.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(left, duration) { EasingFunction = shapeEase });
-        // A half-faded layer must never take a click meant for the other, so only the layer
-        // that is arriving is hit-testable while the transition runs.
-        if (expanded)
-        {
-            PillContent.Visibility = Visibility.Visible; PillContent.IsHitTestVisible = true;
-            IslandDots.Visibility = Visibility.Visible; IslandDots.IsHitTestVisible = false;
-            PillContent.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(1, TimeSpan.FromMilliseconds(200)) { BeginTime = TimeSpan.FromMilliseconds(110), EasingFunction = easing });
-            IslandDots.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, TimeSpan.FromMilliseconds(90)));
-        }
-        else
-        {
-            PillContent.Visibility = Visibility.Visible; PillContent.IsHitTestVisible = false;
-            IslandDots.Visibility = Visibility.Visible; IslandDots.IsHitTestVisible = false;
-            PillContent.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, TimeSpan.FromMilliseconds(130)) { EasingFunction = easing });
-            IslandDots.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(1, TimeSpan.FromMilliseconds(200)) { BeginTime = TimeSpan.FromMilliseconds(140) });
-        }
-        // The content shrinks with the surface on the way down and swells back on the way up.
-        // Without this the text stayed full size while the capsule collapsed under it, which
-        // is why the shrink read as a fade rather than as the pill getting smaller.
-        var scale = new DoubleAnimation(expanded ? 1 : 0.86, duration) { EasingFunction = easing };
-        PillScale.BeginAnimation(ScaleTransform.ScaleXProperty, scale);
-        PillScale.BeginAnimation(ScaleTransform.ScaleYProperty, scale.Clone());
-        settleTimer ??= new DispatcherTimer();
-        settleTimer.Stop();
-        settleTimer.Interval = duration + TimeSpan.FromMilliseconds(40);
-        settleTimer.Tick -= SettleIslandTick;
-        settleTimer.Tick += SettleIslandTick;
-        settleTimer.Start();
+        morphTarget = expanded ? IslandShape.Expanded(width) : IslandShape.Collapsed;
+        // Start from what is actually on screen, including a morph that was interrupted half-way.
+        morphFrom = CurrentShape();
+        morphDuration = expanded ? IslandGeometry.ExpandDuration : IslandGeometry.CollapseDuration;
+        morphStarted = DateTime.UtcNow;
+        morphRunning = true;
+        // Both layers are laid out and hit-test-inert for the duration; only the arriving one
+        // takes clicks once the morph settles.
+        if (expanded) { PillContent.IsHitTestVisible = true; } else { PillContent.IsHitTestVisible = false; }
+        IslandDots.IsHitTestVisible = false;
+        morphTimer.Stop();
+        morphTimer.Start();
     }
-    private DispatcherTimer? settleTimer;
-    private void SettleIslandTick(object? sender, EventArgs e) => SettleIsland();
-    // The single source of truth for the resting appearance. Safe to call at any time,
-    // including in the middle of a morph.
-    private void SettleIsland()
+    private IslandShape CurrentShape() => new(
+        PillSurface.ActualWidth > 0 ? PillSurface.ActualWidth : PillSurface.Width,
+        PillSurface.ActualHeight > 0 ? PillSurface.ActualHeight : PillSurface.Height,
+        SurfaceShift.X,
+        PillContent.Opacity,
+        IslandDots.Opacity);
+    private void ApplyShape(IslandShape shape, bool final)
     {
-        settleTimer?.Stop();
-        bool expanded = islandExpanded;
-        double width = expanded ? IslandGeometry.ExpandedWidth(IslandContentWidth()) : IslandGeometry.CollapsedWidth;
-        double height = expanded ? IslandGeometry.ExpandedHeight : IslandGeometry.CollapsedHeight;
-        double radius = IslandGeometry.RadiusFor(expanded, width, height);
-        double left = IslandGeometry.LeftFor(width);
+        // Cancel any animation that might still own these properties, then set them directly.
+        // A leftover animation holding the radius is exactly what produced the boxed pill.
         PillSurface.BeginAnimation(FrameworkElement.WidthProperty, null);
         PillSurface.BeginAnimation(FrameworkElement.HeightProperty, null);
         PillSurface.BeginAnimation(Border.CornerRadiusProperty, null);
         SurfaceShift.BeginAnimation(TranslateTransform.XProperty, null);
-        PillSurface.Width = width; PillSurface.Height = height;
-        PillSurface.CornerRadius = new CornerRadius(radius);
-        SurfaceShift.X = left;
-        PillSurface.Cursor = expanded ? AppCursors.Hand : AppCursors.Arrow;
         PillContent.BeginAnimation(UIElement.OpacityProperty, null);
         IslandDots.BeginAnimation(UIElement.OpacityProperty, null);
         PillScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
         PillScale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
-        PillScale.ScaleX = 1; PillScale.ScaleY = 1;
-        // The idle bar shows only its dots; every active state shows only the pill content.
-        // Both are never visible at once, which is what produced an empty bar inside a big
-        // pill when a state change interrupted a transition.
-        PillContent.Opacity = expanded ? 1 : 0;
-        PillContent.Visibility = expanded ? Visibility.Visible : Visibility.Collapsed;
+        PillSurface.Width = shape.Width;
+        PillSurface.Height = shape.Height;
+        PillSurface.CornerRadius = new CornerRadius(shape.Radius);
+        SurfaceShift.X = shape.Left;
+        PillContent.Opacity = shape.TextOpacity;
+        IslandDots.Opacity = shape.DotsOpacity;
+        // The resting bar only ever shows its dots; the open pill only ever its content. During
+        // a morph both are visible and cross-fading, and neither is clickable until it settles.
+        PillContent.Visibility = shape.TextOpacity > 0.01 ? Visibility.Visible : Visibility.Collapsed;
+        IslandDots.Visibility = shape.DotsOpacity > 0.01 ? Visibility.Visible : Visibility.Collapsed;
+        PillContent.IsHitTestVisible = final && islandExpanded;
+        double scale = 0.86 + 0.14 * Math.Clamp(shape.TextOpacity, 0, 1);
+        PillScale.ScaleX = scale; PillScale.ScaleY = scale;
+    }
+    private void MorphTick(object? sender, EventArgs e)
+    {
+        if (!morphRunning) { morphTimer.Stop(); return; }
+        double progress = Math.Clamp((DateTime.UtcNow - morphStarted).TotalMilliseconds / morphDuration.TotalMilliseconds, 0, 1);
+        if (progress >= 1)
+        {
+            morphRunning = false;
+            morphTimer.Stop();
+            SettleIsland(); // The single settling pass, so the resting state always wins.
+            return;
+        }
+        ApplyShape(IslandShape.Lerp(morphFrom, morphTarget, IslandEase.EaseOutCubic(progress)), final: false);
+    }
+    // The single source of truth for the resting appearance. Safe to call at any time,
+    // including in the middle of a morph, and it is what every finished morph ends with.
+    private void SettleIsland()
+    {
+        morphRunning = false;
+        morphTimer.Stop();
+        bool expanded = islandExpanded;
+        double width = expanded ? IslandGeometry.ExpandedWidth(IslandContentWidth()) : IslandGeometry.CollapsedWidth;
+        var shape = expanded ? IslandShape.Expanded(width) : IslandShape.Collapsed;
+        ApplyShape(shape, final: true);
+        PillSurface.Cursor = expanded ? AppCursors.Hand : AppCursors.Arrow;
         PillContent.IsHitTestVisible = true;
-        IslandDots.Opacity = expanded ? 0 : 1;
-        IslandDots.Visibility = expanded ? Visibility.Collapsed : Visibility.Visible;
         IslandDots.IsHitTestVisible = false;
+        if (!expanded) { PillContent.Visibility = Visibility.Collapsed; PillContent.Opacity = 0; IslandDots.Visibility = Visibility.Visible; IslandDots.Opacity = 1; }
+        else { IslandDots.Visibility = Visibility.Collapsed; IslandDots.Opacity = 0; PillContent.Visibility = Visibility.Visible; PillContent.Opacity = 1; }
+        PillScale.ScaleX = 1; PillScale.ScaleY = 1;
         // Re-anchor so the window's edge never drifts off screen as the surface grows.
         if (!double.IsNaN(islandAnchorX) && IsLoaded) PinToTopEdge(islandAnchorX);
     }
@@ -1275,12 +1277,24 @@ public partial class MainWindow : Window
     // A longer status text widens the open island without re-running the entrance.
     private void RefreshIslandWidth()
     {
-        if (!islandExpanded || !IslandMotionAllowed) return;
+        if (!islandExpanded) return;
         double width = IslandGeometry.ExpandedWidth(IslandContentWidth());
-        if (Math.Abs(width - PillSurface.ActualWidth) < 2) return;
-        var duration = TimeSpan.FromMilliseconds(220);
-        var easing = new CubicEase { EasingMode = EasingMode.EaseOut };
-        PillSurface.BeginAnimation(FrameworkElement.WidthProperty, new DoubleAnimation(width, duration) { EasingFunction = easing });
-        SurfaceShift.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(IslandGeometry.LeftFor(width), duration) { EasingFunction = easing });
+        if (Math.Abs(width - PillSurface.Width) < 1)
+        {
+            // Same width, but the corner radius is still derived from the current height: a
+            // status change must never be able to leave the surface boxed.
+            PillSurface.CornerRadius = new CornerRadius(IslandGeometry.RadiusFor(true, PillSurface.Width, PillSurface.Height));
+            return;
+        }
+        if (!IslandMotionAllowed || !PillSurface.IsLoaded) { SettleIsland(); return; }
+        // A status swap inside the open island only changes the width; it runs through the same
+        // interpolator as a full morph so the outline stays a capsule while it widens.
+        morphFrom = CurrentShape();
+        morphTarget = IslandShape.Expanded(width);
+        morphDuration = IslandGeometry.WidenDuration;
+        morphStarted = DateTime.UtcNow;
+        morphRunning = true;
+        morphTimer.Stop();
+        morphTimer.Start();
     }
 }

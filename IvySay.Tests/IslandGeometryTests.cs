@@ -104,3 +104,95 @@ public class IslandGeometryTests
         Assert.Equal(IslandGeometry.WindowWidth / 2, collapsedCentre, 3);
     }
 }
+
+/// <summary>
+/// The boxed pill in the screenshot: a wide, short surface whose corner radius was left over
+/// from an earlier pass, so the two layers inside were invisible and the outline was a rounded
+/// rectangle. Interpolating the shape in one place makes both failure modes structural rather
+/// than something to remember to reset.
+/// </summary>
+public class IslandMorphTests
+{
+    private static readonly IslandShape Open = IslandShape.Expanded(200);
+
+    [Fact]
+    public void TheRadiusIsHalfTheHeightAtEveryFrame()
+    {
+        // Walk a full morph in 41 steps. At no point may the surface be anything but a capsule,
+        // which is what stops the "it became a box" regression.
+        for (int i = 0; i <= 40; i++)
+        {
+            var shape = IslandShape.Lerp(IslandShape.Collapsed, Open, i / 40.0);
+            Assert.Equal(shape.Height / 2, shape.Radius, 6);
+        }
+        for (int i = 0; i <= 40; i++)
+        {
+            var shape = IslandShape.Lerp(Open, IslandShape.Collapsed, i / 40.0);
+            Assert.Equal(shape.Height / 2, shape.Radius, 6);
+        }
+    }
+
+    [Fact]
+    public void TheRadiusIsNeverLargerThanHalfTheWidth()
+    {
+        // A narrow-but-tall surface is clamped by width, and still never negative.
+        var narrow = new IslandShape(8, 46, 0, 1, 0);
+        Assert.Equal(4, narrow.Radius, 6);
+        Assert.Equal(0, new IslandShape(0, 0, 0, 0, 0).Radius, 6);
+    }
+
+    [Fact]
+    public void TheMorphEndsExactlyWhereItStartedAndViceVersa()
+    {
+        var atZero = IslandShape.Lerp(IslandShape.Collapsed, Open, 0);
+        Assert.Equal(IslandGeometry.CollapsedWidth, atZero.Width, 6);
+        Assert.Equal(IslandGeometry.CollapsedHeight, atZero.Height, 6);
+        var atOne = IslandShape.Lerp(IslandShape.Collapsed, Open, 1);
+        Assert.Equal(200, atOne.Width, 6);
+        Assert.Equal(IslandGeometry.ExpandedHeight, atOne.Height, 6);
+        // Overshoot is clamped, so a stray progress value cannot inflate the pill past its target.
+        Assert.Equal(200, IslandShape.Lerp(IslandShape.Collapsed, Open, 1.4).Width, 6);
+    }
+
+    [Fact]
+    public void TheOpenPillAlwaysEndsWithVisibleContent()
+    {
+        // Both layers must never be invisible at the end of a morph: that emptiness inside a
+        // wide surface is the second half of the reported bug.
+        Assert.Equal(1, Open.TextOpacity, 6);
+        Assert.Equal(0, Open.DotsOpacity, 6);
+        Assert.Equal(1, IslandShape.Collapsed.DotsOpacity, 6);
+        Assert.Equal(0, IslandShape.Collapsed.TextOpacity, 6);
+        var settled = IslandShape.Lerp(IslandShape.Collapsed, Open, 1);
+        Assert.Equal(1, settled.TextOpacity, 6);
+    }
+
+    [Fact]
+    public void OneLayerIsAlwaysPresentThroughTheCrossFade()
+    {
+        // Summed opacity never dips far enough for the surface to look empty mid-morph.
+        for (int i = 0; i <= 20; i++)
+        {
+            var shape = IslandShape.Lerp(IslandShape.Collapsed, Open, i / 20.0);
+            Assert.True(shape.TextOpacity + shape.DotsOpacity >= 0.6,
+                $"both layers faded at step {i}: {shape.TextOpacity:F2} + {shape.DotsOpacity:F2}");
+        }
+    }
+
+    [Fact]
+    public void EasingIsMonotonicAndPinnedToItsEndpoints()
+    {
+        Assert.Equal(0, IslandEase.EaseOutCubic(0), 6);
+        Assert.Equal(1, IslandEase.EaseOutCubic(1), 6);
+        double previous = -1;
+        for (int i = 0; i <= 20; i++)
+        {
+            double value = IslandEase.EaseOutCubic(i / 20.0);
+            Assert.True(value >= previous);
+            previous = value;
+        }
+        // Clamped outside the unit interval rather than extrapolating past the target.
+        Assert.Equal(1, IslandEase.EaseOutCubic(3), 6);
+        Assert.Equal(0, IslandEase.EaseOutCubic(-3), 6);
+    }
+}

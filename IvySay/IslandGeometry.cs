@@ -26,6 +26,8 @@ internal static class IslandGeometry
     // The morph itself. The return is quicker than the arrival so the bar appears to settle.
     public static readonly TimeSpan ExpandDuration = TimeSpan.FromMilliseconds(360);
     public static readonly TimeSpan CollapseDuration = TimeSpan.FromMilliseconds(240);
+    // A status change inside the open pill only changes its width.
+    public static readonly TimeSpan WidenDuration = TimeSpan.FromMilliseconds(220);
 
     // The window is a fixed box around the largest surface, with a few pixels of breathing
     // space so the capsule's rim is never clipped.
