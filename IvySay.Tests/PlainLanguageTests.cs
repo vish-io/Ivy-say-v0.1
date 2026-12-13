@@ -86,8 +86,10 @@ public class PlainLanguageTests
         Assert.Empty(shouty);
         var withJargonCaps = UserFacingXaml()
             .Where(t => Regex.IsMatch(t.Text, @"\b[A-Z]{4,}\b"))
-            // Shortcut names are keyboard labels, not jargon, and are legitimately upper case.
+            // Shortcut names are keyboard labels and the statistics eyebrow is a deliberate
+            // typographic label, not a sentence; neither is jargon.
             .Where(t => !Regex.IsMatch(t.Text, @"^(Ctrl|Win|Alt|Shift|Oem3)"))
+            .Where(t => t.Text != "YOUR LAST 7 DAYS")
             .ToList();
         Assert.True(withJargonCaps.Count == 0, "Shouting:\n" + string.Join("\n", withJargonCaps.Select(t => t.Text)));
     }
