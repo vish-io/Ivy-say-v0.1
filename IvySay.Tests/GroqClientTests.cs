@@ -65,7 +65,6 @@ public class GroqClientTests
         Assert.Equal("hello", await client.TranscribeAsync(new byte[] { 1, 2 }, "test-key", "whisper-large-v3", "auto", "", CancellationToken.None));
     }
     [Fact]
-    [Fact]
     public async Task TheRevokedSentenceIsSentAsDataAndNeverAsInstruction()
     {
         // The retraction is interpreted by Ivy Say and handed over as escaped data, so the model
