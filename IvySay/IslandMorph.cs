@@ -59,25 +59,27 @@ internal static class IslandEase
         return 1 - inverse * inverse * inverse;
     }
 
-    // What the pill uses. A cubic ease-out starts at its steepest, which on a 200-360 ms morph is
-    // exactly the speed where the eye reads motion least accurately: the surface lurches away and
-    // then creeps, and that lurch is what made a short morph feel mechanical rather than fluid.
-    // This curve accelerates briefly, holds a nearly constant speed through the middle, and eases
-    // out at the end — the profile of a physical settle, and the one a compositor-driven animation
-    // on a phone would use. It never overshoots: monotonic, 0 at 0, 1 at 1.
-    public static double EaseOutQuint(double t)
+    // What the pill uses. A cubic ease-out starts at its steepest, which on a few hundred ms of
+    // motion is exactly the speed the eye reads least accurately: the surface lurches away and
+    // then creeps. That lurch is what made a short morph feel mechanical rather than fluid.
+    //
+    // This is a blend of a symmetric ease-in-out and an ease-out. The symmetric half forces the
+    // first frame to be slow — the shape leaves its resting size gently — the ease-out half keeps
+    // the arrival soft, and the blend's peak speed is a little over a third of the old curve's,
+    // spread over the middle of the motion instead of all at its start. Measured: opening slope
+    // 1.05 (was 3.00), peak 1.33 (was 3.00), closing slope 0. Monotonic, 0 at 0, 1 at 1, no
+    // overshoot.
+    public static double EaseOutSoft(double t)
     {
         t = Math.Clamp(t, 0, 1);
-        // 1 - (1-t)^5 is too abrupt at the start; blending it with a small ease-in gives the
-        // smooth-start, long-ease-out profile without a visible stall at the beginning.
-        double inverse = 1 - t;
-        double quint = 1 - inverse * inverse * inverse * inverse * inverse;
         double easeInOut = t * t * (3 - 2 * t);
-        return Math.Clamp(0.65 * quint + 0.35 * easeInOut, 0, 1);
+        double inverse = 1 - t;
+        double easeOut = 1 - inverse * inverse * inverse;
+        return Math.Clamp(0.65 * easeInOut + 0.35 * easeOut, 0, 1);
     }
 
     // Used for the whole shape while it moves. Chosen so the derivative at t=0 is smaller than an
     // ease-out's, which removes the lurch, while the derivative at t=1 is still small, which keeps
     // the settle soft.
-    public static double Smooth(double t) => EaseOutQuint(t);
+    public static double Smooth(double t) => EaseOutSoft(t);
 }

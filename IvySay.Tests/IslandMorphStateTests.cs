@@ -1,4 +1,4 @@
-using IvySay;
+﻿using IvySay;
 using Xunit;
 
 namespace IvySay.Tests;
@@ -64,11 +64,20 @@ public class IslandMorphStateTests
     }
 
     [Fact]
-    public void AnAbsurdFrameCannotOvershoot()
+    public void AnAbsurdFrameIsClampedAndCannotOvershoot()
     {
+        // A clock that jumped (resume from sleep, a time-zone change) must not move the pill past
+        // its target in one step. A single frame advances at most 200 ms of motion, which is
+        // longer than any real frame and shorter than the shortest morph, so the surface is never
+        // handed a value beyond the target.
         var state = IslandMorphState.Start(IslandShape.Collapsed, Open, Duration);
-        Assert.False(state.Advance(TimeSpan.FromHours(1), out var shape));
+        state.Advance(TimeSpan.FromHours(1), out var shape);
+        Assert.True(shape.Height <= Open.Height);
+        Assert.True(shape.Height > IslandGeometry.CollapsedHeight);
+        // The remaining frames finish the morph normally.
+        for (int i = 0; i < 20 && state.Running; i++) state.Advance(TimeSpan.FromMilliseconds(16), out shape);
         Assert.Equal(Open.Height, shape.Height, 6);
+        Assert.False(state.Running);
     }
 
     [Fact]

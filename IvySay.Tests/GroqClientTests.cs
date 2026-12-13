@@ -85,6 +85,7 @@ public class GroqClientTests
             CancellationToken.None, revoked: "brain < reasoning");
     }
 
+    [Fact]
     public async Task FormatterSendsTranscriptAsUserData()
     {
         using var client = new GroqClient(new StubHandler(async (request, token) =>
