@@ -1,3 +1,4 @@
+﻿using System.IO;
 ﻿using System.Net.Http;
 using System.Windows;
 using System.Windows.Controls;
@@ -173,6 +174,7 @@ internal static class Program
                 CheckCrashReportHidesMessages();
                 CheckAudioDialogSpeaksAboutAudio();
                 CheckPillShape();
+                CheckPillHoverWiring();
                 CheckCollapsedBarFits();
                 CheckOrb();
                 CheckHoldEvents();
@@ -371,6 +373,40 @@ internal static class Program
     // The collapsed bar has 10 px of height and a 1 px rim, so its content gets 8. Anything
     // taller is clipped, which is what turned the resting bar into a sliver with a broken mark
     // in it. This measures the real content instead of trusting the font size.
+    // Hover-to-open lives in the real window's timer loop, so it cannot be exercised headlessly
+    // here without constructing a window (which would open a real microphone and tray icon).
+    // What can be asserted is that the pieces exist and are the tested policy's, because the
+    // silent failure mode is the feature simply never being wired up.
+    private static void CheckPillHoverWiring()
+    {
+        var assembly = typeof(SettingsWindow).Assembly;
+        var policy = assembly.GetType("IvySay.PillHoverPolicy") ?? throw new Exception("Pill hover policy missing");
+        if (policy.GetMethod("IsNear") == null || policy.GetMethod("ShouldExpand") == null)
+            throw new Exception("Pill hover policy lost its entry points");
+
+        var type = assembly.GetType("IvySay.MainWindow")!;
+        const System.Reflection.BindingFlags Flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        if (type.GetField("hoverExpanded", Flags) is not { FieldType: var flagType } || flagType != typeof(bool))
+            throw new Exception("Pill hover state missing from the window");
+        if (type.GetMethod("PollPillHover", Flags) == null)
+            throw new Exception("Pill hover poll missing from the window");
+        if (type.GetField("hoverTimer", Flags) is not { FieldType: var timerType } || timerType != typeof(System.Windows.Threading.DispatcherTimer))
+            throw new Exception("Pill hover timer missing from the window");
+
+        // The shape decision must consult the hover policy, or the flag would be decorative.
+        var source = File.ReadAllText(Path.Combine(RepoRoot(), "IvySay", "MainWindow.xaml.cs"));
+        if (!source.Contains("PillHoverPolicy.ShouldExpand(shouldExpand, hoverExpanded"))
+            throw new Exception("The island shape no longer consults the hover state");
+        if (!source.Contains("PillHoverPolicy.IsNear("))
+            throw new Exception("The hover poll no longer calls the tested zone policy");
+    }
+    private static string RepoRoot()
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory != null && !File.Exists(Path.Combine(directory.FullName, "IvySay", "MainWindow.xaml.cs")))
+            directory = directory.Parent;
+        return directory?.FullName ?? throw new InvalidOperationException("Repository root not found");
+    }
     private static void CheckCollapsedBarFits()
     {
         var surface = new Border { Width = 34, Height = 10, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(5) };
