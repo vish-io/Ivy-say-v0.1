@@ -114,6 +114,11 @@ public partial class SnippetDraftWindow : Window
         foreach (var row in rows.Where(r => r.Draft.Problem.Length == 0)) row.Include.IsChecked = true;
     }
 
+    private void SelectNone(object sender, RoutedEventArgs e)
+    {
+        foreach (var row in rows) row.Include.IsChecked = false;
+    }
+
     private void Add(object sender, RoutedEventArgs e)
     {
         var chosen = rows

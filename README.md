@@ -2,6 +2,18 @@
 
 A Windows-native, bring-your-own-key dictation MVP. Press **Oem3** to start recording and again to stop, or choose a custom shortcut and optional hold-to-speak mode in Settings. Ivy Say transcribes with Groq Whisper, formats with GPT-OSS 20B or 120B selected by local rules, with eligible-error fallbacks, and inserts Unicode text into the original foreground window. Start with **Code**, **Email**, or **Bullet** to change formatting of what you actually dictate. Code mode formats dictated code; it does not write code from a description. Ivy Say sits as a small bar on the top edge of your screen; it opens into the full pill when you record or when it needs your attention, and closes again afterwards. Drag the bar sideways to move it, double-click it to return it to the middle, and right-click it to open Settings or quit. Click the Ivy Say notification-area icon to open Settings without starting dictation, or right-click the icon for the same menu the bar has. Press **Ctrl + Alt + Win + I** from anywhere to open that menu when the bar is hidden, off screen or not drawing; the icon and the bar recover themselves across display changes and Explorer restarts. The icon may be under Windows’ hidden-icons arrow. In General settings, optionally hide the bar completely while idle; the registered shortcut brings it back and starts recording. The pill remains visible if the shortcut or notification-area icon could not be initialized.
 
+## Notes
+
+Press **Ctrl + Alt + Win + W** (or choose **Notes** from the pill menu or the tray icon) to open a notes window. There is nothing to set up: the notes folder is created for you at `%USERPROFILE%\Documents\Ivy Say Notes`, one Markdown file per note, readable in any editor and backed up with the rest of your Documents. Type, or press **Dictate into this note** and speak — the text lands at the cursor in the note. Notes title themselves from their first few words until you rename one, save a second after you stop typing, and can be searched, pinned, copied, restored from earlier versions, and deleted to a `Trash` folder that is emptied after seven days.
+
+**Shortcuts inside Notes:** `Ctrl+N` new note · `Ctrl+F` search · `Ctrl+S` save now · `Ctrl+W` or `Esc` close · `j`/`k` or arrows move · `Enter` edit · `c` create · `Delete` trash.
+
+### Turning notes into snippets
+
+Snippets are phrases you say once that Ivy Say types out in full, and they used to require typing `spoken phrase => text` by hand in Settings. Now: open Notes, choose **Make snippets…**, and every note becomes a candidate with its title as the spoken phrase and its body as the text. Each row shows what will be inserted, the character count against the real limits, and why a note cannot be used if it cannot. Untick anything you do not want, press **Add snippets**, and expansion is switched on for you. Existing snippets are never overwritten — a colliding phrase is reported and left alone.
+
+Notes are stored as plain Markdown and are **not** encrypted, unlike dictation history and your personal words. Do not keep secrets in notes.
+
 ## Build and run
 
 Requires Windows 10/11, the .NET 8 SDK, a working microphone, and a Groq API key with access to the selected Whisper model and the GPT-OSS 20B and 120B models.

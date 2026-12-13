@@ -233,8 +233,12 @@ public partial class NotesWindow : Window
     // user already wrote, instead of requiring them to learn a settings syntax first.
     private void MakeSnippets(object sender, RoutedEventArgs e)
     {
-        var selected = NoteList.SelectedItem as Row;
-        var notes = selected != null ? new[] { selected.Note } : all.ToArray();
+        // Selection is a preference, not a filter: the dialog shows every note so the user can
+        // pick several at once, which is the whole point of doing this in bulk. The open note is
+        // simply first and ticked.
+        var selected = NoteList.SelectedItem as Row ?? (current != null ? new Row(current, current.Title, "", Visibility.Collapsed) : null);
+        var ordered = all.OrderByDescending(n => n.Id == selected?.Note.Id).ToArray();
+        var notes = ordered.Length > 0 ? ordered : all.ToArray();
         if (notes.Length == 0) { IvyDialog.Show("Write a note first — then turn it into a snippet you can dictate.", "Ivy Say · Snippets"); return; }
         // The draft dialog is owned by the window that can save snippets; this window only asks.
         _ = OpenSnippetDialogAsync(notes);
