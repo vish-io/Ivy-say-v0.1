@@ -68,6 +68,14 @@ public partial class SettingsWindow : Window
     // and the button is still there for anybody who would rather press it. Words and corrections
     // stay manual: they are a deliberately separate store with their own delete.
     private readonly DispatcherTimer autoSave = new() { Interval = TimeSpan.FromMilliseconds(900) };
+    // Switches whose save path raises a question. Autosaving them would pop a dialog under
+    // somebody who is still deciding, so these wait for the Save button like any other
+    // consequential change. Typed numbers wait too: they can be half-finished.
+    private bool NeedsConfirmation(object source) => source is TextBox
+        || ReferenceEquals(source, HistoryEnabled) || ReferenceEquals(source, HistoryAudioEnabled)
+        || ReferenceEquals(source, ShareNearbyText) || ReferenceEquals(source, UseNearbyText)
+        || ReferenceEquals(source, VoiceCommandsEnabled) || ReferenceEquals(source, VoiceCommandsAutoOpen)
+        || ReferenceEquals(source, QuickNotesEnabled);
     private void ScheduleAutoSave()
     {
         if (!initialized) return;
@@ -93,6 +101,10 @@ public partial class SettingsWindow : Window
         if (personal) personalDirty = true; else settingsDirty = true;
         RefreshSaveState();
         if (personal) { ScheduleAutoSave(); return; }
+        // Some switches ask a question before they can be saved. Those wait for the Save button:
+        // a confirmation dialog appearing while somebody is still reading a paragraph is worse
+        // than the click it saves.
+        if (NeedsConfirmation(e.OriginalSource)) { RefreshSaveState(); return; }
         saveVersion++;
         // Changed state is shown by the label only; shadcn has no glow affordance.
         GeneralSettingsSave.Content = "Save";
@@ -455,7 +467,11 @@ public partial class SettingsWindow : Window
     private void RefreshSaveState()
     {
         if (SaveState == null) return;
-        SaveState.Text = HasCorrectionDraft() ? "Add or clear the entry below" : settingsDirty && personalDirty ? "Saving your changes and words…" : settingsDirty ? "Saving…" : personalDirty ? "Your words aren't saved yet" : "All changes saved";
+        SaveState.Text = HasCorrectionDraft() ? "Add or clear the entry below"
+            : settingsDirty && personalDirty ? "Not saved yet. Press Save."
+            : settingsDirty ? "Not saved yet. Press Save."
+            : personalDirty ? "Your words aren't saved yet"
+            : "All changes saved";
         if (SaveDot != null)
             SaveDot.Fill = Palette.Brush(HasCorrectionDraft() || personalDirty ? Palette.Warning : settingsDirty ? Palette.MutedForeground : Palette.Success);
     }
