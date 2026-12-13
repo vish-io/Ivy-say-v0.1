@@ -95,14 +95,22 @@ public class SingleMicrophoneHandleTests
     [Fact]
     public void AHandleIsBorrowedRatherThanOpenedAlongsideIt()
     {
-        // TryBeginCapture is the only way a dictation acquires audio, and it reports whether the
-        // keeper's handle can be used. When it can, AudioRecorder must not open one of its own.
-        var keeper = typeof(MicrophoneKeeper);
-        Assert.NotNull(keeper.GetMethod("TryBeginCapture", new[] { typeof(string) }));
-        Assert.NotNull(keeper.GetMethod("EndCapture"));
-        // The recorder takes the keeper, so there is no path that constructs a recording handle
-        // without first offering to borrow.
-        Assert.NotNull(typeof(AudioRecorder).GetConstructor(new[] { typeof(string), typeof(MicrophoneKeeper) }));
+        // The keeper and recorder are WinMM types, so they are not compiled into this project.
+        // Assert on the source instead: the shape of the fix is the contract here.
+        string keeper = File.ReadAllText(Path.Combine(RepoRoot(), "IvySay", "MicrophoneKeeper.cs"));
+        Assert.Contains("public bool TryBeginCapture(string? microphone)", keeper);
+        Assert.Contains("public byte[] EndCapture()", keeper);
+
+        string recorder = File.ReadAllText(Path.Combine(RepoRoot(), "IvySay", "AudioRecorder.cs"));
+        Assert.Contains("AudioRecorder(string? microphone, MicrophoneKeeper? keeper)", recorder);
+        // When the keeper lends its handle the recorder must never open or dispose one of its own.
+        Assert.Contains("if (borrowed != null) return; // The keeper keeps its handle", recorder);
+        Assert.Contains("if (borrowed != null) return borrowed.EndCapture();", recorder);
+
+        // And the app must construct the recorder with the keeper, not beside it.
+        string window = File.ReadAllText(Path.Combine(RepoRoot(), "IvySay", "MainWindow.xaml.cs"));
+        Assert.Contains("new AudioRecorder(settingsSnapshot.Microphone, microphoneKeeper)", window);
+        Assert.DoesNotContain("microphoneKeeper.Stop();\n                recorder = new AudioRecorder", window);
     }
 
     [Fact]
