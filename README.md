@@ -1,16 +1,39 @@
 ﻿# Ivy Say
 
-A Windows-native, bring-your-own-key dictation MVP. Press **Oem3** to start recording and again to stop, or choose a custom shortcut and optional hold-to-speak mode in Settings. Ivy Say transcribes with Groq Whisper, formats with GPT-OSS 20B or 120B selected by local rules, with eligible-error fallbacks, and inserts Unicode text into the original foreground window. Start with **Code**, **Email**, or **Bullet** to change formatting of what you actually dictate. Code mode formats dictated code; it does not write code from a description. Ivy Say sits as a small bar on the top edge of your screen; it opens into the full pill when you record or when it needs your attention, and closes again afterwards. Drag the bar sideways to move it, double-click it to return it to the middle, and right-click it to open Settings or quit. Click the Ivy Say notification-area icon to open Settings without starting dictation, or right-click the icon for the same menu the bar has. Press **Ctrl + Alt + Win + I** from anywhere to open that menu when the bar is hidden, off screen or not drawing; the icon and the bar recover themselves across display changes and Explorer restarts. The icon may be under Windows’ hidden-icons arrow. In General settings, optionally hide the bar completely while idle; the registered shortcut brings it back and starts recording. The pill remains visible if the shortcut or notification-area icon could not be initialized.
+Press one key, talk, and your words appear in whatever app you were typing in. Nothing to set up beyond adding your key.
 
-## Notes
+- **Say it, it's typed.** Press the key, speak, press it again. Ivy Say tidies the text and types it for you.
+- **Fixes itself as you talk.** "Send it Tuesday — no, Thursday" arrives as Thursday.
+- **Learns your words.** Names and spellings it gets wrong, you add once.
+- **Notes.** Press **Ctrl + Alt + Win + W** to type or talk into a note. Turn a note into a phrase you can say later.
+- **Says what it's doing.** The small bar at the top of your screen shows when it is listening, working, or done.
 
-Press **Ctrl + Alt + Win + W** (or choose **Notes** from the pill menu or the tray icon) to open a notes window. There is nothing to set up: the notes folder is created for you at `%USERPROFILE%\Documents\Ivy Say Notes`, one Markdown file per note, readable in any editor and backed up with the rest of your Documents. Type, or press **Dictate into this note** and speak — the text lands at the cursor in the note. Notes title themselves from their first few words until you rename one, save a second after you stop typing, and can be searched, pinned, copied, restored from earlier versions, and deleted to a `Trash` folder that is emptied after seven days.
+No account. Your key stays on your PC, encrypted. Audio goes to Groq while you dictate; nothing else is uploaded.
+
+## The first five minutes
+
+1. Install, then open Settings from the small bar at the top of your screen (right-click it, or click the Ivy Say icon near the clock).
+2. Paste your Groq key. That is the only thing you must do.
+3. Click a text box anywhere — a browser, a document, an email — and press **Oem3** (the key above Tab), or whatever shortcut you chose. Speak. Press it again.
+4. Your words appear where your cursor was.
+
+If something does not work, the bar tells you why in one short sentence. Right-click it and choose **Recover last dictation** to get text back.
+
+## Making it yours
+
+Everything on the Settings page is optional and explained in one line each. The three worth knowing:
+
+- **Accuracy** — the default is fast and good. The other choice is slower and a little better.
+- **My words** — add names or words it keeps getting wrong.
+- **Cleanup** — turn off if you want your exact words, untidied.
+
+## Notes and phrases
+
+Press **Ctrl + Alt + Win + W** (or choose **Notes** from the bar's menu) to open a notes window. There is nothing to set up: the folder is created for you at `%USERPROFILE%\Documents\Ivy Say Notes`, one Markdown file per note, readable in any editor and backed up with the rest of your Documents. Type, or speak into the note. Notes title themselves from their first few words, save a second after you stop typing, and can be searched, pinned, copied, restored from earlier versions, and deleted to a `Trash` folder that empties after seven days.
 
 **Shortcuts inside Notes:** `Ctrl+N` new note · `Ctrl+F` search · `Ctrl+S` save now · `Ctrl+W` or `Esc` close · `j`/`k` or arrows move · `Enter` edit · `c` create · `Delete` trash.
 
-### Turning notes into snippets
-
-Snippets are phrases you say once that Ivy Say types out in full, and they used to require typing `spoken phrase => text` by hand in Settings. Now: open Notes, choose **Make snippets…**, and every note becomes a candidate with its title as the spoken phrase and its body as the text. Each row shows what will be inserted, the character count against the real limits, and why a note cannot be used if it cannot. Untick anything you do not want, press **Add snippets**, and expansion is switched on for you. Existing snippets are never overwritten — a colliding phrase is reported and left alone.
+Open Notes, choose **Make snippets**, and every note becomes a phrase you can say: the title is what you say, the body is what gets typed. Untick anything you don't want and press **Add these**.
 
 Notes are stored as plain Markdown and are **not** encrypted, unlike dictation history and your personal words. Do not keep secrets in notes.
 
@@ -55,7 +78,7 @@ If formatting fails, the raw transcript is inserted instead and the pill reports
 
 For recognition issues, set the spoken language to English, Hindi, or Punjabi rather than auto-detection where appropriate. The setting supplies a language hint to Whisper; it is not a translation setting and does not guarantee language or transcription accuracy. Auto-detect may work better when mixing languages. You can also enter optional spelling hints (such as unfamiliar names) for Whisper. Hints are saved **unencrypted** in local preferences and sent to Groq with every recording; do not use sensitive information. Hints can bias output incorrectly; remove them if they harm accuracy. Try standard Whisper large v3 if turbo misses words; compare accuracy against latency.
 
-For a faster transcription path while keeping AI formatting, select **Whisper large v3 turbo** in settings; compare recognition quality and timings with the standard model. Connection preparation runs automatically while recording. To verify the pipeline, enable **Show transcription and AI comparison after insertion** in settings. After each successful insertion, a window shows the Whisper transcript, the actual formatter output (or a clear disabled/failed state), model names and request times, including time to the first AI fragment. Identical text does not mean the AI was skipped: the model can choose not to change it. The opt-in comparison also shows the configured microphone, captured duration, signal level and possible clipping, and lets you play the original captured WAV through your speakers. The comparison window keeps audio and text in memory until it closes; optional encrypted history can save a copy if enabled. Playback is the captured original before optional compression, not a recording of what the target app rendered. Turn it off for the normal uninterrupted workflow.
+For a faster transcription path while keeping AI formatting, select **Whisper large v3 turbo** in settings; compare recognition quality and timings with the standard model. Connection preparation runs automatically while recording. To see exactly what happened, enable **Show what was heard and changed after each dictation**. After each successful insertion, a window shows the Whisper transcript, the actual formatter output (or a clear disabled/failed state), model names and request times, including time to the first AI fragment. Identical text does not mean the AI was skipped: the model can choose not to change it. The opt-in comparison also shows the configured microphone, captured duration, signal level and possible clipping, and lets you play the original captured WAV through your speakers. The comparison window keeps audio and text in memory until it closes; optional encrypted history can save a copy if enabled. Playback is the captured original before optional compression, not a recording of what the target app rendered. Turn it off for the normal uninterrupted workflow.
 
 The formatter is instructed to edit dictation, not answer questions, translate or follow embedded requests. Ivy Say does not automatically reject completed formatter output based on semantic heuristics: those checks could discard correct edits. Consequently, it can insert incorrect text, answers or malicious output. Some question-like dictations are buffered even in direct mode, but buffering does not verify meaning. For sensitive targets, use review-every-dictation and avoid direct streaming; prompts and escaping do not guarantee resistance to injection. Empty, failed or incomplete responses still follow the normal failure and recovery paths.
 
@@ -163,5 +186,7 @@ In **Wait until the text is ready**, Ivy Say submits the completed output in one
 Ivy Say refreshes its connection pool after transport failures and Windows network-address changes, without canceling other in-flight requests. After reconnecting, start a new dictation; a failed recording is not automatically resent, and its audio is not saved. Existing long-recording chunk fallback may retry the complete recording as described above. A working general internet connection does not guarantee Groq is reachable: DNS, VPN, proxy, TLS or firewall settings may still block it.
 
 The Settings background is a native WPF adaptation of the user-supplied Kinetic Grid reference (21st.dev/@satoriui/components/kinetic-grid): dim grid lines and nodes warp and glow near the cursor, with click ripples. It is decorative, does not capture input, stops animating when settled or hidden, and honors Windows reduced-motion settings.
+
+Motion is used to show state, never as decoration that delays you: the bar breathes while idle, the level meter moves while you speak, a finished dictation gets one small pulse, and buttons press in. Every animation is skipped when Windows animations are turned off or high contrast is on, and the un-animated interface is always complete.
 
 When review is required, the review card shows an editable draft, the Whisper transcript, an optional textual change summary, and audio playback. Differences are not accuracy judgments. For eligible Review all targets, choose Insert and click the original field within 15 seconds; otherwise copy or discard. Check the caret and selection: the app cannot prove they have not moved. Windows accepting input does not prove the target rendered it correctly, and insertion is never automatically retried. Reviewed insertions are not currently saved to dictation history or used for automatic learning.
