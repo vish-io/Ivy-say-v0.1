@@ -18,7 +18,7 @@
           <TextBlock Text="Pick your language, microphone and shortcut." Style="{StaticResource CardLead}"/>
           <Grid><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="16"/><ColumnDefinition/></Grid.ColumnDefinitions><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
             <StackPanel><TextBlock Text="Spoken language" Style="{StaticResource FieldLabel}"/><ComboBox x:Name="SpokenLanguage" SelectedIndex="1"><ComboBoxItem Content="Detect automatically"/><ComboBoxItem Content="English"/><ComboBoxItem Content="Hindi"/><ComboBoxItem Content="Punjabi"/></ComboBox></StackPanel>
-            <StackPanel Grid.Column="2"><TextBlock Text="Microphone" Style="{StaticResource FieldLabel}"/><ComboBox x:Name="Microphone" DisplayMemberPath="Label" AutomationProperties.Name="Microphone" ToolTip="Use Windows default follows whatever input Windows is using, so a newly connected headset starts working without changing this setting."/></StackPanel>
+            <StackPanel Grid.Column="2"><TextBlock Text="Microphone" Style="{StaticResource FieldLabel}"/><ComboBox x:Name="Microphone" DisplayMemberPath="Label" AutomationProperties.Name="Microphone" ToolTip="Follows whatever mic Windows is using, including a new headset."/></StackPanel>
             <StackPanel Grid.Row="1" Margin="0,16,0,0"><TextBlock Text="Dictation shortcut" Style="{StaticResource FieldLabel}"/><Button x:Name="ShortcutCapture" Click="CaptureShortcut" PreviewKeyDown="ShortcutKeyDown" LostKeyboardFocus="ShortcutCaptureLostFocus" HorizontalAlignment="Stretch" ToolTip="Click, then press your shortcut"/></StackPanel>
             <StackPanel Grid.Row="1" Grid.Column="2" Margin="0,16,0,0"><TextBlock Text="Trigger mode" Style="{StaticResource FieldLabel}"/><ComboBox x:Name="ShortcutMode" SelectedIndex="0"><ComboBoxItem Content="Press once to start and again to finish"/><ComboBoxItem Content="Hold to speak, release to finish"/></ComboBox></StackPanel>
           </Grid>
@@ -67,7 +67,7 @@
         <Border Style="{StaticResource Card}"><StackPanel>
           <TextBlock Text="Personal Words &amp; Corrections" Style="{StaticResource SectionTitle}"/>
           <CheckBox x:Name="UsePersonalization" Content="Use my words and corrections" Margin="0,16,0,0"/>
-          <TextBlock Text="Select a word anywhere and press Ctrl + Alt + Win + D to add it." TextWrapping="Wrap" Foreground="{StaticResource mutedForeground}" FontSize="12" Margin="0,10,0,0"/>
+          <TextBlock Text="Select a word and press Ctrl + Alt + Win + D." TextWrapping="Wrap" Foreground="{StaticResource mutedForeground}" FontSize="12" Margin="0,10,0,0"/>
           <TextBlock Text="Names and words · one per line" Style="{StaticResource FieldLabel}" Margin="0,20,0,7"/>
           <TextBox x:Name="Vocabulary" Tag="Example: a name, place, or product you say often" AutomationProperties.Name="Personal names and words, one per line" AcceptsReturn="True" MaxLength="1000" Height="100" VerticalScrollBarVisibility="Auto" TextWrapping="Wrap"/>
           <TextBlock Text="Your corrections" Style="{StaticResource FieldLabel}" Margin="0,20,0,7"/>
@@ -109,7 +109,7 @@
             <Button Content="Open notes" Click="OpenNotesFromSettings" Background="{StaticResource foreground}" Foreground="{StaticResource card}"/>
             <Button Content="Make snippets from a note" Click="OpenNotesForSnippets" Background="{StaticResource secondary}" Foreground="{StaticResource foreground}" Margin="8,0,0,0"/>
           </WrapPanel>
-          <TextBlock Text="Ctrl + Alt + Win + W. Turn any note into a snippet in two clicks." TextWrapping="Wrap" Foreground="{StaticResource mutedForeground}" FontSize="12" Margin="0,10,0,0"/>
+          <TextBlock Text="Ctrl + Alt + Win + W. Notes turn into snippets in two clicks." TextWrapping="Wrap" Foreground="{StaticResource mutedForeground}" FontSize="12" Margin="0,10,0,0"/>
         </StackPanel></Border>
         <Border Style="{StaticResource Card}"><StackPanel>
           <TextBlock Text="Snippets" Style="{StaticResource SectionTitle}"/>
@@ -211,7 +211,7 @@
           <TextBlock Text="Sounds, commands and notes" Style="{StaticResource SectionTitle}"/>
           <TextBlock Text="Optional. Dictation works fine without any of these." Style="{StaticResource CardLead}"/>
           <CheckBox x:Name="KeepMicrophoneReady" Content="Keep the microphone ready so it never misses a press" Margin="0,4,0,0"/>
-          <TextBlock Text="Keeps the mic awake so the first press always works. It never records on its own." Style="{StaticResource IndentedHint}"/>
+          <TextBlock Text="Keeps the mic awake so the first press works. It never records." Style="{StaticResource IndentedHint}"/>
           <CheckBox x:Name="StatusSounds" Content="Play a soft sound when I start and stop" Margin="0,12,0,0"/>
           <CheckBox x:Name="VoiceCommandsEnabled" Content="Enable voice commands" Margin="0,16,0,0"/>
           <TextBlock Text="Ctrl + Alt + Win + V. Say open YouTube, Notepad or Calculator." Style="{StaticResource IndentedHint}"/>

@@ -3,7 +3,7 @@
   <Grid Margin="20">
     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="140"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
     <TextBlock Text="Earlier copies" FontSize="22" FontWeight="SemiBold"/>
-    <TextBlock x:Name="Hint" Grid.Row="1" Style="{StaticResource HintText}" TextWrapping="Wrap" Margin="0,6,0,10" Text="One copy is kept each time you edit. Restoring is safe: your current text is kept too."/>
+    <TextBlock x:Name="Hint" Grid.Row="1" Style="{StaticResource HintText}" TextWrapping="Wrap" Margin="0,6,0,10" Text="A copy is kept each time you edit. Restoring keeps yours too."/>
     <ListBox x:Name="VersionList" Grid.Row="2" SelectionChanged="VersionSelected" DisplayMemberPath="Label" Background="{StaticResource card}" BorderBrush="{StaticResource border}" BorderThickness="1"/>
     <TextBlock Grid.Row="3" Text="That copy" FontWeight="SemiBold" Margin="0,10,0,4"/>
     <TextBox x:Name="Preview" Grid.Row="4" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Earlier version text"/>
