@@ -67,9 +67,10 @@ public partial class SnippetDraftWindow : Window
             Text = draft.Phrase,
             MaxLength = NoteSnippets.MaxPhrase,
             IsEnabled = draft.Problem.Length == 0,
-            AutomationProperties.Name = "Spoken phrase for this snippet",
             ToolTip = "The words you will say. Keep it short and distinctive."
         };
+        // An attached property, so it is set on the instance rather than in the initializer.
+        AutomationProperties.SetName(phrase, "Spoken phrase for this snippet");
         var preview = new TextBlock
         {
             Text = string.IsNullOrEmpty(draft.Expansion) ? "" : "→ inserts: " + Truncate(draft.Expansion, 180),
