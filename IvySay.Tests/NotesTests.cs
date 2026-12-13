@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using IvySay;
 using Xunit;
 
@@ -170,6 +170,14 @@ public class NoteSnippetsTests
         Assert.DoesNotContain("[x]", collapsed);
         Assert.Contains("Heading", collapsed);
         Assert.Contains("bold item", collapsed);
+        Assert.Contains("done thing", collapsed);
+        Assert.DoesNotContain("- ", collapsed);
+        // A heading that is not the first line must also lose its markers: \A only anchors the
+        // start of the string, which is exactly the mistake this pins.
+        string later = NoteSnippets.Collapse("intro line\n\n### Later heading\n- a bullet");
+        Assert.DoesNotContain("#", later);
+        Assert.Contains("Later heading", later);
+        Assert.DoesNotContain("- a bullet", later);
     }
 
     [Fact]

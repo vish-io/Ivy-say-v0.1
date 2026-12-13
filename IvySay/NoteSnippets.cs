@@ -51,9 +51,11 @@ internal static class NoteSnippets
     {
         string text = (body ?? "").ReplaceLineEndings("\n").Trim();
         if (text.Length == 0) return "";
-        text = Regex.Replace(text, @"\A#{1,6}\s+", "", RegexOptions.Multiline, TimeSpan.FromMilliseconds(200)); // headings
-        text = Regex.Replace(text, @"\A\s*[-*+]\s+\[[ xX]\]\s*", "", RegexOptions.Multiline, TimeSpan.FromMilliseconds(200)); // checkboxes
-        text = Regex.Replace(text, @"\A\s*[-*+]\s+", "", RegexOptions.Multiline, TimeSpan.FromMilliseconds(200)); // bullets
+        // ^ with Multiline, not \A: \A anchors to the start of the whole string, so it would only
+        // ever strip the first line and leave every later heading and bullet in place.
+        text = Regex.Replace(text, @"^#{1,6}\s+", "", RegexOptions.Multiline, TimeSpan.FromMilliseconds(200)); // headings
+        text = Regex.Replace(text, @"^\s*[-*+]\s+\[[ xX]\]\s*", "", RegexOptions.Multiline, TimeSpan.FromMilliseconds(200)); // checkboxes
+        text = Regex.Replace(text, @"^\s*[-*+]\s+", "", RegexOptions.Multiline, TimeSpan.FromMilliseconds(200)); // bullets
         text = Regex.Replace(text, @"(\*\*|__|\*|_|`)", "", RegexOptions.None, TimeSpan.FromMilliseconds(200)); // emphasis and code marks
         // Paragraph breaks become single spaces: a snippet is one line in the settings format, and
         // a pasted double newline in the middle of a sentence reads as a mistake.
