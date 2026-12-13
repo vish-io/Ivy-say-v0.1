@@ -85,7 +85,7 @@ public partial class WelcomeWindow : Window
         catch
         {
             KeyNote.Text = "The key couldn't be saved. Try again, or open Settings later.";
-            KeyNote.Foreground = Palette.Brush(Palette.Danger);
+            KeyNote.Foreground = Palette.Brush(Palette.Destructive);
             return;
         }
 
