@@ -1,5 +1,7 @@
 using System.Windows;
-using System.Windows.Controls;
+using System.Windows.Automation;
+using System.Windows.Automation.Peers;
+using System.Windows.Input;
 using System.Windows.Media;
 
 namespace IvySay;
@@ -126,17 +128,17 @@ public sealed class VineNode : FrameworkElement
         InvalidateVisual();
     }
 
-    protected override void OnMouseLeftButtonUp(System.Windows.Input.MouseButtonEventArgs e)
+    protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e)
     {
         base.OnMouseLeftButtonUp(e);
         Activate();
         e.Handled = true;
     }
 
-    protected override void OnKeyDown(System.Windows.Input.KeyEventArgs e)
+    protected override void OnKeyDown(KeyEventArgs e)
     {
         base.OnKeyDown(e);
-        if (e.Key is System.Windows.Input.Key.Enter or System.Windows.Input.Key.Space) { Activate(); e.Handled = true; }
+        if (e.Key is Key.Enter or Key.Space) { Activate(); e.Handled = true; }
     }
 
     private void Activate() => Activated?.Invoke(this, EventArgs.Empty);
@@ -144,11 +146,10 @@ public sealed class VineNode : FrameworkElement
     // Reported to a screen reader as one node of the vine, with the current one marked.
     protected override AutomationPeer OnCreateAutomationPeer() => new VineNodePeer(this);
 
-    private sealed class VineNodePeer : System.Windows.Automation.Peers.FrameworkElementAutomationPeer
+    private sealed class VineNodePeer : FrameworkElementAutomationPeer
     {
         public VineNodePeer(VineNode owner) : base(owner) { }
-        protected override System.Windows.Automation.Peers.AutomationControlType GetAutomationControlTypeCore() =>
-            System.Windows.Automation.Peers.AutomationControlType.ListItem;
+        protected override AutomationControlType GetAutomationControlTypeCore() => AutomationControlType.ListItem;
         protected override string GetClassNameCore() => nameof(VineNode);
         protected override bool IsControlElementCore() => true;
     }
