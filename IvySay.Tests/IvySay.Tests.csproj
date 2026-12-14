@@ -29,6 +29,7 @@
     <Compile Include="../IvySay/AppLabels.cs" Link="AppLabels.cs" />
     <Compile Include="../IvySay/FailureDetails.cs" Link="FailureDetails.cs" />
     <Compile Include="../IvySay/LearningFeedback.cs" Link="LearningFeedback.cs" />
+    <Compile Include="../IvySay/LearningDiagnostics.cs" Link="LearningDiagnostics.cs" />
     <Compile Include="../IvySay/StartupCommand.cs" Link="StartupCommand.cs" />
     <Compile Include="../IvySay/ShortcutReleasePolicy.cs" Link="ShortcutReleasePolicy.cs" />
     <Compile Include="../IvySay/ShortcutBinding.cs" Link="ShortcutBinding.cs" />

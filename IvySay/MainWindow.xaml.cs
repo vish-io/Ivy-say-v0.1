@@ -924,17 +924,33 @@ public partial class MainWindow : Window
             // Separate consecutive prose dictations without adding trailing whitespace to code or lists.
             string insertedText = resultText + (structured ? "" : " ");
             CorrectionReader.Snapshot? learningSnapshot = null;
+            LearningIssue learningIssue = LearningIssue.None;
+            string? learningSkip = null;
             var learningTarget = Native.CaptureForeground();
             string? learningApp = recordingAppName is { IsCompletedSuccessfully: true } ? recordingAppName.Result : null;
             bool learnStyle = preferences.LearnAppStyles && preferences.Polish && learningApp != null && AppStyleProfiles.Eligible(corrected, preferences.FormattingMode);
-            if ((preferences.LearnCorrections || learnStyle) && !isSnippet && formattingError == null && settingsTargetElement == null && !SettingsOpen && learningTarget.Window == target && insertedText.Length <= 160)
+            if (preferences.LearnCorrections || preferences.LearnAppStyles)
             {
-                try { learningSnapshot = await CorrectionReader.TryAsync(() => CorrectionReader.Before(learningTarget.Window, learningTarget.ProcessId)).WaitAsync(TimeSpan.FromMilliseconds(150), lifetime.Token); }
-                catch (TimeoutException) { }
+                if (isSnippet) learningSkip = "Learning skipped: saved phrases are not observed.";
+                else if (formattingError != null) learningSkip = "Learning skipped: formatting did not complete successfully.";
+                else if (noteInsertTarget != null || settingsTargetElement != null || SettingsOpen) learningSkip = "Learning skipped: this in-app field is not observed.";
+                else if (learningTarget.Window != target) learningIssue = LearningIssue.FocusChanged;
+                else if (insertedText.Length > 160) learningIssue = LearningIssue.TooLong;
+                else if (!preferences.LearnCorrections && !learnStyle) learningSkip = "Learning skipped: this dictation is not eligible for style learning.";
+                else
+                {
+                    try
+                    {
+                        var read = await CorrectionReader.TryLearningAsync(() => CorrectionReader.Before(learningTarget.Window, learningTarget.ProcessId)).WaitAsync(TimeSpan.FromMilliseconds(150), lifetime.Token);
+                        learningSnapshot = read.Value; learningIssue = read.Issue;
+                    }
+                    catch (TimeoutException) { learningIssue = LearningIssue.Timeout; }
+                }
             }
             if (noteInsertTarget != null)
             {
                 noteInsertTarget(insertedText);
+                if (learningSkip != null) LearningFeedback.Finish(learningSkip);
                 SchedulePostInsertionRest();
                 noteInsertTarget = null;
                 SetStatus("Note updated", "Saved automatically", PillState.Done);
@@ -951,7 +967,7 @@ public partial class MainWindow : Window
                 _ = ObserveCorrectionAsync(learningTarget, learningSnapshot, insertedText, learningGeneration, preferences.LearnCorrections, learnStyle ? learningApp : null, lifetime.Token);
             }
             else if (preferences.LearnCorrections || preferences.LearnAppStyles)
-                LearningFeedback.Finish("Learning skipped: this insertion or field was not eligible or could not be read safely.");
+                LearningFeedback.Finish(learningSkip ?? LearningDiagnostics.Message(learningIssue));
             if (polishedText != null) firstWordTimer?.Complete();
             _ = UsageStatistics.Default.RecordAsync(resultText, recordingDuration, DateTime.Now);
             SproutHistory.Default.Record(WordCount.Count(resultText), DateTime.Now);
@@ -1133,13 +1149,20 @@ public partial class MainWindow : Window
         {
             // Confirm that the exact inserted text is present before considering any later edit.
             await Task.Delay(TimeSpan.FromSeconds(1), token);
-            string? initial = await CorrectionReader.TryAsync(() => CorrectionReader.After(captured.Window, captured.ProcessId, snapshot)).WaitAsync(TimeSpan.FromSeconds(1), token);
+            CorrectionReader.ReadResult<string> first;
+            try { first = await CorrectionReader.TryLearningAsync(() => CorrectionReader.After(captured.Window, captured.ProcessId, snapshot)).WaitAsync(TimeSpan.FromSeconds(1), token); }
+            catch (TimeoutException) { if (generation == learningGeneration) LearningFeedback.Finish(LearningDiagnostics.Message(LearningIssue.Timeout)); return; }
             if (generation != learningGeneration) return;
-            if (initial != inserted) { LearningFeedback.Finish("Learning skipped: Ivy Say could not verify the inserted text in the same field after one second."); return; }
+            if (first.Value == null) { LearningFeedback.Finish(LearningDiagnostics.Message(first.Issue)); return; }
+            if (first.Value != inserted) { LearningFeedback.Finish(LearningDiagnostics.Message(LearningIssue.VerificationFailed)); return; }
             await Task.Delay(TimeSpan.FromSeconds(24), token);
-            string? edited = await CorrectionReader.TryAsync(() => CorrectionReader.After(captured.Window, captured.ProcessId, snapshot)).WaitAsync(TimeSpan.FromSeconds(1), token);
-            if (generation != learningGeneration || SettingsOpen) return;
-            if (edited == null) { LearningFeedback.Finish("Learning skipped: the same text field or insertion could not be read at the final check."); return; }
+            CorrectionReader.ReadResult<string> last;
+            try { last = await CorrectionReader.TryLearningAsync(() => CorrectionReader.After(captured.Window, captured.ProcessId, snapshot)).WaitAsync(TimeSpan.FromSeconds(1), token); }
+            catch (TimeoutException) { if (generation == learningGeneration) LearningFeedback.Finish(LearningDiagnostics.Message(LearningIssue.Timeout)); return; }
+            if (generation != learningGeneration) return;
+            if (SettingsOpen) { LearningFeedback.Finish("Learning skipped: Settings opened during the check."); return; }
+            if (last.Value == null) { LearningFeedback.Finish(LearningDiagnostics.Message(last.Issue)); return; }
+            string edited = last.Value;
             var current = Preferences.Load();
             bool useWords = learnWords && current.LearnCorrections;
             bool useStyle = app != null && current.LearnAppStyles;
@@ -1159,7 +1182,7 @@ public partial class MainWindow : Window
                 PersonalizationStore.Save(data);
                 LearningFeedback.Finish(wordChanged && styleChanged ? "A word was saved and an app-style signal was recorded." : wordChanged ? "A word was saved. See Learned words below." : "An app-style signal was recorded. Several consistent changes are needed before it is used.");
             }
-            else LearningFeedback.Finish(candidate != null ? "That word is already learned or the learned-word list is full." : "Check completed: no supported single-word spelling or app-style edit was found.");
+            else LearningFeedback.Finish(candidate != null ? "That word is already learned or the learned-word list is full." : LearningDiagnostics.Message(LearningIssue.UnsupportedEdit));
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch { if (generation == learningGeneration) LearningFeedback.Finish("Learning check could not complete or save. Your dictation was not affected."); }

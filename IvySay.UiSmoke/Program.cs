@@ -291,6 +291,49 @@ internal static class Program
                 if (wordScroller.ExtentHeight <= wordScroller.ViewportHeight + 1)
                     throw new Exception("The Words page must be scrollable at the test window size");
                 CheckScrolls(wordScroller, "Your words, Words tab");
+                // Edit through the actual Your words controls, save, reload encrypted data, and
+                // ensure refreshes and concurrent learning never overwrite an unfinished draft.
+                var learnToggle = (CheckBox)garden.FindName("LearnCorrections");
+                var vocabDraft = (TextBox)garden.FindName("Vocabulary");
+                var learnedDraft = (TextBox)garden.FindName("LearnedWords");
+                var saveWords = (Button)garden.FindName("SaveWordsButton");
+                learnToggle.IsChecked = true;
+                vocabDraft.Text = "Kiran";
+                learnedDraft.Text = "Prabhjot";
+                garden.RefreshGarden();
+                if (vocabDraft.Text != "Kiran" || learnToggle.IsChecked != true) throw new Exception("Refresh erased a words draft");
+                saveWords.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                if (saveWords.IsEnabled) throw new Exception("Words draft was not saved");
+                storeType.GetField("cached", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!.SetValue(null, null);
+                var wordsData = storeType.GetMethod("Load")!.Invoke(null, null)!;
+                if ((string?)dataType.GetProperty("Vocabulary")!.GetValue(wordsData) != "Kiran" || (string?)dataType.GetProperty("LearnedWords")!.GetValue(wordsData) != "Prabhjot")
+                    throw new Exception("Your words did not survive encrypted reload");
+                var prefsType = assembly.GetType("IvySay.Preferences")!;
+                var loadedPrefs = prefsType.GetMethod("Load")!.Invoke(null, null)!;
+                if (!(bool)prefsType.GetProperty("LearnCorrections")!.GetValue(loadedPrefs)!) throw new Exception("Learning toggle was not persisted");
+                vocabDraft.Text = "Kiran two";
+                dataType.GetProperty("LearnedWords")!.SetValue(wordsData, "Prabhjot\nAmrita");
+                storeType.GetMethod("Save")!.Invoke(null, new[] { wordsData });
+                garden.RefreshGarden();
+                if (vocabDraft.Text != "Kiran two" || !learnedDraft.Text.Contains("Amrita")) throw new Exception("Refresh lost a draft or learned word");
+                saveWords.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                wordsData = storeType.GetMethod("Load")!.Invoke(null, null)!;
+                if (dataType.GetProperty("LearnedWords")!.GetValue(wordsData) is not string savedLearned || !savedLearned.Contains("Amrita"))
+                    throw new Exception("Saving an unrelated draft overwrote a newly learned word");
+                learnedDraft.Text = "Draft";
+                dataType.GetProperty("LearnedWords")!.SetValue(wordsData, "New candidate");
+                storeType.GetMethod("Save")!.Invoke(null, new[] { wordsData });
+                saveWords.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                if (!((TextBlock)garden.FindName("WordsSaveStatus")).Text.Contains("changed elsewhere")) throw new Exception("Conflicting drafts must not overwrite learning");
+                ((Button)garden.FindName("DiscardWordsButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                if (learnedDraft.Text != "New candidate") throw new Exception("Discard did not reload saved words");
+                var feedbackType = assembly.GetType("IvySay.LearningFeedback")!;
+                feedbackType.GetMethod("Finish")!.Invoke(null, new object[] { "Learning skipped: accessibility check timed out." });
+                if (!((TextBlock)garden.FindName("LearningStatus")).Text.Contains("timed out")) throw new Exception("Your words did not update live learning status");
+                learnToggle.IsChecked = false;
+                saveWords.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                storeType.GetMethod("Delete")!.Invoke(null, null);
+
                 navs[0].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 garden.UpdateLayout();
                 var practice = (TextBox)garden.FindName("PracticeBox");

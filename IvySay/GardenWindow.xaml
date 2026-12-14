@@ -204,6 +204,11 @@
                         </StackPanel>
                         <TextBlock x:Name="LearningStatus" Style="{StaticResource HintText}" Margin="0,12,0,0"/>
                         <TextBox x:Name="LearnedWords" Margin="0,12,0,0" AcceptsReturn="True" Height="90" VerticalScrollBarVisibility="Auto" TextWrapping="Wrap" MaxLength="1000" Tag="Words learned from eligible edits appear here" AutomationProperties.Name="Learned words"/>
+                        <WrapPanel Margin="0,12,0,0">
+                          <Button x:Name="SaveWordsButton" Content="Save my words" Click="SaveWords" Style="{StaticResource PrimaryButton}"/>
+                          <Button x:Name="DiscardWordsButton" Content="Discard changes" Click="DiscardWords" Style="{StaticResource SecondaryButton}" Margin="8,0,0,0"/>
+                        </WrapPanel>
+                        <TextBlock x:Name="WordsSaveStatus" Style="{StaticResource HintText}" Margin="0,8,0,0" TextWrapping="Wrap"/>
                         <TextBlock Text="Apps Ivy Say has learned" Style="{StaticResource FieldLabel}" Margin="0,14,0,6"/>
                         <ComboBox x:Name="AppStyleList" HorizontalAlignment="Stretch"/>
                         <WrapPanel Margin="0,12,0,0">
@@ -290,6 +295,11 @@
                         <CheckBox x:Name="SmartSnippetsEnabled" Content="Match phrases even if worded differently" Margin="0,12,0,0"/>
                         <TextBlock Text="One per line: what you say = what to type" Style="{StaticResource FieldLabel}" Margin="0,16,0,6"/>
                         <TextBox x:Name="Snippets" AcceptsReturn="True" Height="140" VerticalScrollBarVisibility="Auto" TextWrapping="Wrap" MaxLength="10000" Tag="Example: my sign off =&gt; Best wishes, Alex" AutomationProperties.Name="Phrases and their text"/>
+                        <WrapPanel Margin="0,12,0,0">
+                          <Button x:Name="SavePhrasesButton" Content="Save my words" Click="SaveWords" Style="{StaticResource PrimaryButton}"/>
+                          <Button Content="Discard changes" Click="DiscardWords" Style="{StaticResource SecondaryButton}" Margin="8,0,0,0"/>
+                        </WrapPanel>
+                        <TextBlock x:Name="PhrasesSaveStatus" Style="{StaticResource HintText}" Margin="0,8,0,0" TextWrapping="Wrap"/>
                         <WrapPanel Margin="0,12,0,0">
                           <Button Content="Make a phrase from a note" Click="OpenNotesForSnippets" Style="{StaticResource SecondaryButton}"/>
                         </WrapPanel>

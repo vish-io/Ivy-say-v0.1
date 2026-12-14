@@ -23,4 +23,21 @@ public class ShortcutReleasePolicyTests
         LearningFeedback.Finish("A word was saved."); LearningFeedback.Cancel("Should not replace completion");
         Assert.Equal("A word was saved.", LearningFeedback.Message);
     }
+    [Fact] public void LearningSkipReasonsAreDistinctAndContainNoObservedText()
+    {
+        Assert.Contains("focus", LearningDiagnostics.Message(LearningIssue.FocusChanged), StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("unsupported", LearningDiagnostics.Message(LearningIssue.UnsupportedField), StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("timed out", LearningDiagnostics.Message(LearningIssue.Timeout), StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("too long", LearningDiagnostics.Message(LearningIssue.TooLong), StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("spelling", LearningDiagnostics.Message(LearningIssue.UnsupportedEdit), StringComparison.OrdinalIgnoreCase);
+        Assert.NotEqual(LearningDiagnostics.Message(LearningIssue.Busy), LearningDiagnostics.Message(LearningIssue.Ambiguous));
+    }
+    [Fact] public void LearningFeedbackNotifiesSubscribers()
+    {
+        int changes = 0;
+        void Changed() => changes++;
+        LearningFeedback.Changed += Changed;
+        try { LearningFeedback.Start(); LearningFeedback.Finish("Finished."); Assert.Equal(2, changes); }
+        finally { LearningFeedback.Changed -= Changed; }
+    }
 }

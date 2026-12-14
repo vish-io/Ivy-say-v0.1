@@ -75,3 +75,5 @@ Command Mode is opt-in with an unbound shortcut. The spoken instruction and, if 
 Garden illustrations use locally bundled Lucide vector icons; no external image or animation service is contacted at runtime. Garden animation runs only while visible and stops when Windows animations are disabled or high contrast is active. The Garden bird is decorative and does not represent a usage milestone; the existing word-derived leaves and flower threshold remain unchanged.
 
 The floating pill briefly displays a portion of the recognized transcription during processing. It can be seen by anyone viewing the screen; it is cleared from the pill afterward. Very long previews are truncated, but this does not change the text being processed or inserted.
+
+Your words has explicit save/discard controls. The current learning status is session-only and reports generic skip categories, never observed text or app names. A modified draft conflicting with a newer value is not silently saved over it; untouched learned words are preserved. Smart phrase matching still requires approval before phrase names are shared.

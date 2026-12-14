@@ -28,10 +28,23 @@ public partial class GardenWindow : Window
     private const int SettingsIndex = 5;
     private int currentPage;
     private string? editingCorrection;
+    private readonly Dictionary<FrameworkElement, object?> wordBaseline = new();
+    private bool loadingWordDraft;
+    private bool wordsReadable;
 
     public GardenWindow()
     {
         InitializeComponent();
+        foreach (var field in WordFields)
+        {
+            if (field is TextBox text) text.TextChanged += (_, _) => WordDraftChanged();
+            if (field is CheckBox check) { check.Checked += (_, _) => WordDraftChanged(); check.Unchecked += (_, _) => WordDraftChanged(); }
+        }
+        LearningFeedback.Changed += UpdateLearningStatus;
+        Closing += (_, e) =>
+        {
+            if (WordDraftDirty && IvyDialog.Show("Discard unsaved changes to your words?", "Ivy Say", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) e.Cancel = true;
+        };
         ShowPage(0);
         Loaded += (_, _) =>
         {
@@ -42,7 +55,7 @@ public partial class GardenWindow : Window
         };
         foreach (var button in NavButtons) Lively.MakeTactile(button);
         PreviewKeyDown += OnPreviewKey;
-        Closed += (_, _) => settingsPage = null;
+        Closed += (_, _) => { LearningFeedback.Changed -= UpdateLearningStatus; settingsPage = null; };
     }
 
     private Button[] NavButtons => new[] { NavHome, NavWords, NavStyle, NavGarden, NavHistory, NavSettings };
@@ -169,19 +182,25 @@ public partial class GardenWindow : Window
         string corrections = "";
         try
         {
+            if (!Preferences.TryLoad(out preferences)) throw new InvalidOperationException("Preferences unavailable.");
             var data = PersonalizationStore.Load();
             corrections = data.Corrections ?? "";
-            Vocabulary.Text = data.Vocabulary;
-            LearnedWords.Text = data.LearnedWords;
-            Snippets.Text = data.Snippets;
-            UsePersonalization.IsChecked = preferences.UsePersonalization;
-            LearnCorrections.IsChecked = preferences.LearnCorrections;
-            LearnAppStyles.IsChecked = preferences.LearnAppStyles;
-            UseSnippets.IsChecked = preferences.UseSnippets;
-            SmartSnippetsEnabled.IsChecked = preferences.SmartSnippets;
+            loadingWordDraft = true;
+            SyncWordField(Vocabulary, data.Vocabulary);
+            SyncWordField(LearnedWords, data.LearnedWords);
+            SyncWordField(Snippets, data.Snippets);
+            SyncWordField(UsePersonalization, preferences.UsePersonalization);
+            SyncWordField(LearnCorrections, preferences.LearnCorrections);
+            SyncWordField(LearnAppStyles, preferences.LearnAppStyles);
+            SyncWordField(UseSnippets, preferences.UseSnippets);
+            SyncWordField(SmartSnippetsEnabled, preferences.SmartSnippets);
+            wordsReadable = true;
             RefreshAppStyles(data);
         }
-        catch (Exception) { }
+        catch (Exception) { wordsReadable = false; SetWordsSaveStatus("Could not read your saved words. Nothing was changed."); }
+        finally { loadingWordDraft = false; }
+        UpdateLearningStatus();
+        UpdateWordButtons();
         CorrectionRows.Children.Clear();
         List<KeyValuePair<string, string>> all;
         try { all = CorrectionList.Read(corrections); }
@@ -194,6 +213,95 @@ public partial class GardenWindow : Window
         CorrectionEmpty.Visibility = pairs.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         CorrectionCount.Text = filter.Length == 0 ? $"{all.Count} of 25" : $"{pairs.Count} shown · {all.Count} of 25";
         FillStats();
+    }
+
+    private FrameworkElement[] WordFields => new FrameworkElement[] { Vocabulary, LearnedWords, Snippets, UsePersonalization, LearnCorrections, LearnAppStyles, UseSnippets, SmartSnippetsEnabled };
+    private static object? WordValue(FrameworkElement field) => field switch
+    {
+        TextBox text => text.Text,
+        CheckBox check => check.IsChecked == true,
+        _ => null
+    };
+    private bool Changed(FrameworkElement field) => wordBaseline.TryGetValue(field, out var original) && !Equals(original, WordValue(field));
+    private bool WordDraftDirty => WordFields.Any(Changed);
+    private void SyncWordField(FrameworkElement field, object value)
+    {
+        if (Changed(field)) return; // Never replace an unfinished draft with a refresh.
+        if (field is TextBox text) text.Text = (string)value;
+        else if (field is CheckBox check) check.IsChecked = (bool)value;
+        wordBaseline[field] = value;
+    }
+    private void WordDraftChanged()
+    {
+        if (loadingWordDraft || wordBaseline.Count == 0) return;
+        SetWordsSaveStatus(WordDraftDirty ? "Unsaved changes." : "");
+        UpdateWordButtons();
+    }
+    private void SetWordsSaveStatus(string message) { WordsSaveStatus.Text = message; PhrasesSaveStatus.Text = message; }
+    private void UpdateWordButtons() { SaveWordsButton.IsEnabled = wordsReadable && WordDraftDirty; SavePhrasesButton.IsEnabled = wordsReadable && WordDraftDirty; }
+    private void UpdateLearningStatus()
+    {
+        if (!Dispatcher.CheckAccess()) { Dispatcher.BeginInvoke(new Action(UpdateLearningStatus)); return; }
+        LearningStatus.Text = LearningFeedback.Message;
+        if (!wordsReadable) return;
+        try
+        {
+            var data = PersonalizationStore.Load();
+            loadingWordDraft = true;
+            SyncWordField(LearnedWords, data.LearnedWords);
+        }
+        catch { /* Keep the draft intact; the next refresh will report read failures. */ }
+        finally { loadingWordDraft = false; }
+        UpdateWordButtons();
+    }
+    private void DiscardWords(object sender, RoutedEventArgs e)
+    {
+        wordBaseline.Clear();
+        SetWordsSaveStatus("");
+        FillWords(SafeLoadPreferences());
+    }
+    private void SaveWords(object sender, RoutedEventArgs e)
+    {
+        if (!wordsReadable) { SetWordsSaveStatus("Could not read your saved words. Nothing was changed."); return; }
+        try
+        {
+            var data = PersonalizationStore.Load();
+            if (!Preferences.TryLoad(out var prefs)) throw new InvalidOperationException("Preferences unavailable.");
+            // Reject only edited fields that changed elsewhere. Unedited fields always keep the
+            // latest saved value, including a candidate learned while the draft was open.
+            var latest = new Dictionary<FrameworkElement, object> {
+                [Vocabulary] = data.Vocabulary, [LearnedWords] = data.LearnedWords, [Snippets] = data.Snippets,
+                [UsePersonalization] = prefs.UsePersonalization, [LearnCorrections] = prefs.LearnCorrections,
+                [LearnAppStyles] = prefs.LearnAppStyles, [UseSnippets] = prefs.UseSnippets, [SmartSnippetsEnabled] = prefs.SmartSnippets };
+            foreach (var field in WordFields)
+                if (Changed(field) && !Equals(wordBaseline[field], latest[field]) && !Equals(WordValue(field), latest[field]))
+                { SetWordsSaveStatus("These words changed elsewhere. Discard and reload before editing again."); return; }
+            if (Changed(Vocabulary)) data.Vocabulary = Vocabulary.Text.Trim();
+            if (Changed(LearnedWords)) data.LearnedWords = LearnedWords.Text.Trim();
+            if (Changed(Snippets)) data.Snippets = Snippets.Text.Trim();
+            bool smart = Changed(SmartSnippetsEnabled) ? SmartSnippetsEnabled.IsChecked == true : prefs.SmartSnippets;
+            var names = SnippetRules.Parse(data.Snippets).Entries.Select(x => x.Key).ToArray();
+            string approved = string.Join("\n", names);
+            if (smart && (approved != data.ApprovedSnippetNames || !prefs.SmartSnippets))
+            {
+                if (names.Length == 0) { SetWordsSaveStatus("Add a phrase before enabling matching by meaning."); return; }
+                if (IvyDialog.Show("These phrase names will be sent to Groq for matching:\n\n" + approved + "\n\nCheck that none are sensitive. Approve sharing these names?", "Ivy Say", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+            }
+            data.ApprovedSnippetNames = smart ? approved : "";
+            if (Changed(UsePersonalization)) prefs.UsePersonalization = UsePersonalization.IsChecked == true;
+            if (Changed(LearnCorrections)) prefs.LearnCorrections = LearnCorrections.IsChecked == true;
+            if (Changed(LearnAppStyles)) prefs.LearnAppStyles = LearnAppStyles.IsChecked == true;
+            if (Changed(UseSnippets)) prefs.UseSnippets = UseSnippets.IsChecked == true;
+            if (Changed(SmartSnippetsEnabled)) prefs.SmartSnippets = smart;
+            PersonalizationStore.Save(data);
+            prefs.Save();
+            wordBaseline.Clear();
+            FillWords(prefs);
+            SetWordsSaveStatus("Saved. Changes apply to your next dictation.");
+            OptionsChanged?.Invoke(this, EventArgs.Empty);
+        }
+        catch (ArgumentException ex) { SetWordsSaveStatus(ex.Message); }
+        catch { SetWordsSaveStatus("Could not save all changes. Check your settings and try again."); }
     }
 
     // The two actions remain visible and focusable for mouse, touch and keyboard users.
