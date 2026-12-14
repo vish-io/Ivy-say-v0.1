@@ -300,4 +300,43 @@ public class ThemeTests
         // And every Bud on screen is paired with a word.
         Assert.Contains("x:Name=\"StatusTitle\"", markup);
     }
+
+    [Fact]
+    public void EverySettingsPageIsIntroducedAndEveryCardDoesSomething()
+    {
+        // Two failures from the screenshots: page titles that were clipped or unreadable, and
+        // cards that were only prose with nothing to click. A settings page is a story with
+        // controls in it, so each tab opens with its own display title and a one-sentence lead,
+        // and every card holds at least one real control. Explanations live in the page's
+        // "About this page" FAQ and nowhere else.
+        var settings = Read("IvySay/SettingsView.xaml");
+        var doc = XDocument.Parse(settings);
+        XNamespace w = "http://schemas.microsoft.com/winfx/2006/xaml/presentation";
+        var tabs = doc.Descendants(w + "TabItem").ToArray();
+        Assert.Equal(5, tabs.Length);
+        string[] controlTags = { "Button", "CheckBox", "ComboBox", "TextBox", "PasswordBox", "Expander", "Slider", "RadioButton" };
+        foreach (var tab in tabs)
+        {
+            string header = (string?)tab.Attribute("Header") ?? "";
+            var first = tab.Descendants(w + "TextBlock").First();
+            Assert.Equal(header, (string?)first.Attribute("Text"));
+            Assert.Contains("Display", (string?)first.Attribute("Style") ?? "");
+            var lead = tab.Descendants(w + "TextBlock").Skip(1).First();
+            Assert.Contains("SectionLead", (string?)lead.Attribute("Style") ?? "");
+            foreach (var card in tab.Descendants(w + "Border").Where(b => ((string?)b.Attribute("Style") ?? "").Contains("Card")))
+            {
+                bool hasControl = card.Descendants().Any(d => controlTags.Contains(d.Name.LocalName));
+                Assert.True(hasControl, $"{header}: a card holds no control, so it is a paragraph pretending to be a setting");
+            }
+        }
+        // The button styles must be declared after the implicit Button style they build on: a
+        // BasedOn that resolves to nothing painted ghost buttons black on transparent, which read
+        // as missing controls.
+        var theme = Read("IvySay/LivingIvyTheme.xaml");
+        Assert.True(theme.IndexOf("<Style TargetType=\"Button\">", StringComparison.Ordinal) <
+                    theme.IndexOf("x:Key=\"SecondaryButton\"", StringComparison.Ordinal),
+            "Ghost button styles must come after the implicit style they build on");
+        // A tab header row aligned Left clips its own labels; it has to fill the row.
+        Assert.Contains("TabPanel IsItemsHost=\"True\" HorizontalAlignment=\"Stretch\"", theme);
+    }
 }

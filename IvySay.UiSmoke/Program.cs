@@ -71,6 +71,10 @@ internal static class Program
             try
             {
                 phase = 1; Check(window.Page, "Start here");
+                // Two rules the screenshots broke: every page is introduced by a title and one
+                // sentence, and every card on it holds a control. A card that is only prose is a
+                // paragraph pretending to be a setting, so it belongs in "About this page".
+                CheckSettingsStory(window);
                 // Startup and the bar are no longer switches; the labels that replaced them
                 // must exist, and the switches must be gone.
                 phase = 2; if (window.Page.FindName("StartOnLogin") != null || window.Page.FindName("HidePillWhenIdle") != null)
@@ -234,6 +238,15 @@ internal static class Program
                     .Select(name => (VineNode)garden.FindName(name)).ToArray();
                 if (nodes.Any(n => n == null) || nodes.Length != 5) throw new Exception("Garden must have five vine nodes");
                 if (nodes.Select(n => n.Label).Distinct().Count() != 5) throw new Exception("Two vine nodes share a label");
+                // Every Garden page is introduced too: its name at display size, then one sentence.
+                // The screenshot failure was a page that started straight into a card.
+                foreach (var pageName in new[] { "PageCanopy", "PageToday", "PageWords", "PageVoice", "PageSeasons" })
+                {
+                    var page = (FrameworkElement)garden.FindName(pageName);
+                    var text = Descendants<TextBlock>(page).ToArray();
+                    if (!text.Any(t => t.FontSize >= 28 && t.Text.Length > 2))
+                        throw new Exception($"{pageName} has no display title");
+                }
                 // Only the current page is laid out, so a node is measured on its own page below.
                 // What is checked here is that every label is present and none is a stub.
                 foreach (var node in nodes)
@@ -803,6 +816,50 @@ internal static class Program
         for (int i = 0; i < System.Windows.Media.VisualTreeHelper.GetChildrenCount(root); i++)
             if (ClickButton(System.Windows.Media.VisualTreeHelper.GetChild(root, i), content)) return true;
         return false;
+    }
+
+    // Walk every tab and hold it to the settings story: a display title, a one-sentence lead, and
+    // no card that is nothing but explanatory text.
+    private static void CheckSettingsStory(SettingsHostWindow window)
+    {
+        var tabs = (TabControl)window.Page.FindName("SettingsTabs");
+        for (int index = 0; index < tabs.Items.Count; index++)
+        {
+            tabs.SelectedIndex = index;
+            window.UpdateLayout();
+            if (tabs.SelectedContent is not DependencyObject page) continue;
+            var blocks = Descendants<TextBlock>(page).ToArray();
+            // The page title is the largest text on the page, and it is a real title rather than a
+            // bold row: anything smaller would be a section heading.
+            if (blocks.Length == 0 || blocks.Max(b => b.FontSize) < 28)
+                throw new Exception($"Tab {index}: the page has no display-size title");
+            if (!blocks.Any(b => b.FontSize >= 28 && b.Text.Trim().Length >= 4))
+                throw new Exception($"Tab {index}: the page title is empty");
+            foreach (var card in Descendants<Border>(page).Where(IsSettingsCard))
+            {
+                bool hasControl = Descendants<Control>(card).Any(c => c is Button or CheckBox or ComboBox or TextBox or PasswordBox or Expander or Slider or RadioButton);
+                if (!hasControl)
+                    throw new Exception($"Tab {index}: a card holds no control, it is only prose");
+            }
+        }
+        tabs.SelectedIndex = 0;
+        window.UpdateLayout();
+    }
+
+    // The card style is the only Border on a page with the Paper rim and the leaf corner.
+    private static bool IsSettingsCard(Border border) =>
+        border.BorderBrush is SolidColorBrush { Color: var rim } && rim == Color.FromRgb(0xD5, 0xDE, 0xC8) &&
+        border.BorderThickness.Left == 1 && Math.Abs(border.CornerRadius.TopLeft - 20) < 0.01;
+
+    private static IEnumerable<T> Descendants<T>(DependencyObject root) where T : DependencyObject
+    {
+        int count = System.Windows.Media.VisualTreeHelper.GetChildrenCount(root);
+        for (int i = 0; i < count; i++)
+        {
+            var child = System.Windows.Media.VisualTreeHelper.GetChild(root, i);
+            if (child is T match) yield return match;
+            foreach (var nested in Descendants<T>(child)) yield return nested;
+        }
     }
 
     private static void Check(FrameworkElement surface, string tab)

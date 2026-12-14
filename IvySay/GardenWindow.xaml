@@ -48,7 +48,8 @@
               <Grid.ColumnDefinitions><ColumnDefinition Width="120"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
               <local:VineNode x:Name="NodeCanopy" Grid.Column="0" Label="Canopy" PageIndex="0" IsFirst="True" IsSelected="True" VerticalAlignment="Top"/>
               <StackPanel Grid.Column="1">
-                <TextBlock x:Name="GreetingLine" Text="Good morning." Style="{StaticResource Display}" Margin="0,0,0,12"/>
+                <TextBlock x:Name="GreetingLine" Text="Good morning." Style="{StaticResource Display}"/>
+                <TextBlock Text="One key, anywhere, and your words land where you type." Style="{StaticResource HintText}" Margin="0,4,0,16" TextWrapping="Wrap"/>
                 <Border x:Name="StatusCard" Style="{StaticResource Card}">
                   <StackPanel>
                     <Grid>
@@ -80,7 +81,10 @@
             <Grid x:Name="PageToday" Visibility="Collapsed">
               <Grid.ColumnDefinitions><ColumnDefinition Width="120"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
               <local:VineNode x:Name="NodeToday" Grid.Column="0" Label="Today" PageIndex="1" VerticalAlignment="Top"/>
-              <Border Grid.Column="1" Style="{StaticResource Card}">
+              <StackPanel Grid.Column="1">
+                <TextBlock Text="Today" Style="{StaticResource Display}"/>
+                <TextBlock Text="What you have dictated since this morning." Style="{StaticResource HintText}" TextWrapping="Wrap" Margin="0,4,0,16"/>
+              <Border Style="{StaticResource Card}">
                 <StackPanel>
                   <TextBlock x:Name="TodayHeadline" Text="Nothing yet today." Style="{StaticResource SectionTitle}" TextWrapping="Wrap" TextTrimming="None"/>
                   <TextBlock x:Name="TodayDetail" Style="{StaticResource HintText}" TextWrapping="Wrap" Margin="0,4,0,0"/>
@@ -102,13 +106,17 @@
                   </Grid>
                 </StackPanel>
               </Border>
+              </StackPanel>
             </Grid>
 
             <!-- ============ Words ============ -->
             <Grid x:Name="PageWords" Visibility="Collapsed">
               <Grid.ColumnDefinitions><ColumnDefinition Width="120"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
               <local:VineNode x:Name="NodeWords" Grid.Column="0" Label="Words" PageIndex="2" VerticalAlignment="Top"/>
-              <Border Grid.Column="1" Style="{StaticResource Card}">
+              <StackPanel Grid.Column="1">
+                <TextBlock Text="Words" Style="{StaticResource Display}"/>
+                <TextBlock Text="The names Ivy mishears, and the phrases you say to save typing." Style="{StaticResource HintText}" TextWrapping="Wrap" Margin="0,4,0,16"/>
+              <Border Style="{StaticResource Card}">
                 <StackPanel>
                   <Grid>
                     <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
@@ -127,6 +135,7 @@
                   </WrapPanel>
                 </StackPanel>
               </Border>
+              </StackPanel>
             </Grid>
 
             <!-- ============ Voice ============ -->
@@ -134,6 +143,8 @@
               <Grid.ColumnDefinitions><ColumnDefinition Width="120"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
               <local:VineNode x:Name="NodeVoice" Grid.Column="0" Label="Voice" PageIndex="3" VerticalAlignment="Top"/>
               <StackPanel Grid.Column="1">
+                <TextBlock Text="Voice" Style="{StaticResource Display}"/>
+                <TextBlock Text="What it listens with, and how it tidies what it heard." Style="{StaticResource HintText}" TextWrapping="Wrap" Margin="0,4,0,16"/>
                 <Border Style="{StaticResource Card}">
                   <StackPanel>
                     <Grid>
@@ -169,7 +180,10 @@
             <Grid x:Name="PageSeasons" Visibility="Collapsed">
               <Grid.ColumnDefinitions><ColumnDefinition Width="120"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
               <local:VineNode x:Name="NodeSeasons" Grid.Column="0" Label="Seasons" PageIndex="4" IsLast="True" VerticalAlignment="Top"/>
-              <Border Grid.Column="1" Style="{StaticResource Card}">
+              <StackPanel Grid.Column="1">
+                <TextBlock Text="Seasons" Style="{StaticResource Display}"/>
+                <TextBlock Text="Everything Ivy has typed for you, counted as leaves." Style="{StaticResource HintText}" TextWrapping="Wrap" Margin="0,4,0,16"/>
+              <Border Style="{StaticResource Card}">
                 <StackPanel>
                   <Grid>
                     <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
@@ -182,6 +196,7 @@
                   <TextBlock x:Name="LifetimeDetail" Style="{StaticResource HintText}" Margin="0,10,0,0"/>
                 </StackPanel>
               </Border>
+              </StackPanel>
             </Grid>
           </Grid>
         </ScrollViewer>

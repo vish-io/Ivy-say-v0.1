@@ -139,21 +139,6 @@
   </Style>
 
   <!-- ===== Buttons ===== -->
-  <Style x:Key="SecondaryButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
-    <Setter Property="Background" Value="Transparent"/>
-    <Setter Property="Foreground" Value="{StaticResource foreground}"/>
-    <Setter Property="BorderBrush" Value="{StaticResource input}"/>
-  </Style>
-  <Style x:Key="QuietButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
-    <Setter Property="Background" Value="Transparent"/>
-    <Setter Property="Foreground" Value="{StaticResource mutedForeground}"/>
-    <Setter Property="BorderBrush" Value="Transparent"/>
-  </Style>
-  <Style x:Key="DestructiveButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
-    <Setter Property="Background" Value="Transparent"/>
-    <Setter Property="Foreground" Value="{StaticResource destructive}"/>
-    <Setter Property="BorderBrush" Value="{StaticResource destructive}"/>
-  </Style>
   <!-- Default button: filled lime with dark text. The only filled control on a page. -->
   <Style TargetType="Button">
     <Setter Property="Cursor" Value="{x:Static local:AppCursors.Hand}"/>
@@ -185,6 +170,32 @@
         </ControlTemplate>
       </Setter.Value>
     </Setter>
+  </Style>
+
+  <!-- Ghost buttons, declared after the implicit style they build on. A BasedOn that points at an
+       implicit style declared further down the file resolves to nothing, which is why these used to
+       paint black text on a transparent fill: "Change" and "Back to Ivy Say" read as stray text. -->
+  <Style x:Key="SecondaryButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="Foreground" Value="{StaticResource foreground}"/>
+    <Setter Property="BorderBrush" Value="{StaticResource input}"/>
+  </Style>
+  <Style x:Key="QuietButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="Foreground" Value="{StaticResource mutedForeground}"/>
+    <Setter Property="BorderBrush" Value="Transparent"/>
+  </Style>
+  <Style x:Key="DestructiveButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="Foreground" Value="{StaticResource destructive}"/>
+    <Setter Property="BorderBrush" Value="{StaticResource destructive}"/>
+  </Style>
+  <!-- A quiet icon button: the gear, the two crosses. 32 px, no fill, no border until hover. -->
+  <Style x:Key="IconButton" TargetType="Button" BasedOn="{StaticResource QuietButton}">
+    <Setter Property="Width" Value="32"/>
+    <Setter Property="Height" Value="32"/>
+    <Setter Property="Padding" Value="0"/>
+    <Setter Property="FontSize" Value="13"/>
   </Style>
 
   <!-- ===== Text inputs ===== -->
@@ -397,8 +408,11 @@
         <ControlTemplate TargetType="TabControl">
           <Grid>
             <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-            <Border Background="{StaticResource background}" BorderBrush="{StaticResource border}" BorderThickness="0,0,0,1" Padding="28,14">
-              <TabPanel IsItemsHost="True" HorizontalAlignment="Left" VerticalAlignment="Center"/>
+            <!-- Stretch, not Left. A TabPanel aligned Left measures itself against the space it
+                 is given and does not put its rows in a shared width, so five tabs laid out wider
+                 than the border and were clipped to "Start l / Ex / My wo / Upd / Advar". -->
+            <Border Background="{StaticResource background}" BorderBrush="{StaticResource border}" BorderThickness="0,0,0,1" Padding="24,10">
+              <TabPanel IsItemsHost="True" HorizontalAlignment="Stretch" VerticalAlignment="Center"/>
             </Border>
             <!-- The page scrolls, not each section: one scroll position instead of five. -->
             <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
@@ -415,14 +429,17 @@
     <Setter Property="FontSize" Value="14"/>
     <Setter Property="FontWeight" Value="Normal"/>
     <Setter Property="FontFamily" Value="{StaticResource BodyFont}"/>
-    <Setter Property="Padding" Value="0,8"/>
-    <Setter Property="Margin" Value="0,0,24,0"/>
+    <Setter Property="Padding" Value="0,6"/>
+    <Setter Property="Margin" Value="0,0,20,0"/>
+    <!-- No horizontal trim: a tab whose word does not fit says so by overflowing, not by losing
+         its last two letters. The header row is sized to hold all five. -->
+    <Setter Property="HorizontalContentAlignment" Value="Center"/>
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="TabItem">
           <Grid>
             <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="2"/></Grid.RowDefinitions>
-            <ContentPresenter x:Name="Label" ContentSource="Header" Margin="{TemplateBinding Padding}"/>
+            <ContentPresenter x:Name="Label" ContentSource="Header" Margin="{TemplateBinding Padding}" TextElement.Foreground="{TemplateBinding Foreground}"/>
             <Border x:Name="Underline" Grid.Row="1" Height="2" CornerRadius="1" Background="{StaticResource primary}" Opacity="0" RenderTransformOrigin="0.5,0.5">
               <Border.RenderTransform><ScaleTransform x:Name="UnderlineScale" ScaleX="0.2" ScaleY="1"/></Border.RenderTransform>
             </Border>

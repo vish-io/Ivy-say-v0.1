@@ -213,7 +213,7 @@ public partial class SettingsView : UserControl
     }
     public SettingsView()
     {
-        InitializeComponent(); RefreshStatus(); RefreshStats(); KeySection.IsExpanded = !KeyStore.Exists; RefreshUpdateStatus();
+        InitializeComponent(); RefreshStatus(); RefreshStats(); ShowKeyPanel(!KeyStore.Exists); RefreshUpdateStatus();
         var preferences = Preferences.Load();
         SpokenLanguage.SelectedIndex = preferences.Language switch { "en" => 1, "hi" => 2, "pa" => 3, _ => 0 };
         SpellingHints.Text = preferences.SpellingHints;
@@ -249,14 +249,6 @@ public partial class SettingsView : UserControl
         AddHandler(TextBox.TextChangedEvent, new TextChangedEventHandler(MarkDirty));
         AddHandler(ToggleButton.CheckedEvent, new RoutedEventHandler(MarkDirty));
         AddHandler(ToggleButton.UncheckedEvent, new RoutedEventHandler(MarkDirty));
-        KeySection.Collapsed += (_, _) =>
-        {
-            if (VisibleApiKey.Visibility == Visibility.Visible)
-            {
-                ApiKey.Password = VisibleApiKey.Text; VisibleApiKey.Clear();
-                VisibleApiKey.Visibility = Visibility.Collapsed; ApiKey.Visibility = Visibility.Visible; KeyVisibility.Content = "Show";
-            }
-        };
         Detached += (_, _) =>
         {
             // The page is being put away. Nothing here survives a host change, so this is the
@@ -348,7 +340,6 @@ public partial class SettingsView : UserControl
             QuickNotesFolderLabel.Text = "The notes folder can't be created. Check Documents.";
             return;
         }
-        NotesFolderHint.Text = "Notes are saved in " + folder;
         QuickNotesFolderLabel.Text = "Notes folder: " + folder + (string.IsNullOrWhiteSpace(configured) ? " (created for you)" : "");
     }
     private void OpenNotesFromSettings(object sender, RoutedEventArgs e)
@@ -453,6 +444,22 @@ public partial class SettingsView : UserControl
     }
     private void BackToGarden(object sender, RoutedEventArgs e) => LetGo();
 
+    // The key fields are the one thing that used to hide behind an expander's header. A button
+    // that says what it does is the same affordance without a control that looks like a label.
+    private void ToggleKeySection(object sender, RoutedEventArgs e) => ShowKeyPanel(KeyPanel.Visibility != Visibility.Visible);
+    private void ShowKeyPanel(bool open)
+    {
+        KeyPanel.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+        KeyToggle.Content = open ? "Hide key fields" : KeyStore.Exists ? "Change key" : "Add key";
+        if (open) return;
+        // Never leave a typed-but-unsaved key in the plaintext box once the panel is shut.
+        if (VisibleApiKey.Visibility == Visibility.Visible)
+        {
+            ApiKey.Password = VisibleApiKey.Text; VisibleApiKey.Clear();
+            VisibleApiKey.Visibility = Visibility.Collapsed; ApiKey.Visibility = Visibility.Visible; KeyVisibility.Content = "Show";
+        }
+    }
+
     // Asking to leave is asynchronous: the host may refuse while something is unsaved. The host
     // answers by calling Detach (via LetGo) once it is satisfied, so this is the only place the
     // page has to know about being put away.
@@ -478,7 +485,7 @@ public partial class SettingsView : UserControl
     {
         try
         {
-            if (KeySection.IsExpanded) { ApiKey.Focus(); return; }
+            if (KeyPanel.Visibility == Visibility.Visible) { ApiKey.Focus(); return; }
             ShortcutCapture.Focus();
         }
         catch { /* Focus is a convenience; the page is fully usable without it. */ }
@@ -661,12 +668,12 @@ public partial class SettingsView : UserControl
     {
         string key = (VisibleApiKey.Visibility == Visibility.Visible ? VisibleApiKey.Text : ApiKey.Password).Trim();
         if (key.Length < 10 || key.Length > 512 || key.Any(char.IsWhiteSpace) || key.Any(char.IsControl)) { IvyDialog.Show("Enter a valid Groq API key without spaces.", "Ivy Say"); return; }
-        try { KeyStore.Save(key); ClearKeyEditors(); RefreshStatus(); KeySection.IsExpanded = false; IvyDialog.Show("Key saved securely.", "Ivy Say"); }
+        try { KeyStore.Save(key); ClearKeyEditors(); RefreshStatus(); ShowKeyPanel(false); IvyDialog.Show("Key saved securely.", "Ivy Say"); }
         catch { IvyDialog.Show("Couldn't save the key for this Windows account.", "Ivy Say"); }
     }
     private void RemoveKey(object sender, RoutedEventArgs e)
     {
-        try { KeyStore.Delete(); ClearKeyEditors(); RefreshStatus(); KeySection.IsExpanded = true; }
+        try { KeyStore.Delete(); ClearKeyEditors(); RefreshStatus(); ShowKeyPanel(true); }
         catch { IvyDialog.Show("Could not remove the saved key.", "Ivy Say"); }
     }
     // Quitting from the footer looked like closing the window and instead stopped dictation for
