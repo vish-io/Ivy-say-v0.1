@@ -3,12 +3,18 @@
   <Border Background="{StaticResource card}" BorderBrush="{StaticResource border}" BorderThickness="1" CornerRadius="12" Padding="24">
     <Grid><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
       <Grid MouseLeftButtonDown="DragHeader"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-        <StackPanel><TextBlock Text="IVY SAY" FontSize="10" FontWeight="Medium" Foreground="{StaticResource mutedForeground}"/><TextBlock Text="Review your dictation" FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="22" FontWeight="SemiBold" Margin="0,6,0,0"/></StackPanel>
-        <Button Grid.Column="1" Content="×" Click="CloseWindow" Width="34" Height="34" Padding="0" Background="Transparent" Foreground="{StaticResource mutedForeground}" FontSize="18" ToolTip="Close" AutomationProperties.Name="Close window" VerticalAlignment="Top"/>
+        <StackPanel Orientation="Horizontal">
+          <!-- The knot, because this window only exists when something went wrong. -->
+          <Border Width="36" Height="36" CornerRadius="{StaticResource LeafCorners}" Background="{StaticResource budSurface}" BorderBrush="{StaticResource StatusDanger}" BorderThickness="1" Margin="0,0,10,0">
+            <local:IvyBudView x:Name="Bud" Width="18" Height="18" State="Knot" Growth="1"/>
+          </Border>
+          <StackPanel VerticalAlignment="Center"><TextBlock Text="Your words are safe" Style="{StaticResource Title}"/><TextBlock Text="Nothing was typed. Copy it, or try again." Style="{StaticResource HintText}"/></StackPanel>
+        </StackPanel>
+        <Button Grid.Column="1" Content="×" Click="CloseWindow" Width="34" Height="34" Padding="0" Style="{StaticResource QuietButton}" FontSize="18" ToolTip="Close" AutomationProperties.Name="Close window" VerticalAlignment="Top"/>
       </Grid>
-      <TextBlock x:Name="Explanation" Grid.Row="1" TextWrapping="Wrap" Foreground="{StaticResource mutedForeground}" FontSize="12.5" LineHeight="19" Margin="0,14,0,12"/>
+      <TextBlock x:Name="Explanation" Grid.Row="1" TextWrapping="Wrap" Style="{StaticResource HintText}" Margin="0,14,0,12"/>
       <TextBox x:Name="ResultText" Grid.Row="2" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" Padding="12" FontSize="14"/>
-      <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0"><Button Content="Close" Click="CloseWindow" Background="{StaticResource secondary}" Foreground="{StaticResource foreground}"/><Button Content="Copy text" Click="CopyText" Margin="10,0,0,0"/></StackPanel>
+      <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0"><Button Content="Close" Click="CloseWindow" Style="{StaticResource QuietButton}"/><Button Content="Copy text" Click="CopyText" Margin="8,0,0,0"/></StackPanel>
     </Grid>
   </Border>
 </Window>
