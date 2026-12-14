@@ -1,4 +1,4 @@
-<Window x:Class="IvySay.GardenWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:IvySay" Cursor="{x:Static local:AppCursors.Arrow}" Title="Ivy Say" Icon="/IvySay;component/IvySay.ico" Width="960" Height="640" MinWidth="760" MinHeight="520" WindowStyle="None" ResizeMode="CanResizeWithGrip" AllowsTransparency="True" Background="Transparent" Foreground="{DynamicResource foreground}" FontFamily="Fonts/#Instrument Sans, Segoe UI, Nirmala UI" WindowStartupLocation="CenterScreen" UseLayoutRounding="True" SnapsToDevicePixels="True">
+﻿<Window x:Class="IvySay.GardenWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:IvySay" Cursor="{x:Static local:AppCursors.Arrow}" Title="Ivy Say" Icon="/IvySay;component/IvySay.ico" Width="960" Height="640" MinWidth="760" MinHeight="520" WindowStyle="None" ResizeMode="CanResizeWithGrip" AllowsTransparency="True" Background="Transparent" Foreground="{DynamicResource foreground}" FontFamily="Fonts/#Instrument Sans, Segoe UI, Nirmala UI" WindowStartupLocation="CenterScreen" UseLayoutRounding="True" SnapsToDevicePixels="True">
   <Window.Resources><ResourceDictionary><ResourceDictionary.MergedDictionaries><ResourceDictionary Source="LivingIvyTheme.xaml"/></ResourceDictionary.MergedDictionaries></ResourceDictionary></Window.Resources>
   <!-- The app is one window with a 200 px sidebar and six pages.
        Home · Your words · Style · Garden · History · Settings — the same six the design draws,
@@ -166,22 +166,21 @@
               <Grid Margin="0,16,0,0">
                 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="16"/><ColumnDefinition Width="*"/><ColumnDefinition Width="16"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                 <Border Style="{StaticResource Card}" MinHeight="96">
-                  <Grid>
-                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+                  <StackPanel>
                     <TextBlock Text="Words dictated" Style="{StaticResource HintText}" Margin="0"/>
-                    <TextBlock x:Name="StatWords" Text="—" Style="{StaticResource Display}" Margin="0,6,0,0"/>
-                  </Grid>
+                    <TextBlock x:Name="StatWords" Text="—" Style="{StaticResource Display}" Typography.NumeralAlignment="Tabular" Margin="0,6,0,0"/>
+                  </StackPanel>
                 </Border>
                 <Border Grid.Column="2" Style="{StaticResource Card}" MinHeight="96">
                   <StackPanel>
                     <TextBlock Text="Time speaking" Style="{StaticResource HintText}" Margin="0"/>
-                    <TextBlock x:Name="StatSpoken" Text="—" Style="{StaticResource Display}" Margin="0,6,0,0"/>
+                    <TextBlock x:Name="StatSpoken" Text="—" Style="{StaticResource Display}" Typography.NumeralAlignment="Tabular" Margin="0,6,0,0"/>
                   </StackPanel>
                 </Border>
                 <Border Grid.Column="4" Style="{StaticResource Card}" MinHeight="96">
                   <StackPanel>
                     <TextBlock Text="Time saved (estimate)" Style="{StaticResource HintText}" Margin="0"/>
-                    <TextBlock x:Name="StatSaved" Text="—" Style="{StaticResource Display}" Foreground="{StaticResource leaf}" Margin="0,6,0,0"/>
+                    <TextBlock x:Name="StatSaved" Text="—" Style="{StaticResource Display}" Typography.NumeralAlignment="Tabular" Foreground="{StaticResource leaf}" Margin="0,6,0,0"/>
                   </StackPanel>
                 </Border>
               </Grid>
