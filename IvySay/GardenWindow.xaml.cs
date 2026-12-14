@@ -206,11 +206,13 @@ public partial class GardenWindow : Window
         DrawerLanguage.Text = LanguageLabel(preferences.Language);
         DrawerTrigger.Text = preferences.ShortcutMode == "Hold" ? "Hold to speak" : "Press once to start, again to finish";
         DrawerReview.Text = "Guarded: a sentence that flips a negation waits for you before it is typed. Unrestricted types straight away.";
-        ThemeMoss.Style = SelectedSegment(ThemeMoss, true);
-        ThemeSystem.Style = SelectedSegment(ThemeSystem, true);
+        // Moss is the theme in force, and System resolves to it. The selected segment says which
+        // one is *active*; Paper stays disabled because it is not built.
+        ThemeMoss.Style = SelectedSegment(true);
+        ThemeSystem.Style = SelectedSegment(false);
     }
 
-    private Style SelectedSegment(Button button, bool selected)
+    private Style SelectedSegment(bool selected)
     {
         var style = new Style(typeof(Button), TryStyle("SegmentButton"));
         if (selected) style.Setters.Add(new Setter(BackgroundProperty, FindResource("accent")));
