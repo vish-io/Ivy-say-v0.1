@@ -24,6 +24,13 @@ public class CommandInstructionTests
     }
 
     [Theory]
+    [InlineData("Who won the game this weekend?", false, true)]
+    [InlineData("Translate to Polish", true, false)]
+    [InlineData("Search the web for this topic", true, true)]
+    public void ChoosesSearchForQuestionsAndExplicitRequests(string text, bool selected, bool expected) =>
+        Assert.Equal(expected, CommandInstruction.NeedsWebSearch(text, selected));
+
+    [Theory]
     [InlineData("Explain how to press enter in Python")]
     [InlineData("Make this more concise")]
     [InlineData("Who won the Giants game this weekend?")]

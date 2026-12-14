@@ -43,7 +43,11 @@ public partial class MainWindow : Window
     private bool busy => session.Busy;
     private bool hotkeyRegistered;
     private bool startupRegistrationFailed;
-    private bool menuHotkeyRegistered, undoHotkeyRegistered;
+    private bool menuHotkeyRegistered, undoHotkeyRegistered, commandHotkeyRegistered;
+    private const int commandHotkeyId = 9197;
+    private ShortcutBinding commandShortcut = ShortcutBinding.None;
+    private bool commandRecording;
+    private CommandSelection.Snapshot? commandSelection;
     private const int menuHotkeyId = 9196, undoHotkeyId = 9198;
     // Quick undo: the last insertion this app made, so "that came out wrong" has an answer.
     private readonly UndoBuffer undoBuffer = new();
@@ -185,7 +189,7 @@ public partial class MainWindow : Window
             // the bottom of the screen instead, and StartsExpanded (above) still shows the version first.
             else ScheduleIdleHide();
         };
-        Closed += (_, _) => { updateCheckTimer.Stop(); updateInstallTimer.Stop(); if (stagedUpdate != null) AutomaticUpdates.DeleteStage(stagedUpdate.Directory); updater.Dispose(); levelTimer.Stop(); keeperTimer.Stop(); microphoneKeeper.Dispose(); notificationArea?.Dispose(); holdShortcut?.Dispose(); idleHideTimer.Stop(); StopMorph(); hoverTimer.Stop(); recordingTimer.Stop(); chunkTimer.Stop(); historyCleanupTimer.Stop(); DictationHistory.Invalidate(); lifetime.Cancel(); recordingCancellation?.Cancel(); recorder?.Dispose(); if (hotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, hotkeyId); if (undoHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, undoHotkeyId); if (menuHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, menuHotkeyId); SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged; source?.RemoveHook(Hook); provider.Dispose(); lifetime.Dispose(); };
+        Closed += (_, _) => { updateCheckTimer.Stop(); updateInstallTimer.Stop(); if (stagedUpdate != null) AutomaticUpdates.DeleteStage(stagedUpdate.Directory); updater.Dispose(); levelTimer.Stop(); keeperTimer.Stop(); microphoneKeeper.Dispose(); notificationArea?.Dispose(); holdShortcut?.Dispose(); idleHideTimer.Stop(); StopMorph(); hoverTimer.Stop(); recordingTimer.Stop(); chunkTimer.Stop(); historyCleanupTimer.Stop(); DictationHistory.Invalidate(); lifetime.Cancel(); recordingCancellation?.Cancel(); recorder?.Dispose(); if (hotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, hotkeyId); if (undoHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, undoHotkeyId); if (menuHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, menuHotkeyId); if (commandHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, commandHotkeyId); SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged; source?.RemoveHook(Hook); provider.Dispose(); lifetime.Dispose(); };
     }
     // See UpdateSchedule: the interval widens while nothing changes and retries quickly after a
     // transient failure.
@@ -317,6 +321,8 @@ public partial class MainWindow : Window
         else startupRegistrationFailed = true;
         undoShortcut = new ShortcutBinding(preferences.UndoShortcutKey, preferences.UndoShortcutModifiers, false);
         undoHotkeyRegistered = undoShortcut.Valid && Native.RegisterHotKey(source.Handle, undoHotkeyId, undoShortcut.Modifiers | Native.MOD_NOREPEAT, (uint)undoShortcut.Key);
+        commandShortcut = new ShortcutBinding(preferences.CommandShortcutKey, preferences.CommandShortcutModifiers, false);
+        commandHotkeyRegistered = commandShortcut.Valid && Native.RegisterHotKey(source.Handle, commandHotkeyId, commandShortcut.Modifiers | Native.MOD_NOREPEAT, (uint)commandShortcut.Key);
         currentShortcut = ShortcutBinding.From(preferences);
         string? error = ConfigureShortcut(currentShortcut, true);
         if (!currentShortcut.Valid)
@@ -329,10 +335,26 @@ public partial class MainWindow : Window
     }
     // The undo shortcut is registered on its own id and its own key, so the two can never
     // shadow each other. A failure here leaves the previous one working, like the dictation key.
+    private string? ConfigureCommandShortcut(ShortcutBinding next)
+    {
+        if (source == null) return "Shortcut registration is not ready.";
+        if (next == commandShortcut && commandHotkeyRegistered) return null;
+        if (next.Valid && ((next.Key == currentShortcut.Key && next.Modifiers == currentShortcut.Modifiers) || next == undoShortcut)) return "Choose a different shortcut; this one is already in use.";
+        if (commandHotkeyRegistered) Native.UnregisterHotKey(source.Handle, commandHotkeyId);
+        if (next.Valid && !Native.RegisterHotKey(source.Handle, commandHotkeyId, next.Modifiers | Native.MOD_NOREPEAT, (uint)next.Key))
+        {
+            commandHotkeyRegistered = commandShortcut.Valid && Native.RegisterHotKey(source.Handle, commandHotkeyId, commandShortcut.Modifiers | Native.MOD_NOREPEAT, (uint)commandShortcut.Key);
+            return "Windows could not register that shortcut. Choose another.";
+        }
+        commandShortcut = next; commandHotkeyRegistered = next.Valid;
+        return null;
+    }
+
     private string? ConfigureUndoShortcut(ShortcutBinding next)
     {
         if (source == null || !next.Valid) return "Choose a valid key along with any desired modifiers.";
         if (next == undoShortcut && undoHotkeyRegistered) return null;
+        if (next == commandShortcut) return "This key is used by Command Mode. Choose another shortcut.";
         // The id is fixed, so the old registration has to go before the new one can be made under
         // it. If the new one is then refused, the old is put back rather than leaving no undo.
         if (undoHotkeyRegistered) Native.UnregisterHotKey(source.Handle, undoHotkeyId);
@@ -370,6 +392,7 @@ public partial class MainWindow : Window
     private string? ConfigureShortcut(ShortcutBinding next, bool force = false)
     {
         if (source == null || !next.Valid) return ShortcutFailure("Choose a valid key along with any desired modifiers.");
+        if (commandShortcut.Valid && next.Key == commandShortcut.Key && next.Modifiers == commandShortcut.Modifiers) return ShortcutFailure("This key is used by Command Mode. Choose another shortcut.");
         if (!force && (busy || recorder != null || holdSession)) return "Finish the current dictation before changing its shortcut.";
         if (!force && next == currentShortcut && hotkeyRegistered) return null;
         HoldShortcut? newHook = null;
@@ -411,12 +434,23 @@ public partial class MainWindow : Window
             UndoLastDictation();
             return IntPtr.Zero;
         }
-        if (msg == Native.WM_HOTKEY && wParam.ToInt32() == hotkeyId && !currentShortcut.Hold && !shortcutCapture) { handled = true; var captured = recorder == null && !busy ? Native.CaptureForeground() : default; _ = ToggleAsync(captured); }
+        if (msg == Native.WM_HOTKEY && wParam.ToInt32() == commandHotkeyId && commandHotkeyRegistered && !shortcutCapture)
+        {
+            handled = true;
+            if (!busy && (recorder == null || commandRecording))
+            {
+                bool starting = recorder == null;
+                if (starting) commandRecording = true;
+                _ = ToggleAsync(starting ? Native.CaptureForeground() : default);
+            }
+            return IntPtr.Zero;
+        }
+        if (msg == Native.WM_HOTKEY && wParam.ToInt32() == hotkeyId && !currentShortcut.Hold && !shortcutCapture && !commandRecording) { handled = true; var captured = recorder == null && !busy ? Native.CaptureForeground() : default; _ = ToggleAsync(captured); }
         return IntPtr.Zero;
     }
     private async void HoldPressed((IntPtr Window, uint ProcessId) captured)
     {
-        if (shortcutCapture || busy || recorder != null || holdSession) return;
+        if (shortcutCapture || busy || recorder != null || holdSession || commandRecording) return;
         holdSession = true; holdReleased = false;
         await ToggleAsync(captured);
         if (holdReleased && recorder != null && !busy) { holdSession = false; await ToggleAsync(); }
@@ -438,8 +472,8 @@ public partial class MainWindow : Window
         {
             LearningFeedback.Cancel("Learning check stopped because a new dictation started.");
             learningGeneration++; // A new dictation invalidates any pending edit observation.
-            if (!KeyStore.Exists) { ShowPill(); ShowSettings(); return; }
-            if (!session.TryBegin()) return;
+            if (!KeyStore.Exists) { commandRecording = false; ShowPill(); ShowSettings(); return; }
+            if (!session.TryBegin()) { commandRecording = false; return; }
             string startStage = "Setup";
             try
             {
@@ -449,6 +483,13 @@ public partial class MainWindow : Window
                 targetProcessId = captured.ProcessId;
                 if (target == IntPtr.Zero || target == source?.Handle) throw new InvalidOperationException("Focus the app where you want to type first.");
                 targetControl = Native.FocusedControl(target);
+                if (commandRecording)
+                {
+                    if (Native.AssessTarget(target).risky) throw new InvalidOperationException("Command Mode is not available in terminals or consoles.");
+                    commandSelection = await CorrectionReader.TryAsync(() => CommandSelection.Capture(target, targetProcessId)).WaitAsync(TimeSpan.FromSeconds(2), lifetime.Token);
+                    if (commandSelection == null) throw new InvalidOperationException("Can't read this field's selection. Use a supported non-password text field.");
+                    if (Native.GetForegroundWindow() != target || Native.FocusedControl(target) != targetControl) throw new InvalidOperationException("Focus changed before Command Mode started.");
+                }
                 // Record the user's target before showing the non-activating pill.
                 ShowPill();
                 settingsTargetElement = null;
@@ -463,7 +504,7 @@ public partial class MainWindow : Window
                         throw new InvalidOperationException("Click an editable text box before starting dictation. The API key field cannot be used for dictation.");
                     settingsTargetElement = editor;
                 }
-                if (notesWindow is { IsVisible: true })
+                if (!commandRecording && notesWindow is { IsVisible: true })
                 {
                     // Notes is open, so a dictation belongs to the note even after the user looks
                     // away: reading something in a browser with a note open and pressing the
@@ -514,10 +555,10 @@ public partial class MainWindow : Window
                 });
                 // A microphone that went away is reported, never silently swapped: the pill says
                 // which input is actually recording and how to change it.
-                string listeningDetail = currentShortcut.Hold ? "Release your shortcut to finish" : "Press shortcut again to finish";
+                string listeningDetail = commandRecording ? "Speak a command; press the command shortcut again to finish" : currentShortcut.Hold ? "Release your shortcut to finish" : "Press shortcut again to finish";
                 if (recorder?.SelectionFellBack == true) listeningDetail = recorder.SelectionDetail;
                 SetStatus("Listening…",
-                    notesWindow is { IsVisible: true } ? "Goes into your open note" : listeningDetail,
+                    !commandRecording && notesWindow is { IsVisible: true } ? "Goes into your open note" : listeningDetail,
                     PillState.Listening);
                 // The chime is played through the speakers while the microphone is open, so a
                 // user who stops on the chime records the chime. Mark the window and let the
@@ -527,7 +568,7 @@ public partial class MainWindow : Window
             }
             catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
             catch (Exception ex) { recordingCancellation?.Cancel(); recordingCancellation?.Dispose(); recordingCancellation = null; chunkSession = null; recordingPreferences = null; recordingPersonal = null; recordingKey = null; recordingAppName = null; recordingNearby = null; recordingHistoryTarget = null; settingsTargetElement = null; recorder?.Dispose(); recorder = null; ShowPill(); ShowError(ex, startStage); }
-            finally { session.Prepared(recorder != null); if (recorder == null) { ScheduleIdleHide(); ResumeMicrophoneKeeper(); } }
+            finally { session.Prepared(recorder != null); if (recorder == null) { commandRecording = false; commandSelection = null; ScheduleIdleHide(); ResumeMicrophoneKeeper(); } }
             return;
         }
         recordingTimer.Stop();
@@ -577,6 +618,37 @@ public partial class MainWindow : Window
             TimeSpan? firstDeltaTime = null;
             string? polishedText = null;
             if (raw.Length == 0) { SetStatus("Didn't catch that", "Try speaking a little louder", PillState.Problem); return; }
+            if (commandRecording)
+            {
+                var command = CommandInstruction.Parse(raw);
+                var selection = commandSelection ?? throw new InvalidOperationException("The original selection is unavailable.");
+                string output = "";
+                if (command.Instruction.Length > 0)
+                {
+                    SetStatus("Working…", "Running your command", PillState.Working);
+                    bool search = CommandInstruction.NeedsWebSearch(command.Instruction, selection.Text.Length > 0);
+                    output = await provider.RunCommandAsync(command.Instruction, selection.Text, search, key, sessionToken);
+                    recoverableText = output;
+                }
+                await ShortcutReleaseWait.WaitAsync(() => Native.ShortcutHeld(commandShortcut, null), () => SetStatus("Let go of the keys…", "Waiting to insert", PillState.Working), TimeSpan.FromSeconds(10), sessionToken);
+                bool verified = await CorrectionReader.TryAsync(() => CommandSelection.Verify(target, targetProcessId, selection) ? new object() : null).WaitAsync(TimeSpan.FromSeconds(2), sessionToken) != null;
+                if (!verified || Native.GetForegroundWindow() != target || Native.FocusedControl(target) != targetControl || Native.AssessTarget(target).risky)
+                {
+                    if (output.Length > 0) { SaveRecovery(output, "The original target or selection changed. Nothing was inserted; review before copying.", false); recoverableText = null; }
+                    else SetStatus("Not sent", "The target or selection changed", PillState.Problem);
+                    return;
+                }
+                if (output.Length > 0) session.Insert(output, target, targetControl);
+                if (command.PressEnter)
+                {
+                    if (Native.GetForegroundWindow() != target || Native.FocusedControl(target) != targetControl || Native.AssessTarget(target).risky)
+                        throw new InvalidOperationException("Focus changed before Enter; it was not sent.");
+                    Native.SendKey(0x0D);
+                }
+                recoverableText = null;
+                SetStatus("Done", "Command complete", PillState.Done);
+                return;
+            }
             // Layer I: explicit spoken formatting controls, only at the start or end.
             // Spoken layout words ("bullet point", "new line") used to be gated on the voice-commands
             // switch that opened YouTube and ran shell commands. That feature is gone; this is not.
@@ -877,7 +949,7 @@ public partial class MainWindow : Window
             }
             else ShowError(ex, stage);
         }
-        finally { listeningStartedAt = null; ResumeMicrophoneKeeper(); recordingCancellation?.Cancel(); recordingCancellation?.Dispose(); recordingCancellation = null; chunkSession = null; recordingPreferences = null; recordingPersonal = null; recordingKey = null; recordingAppName = null; recordingNearby = null; recordingHistoryTarget = null; settingsTargetElement = null; current.Dispose(); session.Complete(); ScheduleIdleHide(); }
+        finally { commandRecording = false; commandSelection = null; listeningStartedAt = null; ResumeMicrophoneKeeper(); recordingCancellation?.Cancel(); recordingCancellation?.Dispose(); recordingCancellation = null; chunkSession = null; recordingPreferences = null; recordingPersonal = null; recordingKey = null; recordingAppName = null; recordingNearby = null; recordingHistoryTarget = null; settingsTargetElement = null; current.Dispose(); session.Complete(); ScheduleIdleHide(); }
     }
 
     private void SaveRecovery(string text, string explanation, bool allowUnsafeCopy)
@@ -1404,6 +1476,7 @@ public partial class MainWindow : Window
         page.ShortcutCaptureChanged = CaptureChanged;
         page.ApplyShortcut = binding => ConfigureShortcut(binding);
         page.ApplyUndoShortcut = ConfigureUndoShortcut;
+        page.ApplyCommandShortcut = ConfigureCommandShortcut;
         page.PreferencesSaved += (_, _) =>
         {
             var saved = Preferences.Load();

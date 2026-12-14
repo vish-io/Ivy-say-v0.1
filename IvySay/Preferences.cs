@@ -12,6 +12,8 @@ internal sealed class Preferences
     public string Shortcut { get; set; } = "";
     public int UndoShortcutKey { get; set; } = ShortcutBinding.DefaultKey;
     public uint UndoShortcutModifiers { get; set; } = ShortcutBinding.DefaultModifiers;
+    public int CommandShortcutKey { get; set; }
+    public uint CommandShortcutModifiers { get; set; }
     public int ShortcutKey { get; set; }
     public uint ShortcutModifiers { get; set; }
     public string ShortcutMode { get; set; } = "Toggle";
@@ -148,6 +150,7 @@ internal sealed class Preferences
         value.SmartFormatterRouting = ProductDefaults.SmartFormatterRouting;
         value.FormatterWordThreshold = ProductDefaults.FormatterWordThreshold;
         if (value.ShortcutKey != 0 && !ShortcutBinding.From(value).Valid) { value.ShortcutKey = 0; value.ShortcutModifiers = 0; value.ShortcutMode = "Toggle"; }
+        if (value.CommandShortcutKey != 0 && !new ShortcutBinding(value.CommandShortcutKey, value.CommandShortcutModifiers, false).Valid) { value.CommandShortcutKey = 0; value.CommandShortcutModifiers = 0; }
         if (!new ShortcutBinding(value.UndoShortcutKey, value.UndoShortcutModifiers, false).Valid) { value.UndoShortcutKey = ShortcutBinding.DefaultKey; value.UndoShortcutModifiers = ShortcutBinding.DefaultModifiers; }
         return value;
     }
