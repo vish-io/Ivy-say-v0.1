@@ -208,6 +208,12 @@ internal static class Program
                 snippetComparison.Show(); snippetComparison.UpdateLayout();
                 if (((TextBox)snippetComparison.FindName("OutputText")).Text != "snippet expansion") throw new Exception("Snippet comparison shows the wrong output");
                 snippetComparison.Close();
+                // The pill merges no theme on purpose, so every colour in it is inlined. A
+                // StaticResource left in that file parses fine and fails at runtime, which is
+                // exactly the kind of breakage a headless check can catch: construct it.
+                phase = 31; var pillSource = File.ReadAllText(Path.Combine(RepoRoot(), "IvySay", "MainWindow.xaml"));
+                if (System.Text.RegularExpressions.Regex.IsMatch(pillSource, "\{[A-Za-z]*Resource "))
+                    throw new Exception("The pill must not use theme resources: it merges no theme, so the lookup would fail at runtime");
                 phase = 30; var garden = new GardenWindow(); garden.Show(); garden.UpdateLayout();
                 // The Garden is the app's home: it has to lay out on its own, show the current Bud
                 // state as a word, and never claim a page it cannot reach.
