@@ -938,7 +938,8 @@ public partial class MainWindow : Window
     // It edits the target's own text rather than inserting the raw transcript after the tidy one,
     // because "undo" that leaves the wrong sentence in place is not an undo. The caret is assumed
     // to be at the end of the insertion, which is where typing leaves it; the text is removed from
-    // the end backwards, one backspace at a time, so no clipboard and no selection is involved.
+    // the end backwards, one backspace at a time, so no clipboard and no selection is involved and
+    // nothing but our own characters is touched.
     private void UndoLastDictation()
     {
         var entry = undoBuffer.Peek;
@@ -956,9 +957,9 @@ public partial class MainWindow : Window
         try
         {
             ShowPill(); SetStatus("Undoing…", "Putting your words back", PillState.Working);
-            // The caret has to be at the end of what we typed. A right-click menu can be opened
-            // without moving it; Escape dismisses it before the keys are sent.
-            Native.RightClick(); Thread.Sleep(120); Native.SendKey(0x1B);
+            // The caret is left where typing put it, at the end. Nothing else is sent first: a
+            // synthetic click or Escape could act on the other app, and undo must only ever touch
+            // the text Ivy Say itself typed.
             Native.SendBackspace(undo.InsertedLength);
             Native.TypeTextBatch(undo.Original, undo.Window, undo.Control);
             undoBuffer.Clear();
