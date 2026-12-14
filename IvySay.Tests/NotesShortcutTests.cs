@@ -74,6 +74,6 @@ public class NotesShortcutTests
         string source = File.ReadAllText(Path.Combine(RepoRoot(), "IvySay", "MainWindow.xaml.cs"));
         Assert.DoesNotContain("choose a folder", source, StringComparison.OrdinalIgnoreCase);
         // The store creates the folder on its way to a note; MainWindow only has to not ask.
-        Assert.Contains("NotesStore.EnsureFolder", File.ReadAllText(Path.Combine(RepoRoot(), "IvySay", "NotesStore.cs")));
+        Assert.Contains("public static string EnsureFolder", File.ReadAllText(Path.Combine(RepoRoot(), "IvySay", "NotesStore.cs")));
     }
 }
