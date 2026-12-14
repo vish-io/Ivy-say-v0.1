@@ -1,8 +1,8 @@
 namespace IvySay;
 internal static class PillVisibilityPolicy
 {
-    // The pill is always pinned to the top edge, so there is nothing to get out of the way
-    // of a document. It collapses to a small bar when idle and expands when active; the
+    // The pill floats above the taskbar at the bottom of the screen, so it never sits over the
+    // line being typed. It collapses to a small bar when idle and expands when active; the
     // "hide when idle" preference now means "hide the bar entirely when not in use".
     public static bool ShouldHide(bool hideWhenIdle, bool hotkeyAvailable, bool recording, bool busy, bool settingsOpen, bool notificationAvailable) =>
         hideWhenIdle && hotkeyAvailable && notificationAvailable && !recording && !busy && !settingsOpen;

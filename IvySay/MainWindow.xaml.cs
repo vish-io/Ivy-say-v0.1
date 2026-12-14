@@ -116,7 +116,7 @@ public partial class MainWindow : Window
             if (savedPreferences.PillAnchorX is double saved && !double.IsNaN(saved)) startAnchor = saved;
         }
         catch { }
-        PinToTopEdge(startAnchor, SystemParameters.WorkArea);
+        PinToBottomEdge(startAnchor, SystemParameters.WorkArea);
         levelTimer.Tick += (_, _) =>
         {
             if (recorder == null || !InputMeter.IsVisible) return;
@@ -181,8 +181,8 @@ public partial class MainWindow : Window
             else if (startupRegistrationFailed) ShowPill();
             // A sign-in launch used to hide the bar, on the theory that nobody wants a new
             // window after logging in. Hiding it was removed as an option, so leaving it hidden
-            // here would be the same behaviour by a different door. The bar rests collapsed on
-            // the top edge instead, and ExpandOnLaunch (above) still shows the version first.
+            // here would be the same behaviour by a different door. The bar rests collapsed at
+            // the bottom of the screen instead, and StartsExpanded (above) still shows the version first.
             else ScheduleIdleHide();
         };
         Closed += (_, _) => { updateCheckTimer.Stop(); updateInstallTimer.Stop(); if (stagedUpdate != null) AutomaticUpdates.DeleteStage(stagedUpdate.Directory); updater.Dispose(); levelTimer.Stop(); keeperTimer.Stop(); microphoneKeeper.Dispose(); notificationArea?.Dispose(); holdShortcut?.Dispose(); idleHideTimer.Stop(); StopMorph(); hoverTimer.Stop(); recordingTimer.Stop(); chunkTimer.Stop(); historyCleanupTimer.Stop(); DictationHistory.Invalidate(); lifetime.Cancel(); recordingCancellation?.Cancel(); recorder?.Dispose(); if (hotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, hotkeyId); if (undoHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, undoHotkeyId); if (menuHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, menuHotkeyId); SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged; source?.RemoveHook(Hook); provider.Dispose(); lifetime.Dispose(); };
@@ -1164,11 +1164,16 @@ public partial class MainWindow : Window
         Bud.Width = 22 * budScale; Bud.Height = 22 * budScale;
         StatusTitle.Text = listening ? "Listening" : processing ? "Working" : title;
         StatusTitle.ToolTip = title + " · " + detail;
-        // The Bud's own Stem state is the working animation, so the three bouncing dots that used
-        // to sit beside it are redundant. Keep the element for layout stability, always hidden.
+        // The mock's listening pill is the tone chip, the amber voice wave, the timer and the
+        // stop: it does not repeat "Listening" in words, because the moving wave and the stop
+        // button already say it. Every other state keeps the Bud and its word, which is what
+        // carries working, done and needs-you without any colour at all.
         ProcessingDots.Visibility = Visibility.Collapsed;
         InputMeter.Visibility = listening ? Visibility.Visible : Visibility.Collapsed;
-        // The Bud is the only thing that replaces the old mic disc and tick: one mark, one meaning.
+        Bud.Visibility = listening ? Visibility.Collapsed : Visibility.Visible;
+        StatusTitle.Visibility = listening ? Visibility.Collapsed : Visibility.Visible;
+        ModeChip.Visibility = listening || processing || state == PillState.Idle ? Visibility.Visible : Visibility.Collapsed;
+        ModeChipText.Text = FormattingModes.Label(Preferences.Load().FormattingMode);
         TimerChip.Visibility = listening || processing ? Visibility.Visible : Visibility.Collapsed;
         StopButton.Visibility = listening && !currentShortcut.Hold ? Visibility.Visible : Visibility.Collapsed;
         RecoveryButton.Visibility = problem && pendingRecovery != null ? Visibility.Visible : Visibility.Collapsed;
@@ -1587,12 +1592,12 @@ public partial class MainWindow : Window
             // Keep the user's horizontal position, but snap to the edge of the monitor the
             // pointer is on, so the bar cannot be left on a display that is gone.
             double center = Math.Clamp(Left + Width / 2, area.Left + IslandGeometry.WindowWidth / 2.0, Math.Max(area.Left + IslandGeometry.WindowWidth / 2.0, area.Right - IslandGeometry.WindowWidth / 2.0));
-            PinToTopEdge(center, area.Left, area.Top, area.Right);
+            PinToBottomEdge(center, area.Left, area.Right, area.Bottom);
             return;
         }
-        // Position is on no monitor at all: come back to the top edge of the active screen.
-        PinToTopEdge(area.X + area.Width / 2.0, area.Left, area.Top, area.Right);
-        SetStatus("Centred", $"Moved back to the top of your screen. Press {RecoveryAccess.MenuShortcutLabel} for the menu", PillState.Done);
+        // Position is on no monitor at all: come back to the bottom of the active screen.
+        PinToBottomEdge(area.X + area.Width / 2.0, area.Left, area.Right, area.Bottom);
+        SetStatus("Centred", $"Moved back to the bottom of your screen. Press {RecoveryAccess.MenuShortcutLabel} for the menu", PillState.Done);
     }
     private void OnDisplaySettingsChanged(object? sender, EventArgs e)
     {
@@ -1601,22 +1606,22 @@ public partial class MainWindow : Window
         // A display change can leave the surface mid-morph; settle it without animating.
         ApplyIslandShape(islandExpanded, animate: false);
     }
-    // The window is a fixed box; only its horizontal position is meaningful. It is always
-    // flush with the top of the working area, like the system's own top-edge surfaces.
+    // The window is a fixed box; only its horizontal position is meaningful. It floats near the
+    // bottom of the working area, 24 px above the taskbar, centred on the user's anchor.
     private double islandAnchorX = double.NaN;
-    private void PinToTopEdge(double anchorCenterX) => PinToTopEdge(anchorCenterX, SystemParameters.WorkArea);
-    private void PinToTopEdge(double anchorCenterX, System.Windows.Rect area) => PinToTopEdge(anchorCenterX, area.Left, area.Top, area.Right);
+    private void PinToBottomEdge(double anchorCenterX) => PinToBottomEdge(anchorCenterX, SystemParameters.WorkArea);
+    private void PinToBottomEdge(double anchorCenterX, System.Windows.Rect area) => PinToBottomEdge(anchorCenterX, area.Left, area.Right, area.Bottom);
     // Takes plain numbers so both the WPF work area and a WinForms screen area can be used.
-    private void PinToTopEdge(double anchorCenterX, double left, double top, double right)
+    private void PinToBottomEdge(double anchorCenterX, double left, double right, double bottom)
     {
         Left = IslandGeometry.LeftForAnchor(anchorCenterX, left, right);
         islandAnchorX = Left + IslandGeometry.WindowWidth / 2;
-        Top = IslandGeometry.TopFor(top);
+        Top = IslandGeometry.TopFor(0, bottom);
         RememberPlacement();
     }
     // The bar came back to the middle of the screen on every launch. Moving it is a preference —
     // people put it where their cursor lives — so the position is remembered and restored.
-    // Only the horizontal anchor: the vertical position is always the top edge by design.
+    // Only the horizontal anchor: the vertical position is always just above the taskbar by design.
     private void RememberPlacement()
     {
         try
@@ -1631,10 +1636,10 @@ public partial class MainWindow : Window
     private void DragPill(object sender, MouseButtonEventArgs e)
     {
         if (e.ButtonState != MouseButtonState.Pressed) return;
-        if (e.ClickCount == 2) { PinToTopEdge(SystemParameters.WorkArea.Left + SystemParameters.WorkArea.Width / 2, SystemParameters.WorkArea); return; }
+        if (e.ClickCount == 2) { PinToBottomEdge(SystemParameters.WorkArea.Left + SystemParameters.WorkArea.Width / 2, SystemParameters.WorkArea); return; }
         try { DragMove(); }
         catch (InvalidOperationException) { return; } // Button released between press and drag.
-        PinToTopEdge(Left + IslandGeometry.WindowWidth / 2, SystemParameters.WorkArea);
+        PinToBottomEdge(Left + IslandGeometry.WindowWidth / 2, SystemParameters.WorkArea);
     }
 
     // Dynamic Island style morph. The surface's bounds are the real animated property, so
@@ -1734,6 +1739,10 @@ public partial class MainWindow : Window
         PillSurface.Height = shape.Height;
         PillSurface.CornerRadius = new CornerRadius(shape.Radius);
         SurfaceShift.X = shape.Left;
+        // Keep the surface vertically centred in the fixed window as it changes height, so the
+        // resting capsule and the open pill both sit on the same bottom line instead of the
+        // capsule floating up at the top of the box.
+        Canvas.SetTop(PillSurface, (IslandGeometry.WindowHeight - shape.Height) / 2);
         PillContent.Opacity = shape.TextOpacity;
         IslandDots.Opacity = shape.DotsOpacity;
         // The resting bar only ever shows its dots; the open pill only ever its content. During
@@ -1763,7 +1772,7 @@ public partial class MainWindow : Window
         else { IslandDots.Visibility = Visibility.Collapsed; IslandDots.Opacity = 0; PillContent.Visibility = Visibility.Visible; PillContent.Opacity = 1; }
         PillScale.ScaleX = 1; PillScale.ScaleY = 1;
         // Re-anchor so the window's edge never drifts off screen as the surface grows.
-        if (!double.IsNaN(islandAnchorX) && IsLoaded) PinToTopEdge(islandAnchorX);
+        if (!double.IsNaN(islandAnchorX) && IsLoaded) PinToBottomEdge(islandAnchorX);
     }
     // The resting bar's green dot breathes slowly, so the app looks awake even when nothing is
     // happening. 2.6 s is slow enough to read as calm rather than as a notification demanding

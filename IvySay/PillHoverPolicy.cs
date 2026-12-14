@@ -2,9 +2,9 @@ namespace IvySay;
 
 // Whether the mouse is close enough to the resting bar to offer the full pill.
 //
-// The resting bar is 34 x 10 px. That is deliberately tiny, and correspondingly awkward to hit:
-// a user who wants the status, the stop button or the menu has to land on a sliver of pixels at
-// the top edge of the screen. Rather than make the bar bigger, it grows back to its full size
+// The resting capsule is 48 x 16 px. That is deliberately small, and correspondingly awkward to
+// hit: a user who wants the status, the stop button or the menu has to land on a sliver of
+// pixels above the taskbar. Rather than make the bar bigger, it grows back to its full size
 // when the pointer comes near it, and returns to the bar when the pointer leaves.
 //
 // Two details matter for this to feel right rather than twitchy:

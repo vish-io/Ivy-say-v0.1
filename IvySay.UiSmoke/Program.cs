@@ -528,7 +528,7 @@ internal static class Program
         static double Radius(Type t, bool expanded, double width, double height) => (double)t.GetMethod("RadiusFor")!
             .Invoke(null, new object[] { expanded, width, height })!;
 
-        if (Const(geometry, "CollapsedWidth") > 36 || Const(geometry, "CollapsedHeight") > 13)
+        if (Const(geometry, "CollapsedWidth") > 52 || Const(geometry, "CollapsedHeight") > 18)
             throw new Exception("The resting mark is not small enough");
         if (Span(geometry, "RestAfterInsertion") != TimeSpan.FromMilliseconds(600))
             throw new Exception("The bar must rest 0.6s after an insertion");
@@ -591,32 +591,27 @@ internal static class Program
     }
     private static void CheckCollapsedBarFits()
     {
-        // The resting mark is a seed: a 4 px dot with a 2.5 px lime seed beside it. It replaced
-        // the old braille handle when the pill became the Bud, so this measures the seed itself
-        // rather than the removed glyph. It still has to fit inside the 10 px bar with its rim.
-        var surface = new Border { Width = 34, Height = 10, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(5) };
+        // The resting mark is the mock's idle leaf bud: one 12 x 6 leaf inside a 48 x 16 capsule
+        // with a 1 px rim. It has to fit inside that capsule with room to spare, and the leaf has
+        // to render in the dark palette's leaf green.
+        var surface = new Border { Width = 48, Height = 16, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8) };
         var dots = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-        dots.Children.Add(new System.Windows.Shapes.Ellipse { Width = 4, Height = 4, Fill = new SolidColorBrush(Color.FromRgb(0xA6, 0xA9, 0xB0)) });
-        var seed = new System.Windows.Shapes.Ellipse { Width = 2.5, Height = 2.5, Fill = new SolidColorBrush(Color.FromRgb(0xFF, 0xB4, 0x54)), Margin = new Thickness(3, 0, 0, 0) };
-        dots.Children.Add(seed);
+        var leaf = new Border { Width = 12, Height = 6, CornerRadius = new CornerRadius(3), Background = new SolidColorBrush(Color.FromRgb(0x5F, 0xD3, 0x9A)) };
+        dots.Children.Add(leaf);
         surface.Child = dots;
-        surface.Measure(new Size(34, 10));
-        surface.Arrange(new Rect(0, 0, 34, 10));
+        surface.Measure(new Size(48, 16));
+        surface.Arrange(new Rect(0, 0, 48, 16));
         surface.UpdateLayout();
-        double inner = 10 - 2 * 1;
+        double inner = 16 - 2 * 1;
         var tallest = dots.Children.OfType<FrameworkElement>().Max(e => e.DesiredSize.Height);
         if (tallest > inner)
             throw new Exception($"Resting mark content is {tallest:F1} px tall in {inner} px of space and will be clipped");
-        if (dots.DesiredSize.Width > 34 - 2 * 1)
+        if (dots.DesiredSize.Width > 48 - 2 * 1)
             throw new Exception("Resting mark is wider than the bar");
+        if (leaf.Background is not SolidColorBrush { Color: var leafColor } || leafColor != Color.FromRgb(0x5F, 0xD3, 0x9A))
+            throw new Exception("The resting leaf lost the dark palette's leaf colour");
 
-        // The seed is amber and the dot is muted, so the two marks differ by more than position.
-        // Assert that rather than only the pixel count, because an all-muted pair would pass a
-        // count and still lose the accent that says "Ivy is here".
-        if (dots.Children.OfType<System.Windows.Shapes.Ellipse>().Last().Fill is not SolidColorBrush { Color.R: 0xFF, Color.G: 0xB4 })
-            throw new Exception("The seed mark lost its amber accent");
-
-        dots.Measure(new Size(34, 10));
+        dots.Measure(new Size(48, 16));
         dots.Arrange(new Rect(0, 0, dots.DesiredSize.Width, dots.DesiredSize.Height));
         dots.UpdateLayout();
         int w = Math.Max(1, (int)Math.Ceiling(dots.ActualWidth)), h = Math.Max(1, (int)Math.Ceiling(dots.ActualHeight));
@@ -624,20 +619,18 @@ internal static class Program
         bitmap.Render(dots);
         var pixels = new byte[w * h * 4];
         bitmap.CopyPixels(pixels, w * 4, 0);
-        int visible = 0, lime = 0;
+        int visible = 0, leafPixels = 0;
         for (int i = 0; i < pixels.Length; i += 4)
         {
             if (pixels[i + 3] <= 40) continue;
             visible++;
-            // Pbgra32, so the byte order is B, G, R, A. The accent is #FFB454: a warm orange, which
-            // is a high red beside a low blue. The muted dot is a high blue, so blue is what tells
-            // the two marks apart in the pixels themselves.
-            if (pixels[i + 2] > 150 && pixels[i] < 120) lime++;
+            // Pbgra32, so the byte order is B, G, R, A. Leaf green #5FD39A has a high green.
+            if (pixels[i + 1] > 150) leafPixels++;
         }
         if (visible < 12)
             throw new Exception($"Resting mark rendered {visible} visible pixels in {w}x{h}");
-        if (lime < 3)
-            throw new Exception("The amber seed did not render");
+        if (leafPixels < 6)
+            throw new Exception("The leaf did not render");
         if (h > inner)
             throw new Exception($"Resting mark is {h} px tall in {inner} px of space");
     }

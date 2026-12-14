@@ -15,8 +15,9 @@ public class IslandGeometryTests
     public void ExpandedWidthAlwaysFitsInsideTheWindow()
     {
         Assert.Equal(IslandGeometry.WindowWidth - IslandGeometry.WindowPadding * 2, IslandGeometry.ExpandedWidth(5000), 3);
-        Assert.Equal(132, IslandGeometry.ExpandedWidth(-20), 3);
-        Assert.Equal(150, IslandGeometry.ExpandedWidth(150), 3);
+        Assert.Equal(176, IslandGeometry.ExpandedWidth(-20), 3);
+        Assert.Equal(176, IslandGeometry.ExpandedWidth(150), 3);
+        Assert.Equal(200, IslandGeometry.ExpandedWidth(200), 3);
     }
 
     [Fact]
@@ -38,12 +39,12 @@ public class IslandGeometryTests
     [Fact]
     public void RestingBarSmallAndQuickToReturnAfterInsertion()
     {
-        // The user asked for a smaller resting bar, and for it to be back within 0.6 s of an
-        // insertion landing. Both are contracts, not styling. The height grew by two pixels when
-        // the resting mark became the Bud's seed, which needs 8 px of inner space to stay clear
-        // of the rim; it is still a presence mark, not a control.
-        Assert.True(IslandGeometry.CollapsedWidth <= 36);
-        Assert.True(IslandGeometry.CollapsedHeight <= 12);
+        // The mock's resting mark is its idle leaf bud: a 48 x 16 capsule with a 12 x 6 leaf in
+        // it. Still a presence mark rather than a control, and still back within 0.6 s of an
+        // insertion landing. Both are contracts, not styling.
+        Assert.True(IslandGeometry.CollapsedWidth <= 52);
+        Assert.True(IslandGeometry.CollapsedHeight <= 18);
+        Assert.Equal(16, IslandGeometry.CollapsedHeight);
         Assert.Equal(TimeSpan.FromMilliseconds(600), IslandGeometry.RestAfterInsertion);
         // The return is quicker than the arrival, so the bar reads as settling away.
         Assert.True(IslandGeometry.CollapseDuration < IslandGeometry.ExpandDuration);
@@ -54,7 +55,7 @@ public class IslandGeometryTests
     {
         // The offset is measured from a zero Canvas.Left, so its centre must land on the
         // window's centre for the bar and for every expanded width.
-        foreach (var width in new[] { IslandGeometry.CollapsedWidth, 150, 220, IslandGeometry.WindowWidth - 20 })
+        foreach (var width in new[] { IslandGeometry.CollapsedWidth, 176, 260, IslandGeometry.WindowWidth - 20 })
             Assert.Equal(IslandGeometry.WindowWidth / 2, IslandGeometry.LeftFor(width) + width / 2, 3);
         Assert.Equal(0, IslandGeometry.LeftFor(IslandGeometry.WindowWidth), 3);
     }
@@ -72,18 +73,21 @@ public class IslandGeometryTests
     public void BarIsSmallerThanItWas()
     {
         // Regression guard: the bar must stay a small handle, not grow back into a pill.
-        Assert.True(IslandGeometry.CollapsedWidth <= 36);
-        Assert.True(IslandGeometry.CollapsedHeight <= 12);
+        Assert.True(IslandGeometry.CollapsedWidth <= 52);
+        Assert.True(IslandGeometry.CollapsedHeight <= 18);
         Assert.True(IslandGeometry.CollapsedWidth > IslandGeometry.CollapsedHeight * 2);
     }
 
     [Fact]
-    public void BarSitsFlushWithTheTopOfTheWorkingArea()
+    public void PillFloatsTwentyFourPixelsAboveTheTaskbar()
     {
-        // The window straddles the work area's top edge by exactly its padding, so the
-        // collapsed bar's top edge lands on the edge itself.
-        Assert.Equal(100 - IslandGeometry.WindowPadding, IslandGeometry.TopFor(100), 3);
-        Assert.Equal(0 - IslandGeometry.WindowPadding + IslandGeometry.WindowPadding, IslandGeometry.TopFor(0) + IslandGeometry.WindowPadding, 3);
+        // The mock floats the pill 24 px above the bottom of the working area. The window is
+        // taller than the surface by its padding, so the surface's own bottom edge lands 24 px
+        // above the taskbar at every height.
+        double top = IslandGeometry.TopFor(0, 1080);
+        Assert.Equal(1080 - IslandGeometry.WindowHeight - IslandGeometry.BottomGap, top, 3);
+        double surfaceTop = top + (IslandGeometry.WindowHeight - IslandGeometry.ExpandedHeight) / 2;
+        Assert.Equal(1080 - IslandGeometry.BottomGap, surfaceTop + IslandGeometry.ExpandedHeight, 3);
     }
 
     [Fact]

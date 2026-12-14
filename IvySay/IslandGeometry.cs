@@ -1,24 +1,24 @@
 ﻿namespace IvySay;
 
-// Geometry for the top-of-screen pill and its Dynamic Island style morph.
+// Geometry for the floating pill, and its morph between the resting mark and the full pill.
 //
-// Collapsed, Ivy is a small bar centred on the top edge of the working area. Active, it
-// becomes the full pill. The window itself is never resized: it is one fixed box that
-// holds the largest state, and the visible surface animates inside it. That keeps the
-// animation smooth (no per-frame window moves or hit-test changes) and keeps the pill's
-// screen anchor fixed while it grows and shrinks around that anchor.
+// Collapsed, Ivy is a small capsule sitting at the bottom of the working area, just above the
+// taskbar: the mock's "Floating Pill (Always Dark Palette, Bottom Center)". Active, it becomes
+// the full pill. The window itself is never resized: it is one fixed box that holds the largest
+// state, and the visible surface animates inside it. That keeps the animation smooth (no per-frame
+// window moves or hit-test changes) and keeps the pill's screen anchor fixed while it grows and
+// shrinks around that anchor.
 internal static class IslandGeometry
 {
     // Surface sizes in device independent pixels at 100% scaling.
-    // The resting mark is the Bud's seed, not a control surface: a small capsule with room for
-    // the 4 px seed and its 2.5 px echo, which is what the collapsed content actually renders.
-    // 8 px of inner height keeps both marks clear of the 1 px rim.
-    public const double CollapsedWidth = 34;
-    public const double CollapsedHeight = 12;
-    // Fully rounded, not "softened": a 6px radius on a 12px bar is a capsule. A smaller radius
-    // on the same bar reads as a small rectangle, which is what made the old bar look boxy.
+    // The resting mark is the mock's idle leaf bud: a 48 x 16 capsule holding one 12 x 6 leaf, so
+    // it reads as a bud with a leaf in it rather than as a sliver.
+    public const double CollapsedWidth = 48;
+    public const double CollapsedHeight = 16;
     public const double CollapsedRadius = CollapsedHeight / 2;
-    public const double ExpandedHeight = 46;
+    // The open pill is the mock's 44 px listening pill (h-11): a tone chip, the wave, the timer
+    // and the amber stop, with 12 px of inset at each end.
+    public const double ExpandedHeight = 44;
 
     // A finished dictation holds its result on screen for a moment, then rests back to the bar.
     // Short enough to feel like a settled state rather than a stuck one.
@@ -38,17 +38,20 @@ internal static class IslandGeometry
     public static readonly TimeSpan WidenDuration = TimeSpan.FromMilliseconds(260);
 
     // The window is a fixed box around the largest surface, with a few pixels of breathing
-    // space so the capsule's rim is never clipped.
+    // space so the capsule's rim is never clipped. 480 px wide holds the wave, the chip, the
+    // timer and the stop with room for a long status beside them.
     public const double WindowPadding = 10;
-    public const double WindowWidth = 300;
+    public const double WindowWidth = 480;
     public const double WindowHeight = ExpandedHeight + WindowPadding * 2;
+    // The mock floats the pill 24 px (bottom-xl) above the bottom of the working area.
+    public const double BottomGap = 24;
 
     // Expanded every time the window is created, so a fresh start is always the full pill;
     // the bar is the resting shape the app animates down to once it has welcomed the user.
     public const bool StartsExpanded = true;
 
     public static double ExpandedWidth(double contentWidth) =>
-        Math.Clamp(Math.Ceiling(contentWidth), 132, WindowWidth - WindowPadding * 2);
+        Math.Clamp(Math.Ceiling(contentWidth), 176, WindowWidth - WindowPadding * 2);
 
     // Every state is a capsule: the radius is always half the *current* height, clamped so it
     // can never exceed half the width. Because the morph animates height and radius with the
@@ -64,9 +67,11 @@ internal static class IslandGeometry
     // and the pill sits right of centre (the bug that put the bar off-centre in 1.0.10).
     public static double LeftFor(double width) => (WindowWidth - Math.Max(0, width)) / 2;
 
-    // A bar pinned to the top of the working area, centred horizontally. The fixed window
-    // straddles the top edge, so the band sits flush against it.
-    public static double TopFor(double workTop) => workTop - WindowPadding;
+    // The pill floats near the bottom of the working area, centred horizontally and set
+    // BottomGap above the taskbar. The fixed window's bottom edge sits WindowPadding below the
+    // largest surface, so the surface itself never touches the window's edge.
+    public static double TopFor(double workTop, double workBottom) =>
+        workBottom - WindowHeight - BottomGap + WindowPadding;
 
     // Window position that keeps the collapsed bar centred over the user's chosen point.
     // The whole window is kept on the working area, so a bar dragged to an edge stays fully

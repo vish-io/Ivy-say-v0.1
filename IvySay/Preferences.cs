@@ -67,7 +67,7 @@ internal sealed class Preferences
     // from re-teaching a first run it has already taught.
     public bool WelcomeSeen { get; set; }
     // Where the bar was left, or null when it has never been moved, so a first launch still
-    // centres it. Only horizontal: the bar lives on the top edge by design.
+    // centres it. Only horizontal: the pill lives above the taskbar by design.
     public double? PillAnchorX { get; set; }
     // Set the first time the safer review mode is offered after a recovery. Offered once, so it
     // cannot become a prompt the user has to keep dismissing.

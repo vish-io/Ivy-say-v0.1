@@ -128,6 +128,32 @@ public class ThemeTests
     }
 
     [Fact]
+    public void PillIsTheMocksBottomFloatingBar()
+    {
+        // The mock's floating pill, in the order it draws it: the tone chip, the amber voice
+        // wave, the timer, and the amber stop disc. The idle mark is a leaf bud in a dark capsule.
+        var markup = Read("IvySay/MainWindow.xaml");
+        int chip = markup.IndexOf("x:Name=\"ModeChip\"", StringComparison.Ordinal);
+        int wave = markup.IndexOf("x:Name=\"InputMeter\"", StringComparison.Ordinal);
+        int timer = markup.IndexOf("x:Name=\"TimerChip\"", StringComparison.Ordinal);
+        int stop = markup.IndexOf("x:Name=\"StopButton\"", StringComparison.Ordinal);
+        Assert.True(chip > 0 && wave > chip && timer > wave && stop > timer, "The pill's controls are out of the mock's order");
+        // The stop is a filled amber disc with a dark square inside, not an outlined ring.
+        var stopButton = Regex.Match(markup, "<Button x:Name=\"StopButton\"[^>]*>.*?</Button>", RegexOptions.Singleline).Value;
+        Assert.Contains("Ellipse Fill=\"#FFB454\"", stopButton);
+        Assert.Contains("Rectangle Fill=\"#1A1C20\"", stopButton);
+        // The wave is the mock's 24-bar amber waveform, not a five-bar level meter.
+        Assert.Contains("Wave = { 0.28, 0.42, 0.70", Read("IvySay/PillMeter.cs"));
+        Assert.Contains("Wave.Length", Read("IvySay/PillMeter.cs"));
+        // The resting capsule is the mock's idle bud: a leaf inside a 48 x 16 surface.
+        Assert.Contains("x:Name=\"IdleDot\" Width=\"12\" Height=\"6\"", markup);
+        Assert.Contains("Width=\"48\" Height=\"16\" CornerRadius=\"8\"", markup);
+        // And it floats 24 px above the taskbar, not on the top edge.
+        Assert.Contains("BottomGap = 24", Read("IvySay/IslandGeometry.cs"));
+        Assert.DoesNotContain("TopBand", markup);
+    }
+
+    [Fact]
     public void EveryRadiusStaysInTheScale()
     {
         // Cards take the panel corner (12), controls 8, and only a chip or a capsule may go fully
