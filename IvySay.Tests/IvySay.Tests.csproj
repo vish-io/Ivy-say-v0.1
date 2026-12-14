@@ -54,6 +54,8 @@
     <Compile Include="../IvySay/FormatterRouter.cs" Link="FormatterRouter.cs" />
     <Compile Include="../IvySay/FirstWordTimer.cs" Link="FirstWordTimer.cs" />
     <Compile Include="../IvySay/UsageStatistics.cs" Link="UsageStatistics.cs" />
+    <!-- The one word count the Garden, Settings and the statistics file all agree on. -->
+    <Compile Include="../IvySay/WordCount.cs" Link="WordCount.cs" />
     <Compile Include="../IvySay/StreamingCompletion.cs" Link="StreamingCompletion.cs" />
     <Compile Include="../IvySay/SpeechCleanup.cs" Link="SpeechCleanup.cs" />
     <Compile Include="../IvySay/SpeechCommands.cs" Link="SpeechCommands.cs" />
