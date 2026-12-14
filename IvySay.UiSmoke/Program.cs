@@ -73,17 +73,17 @@ internal static class Program
                 phase = 1; Check(window.Page, "Start here");
                 // Startup and the bar are no longer switches; the labels that replaced them
                 // must exist, and the switches must be gone.
-                phase = 2; if (window.FindName("StartOnLogin") != null || window.FindName("HidePillWhenIdle") != null)
+                phase = 2; if (window.Page.FindName("StartOnLogin") != null || window.Page.FindName("HidePillWhenIdle") != null)
                     throw new Exception("Removed startup switches are still on the page");
-                if (window.FindName("StartupStatus") == null) throw new Exception("Startup status is missing");
+                if (window.Page.FindName("StartupStatus") == null) throw new Exception("Startup status is missing");
                 phase = 3; CheckStartupRegistration();
-                phase = 4; if (((ComboBox)window.FindName("SpokenLanguage")).SelectedIndex != 1) throw new Exception("New installation general defaults are incorrect");
+                phase = 4; if (((ComboBox)window.Page.FindName("SpokenLanguage")).SelectedIndex != 1) throw new Exception("New installation general defaults are incorrect");
                 phase = 5; if (AppCursors.Arrow == System.Windows.Input.Cursors.Arrow || AppCursors.Hand == System.Windows.Input.Cursors.Hand)
                     throw new Exception("Custom cursor resource failed to load");
-                if (((Border)window.FindName("ConnectionCard")).Background == null) throw new Exception("Connection surface missing");
+                if (((Border)window.Page.FindName("ConnectionCard")).Background == null) throw new Exception("Connection surface missing");
                 // The microphone picker must always offer "Use Windows default" first, so a
                 // disconnected device can never leave the user with no selectable option.
-                phase = 6; var microphone = (ComboBox)window.FindName("Microphone");
+                phase = 6; var microphone = (ComboBox)window.Page.FindName("Microphone");
                 if (microphone.Items.Count == 0)
                     throw new Exception("Microphone picker is empty");
                 if (microphone.Items[0].ToString()!.Contains("Windows default") == false)
@@ -92,7 +92,7 @@ internal static class Program
                     throw new Exception("Microphone picker has no selection");
                 microphone.SelectedIndex = 0;
                 window.UpdateLayout();
-                var save = (Button)window.FindName("GeneralSettingsSave");
+                var save = (Button)window.Page.FindName("GeneralSettingsSave");
                 save.ApplyTemplate();
                 // The primary action is the lime fill with ink text on it. Anything else means
                 // the design system's Button style was overridden locally.
@@ -104,49 +104,49 @@ internal static class Program
                     save.Template.FindName("Shine", save) != null)
                     throw new Exception("Primary button is not the flat lime Ivy surface");
                 phase = 7; CheckNotificationArea();
-                var language = (ComboBox)window.FindName("SpokenLanguage");
+                var language = (ComboBox)window.Page.FindName("SpokenLanguage");
                 language.IsDropDownOpen = true;
                 window.UpdateLayout();
                 language.IsDropDownOpen = false;
                 window.UpdateLayout();
-                phase = 8; var tabs = (TabControl)window.FindName("SettingsTabs");
+                phase = 8; var tabs = (TabControl)window.Page.FindName("SettingsTabs");
                 // The order is a design decision, not an implementation detail: the two tabs a
                 // new user can act on come first, and the walls of options come last.
                 var order = tabs.Items.Cast<TabItem>().Select(i => (string)i.Header).ToArray();
                 if (!order.SequenceEqual(new[] { "Start here", "Extras", "My words", "Updates", "Advanced" }))
                     throw new Exception("Settings tab order changed: " + string.Join(", ", order));
                 // Testing tools are opt-in, and the comparison option hides until enabled.
-                if (((CheckBox)window.FindName("ShowTestingTools")).IsChecked != false) throw new Exception("Testing tools must be off by default");
-                if (((StackPanel)window.FindName("TestingTools")).Visibility != Visibility.Collapsed) throw new Exception("Diagnostic controls must start hidden");
+                if (((CheckBox)window.Page.FindName("ShowTestingTools")).IsChecked != false) throw new Exception("Testing tools must be off by default");
+                if (((StackPanel)window.Page.FindName("TestingTools")).Visibility != Visibility.Collapsed) throw new Exception("Diagnostic controls must start hidden");
                 // The comparison window is a diagnostic surface that used to be reachable only by
                 // first opening the testing panel. It must be off, and switchable on its own.
-                var comparisonSwitch = (CheckBox)window.FindName("ShowComparison");
+                var comparisonSwitch = (CheckBox)window.Page.FindName("ShowComparison");
                 if (comparisonSwitch.IsChecked != false) throw new Exception("The comparison window must be off by default");
                 // Asserted on the Advanced tab (below): IsVisible is false for any element in a
                 // tab that is not selected yet, so the placement check belongs there.
                 // The Writing tab is gone: tidy-up and how text is delivered are fixed behaviour.
                 // A tab, a switch or an explanation for either would be a regression.
-                if (window.FindName("SecurityLevel") != null || window.FindName("SecurityDescription") != null || window.FindName("Polish") != null)
+                if (window.Page.FindName("SecurityLevel") != null || window.Page.FindName("SecurityDescription") != null || window.Page.FindName("Polish") != null)
                     throw new Exception("Removed Writing controls are still on the page");
                 // Exactly two shortcuts are pre-assigned, and both are on this tab: start and undo.
                 // A missing undo picker would mean the feature exists without a way to change it.
-                if (window.FindName("ShortcutCapture") == null || window.FindName("UndoShortcutCapture") == null)
+                if (window.Page.FindName("ShortcutCapture") == null || window.Page.FindName("UndoShortcutCapture") == null)
                     throw new Exception("Both shortcut pickers must be on the page");
                 // An unchosen dictation shortcut must read as an instruction, not a blank button.
-                if (((Button)window.FindName("ShortcutCapture")).Content is not string startLabel || !startLabel.Contains("Not set", StringComparison.OrdinalIgnoreCase))
+                if (((Button)window.Page.FindName("ShortcutCapture")).Content is not string startLabel || !startLabel.Contains("Not set", StringComparison.OrdinalIgnoreCase))
                     throw new Exception("An unset dictation shortcut must say so");
-                if (((Button)window.FindName("UndoShortcutCapture")).Content is not string undoLabel || !undoLabel.Contains("Oem3", StringComparison.OrdinalIgnoreCase))
+                if (((Button)window.Page.FindName("UndoShortcutCapture")).Content is not string undoLabel || !undoLabel.Contains("Oem3", StringComparison.OrdinalIgnoreCase))
                     throw new Exception("The undo shortcut must default to the key above Tab");
                 phase = 9; tabs.SelectedIndex = 3;
                 window.UpdateLayout();
                 Check(window.Page, "Updates");
-                if (((TextBlock)window.FindName("UpdateStatus")).Text.Length == 0) throw new Exception("Update status missing");
-                if (!((TextBlock)window.FindName("UpdateStatus")).Text.StartsWith("Version ")) throw new Exception("Update status must lead with the running version");
+                if (((TextBlock)window.Page.FindName("UpdateStatus")).Text.Length == 0) throw new Exception("Update status missing");
+                if (!((TextBlock)window.Page.FindName("UpdateStatus")).Text.StartsWith("Version ")) throw new Exception("Update status must lead with the running version");
                 phase = 10; tabs.SelectedIndex = 2;
                 window.UpdateLayout();
                 Check(window.Page, "My words");
-                if (((TextBlock)window.FindName("LearningStatus")).Text.Length == 0) throw new Exception("Learning feedback missing");
-                if (((CheckBox)window.FindName("LearnCorrections")).IsChecked != false || ((CheckBox)window.FindName("LearnAppStyles")).IsChecked != false) throw new Exception("Correction learning must be opt-in");
+                if (((TextBlock)window.Page.FindName("LearningStatus")).Text.Length == 0) throw new Exception("Learning feedback missing");
+                if (((CheckBox)window.Page.FindName("LearnCorrections")).IsChecked != false || ((CheckBox)window.Page.FindName("LearnAppStyles")).IsChecked != false) throw new Exception("Correction learning must be opt-in");
                 var assembly = typeof(SettingsView).Assembly;
                 var dataType = assembly.GetType("IvySay.PersonalizationData")!;
                 var storeType = assembly.GetType("IvySay.PersonalizationStore")!;
@@ -165,11 +165,11 @@ internal static class Program
                 var hint = styleType.GetMethod("Hint")!.Invoke(null, new object?[] { savedStyles, "notepad", "hello", "clean" });
                 if ((string?)hint != "Omit the final period on ordinary statements.") throw new Exception("App style did not round-trip");
                 storeType.GetMethod("Delete")!.Invoke(null, null);
-                phase = 11; var vocabulary = (TextBox)window.FindName("Vocabulary");
+                phase = 11; var vocabulary = (TextBox)window.Page.FindName("Vocabulary");
                 vocabulary.ApplyTemplate();
                 if (vocabulary.Template.FindName("PART_ContentHost", vocabulary) == null || vocabulary.Template.FindName("Shine", vocabulary) != null)
                     throw new Exception("Text field must host its content with no gradient shine layer");
-                phase = 12; var statsCard = (Border)window.FindName("StatsCard");
+                phase = 12; var statsCard = (Border)window.Page.FindName("StatsCard");
                 if (statsCard.ActualWidth < 100) throw new Exception("Stats surface did not lay out");
                 CheckCardSurface(statsCard);
                 phase = 13; tabs.SelectedIndex = 4;
@@ -179,11 +179,11 @@ internal static class Program
                 // testing panel is still closed: it used to be inside that panel, which is how a
                 // saved true kept opening the window with no way to turn it off.
                 if (!comparisonSwitch.IsVisible) throw new Exception("The comparison switch must be visible without opening the testing panel");
-                if (((CheckBox)window.FindName("ShowTestingTools")).IsChecked != false) throw new Exception("The testing panel must still be closed here");
-                ((CheckBox)window.FindName("ShowTestingTools")).IsChecked = true;
+                if (((CheckBox)window.Page.FindName("ShowTestingTools")).IsChecked != false) throw new Exception("The testing panel must still be closed here");
+                ((CheckBox)window.Page.FindName("ShowTestingTools")).IsChecked = true;
                 window.UpdateLayout();
-                if (((StackPanel)window.FindName("TestingTools")).Visibility != Visibility.Visible) throw new Exception("Diagnostic controls did not appear");
-                if (((CheckBox)window.FindName("HistoryEnabled")).IsChecked != false || ((CheckBox)window.FindName("HistoryAudioEnabled")).IsChecked != false) throw new Exception("History must be opt-in");
+                if (((StackPanel)window.Page.FindName("TestingTools")).Visibility != Visibility.Visible) throw new Exception("Diagnostic controls did not appear");
+                if (((CheckBox)window.Page.FindName("HistoryEnabled")).IsChecked != false || ((CheckBox)window.Page.FindName("HistoryAudioEnabled")).IsChecked != false) throw new Exception("History must be opt-in");
                 CheckHistoryStorage();
                 phase = 14; var recovery = new RecoveryWindow("sample", "Test"); recovery.Show(); recovery.UpdateLayout();
                 var recoveryText = (TextBox)recovery.FindName("ResultText"); recoveryText.ApplyTemplate();
@@ -324,23 +324,23 @@ internal static class Program
                 if (((Button)welcome.FindName("DoneButton")).Visibility != Visibility.Collapsed) throw new Exception("The finish button appeared before a key was saved");
                 welcome.Close();
 
-                if (((ComboBox)window.FindName("Compression")).SelectedIndex != 1 || window.FindName("StatusSounds") != null || window.FindName("VoiceCommandsEnabled") != null || window.FindName("VoiceCommandsAutoOpen") != null || window.FindName("VoiceCommandOptions") != null || window.FindName("WarmConnection") != null) throw new Exception("New installation advanced defaults are incorrect");
+                if (((ComboBox)window.Page.FindName("Compression")).SelectedIndex != 1 || window.Page.FindName("StatusSounds") != null || window.Page.FindName("VoiceCommandsEnabled") != null || window.Page.FindName("VoiceCommandsAutoOpen") != null || window.Page.FindName("VoiceCommandOptions") != null || window.Page.FindName("WarmConnection") != null) throw new Exception("New installation advanced defaults are incorrect");
                 // Six options left the page. A product does not ask these questions, so a
                 // control for any of them would be a regression, not a convenience.
                 foreach (string removed in new[] { "EditBasedFormatting", "CleanHesitations", "SmartFormatterRouting", "FormatterWordThreshold", "StreamingMode", "UseAppContext", "UseNearbyText", "ShareNearbyText", "ThresholdOptions", "NearbyOptions" })
-                    if (window.FindName(removed) != null) throw new Exception($"Removed option {removed} is still on the page");
+                    if (window.Page.FindName(removed) != null) throw new Exception($"Removed option {removed} is still on the page");
                 // The accuracy picker and the streaming-transcription switch are fixed behaviour.
                 // A control for either, or for its seconds box, would ask a question the product
                 // has already answered.
                 foreach (string fixedChoice in new[] { "Model", "Accuracy", "EnableChunking", "ChunkOptions", "ChunkThreshold" })
-                    if (window.FindName(fixedChoice) != null) throw new Exception($"Retired option {fixedChoice} is still on the page");
-                ((CheckBox)window.FindName("HistoryEnabled")).IsChecked = false;
+                    if (window.Page.FindName(fixedChoice) != null) throw new Exception($"Retired option {fixedChoice} is still on the page");
+                ((CheckBox)window.Page.FindName("HistoryEnabled")).IsChecked = false;
                 window.UpdateLayout();
-                if (((StackPanel)window.FindName("HistoryOptions")).IsEnabled) throw new Exception("History options must be disabled while history is off");
-                ((CheckBox)window.FindName("HistoryEnabled")).IsChecked = true;
+                if (((StackPanel)window.Page.FindName("HistoryOptions")).IsEnabled) throw new Exception("History options must be disabled while history is off");
+                ((CheckBox)window.Page.FindName("HistoryEnabled")).IsChecked = true;
                 window.UpdateLayout();
-                if (!((StackPanel)window.FindName("HistoryOptions")).IsEnabled) throw new Exception("History options did not enable");
-                if (((ComboBox)window.FindName("HistoryDays")).SelectedIndex != 1) throw new Exception("History should default to 30 days");
+                if (!((StackPanel)window.Page.FindName("HistoryOptions")).IsEnabled) throw new Exception("History options did not enable");
+                if (((ComboBox)window.Page.FindName("HistoryDays")).SelectedIndex != 1) throw new Exception("History should default to 30 days");
                 phase = 19; var meter = new PillMeter { Width = 26, Height = 22, Level = 0.5 }; meter.Measure(new Size(26, 22)); meter.Arrange(new Rect(0, 0, 26, 22));
                 var meterBitmap = new RenderTargetBitmap(26, 22, 96, 96, PixelFormats.Pbgra32); meterBitmap.Render(meter);
                 if (meter.Level != 0.5) throw new Exception("Pill meter level incorrect");
@@ -368,7 +368,7 @@ internal static class Program
                 // marker still reads as a failure rather than as success.
                 result = Math.Max(1, Math.Min(99, phase));
             }
-            finally { typeof(SettingsView).GetField("initialized", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.SetValue(window, false); window.Close(); Dispatcher.CurrentDispatcher.BeginInvokeShutdown(DispatcherPriority.Normal); }
+            finally { typeof(SettingsView).GetField("initialized", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.SetValue(window.Page, false); window.Close(); Dispatcher.CurrentDispatcher.BeginInvokeShutdown(DispatcherPriority.Normal); }
         };
         timer.Start();
         Dispatcher.Run();
