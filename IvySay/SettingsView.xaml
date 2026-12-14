@@ -71,12 +71,17 @@
                           <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                           <ContentPresenter VerticalAlignment="Center"/>
                           <TextBlock x:Name="Chevron" Grid.Column="1" Text="⌄" FontSize="14" Foreground="{StaticResource mutedForeground}" VerticalAlignment="Center" Margin="8,0,0,0" RenderTransformOrigin="0.5,0.5">
-                            <TextBlock.RenderTransform><RotateTransform x:Name="ChevronTurn" Angle="0"/></TextBlock.RenderTransform>
+                            <TextBlock.RenderTransform><RotateTransform Angle="0"/></TextBlock.RenderTransform>
                           </TextBlock>
                         </Grid>
                         <ControlTemplate.Triggers>
+                          <!-- The trigger turns the chevron itself. A RotateTransform inside a
+                               template is not an addressable element, so a Setter aimed at one is
+                               a build error rather than a rotation. -->
                           <Trigger Property="IsChecked" Value="True">
-                            <Setter TargetName="ChevronTurn" Property="Angle" Value="180"/>
+                            <Setter TargetName="Chevron" Property="RenderTransform">
+                              <Setter.Value><RotateTransform Angle="180"/></Setter.Value>
+                            </Setter>
                           </Trigger>
                         </ControlTemplate.Triggers>
                       </ControlTemplate>
