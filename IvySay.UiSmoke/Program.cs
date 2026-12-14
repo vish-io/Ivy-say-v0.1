@@ -102,7 +102,7 @@ internal static class Program
                 // means the design system's Button style was overridden locally.
                 static bool IsIvyPrimary(Border? surface) =>
                     surface is { BorderThickness.Left: 1, CornerRadius.BottomLeft: 8 } &&
-                    surface.Background is SolidColorBrush { Color.R: 0x2F, Color.G: 0x6B, Color.B: 0x3A } &&
+                    surface.Background is SolidColorBrush { Color.R: 0xA2, Color.G: 0x57, Color.B: 0x00 } &&
                     surface.BorderBrush is SolidColorBrush { Color.A: 0 };
                 if (!IsIvyPrimary(save.Template.FindName("Surface", save) as Border) ||
                     save.Template.FindName("Shine", save) != null)
@@ -230,117 +230,100 @@ internal static class Program
                 if (missing.Length > 0)
                     throw new Exception("The pill looks up theme resources it does not define: " + string.Join(", ", missing));
                 phase = 30; var garden = new GardenWindow(); garden.Show(); garden.UpdateLayout();
-                // The Garden is the app's home: it has to lay out on its own, show the current Bud
-                // state as a word, and never claim a page it cannot reach.
+                // The shell from the mock: a sidebar of six rows and one page at a time. It has to
+                // lay out on its own, show the current Bud state as a word, and answer "where am I".
                 Check(garden, "Garden");
-                // Five vine nodes, one per page, each one a whole row so its label is never cut.
-                var nodes = new[] { "NodeCanopy", "NodeToday", "NodeWords", "NodeVoice", "NodeSeasons" }
-                    .Select(name => (VineNode)garden.FindName(name)).ToArray();
-                if (nodes.Any(n => n == null) || nodes.Length != 5) throw new Exception("Garden must have five vine nodes");
-                if (nodes.Select(n => n.Label).Distinct().Count() != 5) throw new Exception("Two vine nodes share a label");
-                // Every Garden page is introduced too: its name at display size, then one sentence.
-                // The screenshot failure was a page that started straight into a card.
-                foreach (var pageName in new[] { "PageCanopy", "PageToday", "PageWords", "PageVoice", "PageSeasons" })
+                var navs = new[] { "NavHome", "NavWords", "NavStyle", "NavGarden", "NavHistory", "NavSettings" }
+                    .Select(name => (Button)garden.FindName(name)).ToArray();
+                if (navs.Any(n => n == null) || navs.Length != 6) throw new Exception("The sidebar must have six rows");
+                foreach (var nav in navs)
+                    if (nav.ActualHeight < 28) throw new Exception($"Sidebar row {nav.Name} did not lay out");
+                foreach (var pageName in new[] { "PageHome", "PageWords", "PageStyle", "PageGarden", "PageHistory", "PageSettings" })
                 {
-                    var page = (FrameworkElement)garden.FindName(pageName);
+                    if (garden.FindName(pageName) is not FrameworkElement page) throw new Exception(pageName + " is missing");
                     var text = Descendants<TextBlock>(page).ToArray();
                     if (!text.Any(t => t.FontSize >= 28 && t.Text.Length > 2))
                         throw new Exception($"{pageName} has no display title");
                 }
-                // Only the current page is laid out, so a node is measured on its own page below.
-                // What is checked here is that every label is present and none is a stub.
-                foreach (var node in nodes)
-                    if (node.Label.Length < 4)
-                        throw new Exception($"Vine node label \"{node.Label}\" is too short to be a page name");
-                if (((TextBlock)garden.FindName("StatusLine")).Text.Length == 0) throw new Exception("Garden status line is empty");
-                if (((IvyBudView)garden.FindName("TitleBud")).State != IvyBudView.BudState.Rest) throw new Exception("The Garden must rest when nothing is happening");
-                for (int page = 0; page < 5; page++)
+                if (((TextBlock)garden.FindName("StatusLine")).Text.Length == 0) throw new Exception("The Home status line is empty");
+                if (((TextBlock)garden.FindName("GreetingLine")).Text.Length == 0) throw new Exception("Home has no greeting");
+                // The vine sprig is drawn, and it says how many leaves the words have earned.
+                var sprig = (VineSprig)garden.FindName("HomeSprig");
+                if (sprig == null || sprig.ActualWidth < 20) throw new Exception("The Home vine sprig did not lay out");
+                if (!((TextBlock)garden.FindName("SprigLeaves")).Text.Contains("leaf")) throw new Exception("The sprig does not say what it counts");
+                // One page at a time, all six reachable, and the sidebar marks exactly the open one.
+                for (int page = 0; page < 6; page++)
                 {
-                    garden.StartPage = page;
+                    navs[page].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                     garden.UpdateLayout();
-                    Check(garden, "Garden " + page);
-                    // Exactly the current page's node is marked, so "where am I" is always answered.
-                    for (int i = 0; i < nodes.Length; i++)
-                        if (nodes[i].IsSelected != (i == page)) throw new Exception($"Page {page}: the vine marks the wrong node");
-                    // The visible node laid out wide enough for its whole label: a 120 px gutter
-                    // that cuts a name short is the exact defect the screenshots showed.
-                    var shown = nodes[page];
-                    if (shown.ActualWidth < 60 || shown.ActualHeight < 20)
-                        throw new Exception($"Vine node \"{shown.Label}\" did not lay out: {shown.ActualWidth}x{shown.ActualHeight}");
-                    var label = new FormattedText(shown.Label, System.Globalization.CultureInfo.CurrentUICulture,
-                        FlowDirection.LeftToRight, new Typeface("Segoe UI Variable Text, Segoe UI"), 13,
-                        Brushes.Black, VisualTreeHelper.GetDpi(shown).PixelsPerDip);
-                    if (24 + label.Width > shown.ActualWidth + 0.5)
-                        throw new Exception($"Vine node \"{shown.Label}\" needs {24 + label.Width:F0} px but has {shown.ActualWidth:F0}");
+                    Check(garden, "Garden page " + page);
+                    var shown = new[] { "PageHome", "PageWords", "PageStyle", "PageGarden", "PageHistory", "PageSettings" }
+                        .Select((name, i) => (name, visible: ((FrameworkElement)garden.FindName(name)).Visibility == Visibility.Visible))
+                        .Where(p => p.visible).Select(p => p.name).ToArray();
+                    if (shown.Length != 1 || shown[0] != new[] { "PageHome", "PageWords", "PageStyle", "PageGarden", "PageHistory", "PageSettings" }[page])
+                        throw new Exception($"Sidebar row {page} did not show exactly its own page");
+                    if (navs[page].Background is not SolidColorBrush marked || marked.Color != ((SolidColorBrush)garden.FindResource("secondary")).Color)
+                        throw new Exception($"Sidebar row {page} is not marked as the current page");
                 }
-                garden.StartPage = 0;
-                // The one column the mock draws: 720 px maximum, centred, with the gutter inside it.
+                navs[0].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                garden.UpdateLayout();
+                // The one reading column the mock draws: 680 px maximum, 32 px gutters, centred.
                 var column = (Grid)garden.FindName("Column");
                 var viewport = (ScrollViewer)garden.FindName("PageScroll");
-                // The rule is one column that fills the window up to a 720 px cap, and no further.
-                // Measured against the scroll viewport, so it says the same thing at any window
-                // size rather than depending on the width this machine happened to give it.
-                double allowed = Math.Min(720, viewport.ViewportWidth);
-                if (column.ActualWidth > 720.5)
-                    throw new Exception($"The Garden column is {column.ActualWidth:F0} px wide; the design caps it at 720");
+                double allowed = Math.Min(680, viewport.ViewportWidth - 64);
+                if (column.ActualWidth > 680.5)
+                    throw new Exception($"The page column is {column.ActualWidth:F0} px wide; the design caps it at 680");
                 if (column.ActualWidth < allowed - 1)
-                    throw new Exception($"The Garden column is {column.ActualWidth:F0} px in a {viewport.ViewportWidth:F0} px viewport; it must fill up to 720 and the right half is empty again");
-                // The drawer opens over the page and closes without closing the window.
-                var drawer = (Border)garden.FindName("Drawer");
-                if (drawer.Visibility != Visibility.Collapsed) throw new Exception("The settings drawer must start closed");
-                ((Button)garden.FindName("DrawerButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                if (drawer.Visibility != Visibility.Visible) throw new Exception("The settings drawer did not open");
-                garden.UpdateLayout();
-                Check(garden, "Garden drawer");
-                ((Button)garden.FindName("DrawerButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    throw new Exception($"The page column is {column.ActualWidth:F0} px in a {viewport.ViewportWidth:F0} px viewport; it must fill up to 680");
+                // The keyboard is the other way round the app: Ctrl+1..6 and Ctrl+, for Settings.
+                if (!garden.StartPageName.Equals("Home", StringComparison.Ordinal)) throw new Exception("The shell must open on Home");
+                garden.StartPage = 3;
+                if (!garden.StartPageName.Equals("Garden", StringComparison.Ordinal)) throw new Exception("StartPage did not move the shell");
+                garden.StartPage = 0;
                 // Settings is a page of this window, not a second one: opening it must reveal the
-                // page inside the Garden and leave the Garden the only window on screen.
+                // page inside the shell and leave the shell the only window on screen.
                 var before = Application.Current.Windows.OfType<Window>().Count(w => w.IsVisible);
-                // Open it the way a person does: the drawer's own "All settings" button. That also
-                // proves the route exists, which calling a method would skip.
-                ((Button)garden.FindName("DrawerButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                navs[5].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 garden.UpdateLayout();
-                if (!ClickButton(garden, "All settings")) throw new Exception("The drawer has no route into the Settings page");
-                garden.UpdateLayout();
-                if (garden.FindName("SettingsHost") is not Grid host || host.Visibility != Visibility.Visible)
-                    throw new Exception("Settings did not open as a page of the Garden");
                 if (garden.FindName("SettingsSlot") is not ContentControl slot || slot.Content is not SettingsView settingsPage)
-                    throw new Exception("The Settings page was not hosted in the Garden");
+                    throw new Exception("The Settings page was not hosted in the shell");
                 if (Application.Current.Windows.OfType<Window>().Count(w => w.IsVisible) != before)
                     throw new Exception("Opening Settings created a second window");
-                if (garden.FindName("PageScroll") is not ScrollViewer columnView || columnView.Visibility != Visibility.Collapsed)
-                    throw new Exception("The page behind Settings stayed visible underneath it");
-                Check(settingsPage, "Settings page in the Garden");
-                // Every tab has to lay out inside the Garden's frame, not only in a test host.
+                Check(settingsPage, "Settings page in the shell");
+                // Every tab has to lay out inside the shell's frame, not only in a test host.
                 var settingsTabs = (TabControl)settingsPage.FindName("SettingsTabs");
                 for (int tab = 0; tab < settingsTabs.Items.Count; tab++)
                 {
                     settingsTabs.SelectedIndex = tab;
                     garden.UpdateLayout();
-                    Check(settingsPage, "Settings page in the Garden, tab " + tab);
+                    Check(settingsPage, "Settings page in the shell, tab " + tab);
                 }
                 settingsTabs.SelectedIndex = 0;
                 garden.UpdateLayout();
-                // The Garden is one column at every size: at its minimum it must still be one
-                // column wide, not a narrow strip with a dead half.
+                navs[0].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                garden.UpdateLayout();
+                // The column is one column at every size: at its minimum it must still fill the
+                // width rather than becoming a narrow strip with a dead half.
                 garden.Width = 760; garden.Height = 520;
                 garden.UpdateLayout();
-                if (column.ActualWidth > 720.5) throw new Exception("The Garden column exceeds 720 px at the minimum size");
-                if (garden.ActualWidth >= 960) throw new Exception("The Garden did not actually resize");
-                Check(garden, "Garden at minimum size");
+                if (column.ActualWidth > 680.5) throw new Exception("The page column exceeds 680 px at the minimum size");
+                if (garden.ActualWidth >= 960) throw new Exception("The shell did not actually resize");
+                Check(garden, "Shell at minimum size");
                 garden.Width = 960; garden.Height = 680;
                 garden.UpdateLayout();
-                Check(garden, "Garden at its design size");
-                var leaves = (LeafMeter)garden.FindName("WeekLeaves");
-                leaves.Levels = new[] { 0.2, 0.5, 1.0, 0.0, 0.8 };
-                leaves.Measure(new Size(150, 26)); leaves.Arrange(new Rect(0, 0, 150, 26));
-                var leafBitmap = new RenderTargetBitmap(150, 26, 96, 96, PixelFormats.Pbgra32);
-                leafBitmap.Render(leaves);
-                var leafPixels = new byte[150 * 26 * 4];
-                leafBitmap.CopyPixels(leafPixels, 150 * 4, 0);
-                int leafInk = 0;
-                for (int i = 0; i < leafPixels.Length; i += 4) if (leafPixels[i + 3] > 40) leafInk++;
-                if (leafInk < 100) throw new Exception("The leaf meter rendered nothing");
+                Check(garden, "Shell at its design size");
+                // The vine is a chart, so it has to draw: five hundred words is five leaves.
+                var vine = (VineCanvas)garden.FindName("Vine");
+                if (vine == null || vine.ActualWidth < 100) throw new Exception("The vine did not lay out");
+                vine.SetData(500, new (string, int)[] { ("This week", 100), ("1-2 weeks ago", 200), ("2-3 weeks ago", 0) });
+                vine.Measure(new Size(560, 280)); vine.Arrange(new Rect(0, 0, 560, 280));
+                var vineBitmap = new RenderTargetBitmap(560, 280, 96, 96, PixelFormats.Pbgra32);
+                vineBitmap.Render(vine);
+                var vinePixels = new byte[560 * 280 * 4];
+                vineBitmap.CopyPixels(vinePixels, 560 * 4, 0);
+                int vineInk = 0;
+                for (int i = 0; i < vinePixels.Length; i += 4) if (vinePixels[i + 3] > 40) vineInk++;
+                if (vineInk < 400) throw new Exception("The vine rendered nothing");
                 garden.Close();
                 phase = 17; var historyWindow = new HistoryWindow(); historyWindow.Show(); historyWindow.UpdateLayout(); historyWindow.Close();
                 // The welcome screen is the entire first run, so it has to lay out and be readable
@@ -899,7 +882,7 @@ internal static class Program
             Width = 900; Height = 760; MinWidth = 520; MinHeight = 540;
             WindowStartupLocation = WindowStartupLocation.CenterScreen;
             // Paper, inline: this window merges no dictionary, exactly like the pill.
-            Background = new SolidColorBrush(Color.FromRgb(0xF3, 0xF6, 0xEC));
+            Background = new SolidColorBrush(Color.FromRgb(0xFA, 0xF8, 0xF4));
             FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI");
             FontSize = 13;
             Content = page;

@@ -1225,6 +1225,17 @@ public partial class MainWindow : Window
         garden.RefreshGarden();
     }
 
+    // A preference written from the Garden applies to the running app straight away: the microphone
+    // keeper is restarted with the new device, and the pill is shown again if hiding-when-idle was
+    // turned off. The same path a saved Settings page takes, so the two cannot drift.
+    private void ApplyLivePreferences()
+    {
+        var saved = Preferences.Load();
+        if (saved.KeepMicrophoneReady) { microphoneKeeper.Stop(); microphoneKeeper.Start(saved.Microphone); }
+        else microphoneKeeper.Stop();
+        if (!saved.HidePillWhenIdle) { idleHideTimer.Stop(); ShowPill(); }
+    }
+
     private void PollPillHover()
     {
         if (!IsVisible || !IsLoaded) { hoverExpanded = false; return; }
@@ -1493,7 +1504,10 @@ public partial class MainWindow : Window
                     RefreshGarden();
                 };
                 garden.RecoveryRequested += (_, _) => RecoverLast();
-                garden.HistoryRequested += (_, _) => ShowHistory();
+                // A preference written from the Garden (a tone, a language, a retention window) has
+                // to reach the running app, not just the file: the hotkey and the pill both read
+                // the same settings, so both are re-read the moment one changes.
+                garden.OptionsChanged += (_, _) => { ApplyLivePreferences(); RefreshGarden(); };
                 // The Settings page is created by the Garden when it is first opened, and asks the
                 // host for its capabilities here. Every callback below used to be attached to a
                 // SettingsWindow in ShowSettings; the page is the same page, one frame over.

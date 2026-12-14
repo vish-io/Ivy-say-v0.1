@@ -94,12 +94,12 @@ public partial class WelcomeWindow : Window
         KeyNote.Foreground = Palette.Brush(Palette.Success);
         KeyBox.IsEnabled = false;
         SaveKeyButton.Visibility = Visibility.Collapsed;
-        Headline.Text = "That's everything.";
+        Headline.Text = "That's the whole app.";
+        StepLead.Text = "Press your key above Tab, speak, then press it again. Your words land where the cursor is.";
         // Show the promise with the user's own eyes: the same sentence, messy and settled. This is
         // the last step of onboarding, so the first thing after setup is what they get out of it.
-        ThenPanel.Visibility = Visibility.Collapsed;
-        FirstWords.Visibility = Visibility.Visible;
-        if (Bud != null) { Bud.State = IvyBudView.BudState.Leaf; Bud.Growth = 1; }
+        ThenPanel.Visibility = Visibility.Visible;
+        DoneButton.Content = "Start using Ivy Say";
         DoneButton.Visibility = Visibility.Visible;
         DoneButton.Focus();
         Lively.RiseIn(DoneButton);

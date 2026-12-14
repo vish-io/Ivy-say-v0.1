@@ -1,12 +1,13 @@
-﻿using System.Text.RegularExpressions;
+using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using Xunit;
 
 namespace IvySay.Tests;
 
 /// <summary>
-/// Guards the Living Ivy design system (Paper windows, Moss Bud). These tests run on CI without a desktop,
-/// so they inspect the markup and code instead of rendering pixels.
+/// Guards the Living Ivy design system: warm paper windows, one amber action colour, leaf green for
+/// growth, and a dark floating pill. These tests run on CI without a desktop, so they inspect the
+/// markup and the code instead of rendering pixels.
 /// </summary>
 public class ThemeTests
 {
@@ -34,11 +35,11 @@ public class ThemeTests
         var keys = doc.Root!.Elements().Select(e => (string?)e.Attribute(XName.Get("Key", "http://schemas.microsoft.com/winfx/2006/xaml"))).Where(k => k != null).ToHashSet();
         // The token names stay the shadcn set the WPF code already binds to, so a style change
         // is a colour change and never a rename that half the windows miss.
-        foreach (var token in new[] { "background", "foreground", "card", "popover", "primary", "primaryForeground", "secondary", "muted", "mutedForeground", "accent", "destructive", "border", "input", "ring" })
+        foreach (var token in new[] { "background", "foreground", "card", "popover", "primary", "primaryForeground", "secondary", "muted", "mutedForeground", "accent", "destructive", "border", "input", "ring", "leaf", "StatusSuccess", "StatusWarning", "StatusDanger" })
             Assert.Contains(token, keys);
-        // The three Bud surfaces are their own tokens: the pill is always Moss-on-dark, even
-        // when the page around it were to change.
-        foreach (var token in new[] { "budSurface", "budBorder", "budText", "LeafCorners", "ControlCorners", "PanelCorners" })
+        // The floating pill has its own dark set. It is never the light page palette, because it
+        // sits over other people's applications on whatever colour those applications use.
+        foreach (var token in new[] { "budSurface", "budRaised", "budBorder", "budText", "budMutedForeground", "budAccent", "budLeaf", "budDanger", "LeafCorners", "ControlCorners", "PanelCorners", "ChipCorners" })
             Assert.Contains(token, keys);
     }
 
@@ -52,38 +53,41 @@ public class ThemeTests
             Assert.DoesNotContain("ObsidianTheme.xaml", markup);
             Assert.DoesNotContain("NightGlowTheme.xaml", markup);
         }
-        // The deleted file must stay deleted, or two systems drift apart again.
-        Assert.False(File.Exists(Path.Combine(RepoRoot(), "IvySay", "ObsidianTheme.xaml")));
+        // The deleted files must stay deleted, or two systems drift apart again.
+        foreach (var gone in new[] { "ObsidianTheme.xaml", "NightGlowTheme.xaml", "KineticGrid.cs", "SettingsWindow.xaml", "SettingsWindow.xaml.cs" })
+            Assert.False(File.Exists(Path.Combine(RepoRoot(), "IvySay", gone)), gone + " is back");
     }
 
     [Fact]
     public void NoWindowHardCodesAColourOutsideThePalette()
     {
-        // The allowed literals are exactly the token values in LivingIvyTheme.xaml: the Paper set
-        // every window is drawn on, plus the Moss set the floating Bud and tray are allowed to use.
+        // The allowed literals are exactly the token values in LivingIvyTheme.xaml: the paper set
+        // every window is drawn on, plus the dark set the floating pill and the tray are allowed
+        // to use. Nothing else may appear in a window's markup.
         var allowed = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
-            // Paper
-            "#F3F6EC", // background
+            // Paper: every window surface.
+            "#FAF8F4", // background
             "#FFFFFF", // card / popover / on-accent
-            "#E8EEDD", // muted / secondary / accent / raised
-            "#D5DEC8", // border
-            "#718270", // input (the darker control outline)
-            "#14221B", // foreground
-            "#4D6155", // muted foreground
-            "#2F6B3A", // primary / ring / success
-            "#725400", // warning
-            "#B3261E", // destructive
-            // Moss, for the Bud and the tray only
-            "#10201A", // budSurface
-            "#1F372C", // bud raised
-            "#2C4A3B", // budBorder
-            "#6F8F7D", // bud control outline
-            "#EEF3E6", // budText
-            "#A9BCAE", // bud muted foreground
-            "#B7E26B", // budAccent / lime
-            "#F2D35E", // bud warning
-            "#FF8A80", // bud danger
+            "#F2EFE9", // muted / secondary / accent / raised
+            "#E3DED5", // border
+            "#85827B", // input
+            "#17181B", // foreground
+            "#5C5F66", // muted foreground
+            "#A25700", // primary / ring
+            "#18794E", // leaf / success
+            "#7A5B00", // warning
+            "#C62F3B", // destructive
+            // The floating pill, and the tray icon beside it.
+            "#1A1C20", // budSurface
+            "#23262B", // budRaised
+            "#2E3238", // budBorder
+            "#F4F2EE", // budText
+            "#A6A9B0", // budMutedForeground
+            "#FFB454", // budAccent
+            "#5FD39A", // budLeaf
+            "#FF6B6B", // budDanger
+            "#F2D35E", // budWarning
             "#000000", // transparent-ish fills in the morphing pill background only
         };
         foreach (var window in Windows)
@@ -102,16 +106,16 @@ public class ThemeTests
     }
 
     [Fact]
-    public void PillIsAMossCapsuleWithTheBud()
+    public void PillIsADarkCapsuleWithTheBud()
     {
         var markup = Read("IvySay/MainWindow.xaml");
         var pill = Regex.Match(markup, "<Border x:Name=\"PillSurface\"[^>]*>").Value;
         Assert.Contains("Canvas.Left=\"0\"", pill);
-        Assert.Contains("BorderBrush=\"#2C4A3B\"", pill);
-        Assert.Contains("<SolidColorBrush Color=\"#10201A\"/>", markup);
+        Assert.Contains("BorderBrush=\"#2E3238\"", pill);
+        Assert.Contains("<SolidColorBrush Color=\"#1A1C20\"/>", markup);
         Assert.DoesNotContain("Gradient", markup);
         Assert.DoesNotContain("DropShadowEffect", markup);
-        // The menu is a Moss popover with a leaf-friendly radius and no shadow.
+        // The menu is a dark popover with a hairline border and no shadow.
         Assert.Contains("HasDropShadow=\"False\"", markup);
         // No backdrop band: it was an 18px strip wider than the bar and read as a bug.
         Assert.DoesNotContain("TopBand", markup);
@@ -119,13 +123,15 @@ public class ThemeTests
         Assert.Contains("<local:IvyBudView x:Name=\"Bud\"", markup);
         foreach (var gone in new[] { "StatusIcon", "StatusRing", "StateGlyph", "StateDisc", "MicGlyph" })
             Assert.DoesNotContain(gone, markup);
+        // The pill's one gesture hint is the mock's «Ctrl+, », not the old full chord.
+        Assert.Contains("Text=\"Ctrl+, \"", markup);
     }
 
     [Fact]
     public void EveryRadiusStaysInTheScale()
     {
-        // Cards take the leaf corner (20,6,20,6); controls and panels stay at 8 and 12. A radius
-        // past 20 belongs to a pill, and pills are drawn by IslandMorph, not written by hand.
+        // Cards take the panel corner (12), controls 8, and only a chip or a capsule may go fully
+        // round. A radius past 20 in a hand-written window is a shape nobody designed.
         var offenders = new List<string>();
         foreach (var window in Windows)
             foreach (Match radius in Regex.Matches(Read("IvySay/" + window), "CornerRadius=\"([0-9,]+)\""))
@@ -136,93 +142,63 @@ public class ThemeTests
                     if (value != 9999 && value > 20) offenders.Add($"{window}:{radius.Groups[1].Value}");
                 }
         Assert.True(offenders.Count == 0, "Corner radii outside the Living Ivy scale: " + string.Join(", ", offenders));
-        // The three named radii must exist and agree with the shape language.
-        Assert.Contains("<CornerRadius x:Key=\"LeafCorners\">20,6,20,6</CornerRadius>", Read("IvySay/LivingIvyTheme.xaml"));
+        // The named radii must exist and agree with the shape language.
+        Assert.Contains("<CornerRadius x:Key=\"LeafCorners\">12</CornerRadius>", Read("IvySay/LivingIvyTheme.xaml"));
+        Assert.Contains("<CornerRadius x:Key=\"ControlCorners\">8</CornerRadius>", Read("IvySay/LivingIvyTheme.xaml"));
     }
 
     [Fact]
     public void CodePaintedColoursComeFromThePalette()
     {
-        foreach (var file in new[] { "IvySay/MainWindow.xaml.cs", "IvySay/SettingsView.xaml.cs" })
+        foreach (var file in new[] { "IvySay/MainWindow.xaml.cs", "IvySay/SettingsView.xaml.cs", "IvySay/GardenWindow.xaml.cs" })
             Assert.DoesNotContain("ColorConverter.ConvertFromString", Read(file));
         var palette = Read("IvySay/Palette.cs");
-        // Paper is the window palette, Moss is the floating Bud's: both are named in one file so a
-        // window cannot quietly pick up the Bud's dark surface.
-        Assert.Contains("Background = FromHex(0xF3F6EC)", palette);
-        Assert.Contains("Foreground = FromHex(0x14221B)", palette);
-        Assert.Contains("Primary = FromHex(0x2F6B3A)", palette);
-        Assert.Contains("BudSurface = FromHex(0x10201A)", palette);
-        Assert.Contains("BudAccent = FromHex(0xB7E26B)", palette);
+        // Paper is the window palette, the dark set is the floating pill's: both are named in one
+        // file so a window cannot quietly pick up the pill's dark surface.
+        Assert.Contains("Background = FromHex(0xFAF8F4)", palette);
+        Assert.Contains("Foreground = FromHex(0x17181B)", palette);
+        Assert.Contains("Primary = FromHex(0xA25700)", palette);
+        Assert.Contains("Leaf = FromHex(0x18794E)", palette);
+        Assert.Contains("BudSurface = FromHex(0x1A1C20)", palette);
+        Assert.Contains("BudAccent = FromHex(0xFFB454)", palette);
     }
 
     [Fact]
-    public void TrayMenuUsesTheMossPalette()
+    public void TrayMenuUsesTheDarkPalette()
     {
         var tray = Read("IvySay/NotificationArea.cs");
-        Assert.Contains("Surface = Drawing.Color.FromArgb(0x17, 0x2B, 0x22)", tray);
-        Assert.Contains("Glyph = Drawing.Color.FromArgb(0xA9, 0xBC, 0xAE)", tray);
-        // The old monochrome obsidian tray and the older mint accent must both stay gone.
+        Assert.Contains("Surface = Drawing.Color.FromArgb(0x1A, 0x1C, 0x20)", tray);
+        Assert.Contains("Glyph = Drawing.Color.FromArgb(0xA6, 0xA9, 0xB0)", tray);
+        // The old dark green tray, and the older mint accent, must both stay gone.
+        Assert.DoesNotContain("FromArgb(0x17, 0x2B, 0x22)", tray);
+        Assert.DoesNotContain("FromArgb(0xB7, 0xE2, 0x6B)", tray);
         Assert.DoesNotContain("FromArgb(9, 9, 11)", tray);
         Assert.DoesNotContain("FromArgb(52, 211, 153)", tray);
-        Assert.DoesNotContain("FromArgb(90, 240, 179)", tray);
     }
 
     [Fact]
-    public void KineticBackdropIsMossAndOneHue()
+    public void EveryWindowIsDrawnOnPaperAndOnlyThePillIsDark()
     {
-        var grid = Read("IvySay/KineticGrid.cs");
-        Assert.Contains("Color.FromRgb(0x10, 0x20, 0x1A)", grid);
-        // Blue and red must not be the strongest channel on any node or line: the grid blends
-        // lime into the text colour, so green always leads.
-        Assert.DoesNotContain("74, 158, 255", grid);
-        Assert.DoesNotContain("Color.FromRgb(0, 0, 0)", grid);
-    }
-
-    [Fact]
-    public void EveryWindowIsDrawnOnPaperAndOnlyTheBudIsMoss()
-    {
-        // The three greens the screenshots caught: a window rendered dark when the mock is light,
-        // and a Bud that rendered in the window's green on its own dark backing. Both are the
-        // same mistake -- one palette leaking into the other -- so both are pinned here.
+        // The failure this pins: one palette leaking into the other, so a light window rendered on
+        // the pill's dark surface or the pill rendered in the page's paper.
         var theme = Read("IvySay/LivingIvyTheme.xaml");
         foreach (var (token, hex) in new[]
                  {
-                     ("background", "#F3F6EC"), ("card", "#FFFFFF"), ("foreground", "#14221B"),
-                     ("mutedForeground", "#4D6155"), ("primary", "#2F6B3A"), ("border", "#D5DEC8"),
-                     ("input", "#718270"), ("secondary", "#E8EEDD"), ("destructive", "#B3261E"),
+                     ("background", "#FAF8F4"), ("card", "#FFFFFF"), ("foreground", "#17181B"),
+                     ("mutedForeground", "#5C5F66"), ("primary", "#A25700"), ("border", "#E3DED5"),
+                     ("input", "#85827B"), ("secondary", "#F2EFE9"), ("destructive", "#C62F3B"),
+                     ("leaf", "#18794E"), ("StatusWarning", "#7A5B00"),
                  })
             Assert.Contains($"x:Key=\"{token}\" Color=\"{hex}\"", theme);
-        // Moss is only ever the floating surfaces, and it is still exactly the mock's Moss.
-        foreach (var (token, hex) in new[] { ("budSurface", "#10201A"), ("budBorder", "#2C4A3B"), ("budText", "#EEF3E6"), ("budAccent", "#B7E26B") })
+        // The dark set is only ever the floating surfaces, and it is exactly the mock's dark set.
+        foreach (var (token, hex) in new[] { ("budSurface", "#1A1C20"), ("budBorder", "#2E3238"), ("budText", "#F4F2EE"), ("budAccent", "#FFB454"), ("budLeaf", "#5FD39A"), ("budDanger", "#FF6B6B") })
             Assert.Contains($"x:Key=\"{token}\" Color=\"{hex}\"", theme);
         // The pill draws its own colours inline (it merges no dictionary), so its file is the one
-        // place outside the theme that has to agree with the Bud tokens.
+        // place outside the theme that has to agree with the dark tokens.
         var pill = Read("IvySay/MainWindow.xaml");
-        Assert.Contains("Color=\"#10201A\"", pill);
-        Assert.Contains("#B7E26B", pill);
-        Assert.DoesNotContain("#F3F6EC", pill);
-    }
-
-    [Fact]
-    public void TheGardenIsOneCentredColumnWithNoSeparateSettingsWindow()
-    {
-        // The two layout failures from the screenshot: a page confined to a narrow left column
-        // with an empty right half, and Settings opening as its own OS window over the top.
-        var garden = Read("IvySay/GardenWindow.xaml");
-        Assert.Contains("MaxWidth=\"720\"", garden);
-        // Stretch with a MaxWidth is what centres the column: a centred Grid sizes to its content
-        // instead and leaves a dead half, which the smoke run caught at 532 px in a 954 px viewport.
-        Assert.Contains("MaxWidth=\"720\" HorizontalAlignment=\"Stretch\"", garden);
-        // The vine is a gutter inside the column, not a sidebar beside it.
-        Assert.Contains("<ColumnDefinition Width=\"120\"/>", garden);
-        Assert.DoesNotContain("<ColumnDefinition Width=\"200\"/>", garden);
-        // Settings is a page hosted by the Garden, and the old window is gone.
-        Assert.Contains("x:Name=\"SettingsHost\"", garden);
-        Assert.False(File.Exists(Path.Combine(RepoRoot(), "IvySay", "SettingsWindow.xaml")));
-        Assert.False(File.Exists(Path.Combine(RepoRoot(), "IvySay", "SettingsWindow.xaml.cs")));
-        // And the drawer is a drawer, not a second column: it appears only when opened.
-        Assert.Contains("x:Name=\"Drawer\"", garden);
-        Assert.Contains("Visibility=\"Collapsed\"", garden);
+        Assert.Contains("Color=\"#1A1C20\"", pill);
+        Assert.Contains("#FFB454", pill);
+        Assert.DoesNotContain("#FAF8F4", pill);
     }
 
     [Fact]
@@ -232,14 +208,15 @@ public class ThemeTests
         var palette = Read("IvySay/Palette.cs");
         foreach (var (token, hex, paletteHex) in new[]
                  {
-                     ("background", "#F3F6EC", "0xF3F6EC"),
+                     ("background", "#FAF8F4", "0xFAF8F4"),
                      ("card", "#FFFFFF", "0xFFFFFF"),
-                     ("foreground", "#14221B", "0x14221B"),
-                     ("muted", "#E8EEDD", "0xE8EEDD"),
-                     ("mutedForeground", "#4D6155", "0x4D6155"),
-                     ("input", "#718270", "0x718270"),
-                     ("primary", "#2F6B3A", "0x2F6B3A"),
-                     ("destructive", "#B3261E", "0xB3261E"),
+                     ("foreground", "#17181B", "0x17181B"),
+                     ("muted", "#F2EFE9", "0xF2EFE9"),
+                     ("mutedForeground", "#5C5F66", "0x5C5F66"),
+                     ("input", "#85827B", "0x85827B"),
+                     ("primary", "#A25700", "0xA25700"),
+                     ("destructive", "#C62F3B", "0xC62F3B"),
+                     ("leaf", "#18794E", "0x18794E"),
                  })
         {
             Assert.Contains($"x:Key=\"{token}\"", theme);
@@ -249,23 +226,56 @@ public class ThemeTests
     }
 
     [Fact]
-    public void TheGardenShowsWhatItDoesNotHaveInsteadOfFakingIt()
+    public void TheShellIsASidebarAndSixPages()
     {
-        // Two mocks feature designs the app has not built. Offering them as working controls is
-        // the failure this guards: Paper must be disabled, and the Plan page must not invent a
-        // quota the product does not have.
+        // The mock's shell: a fixed 200 px sidebar of six rows, and one centred reading column of
+        // 680 px for the page. Everything else in the app is a page in that column.
         var garden = Read("IvySay/GardenWindow.xaml");
-        // Paper is built now, so the honest thing is that both segments exist and the copy says
-        // what each one actually covers. What must never come back is a quota the product does
-        // not have: the mock's plan card is designed, not implemented.
-        Assert.Contains("x:Name=\"ThemePaper\"", garden);
-        Assert.Contains("x:Name=\"ThemeMoss\"", garden);
+        Assert.Contains("<ColumnDefinition Width=\"200\"/>", garden);
+        Assert.Contains("MaxWidth=\"680\" HorizontalAlignment=\"Stretch\"", garden);
+        // Stretch with a MaxWidth is what centres the column: a centred Grid sizes to its content
+        // instead and leaves a dead half.
+        Assert.Contains("x:Name=\"PageScroll\"", garden);
+        foreach (var page in new[] { "PageHome", "PageWords", "PageStyle", "PageGarden", "PageHistory", "PageSettings" })
+            Assert.Contains($"x:Name=\"{page}\"", garden);
+        foreach (var nav in new[] { "NavHome", "NavWords", "NavStyle", "NavGarden", "NavHistory", "NavSettings" })
+            Assert.Contains($"x:Name=\"{nav}\"", garden);
+        // Settings is a page hosted by the shell, and the old separate window stays gone.
+        Assert.Contains("x:Name=\"SettingsSlot\"", garden);
+        Assert.False(File.Exists(Path.Combine(RepoRoot(), "IvySay", "SettingsWindow.xaml")));
+        Assert.False(File.Exists(Path.Combine(RepoRoot(), "IvySay", "SettingsWindow.xaml.cs")));
+    }
+
+    [Fact]
+    public void TheShellShowsWhatItDoesNotHaveInsteadOfFakingIt()
+    {
+        // The mock's plan card and quota are designed, not built. What must never appear is a
+        // number the product cannot honour, or a second palette switch that changes nothing.
+        var garden = Read("IvySay/GardenWindow.xaml");
         Assert.DoesNotContain("2,000 words", garden);
         Assert.DoesNotContain("₹199", garden);
         Assert.DoesNotContain("Pro ₹", garden);
-        // The five pages are the navigation, in the order a new user needs them.
+        // The footer states what the plan slot really contains: the words written this week.
+        Assert.Contains("x:Name=\"PlanWords\"", garden);
+        Assert.Contains("x:Name=\"PlanTitle\"", garden);
         var code = Read("IvySay/GardenWindow.xaml.cs");
-        Assert.Contains("\"Canopy\", \"Today\", \"Words\", \"Voice\", \"Seasons\"", code);
+        Assert.Contains("\"Home\", \"Your words\", \"Style\", \"Garden\", \"History\", \"Settings\"", code);
+    }
+
+    [Fact]
+    public void TheVineIsDrawnFromRealUsageNotDecorated()
+    {
+        // A drawn plant is a chart: one leaf per hundred words, a flower at a thousand, and three
+        // weekly branches. If the numbers stopped feeding it, this is decoration pretending to
+        // be information.
+        var canvas = Read("IvySay/VineCanvas.cs");
+        Assert.Contains("WordsThisWeek", canvas);
+        Assert.Contains("1000", canvas);
+        Assert.Contains("SetData", canvas);
+        // And the mark that draws the wordmark is a real drawing, not a glyph.
+        var mark = Read("IvySay/IvyMark.cs");
+        foreach (var type in new[] { "IvyMark", "VineSprig", "LevelBars" })
+            Assert.Contains("class " + type, mark);
     }
 
     [Fact]
@@ -273,14 +283,13 @@ public class ThemeTests
     {
         // The accessibility rule from the brief: the Bud's shape carries the state, the word
         // beside it says the same thing, and colour is never the only difference.
-        var code = Read("IvySay/GardenWindow.xaml.cs");
-        foreach (var state in new[] { "PillState.Listening => IvyBudView.BudState.Grow", "PillState.Working => IvyBudView.BudState.Stem", "PillState.Done => IvyBudView.BudState.Leaf", "PillState.Problem => IvyBudView.BudState.Knot" })
+        var code = Read("IvySay/MainWindow.xaml.cs");
+        foreach (var state in new[] { "listening ? IvyBudView.BudState.Grow", "processing ? IvyBudView.BudState.Stem", "done ? IvyBudView.BudState.Leaf", "problem ? IvyBudView.BudState.Knot" })
             Assert.Contains(state, code);
-        // And each of those states also has a word. The word now leads a sentence ("Listening.
-        // Speak normally."), because the Garden had room for the whole state and not just its
-        // name; what matters is that the state is still spelled out beside the shape.
-        foreach (var word in new[] { "Listening.", "Working.", "Done.", "Needs you." })
-            Assert.Contains($"\"{word}", code);
+        // And each status also has a word. The Home page states the same four states in full.
+        var garden = Read("IvySay/GardenWindow.xaml.cs");
+        foreach (var word in new[] { "Listening. Speak normally.", "Working. Tidying what you said.", "Needs you. " })
+            Assert.Contains(word, garden);
     }
 
     [Fact]
@@ -291,7 +300,6 @@ public class ThemeTests
         // fails before anyone ships a colour-only distinction.
         var bud = Read("IvySay/IvyBudView.cs");
         Assert.Contains("public enum BudState { Rest, Grow, Stem, Leaf, Knot }", bud);
-        // Each state is drawn by its own routine, not by a colour swap on one glyph.
         foreach (var drawer in new[] { "DrawSeed", "DrawTendril", "DrawStem", "DrawLeaf", "DrawKnot" })
             Assert.Contains(drawer, bud);
         foreach (var call in new[] { "case BudState.Rest: DrawSeed", "case BudState.Grow: DrawTendril", "case BudState.Stem: DrawStem", "case BudState.Leaf: DrawLeaf", "case BudState.Knot: DrawKnot" })
@@ -306,9 +314,9 @@ public class ThemeTests
     {
         // Two failures from the screenshots: page titles that were clipped or unreadable, and
         // cards that were only prose with nothing to click. A settings page is a story with
-        // controls in it, so each tab opens with its own display title and a one-sentence lead,
-        // and every card holds at least one real control. Explanations live in the page's
-        // "About this page" FAQ and nowhere else.
+        // controls in it, so each section opens with its own display title and a one-sentence
+        // lead, and every card holds at least one real control. Explanations live in the page's
+        // collapsible FAQ and nowhere else.
         var settings = Read("IvySay/SettingsView.xaml");
         var doc = XDocument.Parse(settings);
         XNamespace w = "http://schemas.microsoft.com/winfx/2006/xaml/presentation";
@@ -338,5 +346,24 @@ public class ThemeTests
             "Ghost button styles must come after the implicit style they build on");
         // A tab header row aligned Left clips its own labels; it has to fill the row.
         Assert.Contains("TabPanel IsItemsHost=\"True\" HorizontalAlignment=\"Stretch\"", theme);
+    }
+
+    [Fact]
+    public void OnboardingIsOneTaskWithTheDesignSystemsStepsAndMark()
+    {
+        // Onboarding step 5 in the mock: six step dots with the current one as a bar, the leaf
+        // mark in the corner, "Say it messy." at display size, the key field, and the same
+        // sentence before and after tidy-up.
+        var welcome = Read("IvySay/WelcomeWindow.xaml");
+        Assert.Contains("<local:IvyMark", welcome);
+        Assert.Contains("Text=\"Say it messy.\"", welcome);
+        Assert.Contains("x:Name=\"StepLabel\"", welcome);
+        Assert.Contains("x:Name=\"SpokenSample\"", welcome);
+        Assert.Contains("x:Name=\"SettledSample\"", welcome);
+        Assert.Equal(5, Regex.Matches(welcome, "<Ellipse Width=\"8\" Height=\"8\"").Count - 1); // five done dots
+        // Settings is one click away, and the window is drawn on paper with the one amber action.
+        Assert.Contains("x:Name=\"DoneButton\"", welcome);
+        Assert.Contains("PrimaryButton", welcome);
+        Assert.DoesNotContain("IvyBudView x:Name=\"Bud\"", welcome);
     }
 }

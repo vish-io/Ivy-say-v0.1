@@ -1,370 +1,583 @@
-﻿using System.Globalization;
+using System.Globalization;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
-using System.Windows.Media.Animation;
+using System.Windows.Media.Imaging;
 
 namespace IvySay;
 
-// The Garden: the app's home when the Bud is not enough.
+// The app's home: one window, a 200 px sidebar, and six pages.
 //
-// The shape of the page is a design decision, not an implementation detail. It is one scrolling
-// column capped at 720 px and centred, and every section in it is a 120 px vine gutter (a node and
-// its label) beside that section's cards. That is the layout the v3 mock draws, and it is what
-// keeps the window from being a narrow strip with a dead half.
+// Home, Your words, Style, Garden, History, Settings — the same six the design draws, in the same
+// order, so any page is one click from any other. The window owns layout and nothing else: it is a
+// view over the state MainWindow keeps (the pill's state, the hotkey verdict, the recoverable
+// text), so the two can never say different things about the same fact.
 //
-// Over the column: a 360 px drawer for the few settings worth changing without leaving, and the
-// Settings page itself, which replaces the column rather than opening a second window. Both are
-// this window's, so the palette, the vine and the Bud state cannot drift between screens.
-//
-// Two rules it inherits from the rest of the app: nothing here takes focus from another app
-// (opening the Garden is an explicit act, and it never steals a dictation target), and nothing
-// here claims a feature the app does not have. Where a mock showed something unbuilt — a plan
-// with a quota — it is described as what it is rather than faked.
+// Two rules it inherits from the rest of the app. Nothing here takes focus from another
+// application except when the user opened it on purpose. And nothing claims something the product
+// does not do: where a design shows a feature Ivy Say has not built (a paid plan with a quota),
+// the page says what is actually true instead of drawing a switch that goes nowhere.
 public partial class GardenWindow : Window
 {
-    private static readonly string[] PageNames = { "Canopy", "Today", "Words", "Voice", "Seasons" };
-    private bool drawerOpen;
+    // Home · Your words · Style · Garden · History · Settings
+    private static readonly string[] PageNames = { "Home", "Your words", "Style", "Garden", "History", "Settings" };
+    private const int SettingsPage = 5;
+    private int currentPage;
 
     public GardenWindow()
     {
         InitializeComponent();
-        // The vine nodes are the navigation. Each one owns its row, so the whole row is a target
-        // and the label is never trimmed to fit a fixed sidebar.
-        foreach (var node in VineNodes) node.Activated += (s, _) => ShowPage(node.PageIndex);
         ShowPage(0);
-
         Loaded += (_, _) =>
         {
             RefreshGarden();
-            // Reaching the Garden is a deliberate act, so this is one of the two places allowed to
+            // Reaching the window is a deliberate act, so this is one of the two places allowed to
             // take focus. The pages themselves never do.
             Activate();
-            PracticeBox.Focus();
         };
         PreviewKeyDown += OnPreviewKey;
+        Closed += (_, _) => settingsPage = null;
     }
 
-    private VineNode[] VineNodes => new[] { NodeCanopy, NodeToday, NodeWords, NodeVoice, NodeSeasons };
+    private Button[] NavButtons => new[] { NavHome, NavWords, NavStyle, NavGarden, NavHistory, NavSettings };
+    private TextBlock[] NavIcons => new[] { NavHomeIcon, NavWordsIcon, NavStyleIcon, NavGardenIcon, NavHistoryIcon, NavSettingsIcon };
+    private TextBlock[] NavLabels => new[] { NavHomeLabel, NavWordsLabel, NavStyleLabel, NavGardenLabel, NavHistoryLabel, NavSettingsLabel };
 
-    // Which page the Garden opens on, for the tray's "Today" and a failure's "Seasons" jump.
+    // Which page the window opens on, for the tray's "Garden" and a failure's jump.
     public int StartPage { get => currentPage; set => ShowPage(value); }
+    public string StartPageName => PageNames[Math.Clamp(currentPage, 0, PageNames.Length - 1)];
 
-    private int currentPage;
+    // ---------- pages ----------
+
+    private void Navigate(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: string tag } && int.TryParse(tag, out int index)) ShowPage(index);
+    }
+
+    // One page at a time, and the sidebar says which: the selected row is raised, its glyph is
+    // amber and its label is semibold, so "where am I" is answered before colour is involved.
+    private void ShowPage(int index)
+    {
+        index = Math.Clamp(index, 0, PageNames.Length - 1);
+        bool leavingSettings = currentPage == SettingsPage && index != SettingsPage;
+        if (leavingSettings && settingsPage is { } open)
+        {
+            if (!open.ConfirmDiscard()) return;
+            open.Detach();
+        }
+        if (index == SettingsPage) EnsureSettingsPage();
+        else if (leavingSettings) ReleaseSettingsPage();
+
+        currentPage = index;
+        var pages = new FrameworkElement[] { PageHome, PageWords, PageStyle, PageGarden, PageHistory, PageSettings };
+        for (int i = 0; i < pages.Length; i++) pages[i].Visibility = i == index ? Visibility.Visible : Visibility.Collapsed;
+
+        var buttons = NavButtons; var icons = NavIcons; var labels = NavLabels;
+        for (int i = 0; i < buttons.Length; i++)
+        {
+            bool selected = i == index;
+            buttons[i].Background = selected ? (Brush)FindResource("secondary") : Brushes.Transparent;
+            icons[i].Foreground = (Brush)FindResource(selected ? "primary" : "mutedForeground");
+            labels[i].Foreground = (Brush)FindResource(selected ? "foreground" : "mutedForeground");
+            labels[i].FontWeight = selected ? FontWeights.SemiBold : FontWeights.Normal;
+        }
+        PageScroll.ScrollToTop();
+        RefreshGarden();
+    }
 
     public void RefreshGarden()
     {
         var preferences = SafeLoadPreferences();
         var now = DateTime.Now;
         GreetingLine.Text = Greeting(now);
-        ShowBudState();
-        FillCanopy(preferences);
-        FillToday(now);
+        FillHome(preferences, now);
         FillWords(preferences);
-        FillVoice(preferences);
-        FillSeasons(now);
-        FillDrawer(preferences);
+        FillStyle(preferences);
+        FillVine(preferences, now);
+        FillHistory(preferences);
+        FillSidebar(now);
     }
 
-    // ---------- pages ----------
+    // ---------- Home ----------
 
-    // One page at a time, and the vine says which: the node is a filled leaf and a bold green
-    // word, so "where am I" is answered by shape and weight before colour.
-    private void ShowPage(int index)
-    {
-        index = Math.Clamp(index, 0, PageNames.Length - 1);
-        currentPage = index;
-        var pages = new[] { PageCanopy, PageToday, PageWords, PageVoice, PageSeasons };
-        for (int i = 0; i < pages.Length; i++) pages[i].Visibility = i == index ? Visibility.Visible : Visibility.Collapsed;
-        foreach (var node in VineNodes) node.IsSelected = node.PageIndex == index;
-        PageScroll.ScrollToTop();
-    }
-
-    private void FillCanopy(Preferences preferences)
+    private void FillHome(Preferences preferences, DateTime now)
     {
         bool listening = CurrentState == PillState.Listening;
         bool working = CurrentState == PillState.Working;
-        bool failed = LastProblem != null;
-        StatusLine.Text = failed ? "Something went wrong." : listening ? "Listening." : working ? "Writing your words." : "Ready. Press " + ShortcutKey(preferences) + " anywhere.";
-        StatusDetail.Text = failed ? LastProblem
-            : listening ? "Speak normally. The vine grows with your voice."
-            : working ? "Tidying what you said without changing what you meant."
-            : "The Bud at the top of your screen is your dictation button, and it never covers what you type.";
-        RecoverButton.Visibility = RecoverableText != null ? Visibility.Visible : Visibility.Collapsed;
-        StartHereButton.Content = listening ? "Stop" : "Try it";
-        DrawerShortcut.Text = ShortcutLabel(preferences);
-    }
-
-    private void ShowBudState()
-    {
-        TitleBud.State = CurrentState switch
-        {
-            PillState.Listening => IvyBudView.BudState.Grow,
-            PillState.Working => IvyBudView.BudState.Stem,
-            PillState.Done => IvyBudView.BudState.Leaf,
-            PillState.Problem => IvyBudView.BudState.Knot,
-            _ => IvyBudView.BudState.Rest,
-        };
-        TitleBud.Growth = CurrentState == PillState.Idle ? 0 : 1;
-        // Every Bud state is paired with a word. Colour is never the only signal, and the
-        // practice box's line is where that word lives when the Bud itself is off screen.
-        PracticeBud.Text = CurrentState switch
-        {
-            PillState.Listening => "Listening. Speak normally.",
-            PillState.Working => "Working. Tidying what you said.",
-            PillState.Done => "Done. Your text landed.",
-            PillState.Problem => "Needs you. " + (LastProblem ?? "Check Settings."),
-            _ => "The Bud is at the top of your screen. It never covers what you type.",
-        };
-    }
-
-    private void FillToday(DateTime now)
-    {
-        var today = UsageStatistics.Default.Today(now);
-        WeekLeaves.Levels = UsageStatistics.Default.WordsThisWeek(now).Select(words => Math.Clamp(words / 400d, 0, 1)).ToArray();
-        WeekLeaves.Value = 0;
-        if (today is { } t)
-        {
-            TodayHeadline.Text = $"{WordCount.Number(t.Words)} {(t.Words == 1 ? "word" : "words")} today.";
-            TodayDetail.Text = $"{WordCount.Spoken(t.Spoken)} · about {Math.Max(1, t.Words / 40)} minutes of typing you did not do.";
-            WeekSummary.Text = $"{t.Words} words · {WordCount.Spoken(t.Spoken)}";
-        }
-        else
-        {
-            TodayHeadline.Text = "Nothing yet today.";
-            TodayDetail.Text = "Your first dictation will show up here; nothing about its words is kept.";
-            WeekSummary.Text = "No words yet this week.";
-        }
-        double? average = UsageStatistics.Default.SevenDayAverage(now);
-        WeekAverage.Text = average.HasValue ? $"{average.Value:F0} WPM" : "— WPM";
-    }
-
-    private void FillWords(Preferences preferences)
-    {
-        CorrectionList.Children.Clear();
-        string[] lines;
-        try
-        {
-            var data = PersonalizationStore.Load();
-            lines = (data.Corrections ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        }
-        catch (Exception) { lines = Array.Empty<string>(); }
-        // The sample is always the same sentence, and the tidied line is what tidy-up does to it.
-        // A made-up "before" from whatever the user once typed would be a claim about their words.
-        VoiceSample.Text = "“um so can we move the call to Friday, I mean Monday”";
-        VoiceTidied.Text = "So can we move the call to Monday?";
-        WordsHeadline.Text = lines.Length == 0 ? "No corrections yet." : $"{lines.Length} {(lines.Length == 1 ? "word" : "words")} you fixed.";
-
-        int shown = 0;
-        foreach (string line in lines)
-        {
-            if (shown++ == 4) break;
-            string[] parts = line.Split("=>", StringSplitOptions.None);
-            if (parts.Length != 2) continue;
-            // Each correction is a small card, not a table row: the same shape as everything else,
-            // so adding one later does not look like a different feature.
-            var row = new Grid { Margin = new Thickness(0, 0, 0, 6) };
-            row.ColumnDefinitions.Add(new ColumnDefinition());
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            var pair = new TextBlock { VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap };
-            pair.Inlines.Add(new System.Windows.Documents.Run(parts[0].Trim()) { Foreground = (Brush)FindResource("mutedForeground") });
-            pair.Inlines.Add(new System.Windows.Documents.Run("  →  ") { Foreground = (Brush)FindResource("input") });
-            pair.Inlines.Add(new System.Windows.Documents.Run(parts[1].Trim()) { Foreground = (Brush)FindResource("foreground") });
-            var edit = new Button { Content = "Edit", Style = TryStyle("QuietButton"), ToolTip = "Edit " + parts[0].Trim() };
-            edit.Click += (_, _) => OpenSettingsAt("words");
-            Grid.SetColumn(edit, 1);
-            row.Children.Add(pair); row.Children.Add(edit);
-            CorrectionList.Children.Add(new Border
-            {
-                Background = Palette.Brush(Palette.Background),
-                BorderBrush = Palette.Brush(Palette.Border),
-                BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(8),
-                Padding = new Thickness(12, 6, 6, 6),
-                Child = row,
-            });
-        }
-    }
-
-    private void FillVoice(Preferences preferences)
-    {
+        StatusLine.Text = LastProblem is { Length: > 0 } problem ? "Needs you. " + problem
+            : listening ? "Listening. Speak normally."
+            : working ? "Working. Tidying what you said."
+            : "Ready. Press " + ShortcutKey(preferences) + " anywhere.";
+        string microphone = "your microphone";
         try
         {
             var selection = MicrophoneSelection.Resolve(AudioRecorder.EnumerateDevices(), preferences.Microphone);
-            VoiceDevice.Text = "Microphone: " + (selection.DeviceName ?? "Windows default")
-                + (selection.FellBack ? " — the chosen input is not connected, so the default is being used" : "");
+            microphone = selection.DeviceName is { Length: > 0 } name ? (selection.FellBack ? name + " (default)" : name) : "Windows default";
         }
-        catch (Exception) { VoiceDevice.Text = "Microphone: following whatever Windows is using."; }
-        LanguageLine.Text = "Language: " + LanguageLabel(preferences.Language);
-        ShortcutLine.Text = "Shortcut: " + ShortcutLabel(preferences) + " · " + (preferences.ShortcutMode == "Hold" ? "hold to speak" : "press to start, press again to finish");
-        // The host's verdict, in the same words as the Bud. A page that shows a key as fine while
-        // the app says it is taken is the bug a screenshot caught, so the line is here too.
-        ShortcutLine.Text += ShortcutProblem is { Length: > 0 } problem ? "\n" + problem : "";
+        catch (Exception) { }
+        StatusDetail.Text = "Mic: " + microphone;
+        ReadyDot.Fill = (Brush)FindResource(LastProblem is { Length: > 0 } ? "StatusDanger" : "leaf");
+        RecoverButton.Visibility = RecoverableText != null ? Visibility.Visible : Visibility.Collapsed;
+        TryItLabel.Text = listening ? "Stop" : "Try it";
+
+        // The sample is always the same sentence, and the tidied line is what tidy-up does to it. A
+        // made-up "before" taken from whatever the user once said would be a claim about their words.
+        VoiceSample.Text = "“um so can we move the call to Friday, I mean Monday”";
+        VoiceTidied.Text = "“So can we move the call to Monday?”";
+        ToneLabel.Text = FormattingModes.Label(preferences.FormattingMode) + " tone";
+
+        var today = UsageStatistics.Default.Today(now);
+        StatWords.Text = today is { } t ? WordCount.Number(t.Words) : "0";
+        StatSpoken.Text = today is { } s ? WordCount.Spoken(s.Spoken) : "0 min";
+        StatSaved.Text = today is { } e ? "~" + Math.Max(1, e.Words / 40) + " min" : "~0 min";
     }
 
-    private void FillSeasons(DateTime now)
+    private void FillSidebar(DateTime now)
+    {
+        var (words, _) = SproutHistory.Default.Read(now);
+        PlanTitle.Text = "Free";
+        PlanWords.Text = words == 0 ? "No words yet" : $"{WordCount.Number(words)} words written";
+        int leaves = leaves(words);
+        SprigLeaves.Text = $"{leaves} {(leaves == 1 ? "leaf" : "leaves")}";
+        HomeSprig.LeafCount = leaves;
+        SprigNext.Text = words % 100 == 0 && words > 0 ? "New leaf now" : $"{100 - words % 100} words to next";
+    }
+
+    private static int leaves(int words) => Math.Max(0, words / 100);
+
+    // ---------- Your words ----------
+
+    private void FillWords(Preferences preferences)
+    {
+        string corrections = "";
+        try
+        {
+            var data = PersonalizationStore.Load();
+            corrections = data.Corrections ?? "";
+            Vocabulary.Text = data.Vocabulary;
+            LearnedWords.Text = data.LearnedWords;
+            Snippets.Text = data.Snippets;
+            UsePersonalization.IsChecked = preferences.UsePersonalization;
+            LearnCorrections.IsChecked = preferences.LearnCorrections;
+            LearnAppStyles.IsChecked = preferences.LearnAppStyles;
+            UseSnippets.IsChecked = preferences.UseSnippets;
+            SmartSnippetsEnabled.IsChecked = preferences.SmartSnippets;
+            RefreshAppStyles(data);
+        }
+        catch (Exception) { }
+        CorrectionRows.Children.Clear();
+        var pairs = corrections.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(line => line.Split('=', StringSplitOptions.None))
+            .Select(parts => parts.Length == 2 ? (Heard: parts[0].Trim().TrimEnd('>', '=').Trim(), Written: parts[1].Trim()) : default)
+            .Where(pair => pair.Heard is { Length: > 0 } && pair.Written is { Length: > 0 })
+            .ToList();
+        string filter = WordsSearch.Text.Trim();
+        if (filter.Length > 0) pairs = pairs.Where(p => p.Heard.Contains(filter, StringComparison.OrdinalIgnoreCase) || p.Written.Contains(filter, StringComparison.OrdinalIgnoreCase)).ToList();
+        foreach (var (heard, written) in pairs)
+        {
+            string remove = heard, replace = written;
+            CorrectionRows.Children.Add(CorrectionRow(heard, written, remove, replace));
+        }
+        CorrectionEmpty.Visibility = pairs.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        CorrectionCount.Text = $"{pairs.Count} of {"25"}";
+        FillStats();
+    }
+
+    // One row: what Ivy heard in mono, an arrow, what it should write, and two actions that appear
+    // on hover. A column of visible crosses down a list of corrections is a list you are afraid of.
+    private Border CorrectionRow(string heard, string written, string removeHeard, string replaceWritten)
+    {
+        var grid = new Grid();
+        grid.ColumnDefinitions.Add(new ColumnDefinition());
+        grid.ColumnDefinitions.Add(new ColumnDefinition());
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(72) });
+        var left = new TextBlock { Text = heard, Style = (Style)FindResource("Mono"), VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+        var right = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        right.Children.Add(new TextBlock { Text = "→", Foreground = (Brush)FindResource("mutedForeground"), Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center });
+        right.Children.Add(new TextBlock { Text = written, Style = (Style)FindResource("Body"), TextTrimming = TextTrimming.CharacterEllipsis });
+        var actions = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Opacity = 0 };
+        var edit = new Button { Content = "✎", Style = (Style)FindResource("IconButton"), ToolTip = "Edit " + written, AutomationProperties_Name = "Edit " + written };
+        var remove = new Button { Content = "✕", Style = (Style)FindResource("IconButton"), ToolTip = "Remove " + written, AutomationProperties_Name = "Remove " + written };
+        edit.Click += (_, _) => BeginCorrectionEdit(heard, written);
+        remove.Click += async (_, _) => await RemoveCorrection(removeHeard, replaceWritten);
+        actions.Children.Add(edit); actions.Children.Add(remove);
+        Grid.SetColumn(right, 1); Grid.SetColumn(actions, 2);
+        grid.Children.Add(left); grid.Children.Add(right); grid.Children.Add(actions);
+
+        var row = new Border
+        {
+            Style = (Style)FindResource("Row"),
+            Child = grid,
+            Background = Brushes.Transparent,
+        };
+        row.MouseEnter += (_, _) => actions.Opacity = 1;
+        row.MouseLeave += (_, _) => actions.Opacity = 0;
+        return row;
+    }
+
+    private void BeginCorrectionEdit(string heard, string written)
+    {
+        OpenCorrectionsTab();
+        ShowCorrectionDraft(true);
+        HeardInput.Text = heard; WrittenInput.Text = written;
+        HeardInput.Focus();
+    }
+
+    // The draft is the inline editor. Add and edit share it, so there is one pair of fields and one
+    // Save, and no second dialog to keep in step with the first.
+    private void ShowCorrectionDraft(bool open) => CorrectionDraft.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+
+    private void AddCorrection(object sender, RoutedEventArgs e)
+    {
+        if (CorrectionDraft.Visibility != Visibility.Visible) { OpenCorrectionsTab(); ShowCorrectionDraft(true); HeardInput.Focus(); return; }
+        string heard = HeardInput.Text.Trim(), written = WrittenInput.Text.Trim();
+        if (heard.Length == 0 || written.Length == 0) { CorrectionMessage.Text = "Fill in both sides, then save."; return; }
+        if (heard.Contains('=') || written.Contains('=')) { CorrectionMessage.Text = "Phrases cannot contain the equals sign."; return; }
+        try
+        {
+            var data = PersonalizationStore.Load();
+            var lines = (data.Corrections ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Where(line => !line.Split('=')[0].Trim().Equals(heard, StringComparison.OrdinalIgnoreCase)).ToList();
+            lines.Add(heard + " => " + written);
+            string candidate = string.Join('\n', lines);
+            if (candidate.Length > 4500) throw new ArgumentException("Corrections are too long.");
+            PersonalizationRules.Parse(candidate);
+            data.Corrections = candidate;
+            PersonalizationStore.Save(data);
+            CorrectionMessage.Text = "";
+            HeardInput.Clear(); WrittenInput.Clear();
+            ShowCorrectionDraft(false);
+            FillWords(SafeLoadPreferences());
+        }
+        catch (ArgumentException ex) { CorrectionMessage.Text = ex.Message; }
+        catch (Exception) { CorrectionMessage.Text = "Could not save that correction."; }
+    }
+
+    private async Task RemoveCorrection(string heard, string written)
+    {
+        if (IvyDialog.Show($"Remove “{heard} → {written}”?", "Ivy Say", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+        try
+        {
+            var data = PersonalizationStore.Load();
+            data.Corrections = string.Join('\n', (data.Corrections ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Where(line => !line.Split('=')[0].Trim().Equals(heard, StringComparison.OrdinalIgnoreCase)));
+            PersonalizationStore.Save(data);
+            FillWords(SafeLoadPreferences());
+        }
+        catch (Exception) { IvyDialog.Show("Could not remove that correction.", "Ivy Say"); }
+        await Task.CompletedTask;
+    }
+
+    private void CorrectionDraftChanged(object sender, TextChangedEventArgs e) => CorrectionMessage.Text = "";
+
+    private void CancelCorrectionDraft(object sender, RoutedEventArgs e)
+    {
+        HeardInput.Clear(); WrittenInput.Clear(); CorrectionMessage.Text = ""; ShowCorrectionDraft(false);
+    }
+
+    private void WordsSearchChanged(object sender, TextChangedEventArgs e)
+    {
+        if (IsLoaded) FillWords(SafeLoadPreferences());
+    }
+
+    private void OpenCorrectionsTab()
+    {
+        if (PageWords.Visibility != Visibility.Visible) ShowPage(1);
+        WordsTabs.SelectedIndex = 0;
+    }
+
+    private void WordsTabChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!IsLoaded) return;
+        if (WordsTabs.SelectedIndex != 0) ShowCorrectionDraft(false);
+    }
+
+    private void FillStats()
+    {
+        double? average = UsageStatistics.Default.SevenDayAverage(DateTime.Now);
+        StatsValue.Text = average.HasValue ? $"{average.Value:F0} WPM" : "— WPM";
+        StatsDetail.Text = average.HasValue ? "Average over the last seven days." : "Dictate a few sentences and your pace shows up here.";
+    }
+
+    private void RefreshAppStyles(PersonalizationData data)
+    {
+        AppStyleList.Items.Clear();
+        foreach (var profile in data.AppStyles) AppStyleList.Items.Add(new ComboBoxItem { Content = AppStyleProfiles.Summary(profile), Tag = profile.App });
+        if (AppStyleList.Items.Count > 0) AppStyleList.SelectedIndex = 0;
+    }
+
+    // ---------- Style ----------
+
+    private void FillStyle(Preferences preferences)
+    {
+        string mode = FormattingModes.Normalize(preferences.FormattingMode);
+        var tones = new (Button Card, TextBlock Tick, TextBlock Preview, string Text)[]
+        {
+            (ToneClean, ToneCleanTick, StylePreview, "“So can we move the call to Monday?”"),
+            (ToneConcise, ToneConciseTick, StylePreview, "“Can we move the call to Monday?”"),
+            (ToneStructured, ToneStructuredTick, StylePreview, "“Request: move the call to Monday.”"),
+        };
+        string[] names = { "clean", "concise", "structured" };
+        for (int i = 0; i < tones.Length; i++)
+        {
+            bool selected = names[i] == mode;
+            tones[i].Tick.Visibility = selected ? Visibility.Visible : Visibility.Collapsed;
+            tones[i].Card.BorderBrush = (Brush)FindResource(selected ? "primary" : "border");
+            tones[i].Card.BorderThickness = new Thickness(selected ? 2 : 1);
+        }
+        StylePreviewTone.Text = FormattingModes.Label(mode);
+        StylePreview.Text = tones[Math.Max(0, Array.IndexOf(names, mode))].Text;
+        // Tidy-up is pinned on by the product: the switch states that, and says so if pressed.
+        PolishSwitch.IsChecked = true;
+    }
+
+    private void ChooseTone(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: string mode }) return;
+        try
+        {
+            var preferences = Preferences.Load();
+            preferences.FormattingMode = FormattingModes.Normalize(mode);
+            preferences.Save();
+        }
+        catch (Exception) { IvyDialog.Show("Could not save the style.", "Ivy Say"); }
+        FillStyle(SafeLoadPreferences());
+        OptionsChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    // ---------- Garden ----------
+
+    private void FillVine(Preferences preferences, DateTime now)
     {
         var (words, streak) = SproutHistory.Default.Read(now);
-        Lifetime.Text = words == 0 ? "No words yet" : $"{WordCount.Number(words)} lifetime {(words == 1 ? "word" : "words")}";
-        LifeLeaves.Levels = Enumerable.Range(0, 12).Select(i => words > i * 500 ? 1d : words > i * 500 + 250 ? 0.5 : 0).ToArray();
-        LifeLeaves.Count = 12;
-        LifetimeDetail.Text = streak > 0
-            ? $"{streak}-day streak. Leaves fill in as you keep going."
-            : "Leaves fill in as you keep going. Every word here was typed by Ivy Say.";
+        int leafCount = leaves(words);
+        int flowers = words / 1000;
+        VineLeaves.Text = $"{leafCount} {(leafCount == 1 ? "leaf" : "leaves")} · {flowers} {(flowers == 1 ? "flower" : "flowers")}";
+        VineLifetime.Text = $"{WordCount.Number(words)} lifetime {(words == 1 ? "word" : "words")}";
+        VineNext.Text = VineCanvas.NextLeafLabel(words);
+        VineHint.Text = streak > 0 ? $"{streak}-day streak · hover a branch" : "Hover a branch to inspect that week";
+        var week = UsageStatistics.Default.WordsThisWeek(now);
+        var labels = new List<(string Caption, int Words)>();
+        for (int i = 0; i < 3; i++)
+        {
+            int index = Math.Max(0, week.Count - 1 - i);
+            string caption = i == 0 ? "This week" : i == 1 ? "Last week" : "Two weeks ago";
+            labels.Add((caption, index < week.Count ? week[index] : 0));
+        }
+        Vine.SetData(words, labels.ToArray());
     }
 
-    private void FillDrawer(Preferences preferences)
+    // Save as image: the drawing is already vector, so this renders the same canvas to a PNG the
+    // user can keep. It goes to the desktop, with the count in the name.
+    private void SaveVineImage(object sender, RoutedEventArgs e)
     {
-        DrawerShortcut.Text = ShortcutLabel(preferences);
-        DrawerLanguage.Text = LanguageLabel(preferences.Language);
-        DrawerTrigger.Text = preferences.ShortcutMode == "Hold" ? "Hold to speak" : "Press once to start, again to finish";
-        DrawerReview.Text = "Guarded: a sentence that flips a negation waits for you before it is typed. Unrestricted types straight away.";
-        // Paper is what every window is drawn on, so it is the selected segment. Moss is still
-        // built and still in use, but only for the Bud that floats over other applications;
-        // saying that is better than a switch that appears to repaint the app and does not.
-        ThemePaper.Style = SelectedSegment(true);
-        ThemeMoss.Style = SelectedSegment(false);
+        try
+        {
+            Vine.UpdateLayout();
+            if (Vine.ActualWidth < 10 || Vine.ActualHeight < 10) { IvyDialog.Show("The vine is not on screen yet.", "Ivy Say"); return; }
+            var bitmap = new RenderTargetBitmap((int)Vine.ActualWidth, (int)Vine.ActualHeight, 96, 96, PixelFormats.Pbgra32);
+            bitmap.Render(Vine);
+            var encoder = new PngBitmapEncoder();
+            encoder.Frames.Add(BitmapFrame.Create(bitmap));
+            var (words, _) = SproutHistory.Default.Read(DateTime.Now);
+            string path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), $"Ivy Say vine · {leaves(words)} leaves.png");
+            using (var stream = File.Create(path)) encoder.Save(stream);
+            IvyDialog.Show("Saved to your desktop as “" + Path.GetFileName(path) + "”.", "Ivy Say");
+        }
+        catch (Exception) { IvyDialog.Show("Couldn't save the image. Try a different folder.", "Ivy Say"); }
     }
 
-    private Style SelectedSegment(bool selected)
+    // ---------- History ----------
+
+    private void FillHistory(Preferences preferences)
     {
-        var style = new Style(typeof(Button), TryStyle("SegmentButton"));
-        if (selected) style.Setters.Add(new Setter(BackgroundProperty, FindResource("accent")));
-        style.Setters.Add(new Setter(ForegroundProperty, FindResource(selected ? "foreground" : "mutedForeground")));
-        style.Seal();
-        return style;
+        SetRetentionChip(preferences.HistoryDays);
+        HistoryAudio.IsChecked = preferences.HistoryAudioEnabled;
+    }
+
+    private void SetRetentionChip(int days)
+    {
+        foreach (var (button, value) in new[] { (Keep7, 7), (Keep30, 30), (Keep90, 90) })
+            button.Style = (Style)FindResource(value == days ? "PillButtonOn" : "PillButton");
+    }
+
+    private void ChooseRetention(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: string tag } || !int.TryParse(tag, out int days)) return;
+        try
+        {
+            var preferences = Preferences.Load();
+            preferences.HistoryDays = HistoryPolicy.Days(days);
+            preferences.Save();
+        }
+        catch (Exception) { }
+        SetRetentionChip(HistoryPolicy.Days(days));
+    }
+
+    // Loaded when the page is shown, not on every refresh: reading a hundred encrypted rows on each
+    // keystroke elsewhere would be work nobody asked for.
+    internal async Task LoadHistoryAsync()
+    {
+        try
+        {
+            var preferences = SafeLoadPreferences();
+            HistoryRows.Children.Clear();
+            if (!preferences.HistoryEnabled)
+            {
+                HistoryEmpty.Text = "History is off. Turn it on below and your next dictations are saved here.";
+                return;
+            }
+            var entries = await DictationHistory.ListAsync(preferences.HistoryDays);
+            HistoryEmpty.Text = entries.Count == 0 ? "Nothing saved yet. Your next dictation appears here." : "";
+            foreach (var entry in entries.Take(100)) HistoryRows.Children.Add(HistoryRow(entry));
+        }
+        catch (Exception) { HistoryEmpty.Text = "Couldn't read your history. You can delete it and start again."; }
+    }
+
+    // One entry: time, the app it was typed into, the text, and copy/delete. The first entry also
+    // shows what was heard beside what was typed, because that is the question history answers.
+    private Border HistoryRow(HistoryEntry entry)
+    {
+        var content = new StackPanel();
+        var top = new Grid();
+        top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        top.ColumnDefinitions.Add(new ColumnDefinition());
+        top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var time = new TextBlock { Text = entry.CreatedUtc.ToLocalTime().ToString("HH:mm", CultureInfo.InvariantCulture), Style = (Style)FindResource("HintText"), Margin = new Thickness(0, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center };
+        var app = new Border { Style = (Style)FindResource("Chip"), Margin = new Thickness(0, 0, 12, 0) };
+        app.Child = new TextBlock { Text = "Ivy Say", Style = (Style)FindResource("ChipText") };
+        var text = new TextBlock { Text = entry.Result, Style = (Style)FindResource("Body"), VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+        var actions = new StackPanel { Orientation = Orientation.Horizontal };
+        var copy = new Button { Content = "⧉", Style = (Style)FindResource("IconButton"), ToolTip = "Copy text", AutomationProperties_Name = "Copy text" };
+        copy.Click += (_, _) => { try { Clipboard.SetText(entry.Result); } catch (Exception) { } };
+        var delete = new Button { Content = "🗑", Style = (Style)FindResource("IconButton"), ToolTip = "Delete this entry", AutomationProperties_Name = "Delete entry" };
+        delete.Click += async (_, _) => await DeleteHistoryEntry(entry.Id);
+        actions.Children.Add(copy); actions.Children.Add(delete);
+        Grid.SetColumn(app, 1); Grid.SetColumn(text, 2); Grid.SetColumn(actions, 3);
+        top.Children.Add(time); top.Children.Add(app); top.Children.Add(text); top.Children.Add(actions);
+        content.Children.Add(top);
+
+        if (!string.IsNullOrWhiteSpace(entry.Raw) && entry.Raw != entry.Result)
+        {
+            var pair = new Grid { Margin = new Thickness(0, 12, 0, 0) };
+            pair.ColumnDefinitions.Add(new ColumnDefinition());
+            pair.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            pair.ColumnDefinitions.Add(new ColumnDefinition());
+            var raw = new StackPanel();
+            raw.Children.Add(new TextBlock { Text = "Raw", Style = (Style)FindResource("HintText"), Margin = new Thickness(0) });
+            raw.Children.Add(new TextBlock { Text = entry.Raw, Style = (Style)FindResource("Mono"), Margin = new Thickness(0, 2, 0, 0) });
+            var cleaned = new StackPanel { Margin = new Thickness(16, 0, 0, 0) };
+            cleaned.Children.Add(new TextBlock { Text = "Cleaned", Style = (Style)FindResource("HintText"), Foreground = (Brush)FindResource("leaf"), Margin = new Thickness(0) });
+            cleaned.Children.Add(new TextBlock { Text = entry.Result, Style = (Style)FindResource("Body"), Margin = new Thickness(0, 2, 0, 0) });
+            var divider = new Rectangle { Width = 1, Fill = (Brush)FindResource("border"), Margin = new Thickness(0) };
+            Grid.SetColumn(cleaned, 2); Grid.SetColumn(divider, 1);
+            pair.Children.Add(raw); pair.Children.Add(divider); pair.Children.Add(cleaned);
+            content.Children.Add(new Border { Style = (Style)FindResource("Well"), Margin = new Thickness(0, 10, 0, 0), Child = pair });
+        }
+        return new Border { Style = (Style)FindResource("Row"), Child = content };
+    }
+
+    private async Task DeleteHistoryEntry(Guid id)
+    {
+        if (IvyDialog.Show("Delete this dictation and its audio?", "Ivy Say", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+        try { await DictationHistory.DeleteAsync(id); await LoadHistoryAsync(); }
+        catch (Exception) { IvyDialog.Show("Could not delete this entry.", "Ivy Say"); }
+    }
+
+    private async void DeleteAllHistory(object sender, RoutedEventArgs e)
+    {
+        if (IvyDialog.Show("Delete every saved dictation and all audio?", "Ivy Say", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
+        try { await DictationHistory.ClearAsync(); await LoadHistoryAsync(); }
+        catch (Exception) { IvyDialog.Show("Couldn't delete your history.", "Ivy Say"); }
+    }
+
+    private async void DeleteAllAudio(object sender, RoutedEventArgs e)
+    {
+        if (IvyDialog.Show("Delete all saved audio but keep the text?", "Ivy Say", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+        try { await DictationHistory.ClearAudioAsync(); await LoadHistoryAsync(); }
+        catch (Exception) { IvyDialog.Show("Couldn't delete all audio. Some may still be there.", "Ivy Say"); }
+    }
+
+    private void EnableHistory(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var preferences = Preferences.Load();
+            preferences.HistoryEnabled = !preferences.HistoryEnabled;
+            preferences.Save();
+        }
+        catch (Exception) { }
+        _ = LoadHistoryAsync();
     }
 
     // ---------- the Settings page ----------
 
-    // Settings is a page here, not a window: the Garden keeps one frame, one palette and one
-    // title bar, and the page swaps into the body. The Garden owns nothing about Settings
-    // itself — the host wires its callbacks, exactly as it did when this was a window — but it
-    // does own the two things a page needs from its shell: where Escape goes and how you get back.
+    // Settings is SettingsView, hosted in this window rather than opened as a second one: it owns
+    // the save bar, the validation and the twenty-odd controls the tests address by name, and the
+    // shell only decides where it sits.
     private SettingsView? settingsPage;
-    private int pageBeforeSettings;
     internal SettingsView? SettingsPage => settingsPage;
-    internal bool IsShowingSettings => SettingsVisible;
+    internal bool IsShowingSettings => currentPage == SettingsPage;
     internal event EventHandler<SettingsView>? SettingsOpened;
-    // Raised when the page is put away, so the host can drop its reference in the same breath.
     internal event EventHandler? SettingsClosed;
 
     internal void OpenSettings(string page = "start")
     {
-        if (settingsPage == null)
-        {
-            settingsPage = new SettingsView();
-            settingsPage.CloseRequested += (_, _) => LeaveSettings(this, new RoutedEventArgs());
-            // The page owns what its save state means; the shell draws it in the header Bud so
-            // "saved / not saved / something is wrong" reads the same as everywhere else.
-            settingsPage.SaveStateChanged += (_, state) => { SettingsBud.State = state; SettingsBud.Growth = 1; };
-            SettingsSlot.Content = settingsPage;
-            SettingsHost.Visibility = Visibility.Visible;
-            PageScroll.Visibility = Visibility.Collapsed;
-            pageBeforeSettings = currentPage;
-            settingsPage.MoveToPage(page);
-            SettingsOpened?.Invoke(this, settingsPage);
-            settingsPage.Loaded += (_, _) => settingsPage?.FocusFirstControl();
-            return;
-        }
-        SettingsHost.Visibility = Visibility.Visible;
-        PageScroll.Visibility = Visibility.Collapsed;
-        settingsPage.MoveToPage(page);
+        EnsureSettingsPage();
+        if (settingsPage is { } view) view.MoveToPage(page);
+        ShowPage(SettingsPage);
     }
 
-    private bool SettingsVisible => SettingsHost.Visibility == Visibility.Visible;
+    private void EnsureSettingsPage()
+    {
+        if (settingsPage != null) return;
+        settingsPage = new SettingsView();
+        settingsPage.CloseRequested += (_, _) => ShowPage(0);
+        SettingsSlot.Content = settingsPage;
+        SettingsOpened?.Invoke(this, settingsPage);
+        settingsPage.Loaded += (_, _) => settingsPage?.FocusFirstControl();
+    }
 
-    private void LeaveSettings(object sender, RoutedEventArgs e)
+    private void ReleaseSettingsPage()
     {
         if (settingsPage == null) return;
-        if (!settingsPage.ConfirmDiscard()) return;
         settingsPage.Detach();
         SettingsSlot.Content = null;
         settingsPage = null;
         SettingsClosed?.Invoke(this, EventArgs.Empty);
-        SettingsHost.Visibility = Visibility.Collapsed;
-        PageScroll.Visibility = Visibility.Visible;
-        ShowPage(pageBeforeSettings);
     }
 
     // ---------- actions ----------
 
-    // The one label the rest of the app already uses, so the Garden cannot say "Ctrl + Space"
-    // where Settings says something else for the same binding.
     private static string ShortcutLabel(Preferences preferences) => SettingsView.ShortcutLabel(ShortcutBinding.From(preferences));
 
-    // The key on its own, for the sentence "Ready. Press ` anywhere." The full combination is
-    // still what Settings shows; a sentence reads badly with "Ctrl + Shift + Oem3" in the middle.
+    // The key on its own, for the sentence "Ready. Press ` anywhere." A sentence reads badly with
+    // "Ctrl + Shift + Oem3" in the middle.
     private static string ShortcutKey(Preferences preferences)
     {
         var binding = ShortcutBinding.From(preferences);
         return binding.Valid ? SettingsView.ShortcutLabel(binding) : "your key";
     }
 
-    private static string LanguageLabel(string language) => language switch
-    {
-        "en" => "English",
-        "hi" => "Hindi",
-        "pa" => "Punjabi",
-        _ => "Detect automatically",
-    };
-
-    private void StartDictation(object sender, RoutedEventArgs e) => Raise(DictationRequested, CurrentState == PillState.Listening ? "stop" : "start");
-    private void RecoverLast(object sender, RoutedEventArgs e) => Raise(RecoveryRequested, null);
-    private void OpenHistory(object sender, RoutedEventArgs e) => Raise(HistoryRequested, null);
-    private void OpenSettings(object sender, RoutedEventArgs e) => OpenSettingsAt("start");
-    private void OpenStartSettings(object sender, RoutedEventArgs e) => OpenSettingsAt("start");
-    private void OpenWordsSettings(object sender, RoutedEventArgs e) => OpenSettingsAt("words");
-    private void OpenPhrasesSettings(object sender, RoutedEventArgs e) => OpenSettingsAt("words");
-    private void OpenSoundSettings(object sender, RoutedEventArgs e) => OpenSettingsAt("start");
-    private void OpenAdvancedSettings(object sender, RoutedEventArgs e) => OpenSettingsAt("advanced");
-
-    // The page replaces the body, so the drawer closes as it opens: leaving a panel floating over
-    // a page that is no longer there was the complaint about the old window.
-    private void OpenSettingsAt(string page)
-    {
-        CloseDrawer();
-        OpenSettings(page);
-    }
-
-    private void ThemeClicked(object sender, RoutedEventArgs e)
-    {
-        // Both palettes are real, so neither segment pretends to be a switch. The choice is
-        // stated rather than offered: repainting the app from a drawer would be a second theming
-        // system, and the design has exactly one.
-        IvyDialog.Show("Windows are always Paper. Moss is the Bud and the tray, which float over other apps so they stay findable on any page.", "Look", MessageBoxButton.OK, MessageBoxImage.None);
-    }
-
-    private void ToggleDrawer(object? sender, RoutedEventArgs e)
-    {
-        if (drawerOpen) CloseDrawer(); else OpenDrawer();
-    }
-
-    private void OpenDrawer()
-    {
-        if (drawerOpen) return;
-        drawerOpen = true;
-        Drawer.Visibility = Visibility.Visible;
-        if (!SystemParameters.ClientAreaAnimation || SystemParameters.HighContrast) { DrawerSlide.X = 0; return; }
-        var slide = new DoubleAnimation(360, 0, TimeSpan.FromMilliseconds(220)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } };
-        DrawerSlide.BeginAnimation(TranslateTransform.XProperty, slide);
-    }
-
-    private void CloseDrawer()
-    {
-        if (!drawerOpen) return;
-        drawerOpen = false;
-        if (!SystemParameters.ClientAreaAnimation || SystemParameters.HighContrast) { Drawer.Visibility = Visibility.Collapsed; DrawerSlide.X = 360; return; }
-        var slide = new DoubleAnimation(DrawerSlide.X, 360, TimeSpan.FromMilliseconds(160)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseIn } };
-        slide.Completed += (_, _) => { Drawer.Visibility = Visibility.Collapsed; DrawerSlide.X = 360; };
-        DrawerSlide.BeginAnimation(TranslateTransform.XProperty, slide);
-    }
-
-    private void CloseDrawerClicked(object sender, RoutedEventArgs e) => CloseDrawer();
-
+    private void StartDictation(object sender, RoutedEventArgs e) => DictationRequested?.Invoke(this, CurrentState == PillState.Listening ? "stop" : "start");
+    private void RecoverLast(object sender, RoutedEventArgs e) => RecoveryRequested?.Invoke(this, EventArgs.Empty);
     private void CloseGarden(object sender, RoutedEventArgs e) => Close();
+
+    // Settings is where a binding, a language or a microphone is changed, so every one of these
+    // opens it on the page that owns the answer instead of duplicating the control here.
+    private void OpenStartSettings(object sender, RoutedEventArgs e) => OpenSettings("start");
+    private void OpenStartupSettings(object sender, RoutedEventArgs e) => OpenSettings("start");
+    private void OpenNotesFromSettings(object sender, RoutedEventArgs e) => OpenSettings("extras");
+    private void OpenNotesForSnippets(object sender, RoutedEventArgs e) => OpenSettings("words");
+
+    private void ExplainSafety(object sender, RoutedEventArgs e) =>
+        IvyDialog.Show("Guarded holds text if a sentence flips a negation or retracts itself, so you decide before it is typed. Unrestricted types straight away. Review all asks every time.", "Safety review", MessageBoxButton.OK, MessageBoxImage.None);
+
+    private void ChooseTheme(object sender, RoutedEventArgs e) =>
+        IvyDialog.Show("Windows are always warm paper. The floating pill is always the dark palette, so it stays readable over a white document and a black one alike.", "Look", MessageBoxButton.OK, MessageBoxImage.None);
 
     private void DragWindow(object sender, MouseButtonEventArgs e)
     {
@@ -374,56 +587,42 @@ public partial class GardenWindow : Window
 
     private void OnPreviewKey(object sender, KeyEventArgs e)
     {
-        // Escape closes the thing on top: the drawer first, the window second. Anything else would
-        // make Escape look broken exactly when somebody wants out of a panel.
+        // Escape leaves the page you are on rather than the app: that is what a window with pages
+        // does, and quitting from Escape would lose an unsaved correction.
         if (e.Key == Key.Escape)
         {
-            // The thing on top closes first: the drawer, then the Settings page, then the window.
-            // A shortcut capture owns Escape while it is listening, or a key would be swallowed
-            // mid-choice.
-            if (drawerOpen) CloseDrawer();
-            else if (SettingsVisible && settingsPage?.IsCapturingShortcut != true) LeaveSettings(this, new RoutedEventArgs());
-            else if (!SettingsVisible) Close();
+            if (currentPage == SettingsPage) ShowPage(0); else Close();
             e.Handled = true;
             return;
         }
-        // Ctrl+, is the conventional way into Settings and it works from the page too.
-        if (e.Key == Key.OemComma && Keyboard.Modifiers == ModifierKeys.Control) { ToggleDrawer(null, new RoutedEventArgs()); e.Handled = true; return; }
-        if (Keyboard.Modifiers == ModifierKeys.Control && !SettingsVisible)
+        // Ctrl+1–6 jump between pages, the same way Ctrl+, reaches Settings.
+        if (Keyboard.Modifiers == ModifierKeys.Control)
         {
-            int index = e.Key switch { Key.D1 or Key.NumPad1 => 0, Key.D2 or Key.NumPad2 => 1, Key.D3 or Key.NumPad3 => 2, Key.D4 or Key.NumPad4 => 3, Key.D5 or Key.NumPad5 => 4, _ => -1 };
+            if (e.Key == Key.OemComma) { OpenSettings("start"); e.Handled = true; return; }
+            int index = e.Key switch { Key.D1 or Key.NumPad1 => 0, Key.D2 or Key.NumPad2 => 1, Key.D3 or Key.NumPad3 => 2, Key.D4 or Key.NumPad4 => 3, Key.D5 or Key.NumPad5 => 4, Key.D6 or Key.NumPad6 => 5, _ => -1 };
             if (index >= 0) { ShowPage(index); e.Handled = true; }
         }
     }
 
     // ---------- host contract ----------
 
-    // The Garden is a view. The window that owns the microphone, the hotkey and the insertion
-    // tells it what is true, and asks it for actions; nothing here starts a recording by itself.
+    // The window is a view. MainWindow owns the microphone, the hotkey and the insertion, tells this
+    // what is true and asks it for actions; nothing here starts a recording by itself.
     internal PillState CurrentState { get; set; } = PillState.Idle;
-    // Set by the host when Windows refuses the registered key, so this page and the Bud agree.
-    // FillVoice reads it every refresh, so there is no separate "report" path to forget.
     internal string? ShortcutProblem { get; set; }
     internal string? LastProblem { get; set; }
     internal string? RecoverableText { get; set; }
     internal event EventHandler<string>? DictationRequested;
     internal event EventHandler? RecoveryRequested;
-    internal event EventHandler? HistoryRequested;
-
-    private void Raise(EventHandler<string>? handler, string? value) => handler?.Invoke(this, value ?? "");
-    private void Raise(EventHandler? handler, string? value)
-    {
-        _ = value;
-        handler?.Invoke(this, EventArgs.Empty);
-    }
+    // Raised after a preference is written from this window, so the host can re-register the hotkey
+    // and repaint the pill without the window knowing how either is done.
+    internal event EventHandler? OptionsChanged;
 
     private static Preferences SafeLoadPreferences()
     {
         try { return Preferences.Load(); }
         catch (Exception) { return new Preferences(); }
     }
-
-    private Style? TryStyle(string key) => TryFindResource(key) as Style;
 
     private static string Greeting(DateTime now) => now.Hour switch
     {

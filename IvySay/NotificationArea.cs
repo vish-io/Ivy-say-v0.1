@@ -28,7 +28,7 @@ internal sealed class NotificationArea : IDisposable
             ?? throw new InvalidOperationException("Ivy Say notification icon is missing.");
         using (resource.Stream)
         using (var loaded = new Drawing.Icon(resource.Stream)) image = (Drawing.Icon)loaded.Clone();
-        menu = new Forms.ContextMenuStrip { Renderer = new MenuRenderer(), ShowImageMargin = false, ShowCheckMargin = false, Padding = new Forms.Padding(4), BackColor = Drawing.Color.FromArgb(0x17, 0x2B, 0x22), ForeColor = Drawing.Color.FromArgb(0xEE, 0xF3, 0xE6), Font = new Drawing.Font("Segoe UI", 10.5f) };
+        menu = new Forms.ContextMenuStrip { Renderer = new MenuRenderer(), ShowImageMargin = false, ShowCheckMargin = false, Padding = new Forms.Padding(4), BackColor = Drawing.Color.FromArgb(0x1A, 0x1C, 0x20), ForeColor = Drawing.Color.FromArgb(0xF4, 0xF2, 0xEE), Font = new Drawing.Font("Segoe UI", 10.5f) };
         // First item opens the same menu the pill shows, without depending on the pill.
         var openPillMenu = Item("Ivy Say menu…", "▤", openMenu);
         openPillMenu.ToolTipText = "Run everything the pill menu offers, even if the bar is hidden or off screen";
@@ -68,14 +68,14 @@ internal sealed class NotificationArea : IDisposable
     {
         // Moss tray palette. Kept in one place so the WinForms menu cannot drift from the WPF theme:
         // surface #09090B, hairline #27272A, item hover #27272A, glyph #A1A1AA, badge = shadcn secondary.
-        private static readonly Drawing.Color Surface = Drawing.Color.FromArgb(0x17, 0x2B, 0x22);
-        private static readonly Drawing.Color Hairline = Drawing.Color.FromArgb(0x2C, 0x4A, 0x3B);
-        private static readonly Drawing.Color Hover = Drawing.Color.FromArgb(0x1F, 0x37, 0x2C);
-        private static readonly Drawing.Color Glyph = Drawing.Color.FromArgb(0xA9, 0xBC, 0xAE);
-        private static readonly Drawing.Color BadgePrimary = Drawing.Color.FromArgb(0xB7, 0xE2, 0x6B);
-        private static readonly Drawing.Color BadgePrimaryText = Drawing.Color.FromArgb(0x10, 0x20, 0x1A);
-        private static readonly Drawing.Color BadgeMuted = Drawing.Color.FromArgb(0x1F, 0x37, 0x2C);
-        private static readonly Drawing.Color BadgeMutedText = Drawing.Color.FromArgb(0xEE, 0xF3, 0xE6);
+        private static readonly Drawing.Color Surface = Drawing.Color.FromArgb(0x1A, 0x1C, 0x20);
+        private static readonly Drawing.Color Hairline = Drawing.Color.FromArgb(0x2E, 0x32, 0x38);
+        private static readonly Drawing.Color Hover = Drawing.Color.FromArgb(0x23, 0x26, 0x2B);
+        private static readonly Drawing.Color Glyph = Drawing.Color.FromArgb(0xA6, 0xA9, 0xB0);
+        private static readonly Drawing.Color BadgePrimary = Drawing.Color.FromArgb(0xFF, 0xB4, 0x54);
+        private static readonly Drawing.Color BadgePrimaryText = Drawing.Color.FromArgb(0x1A, 0x1C, 0x20);
+        private static readonly Drawing.Color BadgeMuted = Drawing.Color.FromArgb(0x23, 0x26, 0x2B);
+        private static readonly Drawing.Color BadgeMutedText = Drawing.Color.FromArgb(0xF4, 0xF2, 0xEE);
         private static GraphicsPath Rounded(Drawing.Rectangle rect, int radius)
         {
             var path = new GraphicsPath(); int d = radius * 2;
