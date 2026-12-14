@@ -15,6 +15,7 @@ public class ThemeTests
         "MainWindow.xaml", "SettingsWindow.xaml", "IvyDialog.xaml", "ReviewWindow.xaml",
         "RecoveryWindow.xaml", "ComparisonWindow.xaml", "HistoryWindow.xaml",
         "WelcomeWindow.xaml", "NotesWindow.xaml", "NoteVersionsWindow.xaml", "SnippetDraftWindow.xaml",
+        "GardenWindow.xaml",
     };
 
     private static string RepoRoot()
@@ -182,6 +183,36 @@ public class ThemeTests
             Assert.Contains($"Color=\"{hex}\"", theme);
             Assert.Contains(paletteHex, palette);
         }
+    }
+
+    [Fact]
+    public void TheGardenShowsWhatItDoesNotHaveInsteadOfFakingIt()
+    {
+        // Two mocks feature designs the app has not built. Offering them as working controls is
+        // the failure this guards: Paper must be disabled, and the Plan page must not invent a
+        // quota the product does not have.
+        var garden = Read("IvySay/GardenWindow.xaml");
+        var paper = Regex.Match(garden, "<Button x:Name=\"ThemePaper\"[^>]*>").Value;
+        Assert.Contains("IsEnabled=\"False\"", paper);
+        Assert.Contains("not built", garden);
+        Assert.DoesNotContain("2,000 words", garden);
+        Assert.DoesNotContain("₹199", garden);
+        // The five pages are the navigation, in the order a new user needs them.
+        var code = Read("IvySay/GardenWindow.xaml.cs");
+        Assert.Contains("\"Canopy\", \"Today\", \"Words\", \"Voice\", \"Seasons\"", code);
+    }
+
+    [Fact]
+    public void EveryStatusIsAShapeAndAWord()
+    {
+        // The accessibility rule from the brief: the Bud's shape carries the state, the word
+        // beside it says the same thing, and colour is never the only difference.
+        var code = Read("IvySay/GardenWindow.xaml.cs");
+        foreach (var state in new[] { "PillState.Listening => IvyBudView.BudState.Grow", "PillState.Working => IvyBudView.BudState.Stem", "PillState.Done => IvyBudView.BudState.Leaf", "PillState.Problem => IvyBudView.BudState.Knot" })
+            Assert.Contains(state, code);
+        // And each of those states also has a word.
+        foreach (var word in new[] { "\"Listening\"", "\"Working\"", "\"Done\"", "\"Needs you\"" })
+            Assert.Contains(word, code);
     }
 
     [Fact]
