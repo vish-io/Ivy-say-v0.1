@@ -49,7 +49,7 @@ public class NotesShortcutTests
         var preferences = new Preferences();
         Assert.False(ShortcutBinding.From(preferences).Valid);
         Assert.Equal(0xC0, preferences.UndoShortcutKey);
-        Assert.Equal(0, preferences.UndoShortcutModifiers);
+        Assert.Equal(0u, preferences.UndoShortcutModifiers);
     }
 
     [Fact]
