@@ -148,7 +148,7 @@
                     </Button>
                   </Grid>
                   <TextBox x:Name="PracticeBox" Margin="0,16,0,0" MinHeight="120" MaxHeight="240" AcceptsReturn="True" AcceptsTab="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" Tag="Click here and dictate, or type to try it out" AutomationProperties.Name="Dictation practice box"/>
-                  <TextBlock Text="Use Try it or your shortcut. Practice text is not saved when you close this window." Style="{StaticResource HintText}" Margin="0,8,0,0"/>
+                  <TextBlock Text="Use Try it or your shortcut. Practice text disappears when you close this window." Style="{StaticResource HintText}" Margin="0,8,0,0"/>
                 </StackPanel>
               </Border>
 
