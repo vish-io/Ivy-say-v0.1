@@ -312,7 +312,10 @@ internal static class Program
                 garden.Width = 960; garden.Height = 680;
                 garden.UpdateLayout();
                 Check(garden, "Shell at its design size");
-                // The vine is a chart, so it has to draw: five hundred words is five leaves.
+                // The vine is a chart, so it has to draw: five hundred words is five leaves. It
+                // lives on the Garden page, so look at it there.
+                navs[3].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                garden.UpdateLayout();
                 var vine = (VineCanvas)garden.FindName("Vine");
                 if (vine == null || vine.ActualWidth < 100) throw new Exception("The vine did not lay out");
                 vine.SetData(500, new (string, int)[] { ("This week", 100), ("1-2 weeks ago", 200), ("2-3 weeks ago", 0) });

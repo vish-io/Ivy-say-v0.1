@@ -19,6 +19,15 @@ public sealed class VineCanvas : FrameworkElement
     private int lifetime;
     private int hovered = -1;
 
+    // The drawing has a natural size -- the mock's 560x280 -- so a parent that centres it has
+    // something to measure against instead of a zero-width element that never gets drawn.
+    protected override Size MeasureOverride(Size availableSize)
+    {
+        double width = double.IsInfinity(availableSize.Width) ? 560 : Math.Min(560, availableSize.Width);
+        double height = double.IsInfinity(availableSize.Height) ? 280 : Math.Min(280, availableSize.Height);
+        return new Size(width, height);
+    }
+
     public VineCanvas()
     {
         for (int i = 0; i < weeks.Length; i++) weeks[i] = ("This week", 0);
