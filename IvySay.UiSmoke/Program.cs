@@ -17,6 +17,19 @@ internal static class Program
     [STAThread]
     private static int Main()
     {
+        // A crash anywhere — including in a WPF static initialiser or a window constructor, before
+        // the timer's own catch exists — still has to name itself. Silent death is what sent the
+        // last few runs looking at a log that could not be fetched.
+        try { return Run(); }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine(ex);
+            Console.WriteLine($"::error::UI smoke failed before check {phase}: {ex.GetType().Name}: {ex.Message}");
+            return Math.Max(1, Math.Min(99, phase));
+        }
+    }
+    private static int Run()
+    {
         // Run with a temporary LOCALAPPDATA supplied by CI: never touch a real user's data.
         RenderOptions.ProcessRenderMode = System.Windows.Interop.RenderMode.SoftwareOnly;
         // Sample morph frames at a realistic rate, so a shape regression shows up here rather
@@ -24,6 +37,7 @@ internal static class Program
         System.Windows.Media.Animation.Timeline.DesiredFrameRateProperty.OverrideMetadata(
             typeof(System.Windows.Media.Animation.Timeline),
             new System.Windows.FrameworkPropertyMetadata(60));
+        phase = 0;
         var app = new App();
         app.InitializeComponent();
         var window = new SettingsWindow();
