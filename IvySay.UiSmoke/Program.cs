@@ -10,6 +10,10 @@ using IvySay;
 
 internal static class Program
 {
+    // Which check is running. The step's stderr is only reachable through the job's blob storage,
+    // which is not always fetchable, so the exit code carries the number instead: an annotation
+    // reading "smoke test failed: 37" says exactly which check to look at.
+    private static int phase;
     [STAThread]
     private static int Main()
     {
@@ -31,20 +35,20 @@ internal static class Program
             timer.Stop();
             try
             {
-                Check(window, "Start here");
+                phase = 1; Check(window, "Start here");
                 // Startup and the bar are no longer switches; the labels that replaced them
                 // must exist, and the switches must be gone.
-                if (window.FindName("StartOnLogin") != null || window.FindName("HidePillWhenIdle") != null)
+                phase = 2; if (window.FindName("StartOnLogin") != null || window.FindName("HidePillWhenIdle") != null)
                     throw new Exception("Removed startup switches are still on the page");
                 if (window.FindName("StartupStatus") == null) throw new Exception("Startup status is missing");
-                CheckStartupRegistration();
-                if (((ComboBox)window.FindName("SpokenLanguage")).SelectedIndex != 1) throw new Exception("New installation general defaults are incorrect");
-                if (AppCursors.Arrow == System.Windows.Input.Cursors.Arrow || AppCursors.Hand == System.Windows.Input.Cursors.Hand)
+                phase = 3; CheckStartupRegistration();
+                phase = 4; if (((ComboBox)window.FindName("SpokenLanguage")).SelectedIndex != 1) throw new Exception("New installation general defaults are incorrect");
+                phase = 5; if (AppCursors.Arrow == System.Windows.Input.Cursors.Arrow || AppCursors.Hand == System.Windows.Input.Cursors.Hand)
                     throw new Exception("Custom cursor resource failed to load");
                 if (((Border)window.FindName("ConnectionCard")).Background == null) throw new Exception("Connection surface missing");
                 // The microphone picker must always offer "Use Windows default" first, so a
                 // disconnected device can never leave the user with no selectable option.
-                var microphone = (ComboBox)window.FindName("Microphone");
+                phase = 6; var microphone = (ComboBox)window.FindName("Microphone");
                 if (microphone.Items.Count == 0)
                     throw new Exception("Microphone picker is empty");
                 if (microphone.Items[0].ToString()!.Contains("Windows default") == false)
@@ -64,13 +68,13 @@ internal static class Program
                 if (!IsIvyPrimary(save.Template.FindName("Surface", save) as Border) ||
                     save.Template.FindName("Shine", save) != null)
                     throw new Exception("Primary button is not the flat lime Ivy surface");
-                CheckNotificationArea();
+                phase = 7; CheckNotificationArea();
                 var language = (ComboBox)window.FindName("SpokenLanguage");
                 language.IsDropDownOpen = true;
                 window.UpdateLayout();
                 language.IsDropDownOpen = false;
                 window.UpdateLayout();
-                var tabs = (TabControl)window.FindName("SettingsTabs");
+                phase = 8; var tabs = (TabControl)window.FindName("SettingsTabs");
                 // The order is a design decision, not an implementation detail: the two tabs a
                 // new user can act on come first, and the walls of options come last.
                 var order = tabs.Items.Cast<TabItem>().Select(i => (string)i.Header).ToArray();
@@ -98,12 +102,12 @@ internal static class Program
                     throw new Exception("An unset dictation shortcut must say so");
                 if (((Button)window.FindName("UndoShortcutCapture")).Content is not string undoLabel || !undoLabel.Contains("Oem3", StringComparison.OrdinalIgnoreCase))
                     throw new Exception("The undo shortcut must default to the key above Tab");
-                tabs.SelectedIndex = 3;
+                phase = 9; tabs.SelectedIndex = 3;
                 window.UpdateLayout();
                 Check(window, "Updates");
                 if (((TextBlock)window.FindName("UpdateStatus")).Text.Length == 0) throw new Exception("Update status missing");
                 if (!((TextBlock)window.FindName("UpdateStatus")).Text.StartsWith("Version ")) throw new Exception("Update status must lead with the running version");
-                tabs.SelectedIndex = 2;
+                phase = 10; tabs.SelectedIndex = 2;
                 window.UpdateLayout();
                 Check(window, "My words");
                 if (((TextBlock)window.FindName("LearningStatus")).Text.Length == 0) throw new Exception("Learning feedback missing");
@@ -126,14 +130,14 @@ internal static class Program
                 var hint = styleType.GetMethod("Hint")!.Invoke(null, new object?[] { savedStyles, "notepad", "hello", "clean" });
                 if ((string?)hint != "Omit the final period on ordinary statements.") throw new Exception("App style did not round-trip");
                 storeType.GetMethod("Delete")!.Invoke(null, null);
-                var vocabulary = (TextBox)window.FindName("Vocabulary");
+                phase = 11; var vocabulary = (TextBox)window.FindName("Vocabulary");
                 vocabulary.ApplyTemplate();
                 if (vocabulary.Template.FindName("PART_ContentHost", vocabulary) == null || vocabulary.Template.FindName("Shine", vocabulary) != null)
                     throw new Exception("Text field must host its content with no gradient shine layer");
-                var statsCard = (Border)window.FindName("StatsCard");
+                phase = 12; var statsCard = (Border)window.FindName("StatsCard");
                 if (statsCard.ActualWidth < 100) throw new Exception("Stats surface did not lay out");
                 CheckCardSurface(statsCard);
-                tabs.SelectedIndex = 4;
+                phase = 13; tabs.SelectedIndex = 4;
                 window.UpdateLayout();
                 Check(window, "Advanced");
                 // On the tab it lives on, the comparison switch must be reachable while the
@@ -146,12 +150,12 @@ internal static class Program
                 if (((StackPanel)window.FindName("TestingTools")).Visibility != Visibility.Visible) throw new Exception("Diagnostic controls did not appear");
                 if (((CheckBox)window.FindName("HistoryEnabled")).IsChecked != false || ((CheckBox)window.FindName("HistoryAudioEnabled")).IsChecked != false) throw new Exception("History must be opt-in");
                 CheckHistoryStorage();
-                var recovery = new RecoveryWindow("sample", "Test"); recovery.Show(); recovery.UpdateLayout();
+                phase = 14; var recovery = new RecoveryWindow("sample", "Test"); recovery.Show(); recovery.UpdateLayout();
                 var recoveryText = (TextBox)recovery.FindName("ResultText"); recoveryText.ApplyTemplate();
                 if (recovery.WindowStyle != WindowStyle.None || recoveryText.Template.FindName("Surface", recoveryText) is not Border { BorderBrush: SolidColorBrush { Color: var inputRim } } || inputRim != Color.FromRgb(0x6F, 0x8F, 0x7D))
                     throw new Exception("Recovery styling must use the Moss input hairline");
                 recovery.Close();
-                var review = new ReviewWindow("sample draft", "sample transcript", "Review", new byte[44], null);
+                phase = 15; var review = new ReviewWindow("sample draft", "sample transcript", "Review", new byte[44], null);
                 review.Show(); review.UpdateLayout();
                 if (((TextBlock)review.FindName("EditBadge")).Visibility != Visibility.Collapsed) throw new Exception("Edit badge must stay hidden for prose results");
                 review.Close();
@@ -164,7 +168,7 @@ internal static class Program
                 unitReview.Show(); unitReview.UpdateLayout();
                 if (((TextBox)unitReview.FindName("Draft")).Text != "sample draft" || ((TextBox)unitReview.FindName("Transcript")).Text != "sample transcript" || ((Button)unitReview.FindName("InsertButton")).IsEnabled) throw new Exception("Review window state incorrect");
                 unitReview.Close();
-                var comparison = new ComparisonWindow("raw", "corrected", "output", "Whisper", TimeSpan.Zero, TimeSpan.FromSeconds(1), TimeSpan.FromMilliseconds(100), null, "formatter", false, true, true, new byte[44], "default", "test");
+                phase = 16; var comparison = new ComparisonWindow("raw", "corrected", "output", "Whisper", TimeSpan.Zero, TimeSpan.FromSeconds(1), TimeSpan.FromMilliseconds(100), null, "formatter", false, true, true, new byte[44], "default", "test");
                 comparison.Show(); comparison.UpdateLayout();
                 if (((TextBox)comparison.FindName("RawText")).Text != "raw" || ((TextBox)comparison.FindName("OutputText")).Text != "output") throw new Exception("Comparison stages missing");
                 comparison.Width = 600; comparison.UpdateLayout(); comparison.Close();
@@ -172,10 +176,10 @@ internal static class Program
                 snippetComparison.Show(); snippetComparison.UpdateLayout();
                 if (((TextBox)snippetComparison.FindName("OutputText")).Text != "snippet expansion") throw new Exception("Snippet comparison shows the wrong output");
                 snippetComparison.Close();
-                var historyWindow = new HistoryWindow(); historyWindow.Show(); historyWindow.UpdateLayout(); historyWindow.Close();
+                phase = 17; var historyWindow = new HistoryWindow(); historyWindow.Show(); historyWindow.UpdateLayout(); historyWindow.Close();
                 // The welcome screen is the entire first run, so it has to lay out and be readable
                 // on its own: no owner, no key in the store, nothing else on screen.
-                var welcome = new WelcomeWindow(); welcome.Show(); welcome.UpdateLayout(); Check(welcome, "Welcome");
+                phase = 18; var welcome = new WelcomeWindow(); welcome.Show(); welcome.UpdateLayout(); Check(welcome, "Welcome");
                 if (((TextBlock)welcome.FindName("Headline")).Text.Length == 0) throw new Exception("The welcome screen has no headline");
                 // A wrong key must be refused here rather than at the first dictation.
                 var keyBox = (PasswordBox)welcome.FindName("KeyBox");
@@ -203,19 +207,19 @@ internal static class Program
                 window.UpdateLayout();
                 if (!((StackPanel)window.FindName("HistoryOptions")).IsEnabled) throw new Exception("History options did not enable");
                 if (((ComboBox)window.FindName("HistoryDays")).SelectedIndex != 1) throw new Exception("History should default to 30 days");
-                var meter = new PillMeter { Width = 26, Height = 22, Level = 0.5 }; meter.Measure(new Size(26, 22)); meter.Arrange(new Rect(0, 0, 26, 22));
+                phase = 19; var meter = new PillMeter { Width = 26, Height = 22, Level = 0.5 }; meter.Measure(new Size(26, 22)); meter.Arrange(new Rect(0, 0, 26, 22));
                 var meterBitmap = new RenderTargetBitmap(26, 22, 96, 96, PixelFormats.Pbgra32); meterBitmap.Render(meter);
                 if (meter.Level != 0.5) throw new Exception("Pill meter level incorrect");
-                CheckCrashReportHidesMessages();
-                CheckAudioDialogSpeaksAboutAudio();
-                CheckPillShape();
-                CheckPillHoverWiring();
-                CheckCollapsedBarFits();
-                CheckOrb();
-                CheckHoldEvents();
-                CheckDialog(MessageBoxResult.No, "NoButton");
-                CheckDialog(MessageBoxResult.Yes, "YesButton");
-                CheckDialog(MessageBoxResult.OK, "OkButton");
+                phase = 20; CheckCrashReportHidesMessages();
+                phase = 21; CheckAudioDialogSpeaksAboutAudio();
+                phase = 22; CheckPillShape();
+                phase = 23; CheckPillHoverWiring();
+                phase = 24; CheckCollapsedBarFits();
+                phase = 25; CheckOrb();
+                phase = 26; CheckHoldEvents();
+                phase = 27; CheckDialog(MessageBoxResult.No, "NoButton");
+                phase = 28; CheckDialog(MessageBoxResult.Yes, "YesButton");
+                phase = 29; CheckDialog(MessageBoxResult.OK, "OkButton");
                 result = 0;
             }
             catch (Exception ex)
@@ -226,6 +230,9 @@ internal static class Program
                 // the log that survives when the job's blob storage is unreachable.
                 Console.WriteLine($"::error::UI smoke failed: {ex.GetType().Name}: {ex.Message}");
                 Console.Out.Flush();
+                // 1-99 are check numbers; keep 1 as the catch-all so a crash before the first
+                // marker still reads as a failure rather than as success.
+                result = Math.Max(1, Math.Min(99, phase));
             }
             finally { typeof(SettingsWindow).GetField("initialized", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.SetValue(window, false); window.Close(); Dispatcher.CurrentDispatcher.BeginInvokeShutdown(DispatcherPriority.Normal); }
         };

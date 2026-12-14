@@ -1,4 +1,4 @@
-name: Windows build and tests
+﻿name: Windows build and tests
 on:
   push:
   pull_request:
@@ -46,7 +46,9 @@ jobs:
           Get-Content smoke-out.log
           if ($proc.ExitCode -ne 0) {
             Get-Content smoke-err.log | ForEach-Object { Write-Output "::error::$_" }
-            throw "Settings UI smoke test failed: $($proc.ExitCode)"
+            # The exit code is the check number (see phase markers in Program.cs), so the failing
+            # check is named even when the step's log storage cannot be fetched.
+            throw "Settings UI smoke test failed at check $($proc.ExitCode)"
           }
       - run: dotnet publish IvySay/IvySay.csproj -c Release -r win-x64 --self-contained true -o publish "-p:BuildCommit=${{ github.sha }}"
       - name: Verify executable is included
