@@ -97,6 +97,22 @@ public class IslandGeometryTests
     }
 
     [Fact]
+    public void SentConfirmationIsTheMocksShorterPillOnTheSameBottomLine()
+    {
+        // The mock draws the sent confirmation as a 36 px pill (h-9) with a leaf and
+        // "Sent · 1.4s", shorter than the 44 px working pill, resting on the same line.
+        Assert.Equal(36, IslandGeometry.SentHeight, 3);
+        Assert.True(IslandGeometry.SentHeight < IslandGeometry.ExpandedHeight);
+        Assert.True(IslandGeometry.SentHeight > IslandGeometry.CollapsedHeight);
+        var sent = IslandShape.Expanded(IslandGeometry.ExpandedWidth(160), IslandGeometry.SentHeight);
+        Assert.Equal(IslandGeometry.SentHeight, sent.Height, 3);
+        Assert.Equal(IslandGeometry.SentHeight / 2, sent.Radius, 3);
+        double top = IslandGeometry.TopFor(0, 1080);
+        double sentTop = top + IslandGeometry.WindowHeight - IslandGeometry.WindowPadding - sent.Height;
+        Assert.Equal(1080 - IslandGeometry.BottomGap, sentTop + sent.Height, 3);
+    }
+
+    [Fact]
     public void WindowLeavesRoomForThePillShadow()
     {
         // The pill carries the design system's ambient shadow (0 8px 24px rgba(0,0,0,.30)).

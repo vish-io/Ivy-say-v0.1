@@ -19,6 +19,10 @@ internal static class IslandGeometry
     // The open pill is the mock's 44 px listening pill (h-11): a tone chip, the wave, the timer
     // and the amber stop, with 12 px of inset at each end.
     public const double ExpandedHeight = 44;
+    // The sent pill is the mock's shorter 36 px confirmation (h-9): a leaf and "Sent · 1.4s",
+    // with no wave, chip or stop, so it needs less height than the working pill. It rests on the
+    // same bottom line, so the pill shrinks into the confirmation instead of jumping to it.
+    public const double SentHeight = 36;
 
     // A finished dictation holds its result on screen for a moment, then rests back to the bar.
     // Short enough to feel like a settled state rather than a stuck one.

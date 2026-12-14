@@ -1661,6 +1661,9 @@ public partial class MainWindow : Window
         double width = Math.Max(PillContent.ActualWidth, PillContent.DesiredSize.Width);
         return width > 0 ? width + 28 : 150;
     }
+    // The open pill's height depends on the state: the mock's working pill is 44 px, and its
+    // sent confirmation is the shorter 36 px one. Both rest on the same bottom line.
+    private double PillHeight() => pillVisualState == "done" ? IslandGeometry.SentHeight : IslandGeometry.ExpandedHeight;
     // One place decides what the surface looks like. "Settle" is the state the island must
     // converge to for the current pillVisualState; the animated path is only a transition
     // towards it, and every animation ends by re-applying it. That makes a stuck or
@@ -1672,7 +1675,7 @@ public partial class MainWindow : Window
         if (animate && IslandMotionAllowed && IsVisible && PillSurface.IsLoaded)
         {
             double width = expanded ? IslandGeometry.ExpandedWidth(IslandContentWidth()) : IslandGeometry.CollapsedWidth;
-            StartMorph(expanded ? IslandShape.Expanded(width) : IslandShape.Collapsed,
+            StartMorph(expanded ? IslandShape.Expanded(width, PillHeight()) : IslandShape.Collapsed,
                 expanded ? IslandGeometry.ExpandDuration : IslandGeometry.CollapseDuration);
             return; // The morph owns the shape until it completes and settles.
         }
@@ -1768,7 +1771,7 @@ public partial class MainWindow : Window
         StopMorph();
         bool expanded = islandExpanded;
         double width = expanded ? IslandGeometry.ExpandedWidth(IslandContentWidth()) : IslandGeometry.CollapsedWidth;
-        var shape = expanded ? IslandShape.Expanded(width) : IslandShape.Collapsed;
+        var shape = expanded ? IslandShape.Expanded(width, PillHeight()) : IslandShape.Collapsed;
         ApplyShape(shape, final: true);
         PillSurface.Cursor = expanded ? AppCursors.Hand : AppCursors.Arrow;
         PillContent.IsHitTestVisible = true;
@@ -1811,21 +1814,23 @@ public partial class MainWindow : Window
         }
         ApplyIslandShape(shouldExpand, animate);
     }
-    // A longer status text widens the open island without re-running the entrance.
+    // A longer status text widens the open island, and a state change can shorten it (the sent
+    // confirmation is 36 px), without re-running the entrance.
     private void RefreshIslandWidth()
     {
         if (!islandExpanded) return;
         double width = IslandGeometry.ExpandedWidth(IslandContentWidth());
-        if (Math.Abs(width - PillSurface.Width) < 1)
+        double height = PillHeight();
+        if (Math.Abs(width - PillSurface.Width) < 1 && Math.Abs(height - PillSurface.Height) < 0.5)
         {
-            // Same width, but the corner radius is still derived from the current height: a
+            // Same bounds, but the corner radius is still derived from the current height: a
             // status change must never be able to leave the surface boxed.
             PillSurface.CornerRadius = new CornerRadius(IslandGeometry.RadiusFor(true, PillSurface.Width, PillSurface.Height));
             return;
         }
         if (!IslandMotionAllowed || !PillSurface.IsLoaded) { SettleIsland(); return; }
-        // A status swap inside the open island only changes the width; it runs through the same
-        // interpolator as a full morph so the outline stays a capsule while it widens.
-        StartMorph(IslandShape.Expanded(width), IslandGeometry.WidenDuration);
+        // A status swap inside the open island only changes its bounds; it runs through the same
+        // interpolator as a full morph so the outline stays a capsule while it resizes.
+        StartMorph(IslandShape.Expanded(width, height), IslandGeometry.WidenDuration);
     }
 }
