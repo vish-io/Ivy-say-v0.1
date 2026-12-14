@@ -15,6 +15,8 @@
     </Grid>
     <TabControl x:Name="SettingsTabs" SelectionChanged="SettingsTabChanged" Grid.Row="1" Background="Transparent" BorderThickness="0" Padding="0">
       <TabItem Header="Start here"><StackPanel MaxWidth="760" Margin="24,24,24,12">
+        <TextBlock Text="Start here" Style="{StaticResource Display}" Margin="0,0,0,6"/>
+        <TextBlock Text="Your key, your microphone and your two shortcuts." Style="{StaticResource HintText}" Margin="0,0,0,20" TextWrapping="Wrap"/>
         <Border x:Name="ConnectionCard" Style="{StaticResource Card}"><StackPanel>
           <TextBlock Text="Your connection" Style="{StaticResource SectionTitle}"/>
           <TextBlock x:Name="KeyStatus" TextWrapping="Wrap" Foreground="{StaticResource mutedForeground}" FontSize="12" Margin="0,8,0,8"/>
@@ -41,7 +43,10 @@
           <TextBlock Text="Undo works for one minute, in the same box." TextWrapping="Wrap" Foreground="{StaticResource mutedForeground}" FontSize="12" Margin="0,4,0,0"/>
         </StackPanel></Border>
         </StackPanel></TabItem>
-      <TabItem Header="Extras"><StackPanel MaxWidth="760" Margin="24,24,24,12"><Border Style="{StaticResource Card}"><StackPanel>
+      <TabItem Header="Extras"><StackPanel MaxWidth="760" Margin="24,24,24,12">
+        <TextBlock Text="Extras" Style="{StaticResource Display}" Margin="0,0,0,6"/>
+        <TextBlock Text="Startup, the Bud, and what to do if it misbehaves." Style="{StaticResource HintText}" Margin="0,0,0,20" TextWrapping="Wrap"/>
+        <Border Style="{StaticResource Card}"><StackPanel>
           <TextBlock Text="Startup and the pill" Style="{StaticResource SectionTitle}" Margin="0,0,0,16"/>
           <TextBlock Text="Ivy Say starts when you sign in to Windows." TextWrapping="Wrap" Foreground="{StaticResource foreground}" FontSize="12" Margin="0,0,0,8"/>
           <TextBlock x:Name="StartupStatus" TextWrapping="Wrap" Foreground="{StaticResource mutedForeground}" FontSize="12" Margin="0,0,0,16"/>
@@ -58,6 +63,8 @@
         </StackPanel></Border>
       </StackPanel></TabItem>
       <TabItem Header="My words"><StackPanel MaxWidth="760" Margin="24,24,24,12">
+        <TextBlock Text="My words" Style="{StaticResource Display}" Margin="0,0,0,6"/>
+        <TextBlock Text="The names it mishears, your corrections, and the phrases you say." Style="{StaticResource HintText}" Margin="0,0,0,20" TextWrapping="Wrap"/>
         <Border Style="{StaticResource Card}"><StackPanel>
           <TextBlock Text="Your words" Style="{StaticResource SectionTitle}"/>
           <CheckBox x:Name="UsePersonalization" Content="Use my words and corrections" Margin="0,16,0,0"/>
@@ -75,7 +82,7 @@
           <TextBlock Text="Saved privately on this device. Don't add passwords or secrets." TextWrapping="Wrap" Foreground="{StaticResource mutedForeground}" FontSize="12" Margin="0,14,0,0"/>
           <WrapPanel Margin="0,16,0,0"><Button Content="Save words and snippets" Click="SavePersonalization"/><Button Content="Delete my words" Click="DeletePersonalization" Background="{StaticResource secondary}" Foreground="{StaticResource foreground}" Margin="8,0,0,0"/></WrapPanel>
         </StackPanel></Border>
-        <Border x:Name="StatsCard" Style="{StaticResource Card}"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><StackPanel><TextBlock Text="YOUR LAST 7 DAYS" Foreground="{StaticResource mutedForeground}" FontSize="11" FontWeight="Bold"/><TextBlock x:Name="StatsValue" Text="— WPM" FontWeight="Light" FontSize="30" Foreground="{StaticResource foreground}" Margin="0,6,0,2"/><TextBlock x:Name="StatsDetail" TextWrapping="Wrap" Foreground="{StaticResource mutedForeground}" FontSize="12"/></StackPanel><Button Grid.Column="1" Content="Clear stats" Click="ClearStats" Background="{StaticResource secondary}" Foreground="{StaticResource foreground}" VerticalAlignment="Center" Margin="12,0,0,0"/></Grid></Border>
+        <Border x:Name="StatsCard" Style="{StaticResource Card}"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><StackPanel><TextBlock Text="YOUR LAST 7 DAYS" Foreground="{StaticResource mutedForeground}" FontSize="11" FontWeight="Bold"/><TextBlock x:Name="StatsValue" Text="— WPM" Style="{StaticResource Display}" Margin="0,6,0,2"/><TextBlock x:Name="StatsDetail" TextWrapping="Wrap" Foreground="{StaticResource mutedForeground}" FontSize="12"/></StackPanel><Button Grid.Column="1" Content="Clear stats" Click="ClearStats" Background="{StaticResource secondary}" Foreground="{StaticResource foreground}" VerticalAlignment="Center" Margin="12,0,0,0"/></Grid></Border>
         <Border Style="{StaticResource Card}"><StackPanel>
           <TextBlock Text="Let Ivy Say learn from your fixes" Style="{StaticResource SectionTitle}"/>
           <CheckBox x:Name="LearnCorrections" Content="Learn words from my edits" Margin="0,16,0,0"/>
@@ -116,6 +123,8 @@
         </StackPanel></Border>
       </StackPanel></TabItem>
       <TabItem Header="Updates"><StackPanel MaxWidth="760" Margin="24,24,24,12">
+        <TextBlock Text="Updates" Style="{StaticResource Display}" Margin="0,0,0,6"/>
+        <TextBlock Text="The version you are running, and how it updates." Style="{StaticResource HintText}" Margin="0,0,0,20" TextWrapping="Wrap"/>
         <Border Style="{StaticResource Card}"><StackPanel>
           <TextBlock Text="Version and updates" Style="{StaticResource SectionTitle}"/>
           <TextBlock Text="Updates install themselves, and every download is checked first." Style="{StaticResource CardLead}"/>
@@ -128,8 +137,8 @@
         </StackPanel></Border>
       </StackPanel></TabItem>
       <TabItem Header="Advanced"><StackPanel MaxWidth="760" Margin="24,24,24,12">
-        <TextBlock Text="Advanced" FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="27" FontWeight="Normal" Foreground="{StaticResource foreground}"/>
-        <TextBlock Text="Sensible defaults. You only need these if something feels wrong." Foreground="{StaticResource mutedForeground}" Margin="0,5,0,18" TextWrapping="Wrap"/>
+        <TextBlock Text="Advanced" Style="{StaticResource Display}" Margin="0,0,0,6"/>
+        <TextBlock Text="Sensible defaults. You only need these if something feels wrong." Style="{StaticResource HintText}" Margin="0,0,0,20" TextWrapping="Wrap"/>
 
         <Border Style="{StaticResource Card}"><StackPanel>
           <TextBlock Text="After a dictation" Style="{StaticResource SectionTitle}"/>

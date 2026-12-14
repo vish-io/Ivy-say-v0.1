@@ -16,7 +16,7 @@
         </StackPanel>
       </StackPanel>
 
-      <TextBlock Grid.Row="1" x:Name="Headline" Text="One thing to do, then you can talk." FontSize="22" FontWeight="SemiBold" Margin="0,26,0,0" TextWrapping="Wrap"/>
+      <TextBlock Grid.Row="1" x:Name="Headline" Text="One thing to do, then you can talk." Style="{StaticResource Title}" Margin="0,26,0,0" TextWrapping="Wrap"/>
 
       <!-- One task. No tabs, no options, nothing else competing with the key field. -->
       <StackPanel Grid.Row="2" Margin="0,18,0,0">
