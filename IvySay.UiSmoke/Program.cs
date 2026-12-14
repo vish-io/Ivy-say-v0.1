@@ -212,8 +212,16 @@ internal static class Program
                 // StaticResource left in that file parses fine and fails at runtime, which is
                 // exactly the kind of breakage a headless check can catch: construct it.
                 phase = 31; var pillSource = File.ReadAllText(Path.Combine(RepoRoot(), "IvySay", "MainWindow.xaml"));
-                if (System.Text.RegularExpressions.Regex.IsMatch(pillSource, @"\{[A-Za-z]*Resource "))
-                    throw new Exception("The pill must not use theme resources: it merges no theme, so the lookup would fail at runtime");
+                // A StaticResource in this file is only safe if the same file defines the key (the
+                // pill's menu declares its own two styles). A key from the theme would parse and
+                // then fail the moment the window is shown.
+                var defined = System.Text.RegularExpressions.Regex.Matches(pillSource, "x:Key=\"([^\"]+)\"")
+                    .Select(m => m.Groups[1].Value).ToHashSet(StringComparer.Ordinal);
+                var referenced = System.Text.RegularExpressions.Regex.Matches(pillSource, @"\{StaticResource ([^}]+)\}")
+                    .Select(m => m.Groups[1].Value.Trim()).Where(k => !k.StartsWith("{", StringComparison.Ordinal));
+                var missing = referenced.Where(k => !defined.Contains(k)).Distinct().ToArray();
+                if (missing.Length > 0)
+                    throw new Exception("The pill looks up theme resources it does not define: " + string.Join(", ", missing));
                 phase = 30; var garden = new GardenWindow(); garden.Show(); garden.UpdateLayout();
                 // The Garden is the app's home: it has to lay out on its own, show the current Bud
                 // state as a word, and never claim a page it cannot reach.
