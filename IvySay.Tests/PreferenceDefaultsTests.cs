@@ -32,6 +32,7 @@ public class PreferenceDefaultsTests
         // A first launch centres the bar: no remembered position, and no first-run screen for
         // somebody who is not actually on a first run.
         Assert.Null(p.PillAnchorX);
+        Assert.Null(p.PillAnchorY);
         Assert.False(p.WelcomeSeen);
         Assert.False(p.ReviewOfferSeen);
     }

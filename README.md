@@ -6,7 +6,7 @@ Press one key, talk, and your words appear in whatever app you were typing in. N
 - **Fixes itself as you talk.** "Send it Tuesday — no, Thursday" arrives as Thursday.
 - **Learns your words.** Names and spellings it gets wrong, you add once.
 - **Notes.** Open a note from the bar and type or talk into it. Turn a note into a phrase you can say later.
-- **Says what it's doing.** The small bar at the top of your screen shows when it is listening, working, or done.
+- **Says what it's doing.** The movable bar shows when Ivy is listening, working, or done.
 
 No account. Your key stays on your PC, encrypted. Audio goes to Groq while you dictate; nothing else is uploaded.
 
@@ -73,7 +73,7 @@ Enter the key in settings, focus a text field, and use the shortcut. The setting
 
 ## Start with Windows
 
-Ivy Say always starts when you sign in to Windows. There is no switch: open the published app once from its permanent location to configure startup. After you sign in next time, Windows launches it for your account; when the shortcut and tray icon are ready, Ivy Say starts with the bar resting at the top of the screen and the shortcut works without opening anything. A saved Groq key and microphone permission are still needed. If startup or the shortcut cannot be configured, the pill stays visible and reports a problem.
+Ivy Say always starts when you sign in to Windows. There is no switch: open the published app once from its permanent location to configure startup. After you sign in next time, Windows launches it for your account; when the shortcut and tray icon are ready, Ivy Say restores the bar where you left it and the shortcut works without opening anything. A saved Groq key and microphone permission are still needed. If startup or the shortcut cannot be configured, the pill stays visible and reports a problem.
 
 To stop it starting, turn Ivy Say off under Task Manager → Startup apps; the app adds its own per-user Windows Run entry back the next time you start it deliberately, so this is a deliberate override and Settings does not need a control for it. Removing it does not quit a running instance. Windows startup settings or organizational policies can also disable startup, and startup is not available before you sign in. If you move or delete the executable, open it once from its new permanent location to update the entry. A `dotnet run` development session cannot register the .NET host as Ivy Say. Quitting Ivy Say stops shortcut handling until the app runs again.
 

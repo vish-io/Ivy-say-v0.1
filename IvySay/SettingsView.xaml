@@ -199,7 +199,7 @@
           <Expander Style="{StaticResource Faq}" Margin="0,24,0,0">
             <StackPanel>
               <TextBlock Text="Where the bar lives" Style="{StaticResource FaqHead}"/>
-              <TextBlock Text="Ivy Say starts when you sign in and sits at the top of the screen." Style="{StaticResource FaqLine}"/>
+              <TextBlock Text="Ivy Say starts when you sign in and remembers where you put it." Style="{StaticResource FaqLine}"/>
               <TextBlock Text="Drag the bar to move it. Double-click to centre it." Style="{StaticResource FaqLine}"/>
               <TextBlock Text="Still stuck? Quit from the tray icon and start Ivy Say again." Style="{StaticResource FaqLine}"/>
               <TextBlock Text="Notes" Style="{StaticResource FaqHead}"/>

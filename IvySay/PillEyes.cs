@@ -105,6 +105,7 @@ public sealed class PillEyes : FrameworkElement
         double p = previewProgress ?? (rendering ? Math.Clamp(clock.Elapsed.TotalSeconds / duration, 0, 1) : 0);
         double wave = Math.Sin(Math.PI * p), fast = Math.Sin(Math.PI * p * 4);
         double gx = 0, gy = 0, ry = 2.42, radius = 2.42, angle = 0, offsetY = 0;
+        double bodyX = 0, bodyY = 0, leftEye = 1, rightEye = 1;
         int mouth = 0, extra = 0; double variant = 0;
         if (surprised)
         {
@@ -124,32 +125,37 @@ public sealed class PillEyes : FrameworkElement
                     radius += 0.18 * (variant % 3); ry = radius; mouth = 1 + (int)variant % 3; extra = (int)variant % 4 == 0 ? 1 : 0; break;
                 case IvyAct.Blink:
                     gx = direction * (variant % 3) * 0.65; ry = Math.Max(0.28, 2.42 * (1 - Math.Abs(Math.Sin(Math.PI * p * (variant % 3 + 1))) * (0.68 + variant * 0.025)));
+                    if (variant >= 4) { if (variant % 2 == 0) rightEye = 2.42 / ry; else leftEye = 2.42 / ry; }
                     mouth = 1 + (int)variant % 3; extra = variant >= 4 ? 2 : 0; break;
                 case IvyAct.Bounce:
                     offsetY = -Math.Abs(Math.Sin(p * Math.PI * (2 + variant % 3))) * energy * 2; gx = direction * wave * 0.9;
+                    if (large) bodyY = -Math.Abs(Math.Sin(p * Math.PI * (2 + variant % 3))) * (2.5 + variant * 0.25);
                     radius += wave * 0.3; ry = radius; mouth = 2 + (int)variant % 2; extra = variant >= 4 ? 3 : 0; break;
                 case IvyAct.Dream:
                     gy = 0.6 * wave; ry = 2.42 * (0.28 + 0.4 * (1 - wave)); gx = direction * variant * 0.15;
                     mouth = 1 + (int)variant % 3; extra = variant % 2 == 0 ? 4 : 0; break;
                 case IvyAct.Dance:
                     gx = Math.Sin(p * Math.PI * (2 + variant % 3)) * 2; angle = fast * direction * (4 + variant * 2); offsetY = Math.Abs(fast) * -energy;
+                    if (large) { bodyX = Math.Sin(p * Math.PI * (2 + variant % 3)) * (5 + variant); bodyY = -Math.Abs(fast) * 2; }
                     mouth = 1 + (int)variant % 3; extra = variant % 2 == 0 ? 3 : 2; break;
                 case IvyAct.Peek:
                     gx = direction * (2 + wave); gy = Math.Sin(p * Math.PI * (1 + variant % 2)) * 0.7;
+                    if (large) bodyX = direction * (6 + variant) * wave;
                     ry = 2.1 - 0.3 * (variant % 3); mouth = 1 + (int)variant % 3; extra = variant >= 5 ? 3 : 0; break;
                 case IvyAct.Celebrate:
                     radius += wave * (0.3 + variant * 0.12); ry = radius; offsetY = -Math.Abs(fast) * energy;
+                    if (large) { bodyX = direction * Math.Sin(p * Math.PI * 2) * (2 + variant * 0.5); bodyY = -Math.Abs(fast) * 2; }
                     mouth = 2 + (int)variant % 2; extra = 1 + (int)variant % 3; break;
             }
         }
         gx = Math.Clamp(gx, -3, 3); gy = Math.Clamp(gy + offsetY, large ? -3 : -1, large ? 3 : 1);
         dc.PushClip(new RectangleGeometry(new Rect(0, 0, ActualWidth, ActualHeight)));
-        dc.PushTransform(new TranslateTransform(cx, cy));
+        dc.PushTransform(new TranslateTransform(cx + bodyX, cy + bodyY));
         dc.PushTransform(new RotateTransform(angle));
         dc.PushTransform(new ScaleTransform(scale, scale));
         // Compact size preserves the previous 4.84 px eye diameter and spacing.
-        dc.DrawEllipse(Brushes.White, null, new Point(-4.8 + gx, gy - (large ? 2 : 0)), radius, ry);
-        dc.DrawEllipse(Brushes.White, null, new Point(4.8 + gx, gy - (large ? 2 : 0)), radius, ry);
+        dc.DrawEllipse(Brushes.White, null, new Point(-4.8 + gx, gy - (large ? 2 : 0)), radius, ry * leftEye);
+        dc.DrawEllipse(Brushes.White, null, new Point(4.8 + gx, gy - (large ? 2 : 0)), radius, ry * rightEye);
         if (large && (surprised || act >= 0))
         {
             var pen = new Pen(Brushes.White, 0.9); pen.Freeze();

@@ -2,12 +2,8 @@
 
 // Geometry for the floating pill, and its morph between the resting mark and the full pill.
 //
-// Collapsed, Ivy is a small capsule sitting at the bottom of the working area, just above the
-// taskbar: the mock's "Floating Pill (Always Dark Palette, Bottom Center)". Active, it becomes
-// the full pill. The window itself is never resized: it is one fixed box that holds the largest
-// state, and the visible surface animates inside it. That keeps the animation smooth (no per-frame
-// window moves or hit-test changes) and keeps the pill's screen anchor fixed while it grows and
-// shrinks around that anchor.
+// The capsule keeps its visible dimensions. Its native window contracts around the compact
+// state and expands for larger content, preserving the visible centre through the morph.
 internal static class IslandGeometry
 {
     // Surface sizes in device independent pixels at 100% scaling.
