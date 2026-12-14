@@ -1,4 +1,4 @@
-# Security and bug-bounty review — Ivy Say v1.0.13
+﻿# Security and bug-bounty review — Ivy Say v1.0.13
 
 Scope: the whole shipped surface of Ivy Say as of v1.0.13 (`3a2cb80`), reviewed statically against
 the source in this repository. Every finding below was fixed in the same change that shipped the
@@ -47,7 +47,7 @@ exception whose message contains a path, a patient name and a nested HTTP failur
 reflection that none of that text reaches the dialog string while `InvalidOperationException`
 survives. It runs in the Windows smoke job.
 
-## P2 · Shell commands were quoted by cmd.exe, not by Ivy Say (fixed)
+## P2 · Shell commands were quoted by cmd.exe, not by Ivy Say (resolved by removal)
 
 `IvySay/MainWindow.xaml.cs:999-1000`, `IvySay/ShellCommand.cs`
 
@@ -67,6 +67,13 @@ pair of quotes. `MainWindow` now passes `/d /c` plus that single quoted argument
 form, where the first and last quote are consumed and everything between them is the command,
 untouched. `ValidShell` also now rejects whitespace-only commands (a new test caught that they were
 passing validation).
+
+**Resolution:** the finding was fixed by quoting in `ShellCommand.Wrap`, and then the whole feature
+was removed. Voice commands could start processes from speech, which is not something a dictation
+product should ship as a setting. `VoiceCommand.cs`, `ShellCommand.cs` and the command review window
+are deleted, Ctrl+Alt+Win+V is no longer registered, and `SecurityAuditTests.NoSpeechCanReachAShell`
+guards against any of it returning. The quoting analysis above is kept because it is what decided
+the outcome.
 
 ## P3 · Key, personalization and history directories inherited their parent's ACL (fixed)
 

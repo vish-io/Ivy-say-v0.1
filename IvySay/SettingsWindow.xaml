@@ -185,18 +185,12 @@
         </StackPanel></Border>
 
         <Border Style="{StaticResource Card}"><StackPanel>
-          <TextBlock Text="Sounds, commands and notes" Style="{StaticResource SectionTitle}"/>
+          <TextBlock Text="Sounds, layout words and notes" Style="{StaticResource SectionTitle}"/>
           <TextBlock Text="Optional. Dictation works fine without any of these." Style="{StaticResource CardLead}"/>
           <CheckBox x:Name="KeepMicrophoneReady" Content="Keep the microphone ready so it never misses a press" Margin="0,4,0,0"/>
           <TextBlock Text="Keeps the mic awake so the first press works. It never records." Style="{StaticResource IndentedHint}"/>
-          <CheckBox x:Name="StatusSounds" Content="Play a soft sound when I start and stop" Margin="0,12,0,0"/>
-          <CheckBox x:Name="VoiceCommandsEnabled" Content="Enable voice commands" Margin="0,16,0,0"/>
-          <TextBlock Text="Ctrl + Alt + Win + V. Say open YouTube, Notepad or Calculator." Style="{StaticResource IndentedHint}"/>
-          <StackPanel x:Name="VoiceCommandOptions" Margin="20,0,0,0">
-            <CheckBox x:Name="VoiceCommandsAutoOpen" Content="Open YouTube, Notepad and Calculator without asking" Margin="0,12,0,0"/>
-            <TextBlock Text="Commands that change files always ask first." Style="{StaticResource IndentedHint}" Margin="20,7,0,0"/>
-            <TextBlock Text="Say bullet point, new line or period while dictating." Style="{StaticResource IndentedHint}" Margin="0,10,0,0"/>
-          </StackPanel>
+          <TextBlock Text="A soft sound plays when listening starts and stops." Style="{StaticResource IndentedHint}" Margin="0,12,0,0"/>
+          <TextBlock Text="Say bullet point, new line or period while dictating." Style="{StaticResource IndentedHint}" Margin="0,8,0,0"/>
           <CheckBox x:Name="QuickNotesEnabled" Content="Enable Quick Notes" Margin="0,16,0,0"/>
           <TextBlock Text="Record straight into a note instead of typing into an app." Style="{StaticResource IndentedHint}"/>
           <StackPanel x:Name="QuickNoteOptions" Margin="20,0,0,0">

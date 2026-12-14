@@ -181,9 +181,9 @@ Quick Notes, snippets, review-only and failed insertions are not saved by this h
 
 Right-click the pill and choose **Change formatting style**, or use Ctrl+Alt+Win+M to cycle Clean, Concise and Structured for the next AI-formatted dictation. Concise and Structured can change wording or layout; review important text. Explicit opening format commands take precedence. Snippets and disabled AI formatting bypass the mode.
 
-Quick Notes is disabled by default. Enable it in Advanced, choose an existing folder and confirm the plaintext warning. Ctrl+Alt+Win+N starts/stops a separate note, without inserting into the focused app; audio and text still go to Groq. Completed notes append unencrypted to `inbox.md` in that folder. An append failure may leave a partial entry; check before retrying. No automatic fallback saves notes. AI formatting must be enabled.
+Quick Notes is disabled by default. Enable it in Extras and confirm the plaintext warning; the folder is created for you. Ctrl+Alt+Win+N starts/stops a separate note, without inserting into the focused app; audio and text still go to Groq. Completed notes append unencrypted to `inbox.md` in that folder. An append failure may leave a partial entry; check before retrying. No automatic fallback saves notes. AI formatting must be enabled.
 
-Sounds are on by default for new installations. Listening, completion and error cues can be changed in Advanced; speakers may be picked up by the microphone. These extra shortcuts may be reserved or conflict with another application.
+Sounds are always on: a soft cue marks the start and end of listening, and there is no switch. Speakers may be picked up by the microphone, and the app accounts for that when it explains a failed recording. There are no voice commands: nothing Ivy Say hears can open an app or run a command. Spoken layout words such as “bullet point”, “new line” or “period” still edit the text you are dictating.
 
 In **Wait until the text is ready**, Ivy Say submits the completed output in one Windows input batch after its review and focus checks. This avoids a per-character submission loop without using the clipboard. Windows or the target app may still render characters gradually or reject part of the batch; focus can change after the checks, and no automatic retry is made after a partial submission. Direct streaming remains incremental.
 

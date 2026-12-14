@@ -13,7 +13,7 @@ public class ThemeTests
     private static readonly string[] Windows =
     {
         "MainWindow.xaml", "SettingsWindow.xaml", "IvyDialog.xaml", "ReviewWindow.xaml",
-        "RecoveryWindow.xaml", "ComparisonWindow.xaml", "CommandReviewWindow.xaml", "HistoryWindow.xaml",
+        "RecoveryWindow.xaml", "ComparisonWindow.xaml", "HistoryWindow.xaml",
     };
 
     private static string RepoRoot()

@@ -175,7 +175,7 @@ internal static class Program
                 if (((Button)welcome.FindName("DoneButton")).Visibility != Visibility.Collapsed) throw new Exception("The finish button appeared before a key was saved");
                 welcome.Close();
 
-                if (((ComboBox)window.FindName("Model")).SelectedIndex != 1 || ((ComboBox)window.FindName("Compression")).SelectedIndex != 1 || ((CheckBox)window.FindName("StatusSounds")).IsChecked != true || window.FindName("WarmConnection") != null) throw new Exception("New installation advanced defaults are incorrect");
+                if (((ComboBox)window.FindName("Model")).SelectedIndex != 1 || ((ComboBox)window.FindName("Compression")).SelectedIndex != 1 || window.FindName("StatusSounds") != null || window.FindName("VoiceCommandsEnabled") != null || window.FindName("VoiceCommandsAutoOpen") != null || window.FindName("VoiceCommandOptions") != null || window.FindName("WarmConnection") != null) throw new Exception("New installation advanced defaults are incorrect");
                 // Six options left the page. A product does not ask these questions, so a
                 // control for any of them would be a regression, not a convenience.
                 foreach (string removed in new[] { "EditBasedFormatting", "CleanHesitations", "SmartFormatterRouting", "FormatterWordThreshold", "StreamingMode", "UseAppContext", "UseNearbyText", "ShareNearbyText", "ThresholdOptions", "NearbyOptions" })

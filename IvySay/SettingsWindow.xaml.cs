@@ -73,7 +73,6 @@ public partial class SettingsWindow : Window
     // consequential change. Typed numbers wait too: they can be half-finished.
     private bool NeedsConfirmation(object source) => source is TextBox
         || ReferenceEquals(source, HistoryEnabled) || ReferenceEquals(source, HistoryAudioEnabled)
-        || ReferenceEquals(source, VoiceCommandsEnabled) || ReferenceEquals(source, VoiceCommandsAutoOpen)
         || ReferenceEquals(source, QuickNotesEnabled);
     private void ScheduleAutoSave()
     {
@@ -210,9 +209,6 @@ public partial class SettingsWindow : Window
         ShowComparison.IsChecked = preferences.ShowComparison;
         ShowTestingTools.IsChecked = preferences.ShowTestingTools;
         TestingTools.Visibility = preferences.ShowTestingTools ? Visibility.Visible : Visibility.Collapsed;
-        StatusSounds.IsChecked = preferences.StatusSounds;
-        VoiceCommandsEnabled.IsChecked = preferences.VoiceCommandsEnabled;
-        VoiceCommandsAutoOpen.IsChecked = preferences.VoiceCommandsAutoOpen;
         QuickNotesEnabled.IsChecked = preferences.QuickNotesEnabled;
         chosenNotesFolder = preferences.QuickNotesFolder ?? "";
         ShowNotesFolder(chosenNotesFolder);
@@ -260,9 +256,6 @@ public partial class SettingsWindow : Window
             if (HistoryAudioEnabled.IsChecked == true && HistoryEnabled.IsChecked != true) { IvyDialog.Show("Enable dictation history before saving audio.", "Ivy Say"); return; }
             if (HistoryEnabled.IsChecked == true && !existing.HistoryEnabled && IvyDialog.Show("Save your dictations privately on this device? You can delete them later.", "Ivy Say · History", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
             if (HistoryAudioEnabled.IsChecked == true && !(existing.HistoryEnabled && existing.HistoryAudioEnabled) && IvyDialog.Show("Also save the audio, privately on this device?", "Ivy Say · Audio history", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
-            if (VoiceCommandsAutoOpen.IsChecked == true && VoiceCommandsEnabled.IsChecked != true) { IvyDialog.Show("Turn on voice commands first.", "Ivy Say"); return; }
-            if (VoiceCommandsEnabled.IsChecked == true && !existing.VoiceCommandsEnabled && IvyDialog.Show("Voice commands can open apps. Speech can be misheard, so check each one. Enable?", "Ivy Say · Voice commands", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
-            if (VoiceCommandsAutoOpen.IsChecked == true && !existing.VoiceCommandsAutoOpen && IvyDialog.Show("Allow the four built-in open actions to run without confirmation? Speech can be misrecognized, and opening a website sends a request to that site.", "Ivy Say · Voice commands", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
             // A missing folder is not an error: it is created. Only an unusable path stops a save.
             if (QuickNotesEnabled.IsChecked == true)
             {
@@ -278,7 +271,7 @@ public partial class SettingsWindow : Window
             string? shortcutError = proposed != oldShortcut ? ApplyShortcut?.Invoke(proposed) : null;
             if (shortcutError != null) { IvyDialog.Show(shortcutError, "Ivy Say · Shortcut"); return; }
             DictationHistory.Invalidate();
-            try { new Preferences { ShortcutKey = proposed.Key, ShortcutModifiers = proposed.Modifiers, ShortcutMode = proposed.Hold ? "Hold" : "Toggle", KeepMicrophoneReady = KeepMicrophoneReady.IsChecked == true, SmartFormatterRouting = ProductDefaults.SmartFormatterRouting, FormatterWordThreshold = ProductDefaults.FormatterWordThreshold, CompressionKbps = Compression.SelectedIndex switch { 1 => 24, 2 => 32, 3 => 48, _ => 0 }, EnableChunking = EnableChunking.IsChecked == true, ChunkThresholdSeconds = threshold, StreamDirect = ProductDefaults.StreamDirect, SecurityLevel = ProductDefaults.SecurityLevel, Polish = ProductDefaults.Polish, UsePersonalization = existing.UsePersonalization, LearnCorrections = existing.LearnCorrections, LearnAppStyles = existing.LearnAppStyles, UseSnippets = existing.UseSnippets, SmartSnippets = existing.SmartSnippets, EditBasedFormatting = ProductDefaults.EditBasedFormatting, CleanHesitations = ProductDefaults.CleanHesitations, FormattingMode = existing.FormattingMode, StatusSounds = StatusSounds.IsChecked == true, VoiceCommandsEnabled = VoiceCommandsEnabled.IsChecked == true, VoiceCommandsAutoOpen = VoiceCommandsAutoOpen.IsChecked == true && VoiceCommandsEnabled.IsChecked == true, QuickNotesEnabled = QuickNotesEnabled.IsChecked == true, QuickNotesFolder = chosenNotesFolder, Language = SpokenLanguage.SelectedIndex switch { 1 => "en", 2 => "hi", 3 => "pa", _ => "auto" }, SpellingHints = SpellingHints.Text.Trim(), TranscriptionModel = Model.SelectedIndex == 1 ? "whisper-large-v3-turbo" : "whisper-large-v3", Microphone = (Microphone.SelectedItem as MicrophoneOption)?.DeviceName,  ShowComparison = ShowComparison.IsChecked == true, ComparisonSettingMigrated = true, ShowTestingTools = ShowTestingTools.IsChecked == true, UseAppContext = ProductDefaults.UseAppContext, UseNearbyText = ProductDefaults.UseNearbyText, ShareNearbyText = ProductDefaults.ShareNearbyText, HistoryEnabled = HistoryEnabled.IsChecked == true, HistoryAudioEnabled = HistoryAudioEnabled.IsChecked == true && HistoryEnabled.IsChecked == true, HistoryDays = HistoryDays.SelectedIndex switch { 0 => 7, 2 => 90, _ => 30 }, Shortcut = existing.Shortcut }.Save(); }
+            try { new Preferences { ShortcutKey = proposed.Key, ShortcutModifiers = proposed.Modifiers, ShortcutMode = proposed.Hold ? "Hold" : "Toggle", KeepMicrophoneReady = KeepMicrophoneReady.IsChecked == true, SmartFormatterRouting = ProductDefaults.SmartFormatterRouting, FormatterWordThreshold = ProductDefaults.FormatterWordThreshold, CompressionKbps = Compression.SelectedIndex switch { 1 => 24, 2 => 32, 3 => 48, _ => 0 }, EnableChunking = EnableChunking.IsChecked == true, ChunkThresholdSeconds = threshold, StreamDirect = ProductDefaults.StreamDirect, SecurityLevel = ProductDefaults.SecurityLevel, Polish = ProductDefaults.Polish, UsePersonalization = existing.UsePersonalization, LearnCorrections = existing.LearnCorrections, LearnAppStyles = existing.LearnAppStyles, UseSnippets = existing.UseSnippets, SmartSnippets = existing.SmartSnippets, EditBasedFormatting = ProductDefaults.EditBasedFormatting, CleanHesitations = ProductDefaults.CleanHesitations, FormattingMode = existing.FormattingMode, StatusSounds = ProductDefaults.StatusSounds, VoiceCommandsEnabled = ProductDefaults.VoiceCommandsEnabled, VoiceCommandsAutoOpen = ProductDefaults.VoiceCommandsAutoOpen, QuickNotesEnabled = QuickNotesEnabled.IsChecked == true, QuickNotesFolder = chosenNotesFolder, Language = SpokenLanguage.SelectedIndex switch { 1 => "en", 2 => "hi", 3 => "pa", _ => "auto" }, SpellingHints = SpellingHints.Text.Trim(), TranscriptionModel = Model.SelectedIndex == 1 ? "whisper-large-v3-turbo" : "whisper-large-v3", Microphone = (Microphone.SelectedItem as MicrophoneOption)?.DeviceName,  ShowComparison = ShowComparison.IsChecked == true, ComparisonSettingMigrated = true, ShowTestingTools = ShowTestingTools.IsChecked == true, UseAppContext = ProductDefaults.UseAppContext, UseNearbyText = ProductDefaults.UseNearbyText, ShareNearbyText = ProductDefaults.ShareNearbyText, HistoryEnabled = HistoryEnabled.IsChecked == true, HistoryAudioEnabled = HistoryAudioEnabled.IsChecked == true && HistoryEnabled.IsChecked == true, HistoryDays = HistoryDays.SelectedIndex switch { 0 => 7, 2 => 90, _ => 30 }, Shortcut = existing.Shortcut }.Save(); }
             catch
             {
                 if (proposed != oldShortcut) ApplyShortcut?.Invoke(oldShortcut);
@@ -358,7 +351,7 @@ public partial class SettingsWindow : Window
     // hidden, so the layout does not jump and the relationship stays visible.
     private void HookOptionDependencies()
     {
-        foreach (var parent in new[] { EnableChunking, HistoryEnabled, VoiceCommandsEnabled, QuickNotesEnabled })
+        foreach (var parent in new[] { EnableChunking, HistoryEnabled, QuickNotesEnabled })
         {
             parent.Checked += (_, _) => ApplyDependencies();
             parent.Unchecked += (_, _) => ApplyDependencies();
@@ -371,7 +364,6 @@ public partial class SettingsWindow : Window
         if (ChunkOptions == null) return;
         SetEnabled(ChunkOptions, EnableChunking.IsChecked == true);
         SetEnabled(HistoryOptions, HistoryEnabled.IsChecked == true);
-        SetEnabled(VoiceCommandOptions, VoiceCommandsEnabled.IsChecked == true);
         SetEnabled(QuickNoteOptions, QuickNotesEnabled.IsChecked == true);
         // The history length and delete controls still need history to be on.
         HistoryDays.IsEnabled = HistoryEnabled.IsChecked == true;

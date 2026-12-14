@@ -8,31 +8,21 @@ namespace IvySay.Tests;
 /// </summary>
 public class SecurityAuditTests
 {
-    // --- Spoken shell commands --------------------------------------------------------
-    // A spoken command is attacker-influenceable (misheard audio, prompt-injected context).
+    // --- Spoken shell commands, removed ----------------------------------------------
+    // Voice commands could run anything through cmd.exe. Rather than hardening a route that let
+    // speech reach a shell, the whole feature was deleted. These assertions fail if it returns.
 
     [Fact]
-    public void ShellCommandIsWrappedInOneQuotedArgument()
+    public void NoSpeechCanReachAShell()
     {
-        Assert.Equal("\"dir\"", ShellCommand.Wrap("dir"));
-        Assert.Equal("\"echo hi && whoami\"", ShellCommand.Wrap("echo hi && whoami"));
-    }
-
-    [Fact]
-    public void ShellCommandRefusesToEscapeItsQuoting()
-    {
-        // A quote would terminate cmd.exe's quoted argument early and let the rest be parsed
-        // as a separate command.
-        Assert.Throws<ArgumentException>(() => ShellCommand.Wrap("echo \" & calc"));
-    }
-
-    [Fact]
-    public void ShellCommandRejectsControlAndFormatCharacters()
-    {
-        Assert.Throws<ArgumentException>(() => ShellCommand.Wrap("dir\u0000"));
-        Assert.Throws<ArgumentException>(() => ShellCommand.Wrap("dir\u202E"));
-        Assert.Throws<ArgumentException>(() => ShellCommand.Wrap(new string('a', 200)));
-        Assert.Throws<ArgumentException>(() => ShellCommand.Wrap("   "));
+        string root = RepoRoot();
+        foreach (string gone in new[] { "VoiceCommand.cs", "ShellCommand.cs", "CommandReviewWindow.xaml", "CommandReviewWindow.xaml.cs" })
+            Assert.False(File.Exists(Path.Combine(root, "IvySay", gone)), gone + " is back");
+        string main = File.ReadAllText(Path.Combine(root, "IvySay", "MainWindow.xaml.cs"));
+        Assert.DoesNotContain("cmd.exe", main);
+        Assert.DoesNotContain("VoiceCommand", main);
+        // The shortcut that used to start a command recording must not be registered again.
+        Assert.DoesNotContain("0x56", main);
     }
 
     // --- Insertion guard --------------------------------------------------------------
@@ -64,15 +54,6 @@ public class SecurityAuditTests
     }
 
     [Fact]
-    public void VoiceCommandRejectsDisguisedAndOversizedInput()
-    {
-        Assert.Null(VoiceCommand.Parse("open notepad\u202E"));
-        Assert.Null(VoiceCommand.Parse(new string('x', 1001)));
-        Assert.Null(VoiceCommand.Parse("run command " + new string('x', 200)));
-        Assert.NotNull(VoiceCommand.Parse("open notepad"));
-    }
-
-    [Fact]
     public void ProcessNamesAreSanitisedBeforeTheyReachTheModel()
     {
         Assert.Null(AppContextData.Normalize("C:\\Windows\\notepad.exe"));
@@ -94,5 +75,12 @@ public class SecurityAuditTests
         // cryptographically valid for its own key.
         using var otherKey = System.Security.Cryptography.ECDsa.Create();
         Assert.ThrowsAny<Exception>(() => SignedUpdateManifest.Verify(manifest, signature, otherKey.ExportSubjectPublicKeyInfo(), new Version(1, 0, 0)));
+    }
+
+    private static string RepoRoot()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir != null && !File.Exists(Path.Combine(dir.FullName, "IvySay", "MainWindow.xaml.cs"))) dir = dir.Parent;
+        return dir?.FullName ?? throw new InvalidOperationException("Repository root not found");
     }
 }

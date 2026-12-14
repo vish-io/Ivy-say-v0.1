@@ -27,11 +27,12 @@ internal sealed class Preferences
     public bool EditBasedFormatting { get; set; } = ProductDefaults.EditBasedFormatting;
     public bool CleanHesitations { get; set; } = ProductDefaults.CleanHesitations;
     public string FormattingMode { get; set; } = "clean";
-    public bool VoiceCommandsEnabled { get; set; }
-    public bool VoiceCommandsAutoOpen { get; set; }
+    // Retained only so an old file loads; both are pinned off and nothing reads them.
+    public bool VoiceCommandsEnabled { get; set; } = ProductDefaults.VoiceCommandsEnabled;
+    public bool VoiceCommandsAutoOpen { get; set; } = ProductDefaults.VoiceCommandsAutoOpen;
     public bool QuickNotesEnabled { get; set; }
     public string QuickNotesFolder { get; set; } = "";
-    public bool StatusSounds { get; set; } = true;
+    public bool StatusSounds { get; set; } = ProductDefaults.StatusSounds;
     public bool UseAppContext { get; set; } = ProductDefaults.UseAppContext;
     public bool UseNearbyText { get; set; } = ProductDefaults.UseNearbyText;
     public bool ShareNearbyText { get; set; } = ProductDefaults.ShareNearbyText;
@@ -99,7 +100,6 @@ internal sealed class Preferences
         if (!root.TryGetProperty(nameof(SecurityLevel), out _)) value.SecurityLevel = null;
         if (!root.TryGetProperty(nameof(CompressionKbps), out _)) value.CompressionKbps = 0;
         if (!root.TryGetProperty(nameof(FormatterWordThreshold), out _)) value.FormatterWordThreshold = ProductDefaults.FormatterWordThreshold;
-        if (!root.TryGetProperty(nameof(StatusSounds), out _)) value.StatusSounds = false;
         if (!root.TryGetProperty(nameof(UseAppContext), out _)) value.UseAppContext = true;
         if (value.TranscriptionModel is not ("whisper-large-v3" or "whisper-large-v3-turbo")) value.TranscriptionModel = "whisper-large-v3";
         value.FormattingMode = FormattingModes.Normalize(value.FormattingMode);
@@ -130,6 +130,9 @@ internal sealed class Preferences
         value.UseNearbyText = ProductDefaults.UseNearbyText;
         value.ShareNearbyText = ProductDefaults.ShareNearbyText;
         value.Polish = ProductDefaults.Polish;
+        value.StatusSounds = ProductDefaults.StatusSounds;
+        value.VoiceCommandsEnabled = ProductDefaults.VoiceCommandsEnabled;
+        value.VoiceCommandsAutoOpen = ProductDefaults.VoiceCommandsAutoOpen;
         value.SecurityLevel = ProductDefaults.SecurityLevel;
         value.SmartFormatterRouting = ProductDefaults.SmartFormatterRouting;
         value.FormatterWordThreshold = ProductDefaults.FormatterWordThreshold;

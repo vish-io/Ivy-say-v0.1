@@ -25,6 +25,13 @@ internal static class ProductDefaults
     // Typing while words appear can leave half-written text in somebody's document. Waiting for
     // the whole result is the only answer a product can give, so there is no longer a choice.
     public const bool StreamDirect = false;
+    // Chimes that mark the start and end of listening. Always on: they are the only signal that
+    // the microphone is live when the pill is out of sight.
+    public const bool StatusSounds = true;
+    // Voice commands are gone entirely, not just switched off: the shell route could open cmd.exe
+    // and run a spoken command, and a product should not ship that as a setting.
+    public const bool VoiceCommandsEnabled = false;
+    public const bool VoiceCommandsAutoOpen = false;
     // Windows sign-in start and a bar that is always there. Hiding the bar is a support surface,
     // not a preference; the tray icon and Ctrl+Alt+Win+I both remain.
     public const bool StartOnLogin = true;

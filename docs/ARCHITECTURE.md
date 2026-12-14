@@ -33,7 +33,7 @@ Two clocks run over that. The **audio clock** starts at the hotkey and stops whe
 
 ## Stage 0 — The hotkey, and what happens before any audio
 
-`MainWindow.Hook` (`MainWindow.xaml.cs`) receives `WM_HOTKEY` from a `RegisterHotKey` registration made in `OnSourceInitialized`. Six shortcuts are registered on separate ids and separate virtual keys, because Windows silently allows only one registration per combination:
+`MainWindow.Hook` (`MainWindow.xaml.cs`) receives `WM_HOTKEY` from a `RegisterHotKey` registration made in `OnSourceInitialized`. Five shortcuts are registered on separate ids and separate virtual keys, because Windows silently allows only one registration per combination:
 
 | id | combination | purpose |
 |---|---|---|
@@ -41,7 +41,6 @@ Two clocks run over that. The **audio clock** starts at the hotkey and stops whe
 | `9192` | `Ctrl+Alt+Win+D` | add the selected word to *Your words* |
 | `9193` | `Ctrl+Alt+Win+N` | Quick Note recording |
 | `9194` | `Ctrl+Alt+Win+M` | cycle the tidy-up tone |
-| `9195` | `Ctrl+Alt+Win+V` | voice command |
 | `9196` | `Ctrl+Alt+Win+I` | the menu, when the bar is unreachable |
 | `9197` | `Ctrl+Alt+Win+W` | Notes |
 
