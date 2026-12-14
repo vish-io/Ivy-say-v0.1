@@ -26,6 +26,7 @@
     <Compile Include="../IvySay/SmartSnippets.cs" Link="SmartSnippets.cs" />
     <Compile Include="../IvySay/SnippetRules.cs" Link="SnippetRules.cs" />
     <Compile Include="../IvySay/AppContextData.cs" Link="AppContextData.cs" />
+    <Compile Include="../IvySay/AppLabels.cs" Link="AppLabels.cs" />
     <Compile Include="../IvySay/FailureDetails.cs" Link="FailureDetails.cs" />
     <Compile Include="../IvySay/LearningFeedback.cs" Link="LearningFeedback.cs" />
     <Compile Include="../IvySay/StartupCommand.cs" Link="StartupCommand.cs" />
