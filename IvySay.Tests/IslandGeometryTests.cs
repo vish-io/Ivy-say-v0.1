@@ -97,6 +97,17 @@ public class IslandGeometryTests
     }
 
     [Fact]
+    public void WindowLeavesRoomForThePillShadow()
+    {
+        // The pill carries the design system's ambient shadow (0 8px 24px rgba(0,0,0,.30)).
+        // Offset plus blur half-spread is about 20 px below the pill, so the fixed window keeps
+        // at least that much padding on every side or the shadow is cut off square.
+        Assert.True(IslandGeometry.WindowPadding >= 20, "Window padding must fit the pill's 8 px offset and 24 px blur");
+        Assert.Equal(IslandGeometry.ExpandedHeight + IslandGeometry.WindowPadding * 2, IslandGeometry.WindowHeight, 3);
+        Assert.True(IslandGeometry.ExpandedWidth(5000) <= IslandGeometry.WindowWidth - IslandGeometry.WindowPadding * 2);
+    }
+
+    [Fact]
     public void WindowKeepsTheBarCentredOverTheUsersAnchor()
     {
         Assert.Equal(960, IslandGeometry.LeftForAnchor(960) + IslandGeometry.WindowWidth / 2, 3);

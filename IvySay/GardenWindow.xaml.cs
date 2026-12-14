@@ -75,6 +75,9 @@ public partial class GardenWindow : Window
         currentPage = index;
         var pages = new FrameworkElement[] { PageHome, PageWords, PageStyle, PageGarden, PageHistory, PageSettings };
         for (int i = 0; i < pages.Length; i++) pages[i].Visibility = i == index ? Visibility.Visible : Visibility.Collapsed;
+        // Words · Corrections · Saved phrases. Corrections is the page's landing tab, as the
+        // mock draws it, so arriving here never shows an empty text box.
+        if (index == 1) WordsTabs.SelectedIndex = 1;
 
         var buttons = NavButtons; var icons = NavIcons; var labels = NavLabels;
         for (int i = 0; i < buttons.Length; i++)
@@ -291,16 +294,18 @@ public partial class GardenWindow : Window
         if (IsLoaded) FillWords(SafeLoadPreferences());
     }
 
+    // Words · Corrections · Saved phrases, in the mock's order. Corrections opens first because
+    // it is the list people come to this page to read.
     private void OpenCorrectionsTab()
     {
         if (PageWords.Visibility != Visibility.Visible) ShowPage(1);
-        WordsTabs.SelectedIndex = 0;
+        WordsTabs.SelectedIndex = 1;
     }
 
     private void WordsTabChanged(object sender, SelectionChangedEventArgs e)
     {
         if (!IsLoaded) return;
-        if (WordsTabs.SelectedIndex != 0) ShowCorrectionDraft(false);
+        if (WordsTabs.SelectedIndex != 1) ShowCorrectionDraft(false);
     }
 
     private void FillStats()

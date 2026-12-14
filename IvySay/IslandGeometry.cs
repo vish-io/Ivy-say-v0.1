@@ -37,10 +37,12 @@ internal static class IslandGeometry
     // A status change inside the open pill only changes its width.
     public static readonly TimeSpan WidenDuration = TimeSpan.FromMilliseconds(260);
 
-    // The window is a fixed box around the largest surface, with a few pixels of breathing
-    // space so the capsule's rim is never clipped. 480 px wide holds the wave, the chip, the
-    // timer and the stop with room for a long status beside them.
-    public const double WindowPadding = 10;
+    // The window is a fixed box around the largest surface. The padding is the room for the
+    // pill's ambient shadow (0 8px 24px): 8 px of offset plus roughly half the 24 px blur spread
+    // on every side, so the shadow is never cut off by the window's edge. The area outside the
+    // surface is hit-test transparent, so it costs no clicks. 480 px wide holds the wave, the
+    // chip, the timer and the stop with room for a long status beside them.
+    public const double WindowPadding = 20;
     public const double WindowWidth = 480;
     public const double WindowHeight = ExpandedHeight + WindowPadding * 2;
     // The mock floats the pill 24 px (bottom-xl) above the bottom of the working area.

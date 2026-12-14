@@ -102,7 +102,11 @@ public class ThemeTests
         foreach (var banned in new[] { "Gradient", "DropShadow", "BlurEffect" })
             Assert.DoesNotContain(banned, markup);
         Assert.DoesNotContain("GradientStop", Read("IvySay/MainWindow.xaml"));
-        Assert.DoesNotContain("DropShadowEffect", Read("IvySay/MainWindow.xaml"));
+        // The pill is the one floating overlay in the app and carries the design system's ambient
+        // shadow (0 8px 24px rgba(0,0,0,0.30)); nothing else in the window gets an effect.
+        var shadowed = Regex.Matches(Read("IvySay/MainWindow.xaml"), "DropShadowEffect");
+        Assert.Single(shadowed);
+        Assert.Contains("BlurRadius=\"24\" ShadowDepth=\"8\" Direction=\"270\" Opacity=\"0.30\"", Read("IvySay/MainWindow.xaml"));
     }
 
     [Fact]
@@ -114,8 +118,8 @@ public class ThemeTests
         Assert.Contains("BorderBrush=\"#2E3238\"", pill);
         Assert.Contains("<SolidColorBrush Color=\"#1A1C20\"/>", markup);
         Assert.DoesNotContain("Gradient", markup);
-        Assert.DoesNotContain("DropShadowEffect", markup);
-        // The menu is a dark popover with a hairline border and no shadow.
+        // The menu is a dark popover with a hairline border and no shadow; the pill's own
+        // ambient shadow is the only effect in the window.
         Assert.Contains("HasDropShadow=\"False\"", markup);
         // No backdrop band: it was an 18px strip wider than the bar and read as a bug.
         Assert.DoesNotContain("TopBand", markup);

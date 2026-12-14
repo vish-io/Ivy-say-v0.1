@@ -195,6 +195,48 @@
               <TextBlock Text="Teach Ivy the names, Hinglish spellings, and phrases it should always get right." Style="{StaticResource SectionLead}" Margin="0,4,0,24"/>
 
               <TabControl x:Name="WordsTabs" Style="{StaticResource SubTabs}" SelectionChanged="WordsTabChanged">
+                <TabItem Header="Words" Style="{StaticResource SubTabItem}">
+                  <StackPanel>
+                    <Border Style="{StaticResource Card}">
+                      <StackPanel>
+                        <TextBlock Text="Words you use" Style="{StaticResource SectionTitle}"/>
+                        <TextBlock Text="Names and words Ivy should spell your way, one per line." Style="{StaticResource HintText}"/>
+                        <CheckBox x:Name="UsePersonalization" Content="Use my words and corrections" Margin="0,14,0,0"/>
+                        <TextBox x:Name="Vocabulary" Margin="0,12,0,0" AcceptsReturn="True" Height="120" VerticalScrollBarVisibility="Auto" TextWrapping="Wrap" MaxLength="1000" Tag="Example: a name, place, or product you say often" AutomationProperties.Name="Personal names and words, one per line"/>
+                      </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource Card}" Margin="0,16,0,0">
+                      <StackPanel>
+                        <TextBlock Text="What Ivy has learned" Style="{StaticResource SectionTitle}"/>
+                        <TextBlock Text="Words taken from the edits you make after dictating." Style="{StaticResource HintText}"/>
+                        <StackPanel Margin="0,14,0,0">
+                          <CheckBox x:Name="LearnCorrections" Content="Learn words from my edits"/>
+                          <CheckBox x:Name="LearnAppStyles" Content="Learn formatting for each app" Margin="0,12,0,0"/>
+                        </StackPanel>
+                        <TextBlock x:Name="LearningStatus" Style="{StaticResource HintText}" Margin="0,12,0,0"/>
+                        <TextBox x:Name="LearnedWords" Margin="0,12,0,0" AcceptsReturn="True" Height="90" VerticalScrollBarVisibility="Auto" TextWrapping="Wrap" MaxLength="1000" Tag="Words learned from eligible edits appear here" AutomationProperties.Name="Learned words"/>
+                        <TextBlock Text="Apps Ivy Say has learned" Style="{StaticResource FieldLabel}" Margin="0,14,0,6"/>
+                        <ComboBox x:Name="AppStyleList" HorizontalAlignment="Stretch"/>
+                        <WrapPanel Margin="0,12,0,0">
+                          <Button Content="Remove selected" Click="RemoveAppStyle" Style="{StaticResource SecondaryButton}"/>
+                          <Button Content="Clear all app styles" Click="ClearAppStyles" Style="{StaticResource SecondaryButton}" Margin="8,0,0,0"/>
+                        </WrapPanel>
+                      </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource Card}" Margin="0,16,0,0">
+                      <Grid>
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <StackPanel>
+                          <TextBlock Text="Your last 7 days" Style="{StaticResource SectionTitle}"/>
+                          <TextBlock x:Name="StatsValue" Text="— WPM" Style="{StaticResource Title}" Margin="0,4,0,0"/>
+                          <TextBlock x:Name="StatsDetail" Style="{StaticResource HintText}"/>
+                        </StackPanel>
+                        <Button Grid.Column="1" Content="Clear stats" Click="ClearStats" Style="{StaticResource SecondaryButton}" VerticalAlignment="Center" Margin="12,0,0,0"/>
+                      </Grid>
+                    </Border>
+                  </StackPanel>
+                </TabItem>
+
                 <TabItem Header="Corrections" Style="{StaticResource SubTabItem}">
                   <StackPanel>
                     <!-- Search and add. Add opens an inline row rather than a dialog: a correction
@@ -243,48 +285,6 @@
                       <TextBlock x:Name="CorrectionCount" Style="{StaticResource HintText}" Margin="0"/>
                       <TextBlock Grid.Column="1" Text="Max 80 characters each side" Style="{StaticResource HintText}" Margin="0"/>
                     </Grid>
-                  </StackPanel>
-                </TabItem>
-
-                <TabItem Header="Words" Style="{StaticResource SubTabItem}">
-                  <StackPanel>
-                    <Border Style="{StaticResource Card}">
-                      <StackPanel>
-                        <TextBlock Text="Words you use" Style="{StaticResource SectionTitle}"/>
-                        <TextBlock Text="Names and words Ivy should spell your way, one per line." Style="{StaticResource HintText}"/>
-                        <CheckBox x:Name="UsePersonalization" Content="Use my words and corrections" Margin="0,14,0,0"/>
-                        <TextBox x:Name="Vocabulary" Margin="0,12,0,0" AcceptsReturn="True" Height="120" VerticalScrollBarVisibility="Auto" TextWrapping="Wrap" MaxLength="1000" Tag="Example: a name, place, or product you say often" AutomationProperties.Name="Personal names and words, one per line"/>
-                      </StackPanel>
-                    </Border>
-                    <Border Style="{StaticResource Card}" Margin="0,16,0,0">
-                      <StackPanel>
-                        <TextBlock Text="What Ivy has learned" Style="{StaticResource SectionTitle}"/>
-                        <TextBlock Text="Words taken from the edits you make after dictating." Style="{StaticResource HintText}"/>
-                        <StackPanel Margin="0,14,0,0">
-                          <CheckBox x:Name="LearnCorrections" Content="Learn words from my edits"/>
-                          <CheckBox x:Name="LearnAppStyles" Content="Learn formatting for each app" Margin="0,12,0,0"/>
-                        </StackPanel>
-                        <TextBlock x:Name="LearningStatus" Style="{StaticResource HintText}" Margin="0,12,0,0"/>
-                        <TextBox x:Name="LearnedWords" Margin="0,12,0,0" AcceptsReturn="True" Height="90" VerticalScrollBarVisibility="Auto" TextWrapping="Wrap" MaxLength="1000" Tag="Words learned from eligible edits appear here" AutomationProperties.Name="Learned words"/>
-                        <TextBlock Text="Apps Ivy Say has learned" Style="{StaticResource FieldLabel}" Margin="0,14,0,6"/>
-                        <ComboBox x:Name="AppStyleList" HorizontalAlignment="Stretch"/>
-                        <WrapPanel Margin="0,12,0,0">
-                          <Button Content="Remove selected" Click="RemoveAppStyle" Style="{StaticResource SecondaryButton}"/>
-                          <Button Content="Clear all app styles" Click="ClearAppStyles" Style="{StaticResource SecondaryButton}" Margin="8,0,0,0"/>
-                        </WrapPanel>
-                      </StackPanel>
-                    </Border>
-                    <Border Style="{StaticResource Card}" Margin="0,16,0,0">
-                      <Grid>
-                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                        <StackPanel>
-                          <TextBlock Text="Your last 7 days" Style="{StaticResource SectionTitle}"/>
-                          <TextBlock x:Name="StatsValue" Text="— WPM" Style="{StaticResource Title}" Margin="0,4,0,0"/>
-                          <TextBlock x:Name="StatsDetail" Style="{StaticResource HintText}"/>
-                        </StackPanel>
-                        <Button Grid.Column="1" Content="Clear stats" Click="ClearStats" Style="{StaticResource SecondaryButton}" VerticalAlignment="Center" Margin="12,0,0,0"/>
-                      </Grid>
-                    </Border>
                   </StackPanel>
                 </TabItem>
 
