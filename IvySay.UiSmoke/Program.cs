@@ -191,7 +191,7 @@ internal static class Program
                 CheckHistoryStorage();
                 phase = 14; var recovery = new RecoveryWindow("sample", "Test"); recovery.Show(); recovery.UpdateLayout();
                 var recoveryText = (TextBox)recovery.FindName("ResultText"); recoveryText.ApplyTemplate();
-                if (recovery.WindowStyle != WindowStyle.None || recoveryText.Template.FindName("Surface", recoveryText) is not Border { BorderBrush: SolidColorBrush { Color: var inputRim } } || inputRim != Color.FromRgb(0x71, 0x82, 0x70))
+                if (recovery.WindowStyle != WindowStyle.None || recoveryText.Template.FindName("Surface", recoveryText) is not Border { BorderBrush: SolidColorBrush { Color: var inputRim } } || inputRim != Color.FromRgb(0x85, 0x82, 0x7B))
                     throw new Exception("Recovery styling must use the Paper control hairline");
                 recovery.Close();
                 phase = 15; var review = new ReviewWindow("sample draft", "sample transcript", "Review", new byte[44], null);
@@ -593,7 +593,7 @@ internal static class Program
         // rather than the removed glyph. It still has to fit inside the 10 px bar with its rim.
         var surface = new Border { Width = 34, Height = 10, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(5) };
         var dots = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-        dots.Children.Add(new System.Windows.Shapes.Ellipse { Width = 4, Height = 4, Fill = new SolidColorBrush(Color.FromRgb(0xA9, 0xBC, 0xAE)) });
+        dots.Children.Add(new System.Windows.Shapes.Ellipse { Width = 4, Height = 4, Fill = new SolidColorBrush(Color.FromRgb(0xA6, 0xA9, 0xB0)) });
         var seed = new System.Windows.Shapes.Ellipse { Width = 2.5, Height = 2.5, Fill = new SolidColorBrush(Color.FromRgb(0xB7, 0xE2, 0x6B)), Margin = new Thickness(3, 0, 0, 0) };
         dots.Children.Add(seed);
         surface.Child = dots;
@@ -795,8 +795,11 @@ internal static class Program
         window.UpdateLayout();
     }
 
-    // The card style is the only Border on a page with the Paper rim and the leaf corner.
+    // A card on a settings page: a Border written in the page's own markup with the hairline rim
+    // and the panel corner. Borders that a control template created are not cards — the FAQ's own
+    // chrome is one of those, and checking it as a card asks the wrong box a question.
     private static bool IsSettingsCard(Border border) =>
+        border.TemplatedParent == null &&
         border.BorderBrush is SolidColorBrush { Color: var rim } && rim == Color.FromRgb(0xE3, 0xDE, 0xD5) &&
         border.BorderThickness.Left == 1 && Math.Abs(border.CornerRadius.TopLeft - 12) < 0.01;
 
