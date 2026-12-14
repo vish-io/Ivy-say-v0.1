@@ -132,21 +132,17 @@ internal sealed class GroqClient : IDisposable
         }
     }
 
-    // Retry only where a different model could plausibly succeed. A bad key, a rate limit or a
-    // cancellation is the same answer from either model, so it fails once and says so.
+    // The fallback exists for failures that belong to the *model*: a refusal, an unreadable or
+    // empty answer. Anything that belongs to the connection or the account is the same answer from
+    // either model, so the audio is not uploaded a second time for it -- that would only double
+    // the wait and send the same private audio again.
     private static bool RetryOnAnotherModel(Exception ex, CancellationToken cancellationToken)
     {
         if (cancellationToken.IsCancellationRequested) return false;
         return ex switch
         {
-            HttpRequestException { StatusCode: null } => true,
-            // Only failures another model could plausibly survive: a refusal, a timeout, a dropped
-            // connection, an unreadable body. A rejected key or a rate limit is the same answer
-            // from either model, so it is not worth sending the same audio twice for it.
             HttpRequestException { StatusCode: var status } => status == System.Net.HttpStatusCode.RequestTimeout || (int?)status >= 500,
-            OperationCanceledException => true,
             JsonException or KeyNotFoundException or InvalidOperationException => true,
-            IOException => true,
             _ => false
         };
     }

@@ -116,6 +116,21 @@ public class GroqClientTests
     }
 
     [Fact]
+    public async Task ADeadConnectionFailsOnceWithoutUploadingTwice()
+    {
+        // The fallback is for the model, not the network. A dropped connection would fail the same
+        // way on large v3, so the audio is not sent a second time and the user is told sooner.
+        int calls = 0;
+        using var client = new GroqClient(new StubHandler((_, _) =>
+        {
+            calls++;
+            throw new HttpRequestException("offline");
+        }));
+        await Assert.ThrowsAsync<HttpRequestException>(() => client.TranscribeAsync(new byte[] { 1 }, "test-key", "auto", "", CancellationToken.None));
+        Assert.Equal(1, calls);
+    }
+
+    [Fact]
     public async Task IfBothModelsFailTheCallerSeesOneFailure()
     {
         int calls = 0;
