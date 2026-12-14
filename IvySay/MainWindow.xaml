@@ -49,12 +49,8 @@
          cross-fade) and from SurfaceShift (the centring offset) so no two effects share a transform. -->
     <Grid x:Name="PillLayers" RenderTransformOrigin="0.5,0.5"><Grid.RenderTransform><ScaleTransform x:Name="PillLayersScale" ScaleX="1" ScaleY="1"/></Grid.RenderTransform>
     <Grid>
-    <!-- Collapsed: the seed. One 4 px bud mark and nothing else, so the resting bar reads as
-         a presence marker rather than a control. -->
-    <StackPanel x:Name="IslandDots" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" Visibility="Collapsed">
-     <!-- The mock's idle leaf bud: one 12 x 6 leaf in the capsule, breathing slowly. -->
-     <Border x:Name="IdleDot" Width="12" Height="6" CornerRadius="3" Background="#5FD39A" VerticalAlignment="Center"/>
-    </StackPanel>
+    <!-- Compact face: both white eyes move as one, within the existing capsule. -->
+    <local:PillEyes x:Name="IdleEyes" Width="24" Height="8" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" Visibility="Collapsed"/>
     <!-- The open pill, in the mock's order: the tone chip, the voice wave, the timer, the stop.
          The state word and the Bud sit between the chip and the wave, and only appear when the
          state is one the wave cannot express (working, done, needs you). -->
@@ -67,6 +63,7 @@
    <Border x:Name="ProcessingDots" Visibility="Collapsed" CornerRadius="11" Background="#23262B" BorderBrush="#2E3238" BorderThickness="1" Padding="7,5" Margin="0,0,8,0" VerticalAlignment="Center"><local:PillThinkingDots Width="35" Height="10"/></Border>
    <local:PillMeter x:Name="InputMeter" Width="118" Height="24" Margin="0,0,8,0" VerticalAlignment="Center" Visibility="Collapsed"/>
    <TextBlock x:Name="StatusTitle" VerticalAlignment="Center" Text="Ready" Foreground="#F4F2EE" FontFamily="Fonts/#Instrument Sans, Segoe UI, Nirmala UI" FontSize="13" FontWeight="SemiBold" MaxWidth="175" TextTrimming="CharacterEllipsis" ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}" AutomationProperties.Name="Dictation status"/>
+   <local:PillTranscript x:Name="TranscriptPreview" Visibility="Collapsed" VerticalAlignment="Center" AutomationProperties.Name="Transcription preview"/>
    <!-- The elapsed time is a chip, not a sentence: it changes every second and must not drag the
         rest of the row around as it grows. -->
    <!-- Inlined rather than styled: this window deliberately merges no theme, so a StaticResource

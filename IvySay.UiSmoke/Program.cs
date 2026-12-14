@@ -667,48 +667,33 @@ internal static class Program
     }
     private static void CheckCollapsedBarFits()
     {
-        // The resting mark is the mock's idle leaf bud: one 12 x 6 leaf inside a 48 x 16 capsule
-        // with a 1 px rim. It has to fit inside that capsule with room to spare, and the leaf has
-        // to render in the dark palette's leaf green.
-        var surface = new Border { Width = 48, Height = 16, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8) };
-        var dots = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-        var leaf = new Border { Width = 12, Height = 6, CornerRadius = new CornerRadius(3), Background = new SolidColorBrush(Color.FromRgb(0x5F, 0xD3, 0x9A)) };
-        dots.Children.Add(leaf);
-        surface.Child = dots;
-        surface.Measure(new Size(48, 16));
-        surface.Arrange(new Rect(0, 0, 48, 16));
-        surface.UpdateLayout();
-        double inner = 16 - 2 * 1;
-        var tallest = dots.Children.OfType<FrameworkElement>().Max(e => e.DesiredSize.Height);
-        if (tallest > inner)
-            throw new Exception($"Resting mark content is {tallest:F1} px tall in {inner} px of space and will be clipped");
-        if (dots.DesiredSize.Width > 48 - 2 * 1)
-            throw new Exception("Resting mark is wider than the bar");
-        if (leaf.Background is not SolidColorBrush { Color: var leafColor } || leafColor != Color.FromRgb(0x5F, 0xD3, 0x9A))
-            throw new Exception("The resting leaf lost the dark palette's leaf colour");
-
-        dots.Measure(new Size(48, 16));
-        dots.Arrange(new Rect(0, 0, dots.DesiredSize.Width, dots.DesiredSize.Height));
-        dots.UpdateLayout();
-        int w = Math.Max(1, (int)Math.Ceiling(dots.ActualWidth)), h = Math.Max(1, (int)Math.Ceiling(dots.ActualHeight));
-        var bitmap = new RenderTargetBitmap(w, h, 96, 96, PixelFormats.Pbgra32);
-        bitmap.Render(dots);
-        var pixels = new byte[w * h * 4];
-        bitmap.CopyPixels(pixels, w * 4, 0);
-        int visible = 0, leafPixels = 0;
-        for (int i = 0; i < pixels.Length; i += 4)
+        // Exercise the real compact control, not a stand-in. Both eyes must fit and render white.
+        var eyes = new PillEyes { Width = 24, Height = 8 };
+        eyes.Measure(new Size(24, 8));
+        eyes.Arrange(new Rect(0, 0, 24, 8));
+        var bitmap = new RenderTargetBitmap(24, 8, 96, 96, PixelFormats.Pbgra32);
+        bitmap.Render(eyes);
+        var pixels = new byte[24 * 8 * 4];
+        bitmap.CopyPixels(pixels, 24 * 4, 0);
+        int left = 0, right = 0;
+        for (int y = 0; y < 8; y++) for (int x = 0; x < 24; x++)
         {
-            if (pixels[i + 3] <= 40) continue;
-            visible++;
-            // Pbgra32, so the byte order is B, G, R, A. Leaf green #5FD39A has a high green.
-            if (pixels[i + 1] > 150) leafPixels++;
+            int i = (y * 24 + x) * 4;
+            if (pixels[i + 3] < 180) continue;
+            if (pixels[i] < 180 || pixels[i + 1] < 180 || pixels[i + 2] < 180)
+                throw new Exception("Compact eyes should be white");
+            if (x < 12) left++; else right++;
         }
-        if (visible < 12)
-            throw new Exception($"Resting mark rendered {visible} visible pixels in {w}x{h}");
-        if (leafPixels < 6)
-            throw new Exception("The leaf did not render");
-        if (h > inner)
-            throw new Exception($"Resting mark is {h} px tall in {inner} px of space");
+        if (left < 6 || right < 6 || Math.Abs(left - right) > 3)
+            throw new Exception($"Compact eyes did not render evenly: {left} and {right}");
+        var preview = new PillTranscript();
+        preview.SetPreview("First line\nsecond line\tthird line");
+        preview.Measure(new Size(132, 22));
+        preview.Arrange(new Rect(0, 0, 132, 22));
+        if (preview.Children[0] is not TextBlock text || text.Text != "First line second line third line" || text.Width <= 0)
+            throw new Exception("Transcription preview was not prepared for display");
+        preview.SetPreview("");
+        if (text.Text != "") throw new Exception("Transcription preview did not clear");
     }
     // The bug the user reported: a microphone failure showed "Could not complete. Check your
     // microphone, key, and network connection". Any sentence naming the key or the network is

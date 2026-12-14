@@ -150,7 +150,7 @@ public class ThemeTests
         Assert.Contains("Wave = { 0.28, 0.42, 0.70", Read("IvySay/PillMeter.cs"));
         Assert.Contains("Wave.Length", Read("IvySay/PillMeter.cs"));
         // The resting capsule is the mock's idle bud: a leaf inside a 48 x 16 surface.
-        Assert.Contains("x:Name=\"IdleDot\" Width=\"12\" Height=\"6\"", markup);
+        Assert.Contains("x:Name=\"IdleEyes\" Width=\"24\" Height=\"8\"", markup);
         Assert.Contains("Width=\"48\" Height=\"16\" CornerRadius=\"8\"", markup);
         // And it floats 24 px above the taskbar, not on the top edge.
         Assert.Contains("BottomGap = 24", Read("IvySay/IslandGeometry.cs"));

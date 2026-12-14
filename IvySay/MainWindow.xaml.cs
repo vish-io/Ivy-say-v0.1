@@ -616,6 +616,9 @@ public partial class MainWindow : Window
             var transcriptionTimer = Stopwatch.StartNew();
             chunkSession!.Update(wav[44..]);
             string raw = await chunkSession!.FinishAsync(wav);
+            TranscriptPreview.SetPreview(raw);
+            transcriptAvailable = !string.IsNullOrWhiteSpace(raw);
+            if (transcriptAvailable) SetStatus("Working…", "Showing your transcription", PillState.Working);
             if (chunkSession.UsedFullRecordingFallback) SetStatus("Heard you", "Full recording retry used", PillState.Working);
             transcriptionTimer.Stop();
             TimeSpan? formattingTime = null;
@@ -954,7 +957,7 @@ public partial class MainWindow : Window
             }
             else ShowError(ex, stage);
         }
-        finally { commandRecording = false; commandSelection = null; listeningStartedAt = null; ResumeMicrophoneKeeper(); recordingCancellation?.Cancel(); recordingCancellation?.Dispose(); recordingCancellation = null; chunkSession = null; recordingPreferences = null; recordingPersonal = null; recordingKey = null; recordingAppName = null; recordingNearby = null; recordingHistoryTarget = null; settingsTargetElement = null; current.Dispose(); session.Complete(); ScheduleIdleHide(); }
+        finally { transcriptAvailable = false; TranscriptPreview.Visibility = Visibility.Collapsed; TranscriptPreview.SetPreview(""); commandRecording = false; commandSelection = null; listeningStartedAt = null; ResumeMicrophoneKeeper(); recordingCancellation?.Cancel(); recordingCancellation?.Dispose(); recordingCancellation = null; chunkSession = null; recordingPreferences = null; recordingPersonal = null; recordingKey = null; recordingAppName = null; recordingNearby = null; recordingHistoryTarget = null; settingsTargetElement = null; current.Dispose(); session.Complete(); ScheduleIdleHide(); }
     }
 
     private void SaveRecovery(string text, string explanation, bool allowUnsafeCopy)
@@ -1169,8 +1172,14 @@ public partial class MainWindow : Window
     // "failed", so every reword to plainer language silently changed the animation. A state is
     // explicit, and the status text is free to be written for humans. The type itself lives in
     // PillState.cs, because the Garden reads it too.
+    private bool transcriptAvailable;
     private void SetStatus(string title, string detail, PillState state)
     {
+        if (state != PillState.Working && transcriptAvailable)
+        {
+            transcriptAvailable = false;
+            TranscriptPreview.SetPreview("");
+        }
         StatusTitle.Text = title; StatusTitle.Tag = detail;
         bool listening = state == PillState.Listening;
         bool processing = state == PillState.Working;
@@ -1218,7 +1227,9 @@ public partial class MainWindow : Window
         ProcessingDots.Visibility = Visibility.Collapsed;
         InputMeter.Visibility = listening ? Visibility.Visible : Visibility.Collapsed;
         Bud.Visibility = listening ? Visibility.Collapsed : Visibility.Visible;
-        StatusTitle.Visibility = listening ? Visibility.Collapsed : Visibility.Visible;
+        bool showTranscript = processing && transcriptAvailable;
+        StatusTitle.Visibility = listening || showTranscript ? Visibility.Collapsed : Visibility.Visible;
+        TranscriptPreview.Visibility = showTranscript ? Visibility.Visible : Visibility.Collapsed;
         ModeChip.Visibility = listening || processing || state == PillState.Idle ? Visibility.Visible : Visibility.Collapsed;
         ModeChipText.Text = FormattingModes.Label(Preferences.Load().FormattingMode);
         TimerChip.Visibility = listening || processing ? Visibility.Visible : Visibility.Collapsed;
@@ -1226,7 +1237,7 @@ public partial class MainWindow : Window
         RecoveryButton.Visibility = problem && pendingRecovery != null ? Visibility.Visible : Visibility.Collapsed;
         // The Bud's rim carries the state too, but only as a second cue: the shape above already
         // differs, which is what makes this readable without colour.
-        PillSurface.BorderBrush = Palette.Brush(problem ? Palette.BudDanger : listening || done ? Palette.BudAccent : Palette.BudBorder);
+        UpdatePillRim();
         PillSurface.Background = Palette.Brush(Palette.BudSurface);
         // A finished dictation gets one small breath outward and back. It is the difference between
         // "the text was typed" and "the app noticed and is pleased about it".
@@ -1719,6 +1730,7 @@ public partial class MainWindow : Window
     private void ApplyIslandShape(bool expanded, bool animate)
     {
         islandExpanded = expanded;
+        UpdatePillRim();
         if (animate && IslandMotionAllowed && IsVisible && PillSurface.IsLoaded)
         {
             double width = expanded ? IslandGeometry.ExpandedWidth(IslandContentWidth()) : IslandGeometry.CollapsedWidth;
@@ -1728,6 +1740,12 @@ public partial class MainWindow : Window
         }
         StopMorph();
         SettleIsland();
+    }
+    private void UpdatePillRim()
+    {
+        PillSurface.BorderBrush = !islandExpanded ? Brushes.White : Palette.Brush(
+            CurrentPillState == PillState.Problem ? Palette.BudDanger :
+            CurrentPillState == PillState.Listening || CurrentPillState == PillState.Done ? Palette.BudAccent : Palette.BudBorder);
     }
     // One morph, driven frame by frame from a single interpolator. Every value that describes
     // the shape comes from IslandShape.Lerp, so width, height, radius and offset cannot drift
@@ -1749,9 +1767,9 @@ public partial class MainWindow : Window
         // Both layers are laid out and hit-test-inert for the duration; only the arriving one
         // takes clicks once the morph settles.
         PillContent.IsHitTestVisible = false;
-        IslandDots.IsHitTestVisible = false;
+        IdleEyes.IsHitTestVisible = false;
         // Opening stops the resting pulse: two independent motions over one surface read as noise.
-        if (islandExpanded) IdleDot.BeginAnimation(UIElement.OpacityProperty, null);
+
         morphTicks = TimeSpan.Zero;
         CompositionTarget.Rendering -= OnMorphFrame;
         CompositionTarget.Rendering += OnMorphFrame;
@@ -1785,7 +1803,7 @@ public partial class MainWindow : Window
         PillSurface.ActualHeight > 0 ? PillSurface.ActualHeight : PillSurface.Height,
         SurfaceShift.X,
         PillContent.Opacity,
-        IslandDots.Opacity);
+        IdleEyes.Opacity);
     private void ApplyShape(IslandShape shape, bool final)
     {
         // Setting these directly wins over any property animation; a leftover animation holding
@@ -1799,11 +1817,11 @@ public partial class MainWindow : Window
         // grows upward from where the capsule was rather than drifting away from it.
         Canvas.SetTop(PillSurface, IslandGeometry.WindowHeight - IslandGeometry.WindowPadding - shape.Height);
         PillContent.Opacity = shape.TextOpacity;
-        IslandDots.Opacity = shape.DotsOpacity;
+        IdleEyes.Opacity = shape.DotsOpacity;
         // The resting bar only ever shows its dots; the open pill only ever its content. During
         // a morph both are visible and cross-fading, and neither is clickable until it settles.
         PillContent.Visibility = shape.TextOpacity > 0.01 ? Visibility.Visible : Visibility.Collapsed;
-        IslandDots.Visibility = shape.DotsOpacity > 0.01 ? Visibility.Visible : Visibility.Collapsed;
+        IdleEyes.Visibility = shape.DotsOpacity > 0.01 ? Visibility.Visible : Visibility.Collapsed;
         PillContent.IsHitTestVisible = final && islandExpanded;
         // A small, subtle scale as the content arrives. It is driven from the same interpolated
         // opacity as the content itself rather than by its own animation, so it cannot outlive
@@ -1822,26 +1840,12 @@ public partial class MainWindow : Window
         ApplyShape(shape, final: true);
         PillSurface.Cursor = expanded ? AppCursors.Hand : AppCursors.Arrow;
         PillContent.IsHitTestVisible = true;
-        IslandDots.IsHitTestVisible = false;
-        if (!expanded) { PillContent.Visibility = Visibility.Collapsed; PillContent.Opacity = 0; IslandDots.Visibility = Visibility.Visible; IslandDots.Opacity = 1; PulseIdleDot(); }
-        else { IslandDots.Visibility = Visibility.Collapsed; IslandDots.Opacity = 0; PillContent.Visibility = Visibility.Visible; PillContent.Opacity = 1; }
+        IdleEyes.IsHitTestVisible = false;
+        if (!expanded) { PillContent.Visibility = Visibility.Collapsed; PillContent.Opacity = 0; IdleEyes.Visibility = Visibility.Visible; IdleEyes.Opacity = 1; }
+        else { IdleEyes.Visibility = Visibility.Collapsed; IdleEyes.Opacity = 0; PillContent.Visibility = Visibility.Visible; PillContent.Opacity = 1; }
         PillScale.ScaleX = 1; PillScale.ScaleY = 1;
         // Re-anchor so the window's edge never drifts off screen as the surface grows.
         if (!double.IsNaN(islandAnchorX) && IsLoaded) PinToBottomEdge(islandAnchorX);
-    }
-    // The resting bar's green dot breathes slowly, so the app looks awake even when nothing is
-    // happening. 2.6 s is slow enough to read as calm rather than as a notification demanding
-    // attention, and it stops the moment the pill opens so the two motions never compete.
-    private void PulseIdleDot()
-    {
-        if (!Lively.MotionAllowed) { IdleDot.Opacity = 1; return; }
-        var breathe = new DoubleAnimation(1, 0.35, TimeSpan.FromSeconds(1.3))
-        {
-            AutoReverse = true,
-            RepeatBehavior = RepeatBehavior.Forever,
-            EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut }
-        };
-        IdleDot.BeginAnimation(UIElement.OpacityProperty, breathe);
     }
     // Called after every status change. A status swap inside the open island only re-measures
     // and nudges the width; only a collapsed <-> expanded flip runs the morph.
