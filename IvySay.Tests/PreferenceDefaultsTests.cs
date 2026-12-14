@@ -40,9 +40,9 @@ public class PreferenceDefaultsTests
         // everybody gets the verified values.
         Assert.Equal(33, p.FormatterWordThreshold);
         Assert.True(p.UseAppContext);
-        Assert.Equal("Guarded", p.SecurityLevel); Assert.False(p.StatusSounds);
-        // Tidy-up and the safety level are fixed behaviour now, so a saved false does not survive.
-        Assert.True(p.Polish);
+        Assert.Equal("Guarded", p.SecurityLevel);
+        // Sounds and the safety level are fixed behaviour now, so a saved false does not survive.
+        Assert.True(p.StatusSounds); Assert.True(p.Polish);
         Assert.Equal(new ShortcutBinding(0x20, 6, false), ShortcutBinding.From(p));
     }
     [Fact] public void OlderMissingValuesKeepOldDefaults()
@@ -50,7 +50,7 @@ public class PreferenceDefaultsTests
         var p = Preferences.ParseExisting("{\"AlwaysReview\":true}");
         Assert.Equal("Guarded", p.SecurityLevel); Assert.Equal("auto", p.Language); Assert.Equal(0, p.CompressionKbps);
         Assert.Equal("whisper-large-v3", p.TranscriptionModel); Assert.Equal(33, p.FormatterWordThreshold);
-        Assert.True(p.UseAppContext); Assert.False(p.StatusSounds);
+        Assert.True(p.UseAppContext); Assert.True(p.StatusSounds);
         Assert.Equal(new ShortcutBinding(0x20, 10, false), ShortcutBinding.From(p));
     }
 }
@@ -122,10 +122,10 @@ public class RemovedOptionsCannotBeRestoredFromDiskTests
     public void ChoosableSettingsAreStillHonoured()
     {
         // The line this change must not cross: only the removed options are pinned.
-        var p = Preferences.ParseExisting("""{"StatusSounds":false,"EnableChunking":false,"HistoryDays":7,"FormattingMode":"concise"}""");
+        var p = Preferences.ParseExisting("""{"HistoryDays":7,"FormattingMode":"concise","EnableChunking":false,"KeepMicrophoneReady":false}""");
         Assert.Equal(7, p.HistoryDays);
         Assert.Equal("concise", p.FormattingMode);
-        Assert.False(p.StatusSounds);
         Assert.False(p.EnableChunking);
+        Assert.False(p.KeepMicrophoneReady);
     }
 }
