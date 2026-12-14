@@ -378,7 +378,7 @@ public class ThemeTests
                     theme.IndexOf("x:Key=\"SecondaryButton\"", StringComparison.Ordinal),
             "Ghost button styles must come after the implicit style they build on");
         // A tab header row aligned Left clips its own labels; it has to fill the row.
-        Assert.Contains("TabPanel IsItemsHost=\"True\" HorizontalAlignment=\"Stretch\"", theme);
+        Assert.Contains("WrapPanel IsItemsHost=\"True\" HorizontalAlignment=\"Stretch\"", theme);
     }
 
     [Fact]

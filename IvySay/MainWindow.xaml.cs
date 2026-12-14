@@ -504,6 +504,10 @@ public partial class MainWindow : Window
                         throw new InvalidOperationException("Click an editable text box before starting dictation. The API key field cannot be used for dictation.");
                     settingsTargetElement = editor;
                 }
+                // WPF editors share an HWND. Remember the precise practice box so switching
+                // controls or pages can never redirect a dictation to a different field.
+                if (garden is { } home && new WindowInteropHelper(home).Handle == target && home.IsPracticeTarget(Keyboard.FocusedElement))
+                    settingsTargetElement = (TextBoxBase)Keyboard.FocusedElement;
                 if (!commandRecording && notesWindow is { IsVisible: true })
                 {
                     // Notes is open, so a dictation belongs to the note even after the user looks
@@ -512,9 +516,9 @@ public partial class MainWindow : Window
                     // to type into the browser instead. Anything focused inside Notes wins; a
                     // different app keeps its own insertion unless the note path was started
                     // explicitly. This is the "capture into the open note" rule, applied plainly.
-                    noteInsertTarget ??= text => notesWindow?.InsertDictation(text);
                     if (notesWindow.IsActive)
                     {
+                        noteInsertTarget ??= text => notesWindow?.InsertDictation(text);
                         target = IntPtr.Zero; targetControl = IntPtr.Zero;
                     }
                 }
@@ -1094,7 +1098,7 @@ public partial class MainWindow : Window
     private void ValidateSettingsTarget()
     {
         if (settingsTargetElement != null)
-            SettingsTargetGuard.Validate(settingsTargetElement, Keyboard.FocusedElement, SettingsOpen, garden?.IsActive == true);
+            SettingsTargetGuard.Validate(settingsTargetElement, Keyboard.FocusedElement, SettingsOpen || garden?.IsPracticeTarget(settingsTargetElement) == true, garden?.IsActive == true);
     }
 
     private async Task ObserveCorrectionAsync((IntPtr Window, uint ProcessId) captured, CorrectionReader.Snapshot snapshot, string inserted, int generation, bool learnWords, string? app, CancellationToken token)
@@ -1550,7 +1554,7 @@ public partial class MainWindow : Window
                     ShowPill();
                     idleHideTimer.Stop();
                     if (action == "stop") { if (recorder != null && !busy) await ToggleAsync(); }
-                    else if (recorder == null && !busy) await ToggleAsync();
+                    else if (recorder == null && !busy) await ToggleAsync(Native.CaptureForeground());
                     RefreshGarden();
                 };
                 garden.RecoveryRequested += (_, _) => RecoverLast();

@@ -142,12 +142,6 @@ public partial class GardenWindow : Window
         RecoverButton.Visibility = RecoverableText != null ? Visibility.Visible : Visibility.Collapsed;
         TryItLabel.Text = listening ? "Stop" : "Try it";
 
-        // The sample is always the same sentence, and the tidied line is what tidy-up does to it. A
-        // made-up "before" taken from whatever the user once said would be a claim about their words.
-        VoiceSample.Text = "“um so can we move the call to Friday, I mean Monday”";
-        VoiceTidied.Text = "“So can we move the call to Monday?”";
-        ToneLabel.Text = FormattingModes.Label(preferences.FormattingMode) + " tone";
-
         var today = UsageStatistics.Default.Today(now);
         StatWords.Text = today is { } t ? WordCount.Number(t.Words) : "0";
         StatSpoken.Text = today is { } s ? WordCount.Spoken(s.Spoken) : "0 min";
@@ -623,7 +617,13 @@ public partial class GardenWindow : Window
         return binding.Valid ? SettingsView.ShortcutLabel(binding) : "your key";
     }
 
-    private void StartDictation(object sender, RoutedEventArgs e) => DictationRequested?.Invoke(this, CurrentState == PillState.Listening ? "stop" : "start");
+    internal bool IsPracticeTarget(object? element) => PageHome.Visibility == Visibility.Visible && ReferenceEquals(element, PracticeBox);
+
+    private void StartDictation(object sender, RoutedEventArgs e)
+    {
+        if (CurrentState != PillState.Listening) PracticeBox.Focus();
+        DictationRequested?.Invoke(this, CurrentState == PillState.Listening ? "stop" : "start");
+    }
     private void RecoverLast(object sender, RoutedEventArgs e) => RecoveryRequested?.Invoke(this, EventArgs.Empty);
     private void CloseGarden(object sender, RoutedEventArgs e) => Close();
 

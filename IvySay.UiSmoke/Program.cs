@@ -280,6 +280,22 @@ internal static class Program
                     throw new Exception($"The page column is {column.ActualWidth:F0} px wide; the design caps it at 680");
                 if (column.ActualWidth < allowed - 1)
                     throw new Exception($"The page column is {column.ActualWidth:F0} px in a {viewport.ViewportWidth:F0} px viewport; it must fill up to 680");
+                // Words is inside the page scroller, not a nested scroll viewer that eats the wheel.
+                navs[1].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                var wordTabs = (TabControl)garden.FindName("WordsTabs");
+                wordTabs.SelectedIndex = 0;
+                garden.UpdateLayout();
+                if (wordTabs.Template.FindName("TabScroll", wordTabs) != null)
+                    throw new Exception("Your words must use the outer page scroller");
+                var wordScroller = (ScrollViewer)garden.FindName("PageScroll");
+                if (wordScroller.ExtentHeight <= wordScroller.ViewportHeight + 1)
+                    throw new Exception("The Words page must be scrollable at the test window size");
+                CheckScrolls(wordScroller, "Your words, Words tab");
+                navs[0].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                garden.UpdateLayout();
+                var practice = (TextBox)garden.FindName("PracticeBox");
+                if (!practice.AcceptsReturn || !practice.AcceptsTab || practice.IsReadOnly)
+                    throw new Exception("The Home practice box must be an editable multiline field");
                 // The keyboard is the other way round the app: Ctrl+1..6 and Ctrl+, for Settings.
                 if (!garden.StartPageName.Equals("Home", StringComparison.Ordinal)) throw new Exception("The shell must open on Home");
                 garden.StartPage = 3;
@@ -305,6 +321,17 @@ internal static class Program
                     if (settingsTabs.Template.FindName("TabScroll", settingsTabs) is not ScrollViewer tabScroller)
                         throw new Exception("The settings tabs have no scroll region");
                     CheckScrolls(tabScroller, "Settings tab " + tab);
+                    var hostBounds = tabScroller.TransformToAncestor(garden).TransformBounds(new Rect(0, 0, tabScroller.ActualWidth, tabScroller.ActualHeight));
+                    if (hostBounds.Bottom > garden.ActualHeight + 1 || hostBounds.Right > garden.ActualWidth + 1)
+                        throw new Exception("Settings scroller extends beyond the window");
+                    var chips = settingsTabs.Items.Cast<TabItem>().ToArray();
+                    for (int i = 1; i < chips.Length; i++)
+                    {
+                        var previous = chips[i - 1].TransformToAncestor(settingsTabs).TransformBounds(new Rect(0, 0, chips[i - 1].ActualWidth, chips[i - 1].ActualHeight));
+                        var current = chips[i].TransformToAncestor(settingsTabs).TransformBounds(new Rect(0, 0, chips[i].ActualWidth, chips[i].ActualHeight));
+                        if (Math.Abs(previous.Top - current.Top) < 1 && current.Left < previous.Right - 1)
+                            throw new Exception("Settings tab chips overlap");
+                    }
                 }
                 settingsTabs.SelectedIndex = 0;
                 garden.UpdateLayout();

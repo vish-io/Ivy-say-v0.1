@@ -131,40 +131,24 @@
                 </Grid>
               </Border>
 
-              <!-- Try it: the one amber action on Home. The sample below is a fixed, honest
-                   before/after of what tidy-up does, not a replay of the user's own words. -->
+              <!-- An ordinary editor: the same shortcut and formatting pipeline work here as in other apps. -->
               <Border Style="{StaticResource Card}" Margin="0,16,0,0">
                 <StackPanel>
                   <Grid>
                     <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                     <StackPanel>
                       <TextBlock Text="Say something messy…" Style="{StaticResource SectionTitle}"/>
-                      <TextBlock Text="Try a quick sentence in English, Hindi, Punjabi, or Hinglish." Style="{StaticResource SectionLead}"/>
+                      <TextBlock Text="Try dictation, formatting and saved phrases in the box below." Style="{StaticResource SectionLead}"/>
                     </StackPanel>
-                    <Button x:Name="StartHereButton" Grid.Column="1" Click="StartDictation" Style="{StaticResource PrimaryButton}" VerticalAlignment="Top" Margin="12,0,0,0" ToolTip="Starts the same recording as your key">
+                    <Button x:Name="StartHereButton" Grid.Column="1" Click="StartDictation" Focusable="False" Style="{StaticResource PrimaryButton}" VerticalAlignment="Top" Margin="12,0,0,0" ToolTip="Dictate into the practice box">
                       <StackPanel Orientation="Horizontal">
                         <TextBlock Text="🎙" FontSize="13" VerticalAlignment="Center" Margin="0,0,6,0"/>
                         <TextBlock x:Name="TryItLabel" Text="Try it" VerticalAlignment="Center"/>
                       </StackPanel>
                     </Button>
                   </Grid>
-                  <Border Style="{StaticResource Well}" Margin="0,16,0,0">
-                    <Grid>
-                      <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                      <StackPanel>
-                        <TextBlock Text="Your words" Style="{StaticResource HintText}" Margin="0"/>
-                        <TextBlock x:Name="VoiceSample" Style="{StaticResource Mono}" Margin="0,4,0,0"/>
-                      </StackPanel>
-                      <Rectangle Grid.Column="1" Width="1" Fill="{StaticResource border}" Margin="16,0"/>
-                      <StackPanel Grid.Column="2">
-                        <StackPanel Orientation="Horizontal">
-                          <TextBlock Text="◉" FontSize="12" Foreground="{StaticResource leaf}" VerticalAlignment="Center" Margin="0,0,4,0"/>
-                          <TextBlock x:Name="ToneLabel" Text="Clean tone" Style="{StaticResource RowLabel}" Foreground="{StaticResource leaf}"/>
-                        </StackPanel>
-                        <TextBlock x:Name="VoiceTidied" Style="{StaticResource Body}" Margin="0,4,0,0"/>
-                      </StackPanel>
-                    </Grid>
-                  </Border>
+                  <TextBox x:Name="PracticeBox" Margin="0,16,0,0" MinHeight="120" MaxHeight="240" AcceptsReturn="True" AcceptsTab="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" Tag="Click here and dictate, or type to try it out" AutomationProperties.Name="Dictation practice box"/>
+                  <TextBlock Text="Use Try it or your shortcut. Text stays here until you change it or close this window." Style="{StaticResource HintText}" Margin="0,8,0,0"/>
                 </StackPanel>
               </Border>
 
@@ -199,7 +183,7 @@
               <TextBlock Text="Your words" Style="{StaticResource Display}"/>
               <TextBlock Text="Teach Ivy the names, Hinglish spellings, and phrases it should always get right." Style="{StaticResource SectionLead}" Margin="0,4,0,24"/>
 
-              <TabControl x:Name="WordsTabs" Style="{StaticResource SubTabs}" SelectionChanged="WordsTabChanged">
+              <TabControl x:Name="WordsTabs" Style="{StaticResource PageSubTabs}" SelectionChanged="WordsTabChanged">
                 <TabItem Header="Words" Style="{StaticResource SubTabItem}">
                   <StackPanel>
                     <Border Style="{StaticResource Card}">
@@ -474,7 +458,7 @@
       <Grid x:Name="PageSettings" Visibility="Collapsed" MaxWidth="680" HorizontalAlignment="Stretch" Margin="32,28,32,32">
         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
         <TextBlock Text="Settings" Style="{StaticResource Display}"/>
-        <ContentControl x:Name="SettingsSlot" Grid.Row="1" Margin="0,16,0,0"/>
+        <ContentControl x:Name="SettingsSlot" Grid.Row="1" Margin="0,16,0,0" VerticalContentAlignment="Stretch" HorizontalContentAlignment="Stretch"/>
       </Grid>
       </Grid>
     </Grid>
