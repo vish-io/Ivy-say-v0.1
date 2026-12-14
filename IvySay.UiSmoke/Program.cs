@@ -37,7 +37,23 @@ internal static class Program
         System.Windows.Media.Animation.Timeline.DesiredFrameRateProperty.OverrideMetadata(
             typeof(System.Windows.Media.Animation.Timeline),
             new System.Windows.FrameworkPropertyMetadata(60));
+        // Unbuffered, always: when this process is killed at the CI watchdog, a buffered writer
+        // loses exactly the lines that say where it was.
+        Console.SetOut(new StreamWriter(Console.OpenStandardOutput()) { AutoFlush = true });
+        Console.SetError(new StreamWriter(Console.OpenStandardError()) { AutoFlush = true });
         phase = 0;
+        // A hang is worse than a failure: nothing is printed and the step just times out. This
+        // watchdog prints a heartbeat and the current phase, so a hang names its own check.
+        var watchdog = new Thread(() =>
+        {
+            int last = -1;
+            while (true)
+            {
+                Thread.Sleep(2000);
+                if (phase != last) { last = phase; Console.WriteLine($"heartbeat: check {phase}"); }
+            }
+        }) { IsBackground = true };
+        watchdog.Start();
         var app = new App();
         app.InitializeComponent();
         var window = new SettingsWindow();
