@@ -20,21 +20,27 @@ public class NotesShortcutTests
     }
 
     [Fact]
-    public void EveryHotkeyHasItsOwnId()
+    public void EveryHotkeyIdIsDifferent()
     {
-        // Two RegisterHotKey calls sharing an id means the second silently replaces the first,
-        // or only one of the two ever fires. The product ships exactly two shortcuts (undo and
-        // dictation) plus the way back into the menu, and each must own a distinct id.
+        // Two hotkeys sharing an id means the second silently replaces the first: only one of the
+        // two ever fires, and nothing reports it. The product ships undo, dictation and the way
+        // back into the menu, and each has to own a number of its own.
         string source = File.ReadAllText(Path.Combine(RepoRoot(), "IvySay", "MainWindow.xaml.cs"));
-        var ids = System.Text.RegularExpressions.Regex.Matches(
-            source, @"RegisterHotKey\(source\.Handle, (\w+),");
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (System.Text.RegularExpressions.Match match in ids)
-            Assert.True(seen.Add(match.Groups[1].Value), $"{match.Groups[1].Value} is registered more than once");
-        // The dictation id is chosen at runtime, so it is checked where it is defined.
-        Assert.Contains("undoHotkeyId", seen);
-        Assert.Contains("menuHotkeyId", seen);
-        Assert.Contains("private int hotkeyId", source);
+        var declared = System.Text.RegularExpressions.Regex.Matches(
+            source, @"(\w*[hH]otkeyId|hotkeyId)\s*=\s*(\d+)");
+        var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (System.Text.RegularExpressions.Match match in declared)
+        {
+            string id = match.Groups[2].Value;
+            Assert.False(values.TryGetValue(id, out string? other),
+                $"{match.Groups[1].Value} and {other} both use hotkey id {id}; only one of them will ever fire");
+            values[id] = match.Groups[1].Value;
+        }
+        // Undo, the menu, and the first of the two ids dictation alternates between (its partner
+        // is the other branch of the same expression, so it is not an assignment here).
+        Assert.Equal(3, values.Count);
+        Assert.Contains("undoHotkeyId", values.Values);
+        Assert.Contains("menuHotkeyId", values.Values);
     }
 
     [Fact]
