@@ -26,7 +26,8 @@ public sealed class VineCanvas : FrameworkElement
         MouseLeave += (_, _) => SetHover(-1);
     }
 
-    // Values the drawing reads. Setting them repaints; nothing here animates on its own.
+    // Values the drawing reads. Setting them repaints; nothing here animates on its own. One leaf
+    // per hundred words, and a flower at every thousand.
     public void SetData(int lifetimeWords, (string Caption, int Words)[] weekly)
     {
         lifetime = Math.Max(0, lifetimeWords);
@@ -95,6 +96,7 @@ public sealed class VineCanvas : FrameworkElement
 
         // The flower is the thousand-word milestone, in amber because it is the one thing on this
         // page a person earned rather than looked at.
+        // A flower at every thousand words: the one landmark a person can aim at from day one.
         if (lifetime >= 1000) DrawFlower(dc, new Point(314, 34));
 
         dc.Pop();

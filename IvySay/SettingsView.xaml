@@ -401,7 +401,7 @@
             </StackPanel>
           </Border>
 
-          <TextBlock Text="Diagnostics" Style="{StaticResource GroupHeading}"/>
+          <TextBlock Text="If something looks wrong" Style="{StaticResource GroupHeading}"/>
           <Border Style="{StaticResource CardGroup}">
             <StackPanel>
               <Border Style="{StaticResource SettingsRow}">

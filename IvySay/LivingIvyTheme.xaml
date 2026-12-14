@@ -481,7 +481,7 @@
             <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
             <Border BorderBrush="{StaticResource border}" BorderThickness="0,0,0,1">
               <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
-                <TabPanel IsItemsHost="True" HorizontalAlignment="Left" VerticalAlignment="Center"/>
+                <TabPanel IsItemsHost="True" HorizontalAlignment="Stretch" VerticalAlignment="Center"/>
               </StackPanel>
             </Border>
             <ContentPresenter Grid.Row="1" x:Name="PART_SelectedContentHost" ContentSource="SelectedContent"/>

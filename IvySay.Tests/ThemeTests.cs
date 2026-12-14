@@ -269,9 +269,12 @@ public class ThemeTests
         // weekly branches. If the numbers stopped feeding it, this is decoration pretending to
         // be information.
         var canvas = Read("IvySay/VineCanvas.cs");
-        Assert.Contains("WordsThisWeek", canvas);
-        Assert.Contains("1000", canvas);
+        Assert.Contains("lifetime >= 1000", canvas);
         Assert.Contains("SetData", canvas);
+        // And the numbers come from the app's own counts, not from a drawing of its own.
+        var garden = Read("IvySay/GardenWindow.xaml.cs");
+        Assert.Contains("UsageStatistics.Default.WordsThisWeek(now)", garden);
+        Assert.Contains("SproutHistory.Default.Read(now)", garden);
         // And the mark that draws the wordmark is a real drawing, not a glyph.
         var mark = Read("IvySay/IvyMark.cs");
         foreach (var type in new[] { "IvyMark", "VineSprig", "LevelBars" })
@@ -360,7 +363,8 @@ public class ThemeTests
         Assert.Contains("x:Name=\"StepLabel\"", welcome);
         Assert.Contains("x:Name=\"SpokenSample\"", welcome);
         Assert.Contains("x:Name=\"SettledSample\"", welcome);
-        Assert.Equal(5, Regex.Matches(welcome, "<Ellipse Width=\"8\" Height=\"8\"").Count - 1); // five done dots
+        // Step 5 of 6: four dots behind us, the amber bar for the step you are on, one ahead.
+        Assert.Equal(4, Regex.Matches(welcome, "<Ellipse Width=\"8\" Height=\"8\"").Count - 1);
         // Settings is one click away, and the window is drawn on paper with the one amber action.
         Assert.Contains("x:Name=\"DoneButton\"", welcome);
         Assert.Contains("PrimaryButton", welcome);
