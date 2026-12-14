@@ -234,9 +234,11 @@ internal static class Program
                     .Select(name => (VineNode)garden.FindName(name)).ToArray();
                 if (nodes.Any(n => n == null) || nodes.Length != 5) throw new Exception("Garden must have five vine nodes");
                 if (nodes.Select(n => n.Label).Distinct().Count() != 5) throw new Exception("Two vine nodes share a label");
+                // Only the current page is laid out, so a node is measured on its own page below.
+                // What is checked here is that every label is present and none is a stub.
                 foreach (var node in nodes)
-                    if (node.ActualWidth < 60 || node.ActualHeight < 20)
-                        throw new Exception($"Vine node \"{node.Label}\" did not lay out: {node.ActualWidth}x{node.ActualHeight}");
+                    if (node.Label.Length < 4)
+                        throw new Exception($"Vine node label \"{node.Label}\" is too short to be a page name");
                 if (((TextBlock)garden.FindName("StatusLine")).Text.Length == 0) throw new Exception("Garden status line is empty");
                 if (((IvyBudView)garden.FindName("TitleBud")).State != IvyBudView.BudState.Rest) throw new Exception("The Garden must rest when nothing is happening");
                 for (int page = 0; page < 5; page++)
@@ -247,6 +249,16 @@ internal static class Program
                     // Exactly the current page's node is marked, so "where am I" is always answered.
                     for (int i = 0; i < nodes.Length; i++)
                         if (nodes[i].IsSelected != (i == page)) throw new Exception($"Page {page}: the vine marks the wrong node");
+                    // The visible node laid out wide enough for its whole label: a 120 px gutter
+                    // that cuts a name short is the exact defect the screenshots showed.
+                    var shown = nodes[page];
+                    if (shown.ActualWidth < 60 || shown.ActualHeight < 20)
+                        throw new Exception($"Vine node \"{shown.Label}\" did not lay out: {shown.ActualWidth}x{shown.ActualHeight}");
+                    var label = new FormattedText(shown.Label, System.Globalization.CultureInfo.CurrentUICulture,
+                        FlowDirection.LeftToRight, new Typeface("Segoe UI Variable Text, Segoe UI"), 13,
+                        Brushes.Black, VisualTreeHelper.GetDpi(shown).PixelsPerDip);
+                    if (24 + label.Width > shown.ActualWidth + 0.5)
+                        throw new Exception($"Vine node \"{shown.Label}\" needs {24 + label.Width:F0} px but has {shown.ActualWidth:F0}");
                 }
                 garden.StartPage = 0;
                 // The one column the mock draws: 720 px maximum, centred, with the gutter inside it.
