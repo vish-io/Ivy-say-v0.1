@@ -264,26 +264,30 @@ internal static class Program
                 // Settings is a page of this window, not a second one: opening it must reveal the
                 // page inside the Garden and leave the Garden the only window on screen.
                 var before = Application.Current.Windows.OfType<Window>().Count(w => w.IsVisible);
-                garden.OpenSettings("start");
+                // Open it the way a person does: the drawer's own "All settings" button. That also
+                // proves the route exists, which calling a method would skip.
+                ((Button)garden.FindName("DrawerButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                garden.UpdateLayout();
+                if (!ClickButton(garden, "All settings")) throw new Exception("The drawer has no route into the Settings page");
                 garden.UpdateLayout();
                 if (garden.FindName("SettingsHost") is not Grid host || host.Visibility != Visibility.Visible)
                     throw new Exception("Settings did not open as a page of the Garden");
-                if (garden.FindName("SettingsSlot") is not ContentControl slot || slot.Content is not SettingsView page)
+                if (garden.FindName("SettingsSlot") is not ContentControl slot || slot.Content is not SettingsView settingsPage)
                     throw new Exception("The Settings page was not hosted in the Garden");
                 if (Application.Current.Windows.OfType<Window>().Count(w => w.IsVisible) != before)
                     throw new Exception("Opening Settings created a second window");
                 if (garden.FindName("PageScroll") is not ScrollViewer columnView || columnView.Visibility != Visibility.Collapsed)
                     throw new Exception("The page behind Settings stayed visible underneath it");
-                Check(page, "Settings page in the Garden");
+                Check(settingsPage, "Settings page in the Garden");
                 // Every tab has to lay out inside the Garden's frame, not only in a test host.
-                var tabs = (TabControl)page.FindName("SettingsTabs");
-                for (int tab = 0; tab < tabs.Items.Count; tab++)
+                var settingsTabs = (TabControl)settingsPage.FindName("SettingsTabs");
+                for (int tab = 0; tab < settingsTabs.Items.Count; tab++)
                 {
-                    tabs.SelectedIndex = tab;
+                    settingsTabs.SelectedIndex = tab;
                     garden.UpdateLayout();
-                    Check(page, "Settings page in the Garden, tab " + tab);
+                    Check(settingsPage, "Settings page in the Garden, tab " + tab);
                 }
-                tabs.SelectedIndex = 0;
+                settingsTabs.SelectedIndex = 0;
                 garden.UpdateLayout();
                 // The Garden is one column at every size: at its minimum it must still be one
                 // column wide, not a narrow strip with a dead half.
@@ -768,6 +772,20 @@ internal static class Program
         }
         finally { if (dialog.IsVisible) dialog.Close(); }
     }
+    // Find a button by the words on it and click it. Used where the route matters as much as the
+    // destination: a test that calls a method directly cannot notice a missing button.
+    private static bool ClickButton(DependencyObject root, string content)
+    {
+        if (root is Button button && button.Content is string text && text == content)
+        {
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            return true;
+        }
+        for (int i = 0; i < System.Windows.Media.VisualTreeHelper.GetChildrenCount(root); i++)
+            if (ClickButton(System.Windows.Media.VisualTreeHelper.GetChild(root, i), content)) return true;
+        return false;
+    }
+
     private static void Check(FrameworkElement surface, string tab)
     {
         surface.UpdateLayout();
