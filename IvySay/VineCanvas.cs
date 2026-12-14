@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Diagnostics;
+using System.ComponentModel;
 using System.Windows;
 using System.Windows.Media;
 
@@ -18,6 +20,14 @@ public sealed class VineCanvas : FrameworkElement
     private readonly (string Caption, int Words)[] weeks = new (string, int)[3];
     private int lifetime;
     private int hovered = -1;
+    private readonly Stopwatch motionClock = new();
+    private bool rendering;
+    private double lastFrame = -1;
+    private double revealStarted;
+    private double phase;
+    private double reveal = 1;
+    private bool MotionAllowed => SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast;
+
 
     // The drawing has a natural size -- the mock's 560x280 -- so a parent that centres it has
     // something to measure against instead of a zero-width element that never gets drawn.
@@ -33,16 +43,51 @@ public sealed class VineCanvas : FrameworkElement
         for (int i = 0; i < weeks.Length; i++) weeks[i] = ("This week", 0);
         MouseMove += (_, e) => SetHover(HitTestWeek(e.GetPosition(this)));
         MouseLeave += (_, _) => SetHover(-1);
+        Loaded += (_, _) => { SystemParameters.StaticPropertyChanged += PreferencesChanged; UpdateMotion(); };
+        Unloaded += (_, _) => { SystemParameters.StaticPropertyChanged -= PreferencesChanged; StopMotion(); };
+        IsVisibleChanged += (_, _) => UpdateMotion();
+    }
+
+    private void PreferencesChanged(object? sender, PropertyChangedEventArgs e) => UpdateMotion();
+    private void UpdateMotion()
+    {
+        if (!IsLoaded || !IsVisible || !MotionAllowed) { StopMotion(); reveal = 1; phase = 0; InvalidateVisual(); return; }
+        if (rendering) return;
+        rendering = true; motionClock.Restart(); revealStarted = 0; lastFrame = -1;
+        CompositionTarget.Rendering += Animate;
+    }
+    private void StopMotion()
+    {
+        if (rendering) CompositionTarget.Rendering -= Animate;
+        rendering = false; motionClock.Stop();
+    }
+    private void Animate(object? sender, EventArgs e)
+    {
+        // The scene never needs the compositor's full refresh rate. Throttling limits allocations
+        // and CPU even on high-refresh displays; hidden/unloaded views have no subscription.
+        double now = motionClock.Elapsed.TotalSeconds;
+        if (now - lastFrame < 1d / 30) return;
+        lastFrame = now; phase = now;
+        double t = Math.Clamp((now - revealStarted) / 1.5, 0, 1);
+        reveal = 1 - Math.Pow(1 - t, 3);
+        InvalidateVisual();
     }
 
     // Values the drawing reads. Setting them repaints; nothing here animates on its own. One leaf
     // per hundred words, and a flower at every thousand.
     public void SetData(int lifetimeWords, (string Caption, int Words)[] weekly)
     {
-        lifetime = Math.Max(0, lifetimeWords);
+        int nextLifetime = Math.Max(0, lifetimeWords);
+        bool changed = lifetime != nextLifetime;
+        lifetime = nextLifetime;
         for (int i = 0; i < weeks.Length; i++)
-            weeks[i] = i < weekly.Length ? weekly[i] : ("Nothing yet", 0);
-        InvalidateVisual();
+        {
+            var next = i < weekly.Length ? weekly[i] : ("Nothing yet", 0);
+            changed |= weeks[i] != next;
+            weeks[i] = next;
+        }
+        if (changed && rendering) revealStarted = motionClock.Elapsed.TotalSeconds;
+        if (changed) InvalidateVisual();
     }
 
     // The words in the future-tense line under the vine: how far the next leaf is, and what the
@@ -57,6 +102,9 @@ public sealed class VineCanvas : FrameworkElement
 
     private int HitTestWeek(Point point)
     {
+        double k = Math.Min(ActualWidth / 560d, ActualHeight / 280d);
+        if (k <= 0) return -1;
+        point = new Point((point.X - (ActualWidth - 560 * k) / 2) / k, (point.Y - (ActualHeight - 280 * k)) / k);
         for (int i = 0; i < weeks.Length; i++)
         {
             var (_, leaves) = BranchGeometry(i);
@@ -91,6 +139,8 @@ public sealed class VineCanvas : FrameworkElement
 
         dc.DrawLine(ground, new Point(160, 256), new Point(400, 256));
 
+        // Reveal grows from the ground without manufacturing any extra usage leaves.
+        dc.PushClip(new RectangleGeometry(new Rect(0, 256 - 250 * reveal, 560, 250 * reveal + 8)));
         var trunk = new StreamGeometry();
         using (var g = trunk.Open())
         {
@@ -106,7 +156,21 @@ public sealed class VineCanvas : FrameworkElement
         // The flower is the thousand-word milestone, in amber because it is the one thing on this
         // page a person earned rather than looked at.
         // A flower at every thousand words: the one landmark a person can aim at from day one.
-        if (lifetime >= 1000) DrawFlower(dc, new Point(314, 34));
+        if (lifetime >= 1000)
+        {
+            DrawFlower(dc, new Point(314, 34));
+            BotanicalIcons.DrawFlower(dc, new Point(304, 40), 20, leaf);
+        }
+        dc.Pop(); // reveal clip
+
+        // Bird and outline leaf are decorative, never indicators of words or milestones.
+        // Their restrained movement is disabled in high contrast and reduced-motion modes.
+        if (!SystemParameters.HighContrast && reveal > .96)
+        {
+            double wing = MotionAllowed ? 4 * Math.Sin(phase * 1.4) : 0;
+            BotanicalIcons.DrawBird(dc, new Point(394, 234), 22, wing, leaf);
+            BotanicalIcons.DrawLeaf(dc, new Point(150, 237), 17, leaf);
+        }
 
         dc.Pop();
         dc.Pop();
@@ -132,7 +196,12 @@ public sealed class VineCanvas : FrameworkElement
         for (int i = 0; i < hung; i++)
         {
             var (basePoint, tip) = leaves[i];
+            // Each leaf pivots gently at its attachment; the branch itself remains fixed, so
+            // hover targets and the real usage count do not drift with the decoration.
+            double angle = MotionAllowed ? 2.2 * Math.Sin(phase * 1.1 + index * 1.3 + i) : 0;
+            dc.PushTransform(new RotateTransform(angle, basePoint.X, basePoint.Y));
             VineSprig.DrawLeaf(dc, leaf, basePoint, tip, 0.95 - i * 0.06);
+            dc.Pop();
         }
     }
 

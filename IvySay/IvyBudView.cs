@@ -1,5 +1,7 @@
 using System.Windows;
 using System.Windows.Media;
+using System.Diagnostics;
+using System.ComponentModel;
 
 namespace IvySay;
 
@@ -35,11 +37,47 @@ public sealed class IvyBudView : FrameworkElement
 
     public double Growth { get => (double)GetValue(GrowthProperty); set => SetValue(GrowthProperty, Math.Clamp(value, 0, 1)); }
 
+    private readonly Stopwatch clock = new();
+    private bool subscribed;
+    private double lastFrame = -1;
+    private double stateSince;
+    private double phase;
+
+    public IvyBudView()
+    {
+        Loaded += (_, _) => { SystemParameters.StaticPropertyChanged += MotionPreferenceChanged; UpdateMotion(); };
+        Unloaded += (_, _) => { SystemParameters.StaticPropertyChanged -= MotionPreferenceChanged; StopMotion(); };
+        IsVisibleChanged += (_, _) => UpdateMotion();
+    }
+    private void MotionPreferenceChanged(object? sender, PropertyChangedEventArgs e) => UpdateMotion();
+    private void UpdateMotion()
+    {
+        if (!IsLoaded || !IsVisible || !SystemParameters.ClientAreaAnimation || SystemParameters.HighContrast)
+        {
+            StopMotion(); phase = 0; InvalidateVisual(); return;
+        }
+        if (subscribed) return;
+        subscribed = true; clock.Restart(); lastFrame = -1; stateSince = 0;
+        CompositionTarget.Rendering += Animate;
+    }
+    private void StopMotion()
+    {
+        if (subscribed) CompositionTarget.Rendering -= Animate;
+        subscribed = false; clock.Stop();
+    }
+    private void Animate(object? sender, EventArgs e)
+    {
+        double now = clock.Elapsed.TotalSeconds;
+        if (now - lastFrame < 1d / 20) return;
+        lastFrame = now; phase = now;
+        InvalidateVisual();
+    }
+
     private BudState state = BudState.Rest;
     public BudState State
     {
         get => state;
-        set { if (state == value) return; state = value; InvalidateVisual(); }
+        set { if (state == value) return; state = value; stateSince = clock.Elapsed.TotalSeconds; InvalidateVisual(); }
     }
 
     // Real microphone level, 0..1. Only the Grow state uses it, and only to decide how much of
@@ -65,6 +103,14 @@ public sealed class IvyBudView : FrameworkElement
         var pen = new Pen(Stem, 1.6) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round, LineJoin = PenLineJoin.Round };
         pen.Freeze();
         double growth = Math.Clamp(Growth, 0, 1);
+        bool moving = subscribed && SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast;
+        double age = moving ? Math.Max(0, phase - stateSince) : 1;
+        // State remains legible at every frame; a short arrival and an almost imperceptible sway
+        // are decorative, while the actual mic level and state continue to come from the caller.
+        double opacity = moving ? 0.72 + 0.28 * Math.Min(1, age / 0.22) : 1;
+        dc.PushOpacity(opacity);
+        double angle = moving ? Math.Sin(phase * (state == BudState.Stem ? 2 : 1.1)) * (state == BudState.Knot ? .7 : 1.7) : 0;
+        dc.PushTransform(new RotateTransform(angle, w / 2, h - 3));
         switch (state)
         {
             case BudState.Rest: DrawSeed(dc, w, h); break;
@@ -73,6 +119,7 @@ public sealed class IvyBudView : FrameworkElement
             case BudState.Leaf: DrawLeaf(dc, w, h, pen); break;
             case BudState.Knot: DrawKnot(dc, w, h, pen); break;
         }
+        dc.Pop(); dc.Pop();
     }
 
     // Rest: a closed seed. A short vertical with a filled oval head, sitting on the baseline.
@@ -103,7 +150,7 @@ public sealed class IvyBudView : FrameworkElement
         double room = h - 8;
         // The floor keeps a live, breathing mark even in a silent room: 0.22 of the room.
         double reach = room * (0.22 + 0.78 * Math.Max(growth, level));
-        double sway = Math.Sin(Sway) * Math.Min(2.2, reach * 0.10);
+        double sway = Math.Sin(Sway + (subscribed ? phase * 1.3 : 0)) * Math.Min(2.2, reach * 0.10);
         var spine = new Point[5];
         for (int i = 0; i < spine.Length; i++)
         {
