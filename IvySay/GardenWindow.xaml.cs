@@ -6,6 +6,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Shapes;
 
 namespace IvySay;
 
@@ -364,7 +365,7 @@ public partial class GardenWindow : Window
         int flowers = (int)(words / 1000);
         VineLeaves.Text = $"{leafCount} {(leafCount == 1 ? "leaf" : "leaves")} · {flowers} {(flowers == 1 ? "flower" : "flowers")}";
         VineLifetime.Text = $"{WordCount.Number(words)} lifetime {(words == 1 ? "word" : "words")}";
-        VineNext.Text = VineCanvas.NextLeafLabel(words);
+        VineNext.Text = VineCanvas.NextLeafLabel((int)Math.Min(words, int.MaxValue));
         VineHint.Text = streak > 0 ? $"{streak}-day streak · hover a branch" : "Hover a branch to inspect that week";
         var week = UsageStatistics.Default.WordsThisWeek(now);
         var labels = new List<(string Caption, int Words)>();
@@ -521,6 +522,41 @@ public partial class GardenWindow : Window
         _ = LoadHistoryAsync();
     }
 
+    // ---------- Your words: the small destructive actions ----------
+
+    private void ClearStats(object sender, RoutedEventArgs e)
+    {
+        if (IvyDialog.Show("Clear your word count, speaking time and pace? Your saved words and corrections stay.", "Ivy Say", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+        try { UsageStatistics.Default.Clear(); FillStats(); FillHome(SafeLoadPreferences(), DateTime.Now); FillSidebar(DateTime.Now); FillVine(SafeLoadPreferences(), DateTime.Now); }
+        catch (Exception) { IvyDialog.Show("Couldn't clear your statistics.", "Ivy Say"); }
+    }
+
+    private void RemoveAppStyle(object sender, RoutedEventArgs e)
+    {
+        if (AppStyleList.SelectedItem is not ComboBoxItem { Tag: string name }) return;
+        try
+        {
+            var data = PersonalizationStore.Load();
+            data.AppStyles.RemoveAll(profile => profile.App == name);
+            PersonalizationStore.Save(data);
+            RefreshAppStyles(data);
+        }
+        catch (Exception) { IvyDialog.Show("Couldn't remove that app style.", "Ivy Say"); }
+    }
+
+    private void ClearAppStyles(object sender, RoutedEventArgs e)
+    {
+        if (IvyDialog.Show("Forget every app style Ivy Say has learned? Your words and corrections stay.", "Ivy Say", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+        try
+        {
+            var data = PersonalizationStore.Load();
+            data.AppStyles.Clear();
+            PersonalizationStore.Save(data);
+            RefreshAppStyles(data);
+        }
+        catch (Exception) { IvyDialog.Show("Couldn't clear the app styles.", "Ivy Say"); }
+    }
+
     // ---------- the Settings page ----------
 
     // Settings is SettingsView, hosted in this window rather than opened as a second one: it owns
@@ -599,7 +635,7 @@ public partial class GardenWindow : Window
         // does, and quitting from Escape would lose an unsaved correction.
         if (e.Key == Key.Escape)
         {
-            if (currentPage == SettingsPage) ShowPage(0); else Close();
+            if (currentPage == SettingsIndex) ShowPage(0); else Close();
             e.Handled = true;
             return;
         }
