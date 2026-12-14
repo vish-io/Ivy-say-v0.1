@@ -40,7 +40,7 @@ Automated mock tests simulate 429/503 and an interrupted stream on the primary, 
 
 ## Long dictations and compression
 
-Use non-sensitive speech and a test key. Test below and above the configured threshold, at 8 seconds and at 14 seconds, with chunking on and off and each compression setting. Inspect the comparison window for chunked/full/retry labels, and check that recording-time uploads happen only when chunking is enabled and the threshold has been reached. Test sustained speech with no pauses, pauses at boundaries, repeated phrases, numbers, names, mixed languages, silence and very short tails. Compare transcripts against manually corrected references and the full WAV baseline. Simulate an empty, failed or ambiguous chunk and ensure a full uncompressed retry occurs; cancellation must not retry. Test closing the app and losing the network mid-recording. Confirm audio remains in memory and no files are created. Live recognition quality, quota use, latency, microphone operation and focus/insertion require Windows and a real account.
+Use non-sensitive speech and a test key. Test below and above the fixed 14-second threshold, at 8 seconds and at 20 seconds, with each compression setting. There is no longer a switch or a seconds box to test; confirm neither exists in Settings. Inspect the comparison window for chunked/full/retry labels, and check that recording-time uploads happen only when chunking is enabled and the threshold has been reached. Test sustained speech with no pauses, pauses at boundaries, repeated phrases, numbers, names, mixed languages, silence and very short tails. Compare transcripts against manually corrected references and the full WAV baseline. Simulate an empty, failed or ambiguous chunk and ensure a full uncompressed retry occurs; cancellation must not retry. Test closing the app and losing the network mid-recording. Confirm audio remains in memory and no files are created. Live recognition quality, quota use, latency, microphone operation and focus/insertion require Windows and a real account.
 
 ## Capture integrity and restart diagnosis
 
@@ -95,7 +95,10 @@ On Windows, opt in under Advanced and test toggle and hold shortcuts in multiple
 
 Verify enabled and disabled vocabulary requests and 160-character whole-term cap, hostile tag escaping and both formatter models. On Windows test Ctrl+Alt+Win+D in supported and unsupported apps, password controls, empty and long selections, focus changes, canceled confirmations, shortcut conflicts and inaccessible providers. No keystrokes or clipboard should be monitored. Confirm encrypted storage, reload and unchanged unsaved settings. For snippets test disabled, exact and near matches, formatter bypass, AI-off, guarded and review-all modes, direct streaming and focus changes. Test actual recognition separately; matching is based on Whisper's raw text.
 
-## Styles, notes and audio cues
+## Whisper turbo, and large v3 behind it
+
+In a real session, confirm ordinary dictations go to `whisper-large-v3-turbo` (the comparison window names it). There is no model picker in Settings: check that `Model` and any "Accuracy" control are gone. To exercise the fallback, point the client at a stub or temporarily make turbo fail: a 503 on turbo must be retried once on `whisper-large-v3` with the same audio, and the result must be used. A 401, a 429, a cancellation and a dropped connection must **not** be retried — the dictation fails once and says so. If both models fail, the user sees one failure, never two dialogs and never a partial transcript.
+
 
 Test pill and mode hotkey through all styles, including app context and explicit format commands, snippets, disabled AI and direct streaming. Compare real transcripts for meaning preservation on both models. In Windows open a note from the bar and dictate into it with the notes window focused; confirm the text lands in the open note and not in another app, and that Escape and Close behave. Test a moved folder, an unwritable folder (permissions/full disk), a missing key, microphone errors, formatting failure, focus changes and held shortcuts, and confirm no automatic history file is created in ordinary dictation with history disabled. Confirm the retired Quick Notes switch and its shortcut are gone everywhere. Test notification and sound disabled/enabled, speakers and headphones, failures, recording startup, completion and shortcut conflicts; no success cue before completion.
 
@@ -113,7 +116,7 @@ On Windows start a dictation, disconnect Wi-Fi during the upload or idle, then r
 
 ## New installation defaults
 
-With an empty temporary LOCALAPPDATA, check that dictation is unbound and the undo key is Oem3, English, Whisper Turbo, 24 kbps, chunking at 14 seconds, smart routing at 40 words, AI polish, unrestricted automatic insertion, app context, and sounds. The warm-connection option should not be present; connection preparation starts for every recording. Separately load existing preference files and verify their explicit settings and old missing-property defaults remain unchanged, while connection preparation runs.
+With an empty temporary LOCALAPPDATA, check that dictation is unbound and the undo key is Oem3, English, Whisper turbo, 24 kbps, transcription while speaking from 14 seconds, smart routing at 40 words, AI polish, unrestricted automatic insertion, app context, and sounds. The warm-connection option should not be present; connection preparation starts for every recording. Separately load existing preference files and verify their explicit settings and old missing-property defaults remain unchanged, while connection preparation runs.
 
 ## Correction learning (Windows interactive)
 
@@ -199,7 +202,7 @@ Direct streaming has been removed; the remaining checks are that the pill previe
 
 Shell review no longer exists; there is no command to review and nothing to run. Cover instead the remaining safety paths: a held result in a known terminal, and a dictated line break. An app whose process cannot be read must type normally, not hold. In Settings, change General and My words independently, check the footer's unsaved indicator and each save action, switch tabs, close via both X and Close, and verify cancellation preserves edits. Test failed persistence and separate scopes.
 
-For chunking, unmatched overlaps now trigger a complete WAV retranscription instead of joining uncertain text; this can increase latency, data use and cost on long recordings, including when the overlap was only silence. Test a quiet split, repeated words, accent changes and later corrections, and compare with the original audio. This is not a guarantee of transcription fidelity.
+For transcription while speaking, unmatched overlaps now trigger a complete WAV retranscription instead of joining uncertain text; this can increase latency, data use and cost on long recordings, including when the overlap was only silence. Test a quiet split, repeated words, accent changes and later corrections, and compare with the original audio. This is not a guarantee of transcription fidelity.
 
 During processing, right-click the pill and choose Cancel processing. Also simulate a held/stale shortcut for ten seconds. Confirm no further insertion happens, partial direct streaming is not retried, and available text is offered for recovery. Test toggle and hold shortcuts, focus changes, shutdown, and all security modes on an interactive Windows desktop. The session lifecycle and injected transcription/formatting/insertion boundaries have unit tests; actual Windows insertion, microphone and focus behavior remain unverified by CI.
 

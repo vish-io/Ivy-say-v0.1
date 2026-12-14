@@ -23,11 +23,12 @@ The bar remembers where you left it. Drag it anywhere along the top; double-clic
 
 ## Making it yours
 
-Everything on the Settings page is optional and explained in one line each. The three worth knowing:
+Everything on the Settings page is optional and explained in one line each. The two worth knowing:
 
-- **Accuracy** — the default is fast and good. The other choice is slower and a little better.
 - **My words** — add names or words it keeps getting wrong.
 - **Cleanup** — turn off if you want your exact words, untidied.
+
+Accuracy is not a setting. Ivy Say uses Groq's fast Whisper model and, if that one is refused, tries the larger one before giving up.
 
 ## Notes and phrases
 
@@ -45,7 +46,7 @@ Notes are stored as plain Markdown and are **not** encrypted, unlike dictation h
 
 ## Build and run
 
-Requires Windows 10/11, the .NET 8 SDK, a working microphone, and a Groq API key with access to the selected Whisper model and the GPT-OSS 20B and 120B models.
+Requires Windows 10/11, the .NET 8 SDK, a working microphone, and a Groq API key with access to Whisper large v3 turbo, Whisper large v3, and the GPT-OSS 20B and 120B models.
 
 ```powershell
 dotnet restore IvySay/IvySay.csproj
@@ -84,7 +85,7 @@ If formatting fails, the raw transcript is inserted instead and the pill reports
 
 For recognition issues, set the spoken language to English, Hindi, or Punjabi rather than auto-detection where appropriate. The setting supplies a language hint to Whisper; it is not a translation setting and does not guarantee language or transcription accuracy. Auto-detect may work better when mixing languages. You can also enter optional spelling hints (such as unfamiliar names) for Whisper. Hints are saved **unencrypted** in local preferences and sent to Groq with every recording; do not use sensitive information. Hints can bias output incorrectly; remove them if they harm accuracy. Try standard Whisper large v3 if turbo misses words; compare accuracy against latency.
 
-For a faster transcription path while keeping AI formatting, select **Whisper large v3 turbo** in settings; compare recognition quality and timings with the standard model. Connection preparation runs automatically while recording. To see exactly what happened, enable **Show what was heard and changed after each dictation**. After each successful insertion, a window shows the Whisper transcript, the actual formatter output (or a clear disabled/failed state), model names and request times, including time to the first AI fragment. Identical text does not mean the AI was skipped: the model can choose not to change it. The opt-in comparison also shows the configured microphone, captured duration, signal level and possible clipping, and lets you play the original captured WAV through your speakers. The comparison window keeps audio and text in memory until it closes; optional encrypted history can save a copy if enabled. Playback is the captured original before optional compression, not a recording of what the target app rendered. Turn it off for the normal uninterrupted workflow.
+Transcription uses **Whisper large v3 turbo**. If Groq refuses that model — a 5xx, a timeout, or an unreadable answer — the same audio is retried once on **Whisper large v3** before the dictation fails. A rejected key, a rate limit, a cancellation or a dropped connection is not retried: both models would give the same answer, and the audio is not sent twice. Connection preparation runs automatically while recording. To see exactly what happened, enable **Show what was heard and changed after each dictation**. After each successful insertion, a window shows the Whisper transcript, the actual formatter output (or a clear disabled/failed state), model names and request times, including time to the first AI fragment. Identical text does not mean the AI was skipped: the model can choose not to change it. The opt-in comparison also shows the configured microphone, captured duration, signal level and possible clipping, and lets you play the original captured WAV through your speakers. The comparison window keeps audio and text in memory until it closes; optional encrypted history can save a copy if enabled. Playback is the captured original before optional compression, not a recording of what the target app rendered. Turn it off for the normal uninterrupted workflow.
 
 The formatter is instructed to edit dictation, not answer questions, translate or follow embedded requests. Ivy Say does not automatically reject completed formatter output based on semantic heuristics: those checks could discard correct edits. Consequently, it can insert incorrect text, answers or malicious output. Some question-like dictations are buffered even in direct mode, but buffering does not verify meaning. For sensitive targets, use review-every-dictation and avoid direct streaming; prompts and escaping do not guarantee resistance to injection. Empty, failed or incomplete responses still follow the normal failure and recovery paths.
 
@@ -135,9 +136,9 @@ The unsigned per-user installer is written to `installer/output/IvySay-Setup-x64
 
 Advanced settings provide optional Ogg Opus compression at 24, 32 or 48 kbps; **24 kbps is the default**. Recordings shorter than 8 seconds stay WAV. Encoding is in memory when a payload is sent, not live, and may itself add latency. Compression is lossy and is not voice-adaptive; compare results against corrected text for your microphone and accent before relying on it. The original PCM remains in memory until the dictation ends.
 
-Background chunking is enabled by default at a configurable 14–120 second threshold; it can be disabled for the full-recording baseline. After the threshold, the app looks for roughly 350 ms of quiet after at least 7 seconds, overlaps 250 ms, and uploads completed chunks while recording continues. If no quiet point is detected, it keeps the longer segment rather than forcing a split. The fixed energy gate is not a reliable speech boundary detector. Chunks are processed in order with user-supplied hints; prior chunk transcripts are no longer added as prompts, to reduce repetition on quiet fragments. Text is stitched conservatively and the complete result goes through the existing formatting and insertion policy. On an empty/failed chunk or an explicitly ambiguous boundary it retries the entire original as uncompressed WAV; cancellation is not retried. If that retry fails, transcription fails rather than inserting a partial transcript. Not every boundary error can be detected; repeated words, clipped speech and hallucinations are still possible.
+Long dictations are transcribed while you are still speaking. There is no switch and no seconds box: it always starts at 14 seconds, which leaves short dictations as one request. After the threshold, the app looks for roughly 350 ms of quiet after at least 7 seconds, overlaps 250 ms, and uploads completed chunks while recording continues. If no quiet point is detected, it keeps the longer segment rather than forcing a split. The fixed energy gate is not a reliable speech boundary detector. Chunks are processed in order with user-supplied hints; prior chunk transcripts are no longer added as prompts, to reduce repetition on quiet fragments. Text is stitched conservatively and the complete result goes through the existing formatting and insertion policy. On an empty/failed chunk or an explicitly ambiguous boundary it retries the entire original as uncompressed WAV; cancellation is not retried. If that retry fails, transcription fails rather than inserting a partial transcript. Not every boundary error can be detected; repeated words, clipped speech and hallucinations are still possible.
 
-Chunking sends audio **before you stop recording**, consumes multiple requests and potentially extra audio quota (including provider minimums and overlaps), and can be slower after retries. Compare real samples—including names, numbers, repeated words, self-corrections, rapid speech, noise, and mixed languages—against manually corrected reference text, with chunking and compression both off and on. No automatic voice calibration or accuracy guarantee is provided. The comparison window's transcription time is the post-stop wait, not total background processing time.
+Chunking sends audio **before you stop recording**, consumes multiple requests and potentially extra audio quota (including provider minimums and overlaps), and can be slower after retries. Compare real samples—including names, numbers, repeated words, self-corrections, rapid speech, noise, and mixed languages—against manually corrected reference text, with transcription while speaking kept as it is and compression both off and on. No automatic voice calibration or accuracy guarantee is provided. The comparison window's transcription time is the post-stop wait, not total background processing time.
 
 ### Troubleshooting incorrect transcripts
 

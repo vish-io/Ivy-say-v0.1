@@ -5,7 +5,7 @@ A full walkthrough of one dictation, stage by stage, with the actual decisions e
 The whole journey is roughly:
 
 ```
-hotkey ──▶ snapshot the target ──▶ open mic ──▶ record PCM ──▶ chunk? ──▶ Whisper
+hotkey ──▶ snapshot the target ──▶ open mic ──▶ record PCM ──▶ chunk after 14 s? ──▶ Whisper turbo (large v3 if refused)
              │                                                              │
              │                                                    transcript (raw)
              │                                                              │
@@ -137,11 +137,11 @@ Immediately after stopping, before transcription starts, the app **re-captures t
 
 The same measurement produces the line in the comparison window: `12.4s · -32 dBFS RMS · very low level; check microphone and input volume`.
 
-### Chunking (optional, on by default)
+### Transcription while speaking (fixed, not a switch)
 
-Long dictations are sent **while you are still speaking**, in whole chunks, from `ChunkedTranscription`.
+Long dictations are sent **while you are still speaking**, in whole chunks, from `ChunkedTranscription`. The "transcribe while I am speaking" switch and its seconds box left Settings in v1.4: the feature is on for everybody and starts at **14 s** (`Preferences.TranscribeAfterSeconds`). A recording shorter than that is never split, which is why short dictations still cost one request.
 
-- Threshold: 14–120 s, default **14 s**.
+- Threshold: **14 s**, fixed.
 - The cut is placed at a detected pause: 35 consecutive 10 ms frames (350 ms) below an RMS gate of 250. If no pause is found, **no cut is made** — it keeps the longer segment rather than slicing a word in half.
 - Chunks overlap by **250 ms** (8 000 bytes) so a word at the boundary appears whole in at least one of them.
 - A final fragment shorter than 2 s is never queued: short quiet fragments are exactly what makes Whisper hallucinate.
@@ -156,11 +156,13 @@ Long dictations are sent **while you are still speaking**, in whole chunks, from
 - exactly one overlapping word,
 - an overlap that is the same word repeated (`"no no"` could be real speech).
 
-On any refusal, or an empty chunk, or an ambiguous boundary, the entire recording is retried **once, uncompressed, as one WAV**. That is lossless and uses the same model. If *that* fails, transcription fails — the app never inserts a partial transcript.
+On any refusal, or an empty chunk, or an ambiguous boundary, the entire recording is retried **once, uncompressed, as one WAV**. That is lossless, and it goes through the same model order described under *The request*. If *that* fails, transcription fails — the app never inserts a partial transcript.
 
 ### The request
 
 `GroqClient.TranscribeAudioAsync`: `POST audio/transcriptions`, multipart, `response_format=json`.
+
+**Model order is fixed:** `whisper-large-v3-turbo` first, `whisper-large-v3` as the fallback (`GroqClient.ModelOrder`). The audio is re-sent on the second model only for failures that belong to the *model* — a 5xx, a 408 timeout, a malformed or empty answer. A 401/403, a 429, a dropped connection or a cancelled dictation fails once and says so: both models would answer identically, and uploading the same private audio twice for the same refusal is not worth the wait. Nothing above `GroqClient` passes a model name; there is no setting for it.
 
 - `language` is sent only for `en`/`hi`/`pa`. Auto-detect sends nothing.
 - `prompt` carries your vocabulary and spelling hints, capped at **160 characters** (`PersonalizationRules.BuildPrompt`), whole terms only, priorities first — never truncated mid-word.
@@ -428,7 +430,8 @@ switches existed cannot keep a different answer alive.
 
 | data | where | when |
 |---|---|---|
-| audio (WAV or Opus) | Groq `audio/transcriptions` | on stop, or per chunk while recording if chunking is on |
+| audio (WAV or Opus) | Groq `audio/transcriptions` | on stop, or per chunk while recording after 14 s |
+| the same audio, once more | Groq `audio/transcriptions` on large v3 | only if turbo is refused (5xx, timeout, unreadable answer) |
 | vocabulary + spelling hints (≤160 chars) | Groq, as the Whisper `prompt` | with every recording |
 | cleaned transcript | Groq `chat/completions` | only if tidy-up is enabled |
 | app name (process name only) | Groq, as `<app>` | always, when tidy-up is on |
@@ -451,10 +454,11 @@ Where the time goes for a 10-second dictation with tidy-up on:
 |---|---|---|
 | mic open | ~0 ms | the keeper's handle is already running |
 | first audio buffer | 50–150 ms | the pill switches to *Listening* here |
-| your speech | your own time | chunked uploads happen in parallel if enabled |
+| your speech | your own time | chunks upload while you are still speaking |
 | stop → WAV ready | <10 ms | header write only |
 | upload | network | WAV is large; Opus at 24 kbps is ~3 KB/s |
-| Whisper | ~0.3–1.5 s | server-side; reported in the comparison window |
+| Whisper turbo | ~0.3–1.5 s | server-side; reported in the comparison window |
+| Whisper large v3 retry | ~0.5–3 s | only when turbo is refused, so it adds to the wait rather than replacing it |
 | local repairs | <5 ms | regex, bounded at 100–200 ms timeouts |
 | formatter | 0.6–3 s | 20B faster, 120B better; timeout 60 s |
 | checks | <5 ms | |
