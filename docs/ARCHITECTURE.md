@@ -477,3 +477,17 @@ The app cannot promise sub-450 ms end to end, and does not. What it can promise 
 5. **Fail closed on anything invented.** An unrecognised marker, an ambiguous chunk boundary, an unverifiable control: stop and offer the text.
 6. **Every failure names an action.** No sentence in the pipeline ends at "something went wrong"; each one says what to check.
 7. **Nothing optional is allowed to slow the path.** Context, learning and history are all off the critical path, and all default off or to the safest useful value.
+
+## The two windows, and why there are two
+
+`MainWindow` is the pill, and it merges **no resource dictionary on purpose**: it must not inherit the 36 px form-button height or any other control style from the theme, because its whole content is a 46 px capsule. Every colour in `MainWindow.xaml` is therefore inlined, and a `StaticResource` there is a bug that parses and then fails when the window is shown (the smoke test now refuses one). Geometry comes from `IslandGeometry` and `IslandMorph`; colour comes from `Palette`.
+
+`GardenWindow` is the home: five pages on a vine, a 360 px settings drawer, and no recording code of its own. It is a **view over the pill's state** — every refresh reads `MainWindow.CurrentPillState`, `pendingRecovery` and the recorder, so the two surfaces cannot disagree about what is happening. Actions travel the other way as events (`DictationRequested`, `RecoveryRequested`, `HistoryRequested`), which keeps the microphone, the hotkey and the insertion in the one class that already owns them.
+
+Three pieces exist to make the Garden honest rather than decorative:
+
+- `IvyBudView` draws the signature mark from one parametric spine, in five states. Every state differs in *shape*, so the mark reads with colour removed, and each is paired with a word.
+- `UsageStatistics.Today` and `WordsThisWeek` add per-day aggregates to the existing statistics file; `SproutHistory` keeps lifetime words and the streak in a second small file, because the seven-day window is pruned and a lifetime total cannot be recovered from it. Both are counts only.
+- `WordCount` is the one word-counting rule in the app, so the Garden, Settings and the statistics file cannot disagree about how many words a sentence was.
+
+Where the supplied design shows something unbuilt — the Paper theme, a paid plan with a quota — the UI says so and disables it. `docs/UI-CARRYOVER.md` is the audit of everything else that did not fit the design.

@@ -21,6 +21,20 @@ If something does not work, the bar tells you why in one short sentence. Right-c
 
 The bar remembers where you left it. Drag it anywhere along the top; double-click centres it.
 
+The bar is called the Bud, and it is the app's one mark: a seed when it is idle, a growing vine while it listens (its length is your real microphone level), a straight stem while your words are being written, a curled leaf when they land, and a knot when something failed. Every one of those is a different shape, not just a different colour, and the word beside it says the same thing.
+
+## The Garden
+
+Click the tray icon, or right-click the Bud and choose **Open Ivy Say**, to see the Garden: one window with a vine of five pages down the left.
+
+- **Canopy** — what is happening now, and a box to try dictating in without leaving the app.
+- **Today** — words written today, how long you spoke, and a leaf for each day this week.
+- **Words** — the names and phrases you have corrected, and how your words arrive.
+- **Voice** — the microphone, the language and the shortcut in force.
+- **Seasons** — everything you have ever dictated, and how many days in a row.
+
+A settings panel slides in over the Garden (or press Esc to close it). The full Settings window, with every option, is one click from there, from the tray, and from the Bud's menu.
+
 ## Making it yours
 
 Everything on the Settings page is optional and explained in one line each. The two worth knowing:
@@ -191,6 +205,8 @@ In **Wait until the text is ready**, Ivy Say submits the completed output in one
 ### After an internet interruption
 
 Ivy Say refreshes its connection pool after transport failures and Windows network-address changes, without canceling other in-flight requests. After reconnecting, start a new dictation; a failed recording is not automatically resent, and its audio is not saved. Existing long-recording chunk fallback may retry the complete recording as described above. A working general internet connection does not guarantee Groq is reachable: DNS, VPN, proxy, TLS or firewall settings may still block it.
+
+The whole app uses one design system, Living Ivy: a Moss palette, leaf-shaped cards, and lime for the single primary action on a page. Paper is designed but not yet built, and the Garden says so rather than offering a switch that changes nothing.
 
 The Settings background is a native WPF adaptation of the user-supplied Kinetic Grid reference (21st.dev/@satoriui/components/kinetic-grid): dim grid lines and nodes warp and glow near the cursor, with click ripples. It is decorative, does not capture input, stops animating when settled or hidden, and honors Windows reduced-motion settings.
 
