@@ -117,7 +117,11 @@ public class ThemeTests
         foreach (var window in Windows)
             foreach (Match radius in Regex.Matches(Read("IvySay/" + window), "CornerRadius=\"([0-9,]+)\""))
                 foreach (var part in radius.Groups[1].Value.Split(','))
-                    if (int.Parse(part) > 20) offenders.Add($"{window}:{radius.Groups[1].Value}");
+                {
+                    int value = int.Parse(part);
+                    // 9999 is the deliberate "fully rounded" chip: a capsule is not an accident.
+                    if (value != 9999 && value > 20) offenders.Add($"{window}:{radius.Groups[1].Value}");
+                }
         Assert.True(offenders.Count == 0, "Corner radii outside the Living Ivy scale: " + string.Join(", ", offenders));
         // The three named radii must exist and agree with the shape language.
         Assert.Contains("<CornerRadius x:Key=\"LeafCorners\">20,6,20,6</CornerRadius>", Read("IvySay/LivingIvyTheme.xaml"));

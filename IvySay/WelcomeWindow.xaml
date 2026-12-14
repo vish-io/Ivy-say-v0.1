@@ -1,6 +1,6 @@
 ﻿<Window x:Class="IvySay.WelcomeWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:IvySay" Cursor="{x:Static local:AppCursors.Arrow}" Title="Ivy Say" Icon="/IvySay;component/IvySay.ico" Width="520" Height="430" WindowStyle="None" ResizeMode="NoResize" ShowInTaskbar="True" AllowsTransparency="True" Background="Transparent" Foreground="{DynamicResource foreground}" FontFamily="Segoe UI Variable Text, Segoe UI" WindowStartupLocation="CenterScreen" UseLayoutRounding="True" SnapsToDevicePixels="True" MouseLeftButtonDown="DragWindow" KeyDown="WindowKeyDown">
   <Window.Resources><ResourceDictionary><ResourceDictionary.MergedDictionaries><ResourceDictionary Source="LivingIvyTheme.xaml"/></ResourceDictionary.MergedDictionaries></ResourceDictionary></Window.Resources>
-  <Border BorderBrush="{StaticResource border}" BorderThickness="1" CornerRadius="14" Background="{StaticResource background}">
+  <Border BorderBrush="{StaticResource border}" BorderThickness="1" CornerRadius="{StaticResource LeafCorners}" Background="{StaticResource background}">
     <Grid Margin="30,26,30,24">
       <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
 
