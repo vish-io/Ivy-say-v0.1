@@ -629,8 +629,10 @@ internal static class Program
         {
             if (pixels[i + 3] <= 40) continue;
             visible++;
-            // Pbgra32, so the byte order is B, G, R, A. The accent is #FFB454: a full red channel.
-            if (pixels[i + 2] > 200 && pixels[i + 1] > 120) lime++;
+            // Pbgra32, so the byte order is B, G, R, A. The accent is #FFB454: a warm orange, which
+            // is a high red beside a low blue. The muted dot is a high blue, so blue is what tells
+            // the two marks apart in the pixels themselves.
+            if (pixels[i + 2] > 150 && pixels[i] < 120) lime++;
         }
         if (visible < 12)
             throw new Exception($"Resting mark rendered {visible} visible pixels in {w}x{h}");
