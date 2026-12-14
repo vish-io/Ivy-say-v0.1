@@ -1430,6 +1430,10 @@ public partial class MainWindow : Window
                 garden = new GardenWindow();
                 garden.DictationRequested += async (_, action) =>
                 {
+                    // The Garden started it, so the Bud has to be visible while it listens: a
+                    // recording with no visible state is a recording the user cannot stop.
+                    ShowPill();
+                    idleHideTimer.Stop();
                     if (action == "stop") { if (recorder != null && !busy) await ToggleAsync(); }
                     else if (recorder == null && !busy) await ToggleAsync();
                     RefreshGarden();
