@@ -55,6 +55,7 @@
     <Compile Include="../IvySay/SpeechCleanup.cs" Link="SpeechCleanup.cs" />
     <Compile Include="../IvySay/SpeechCommands.cs" Link="SpeechCommands.cs" />
     <Compile Include="../IvySay/FormatterEdits.cs" Link="FormatterEdits.cs" />
+    <Compile Include="../IvySay/ProductDefaults.cs" Link="ProductDefaults.cs" />
     <Compile Include="../IvySay/Preferences.cs" Link="Preferences.cs" />
     <!-- Two pure first-run decisions: when to show the welcome, and when to offer review mode.
          Logic about interrupting somebody belongs in tests, not in a window. -->

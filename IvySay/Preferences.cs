@@ -22,18 +22,19 @@ internal sealed class Preferences
     public bool UsePersonalization { get; set; }
     public bool UseSnippets { get; set; }
     public bool SmartSnippets { get; set; }
-    public bool EditBasedFormatting { get; set; }
-    public bool CleanHesitations { get; set; }
+    // Pinned by ProductDefaults. Kept as properties so one file describes the shipped behaviour.
+    public bool EditBasedFormatting { get; set; } = ProductDefaults.EditBasedFormatting;
+    public bool CleanHesitations { get; set; } = ProductDefaults.CleanHesitations;
     public string FormattingMode { get; set; } = "clean";
     public bool VoiceCommandsEnabled { get; set; }
     public bool VoiceCommandsAutoOpen { get; set; }
     public bool QuickNotesEnabled { get; set; }
     public string QuickNotesFolder { get; set; } = "";
     public bool StatusSounds { get; set; } = true;
-    public bool UseAppContext { get; set; } = true;
-    public bool UseNearbyText { get; set; } = true;
-    public bool ShareNearbyText { get; set; } = true;
-    public bool StreamDirect { get; set; }
+    public bool UseAppContext { get; set; } = ProductDefaults.UseAppContext;
+    public bool UseNearbyText { get; set; } = ProductDefaults.UseNearbyText;
+    public bool ShareNearbyText { get; set; } = ProductDefaults.ShareNearbyText;
+    public bool StreamDirect { get; set; } = ProductDefaults.StreamDirect;
     // The pipeline & comparison window is a diagnostic surface, not part of dictating. Off
     // unless asked for; the switch lives in Advanced and is reachable without opening the
     // testing panel.
@@ -47,11 +48,11 @@ internal sealed class Preferences
     public bool HistoryEnabled { get; set; }
     public bool HistoryAudioEnabled { get; set; }
     public int HistoryDays { get; set; } = 30;
-    public bool HidePillWhenIdle { get; set; }
+    public bool HidePillWhenIdle { get; set; } = ProductDefaults.HidePillWhenIdle;
     // On by default: the microphone sleeping between dictations was the cause of the
     // "fails after a few minutes" bug, and holding it open is what prevents it.
     public bool KeepMicrophoneReady { get; set; } = true;
-    public bool StartOnLogin { get; set; } = true;
+    public bool StartOnLogin { get; set; } = ProductDefaults.StartOnLogin;
     // Written the first time the welcome screen is answered. Its only job is to stop the app
     // from re-teaching a first run it has already taught.
     public bool WelcomeSeen { get; set; }
@@ -64,8 +65,9 @@ internal sealed class Preferences
     public int CompressionKbps { get; set; } = 24;
     public int ChunkThresholdSeconds { get; set; } = 14;
     public bool EnableChunking { get; set; } = true;
-    public bool SmartFormatterRouting { get; set; } = true;
-    public int FormatterWordThreshold { get; set; } = 20;
+    // Pinned by ProductDefaults: the switch point is a property of the product, not a knob.
+    public bool SmartFormatterRouting { get; set; } = ProductDefaults.SmartFormatterRouting;
+    public int FormatterWordThreshold { get; set; } = ProductDefaults.FormatterWordThreshold;
     public bool Polish { get; set; } = true;
     private static readonly string FilePath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "IvySay", "preferences.json");
     public static Preferences Load() { TryLoad(out var preferences); return preferences; }
@@ -94,7 +96,7 @@ internal sealed class Preferences
         if (!root.TryGetProperty(nameof(Shortcut), out _)) value.Shortcut = "CtrlWinSpace";
         if (!root.TryGetProperty(nameof(SecurityLevel), out _)) value.SecurityLevel = null;
         if (!root.TryGetProperty(nameof(CompressionKbps), out _)) value.CompressionKbps = 0;
-        if (!root.TryGetProperty(nameof(FormatterWordThreshold), out _)) value.FormatterWordThreshold = 20;
+        if (!root.TryGetProperty(nameof(FormatterWordThreshold), out _)) value.FormatterWordThreshold = ProductDefaults.FormatterWordThreshold;
         if (!root.TryGetProperty(nameof(StatusSounds), out _)) value.StatusSounds = false;
         if (!root.TryGetProperty(nameof(UseAppContext), out _)) value.UseAppContext = true;
         if (value.TranscriptionModel is not ("whisper-large-v3" or "whisper-large-v3-turbo")) value.TranscriptionModel = "whisper-large-v3";
@@ -105,7 +107,7 @@ internal sealed class Preferences
         if (value.SpellingHints is null || value.SpellingHints.Length > 160) value.SpellingHints = "";
         if (value.CompressionKbps is not (0 or 24 or 32 or 48)) value.CompressionKbps = 0;
         if (value.ChunkThresholdSeconds < 14 || value.ChunkThresholdSeconds > 120) value.ChunkThresholdSeconds = 14;
-        if (value.FormatterWordThreshold is < 20 or > 500) value.FormatterWordThreshold = 20;
+        if (value.FormatterWordThreshold is < 20 or > 500) value.FormatterWordThreshold = ProductDefaults.FormatterWordThreshold;
         if (!value.ComparisonSettingMigrated)
         {
             value.ShowComparison = false;
@@ -115,6 +117,18 @@ internal sealed class Preferences
         value.AlwaysReview = false;
         if (value.Shortcut is not ("Oem3" or "CtrlWinSpace" or "CtrlShiftSpace" or "AltShiftSpace")) value.Shortcut = "CtrlWinSpace";
         if (value.ShortcutMode is not ("Toggle" or "Hold")) value.ShortcutMode = "Toggle";
+        // Fixed behaviour. Anything a settings file saved while these were switches is ignored:
+        // there is one answer for everyone now, and no screen left to change it.
+        value.EditBasedFormatting = ProductDefaults.EditBasedFormatting;
+        value.CleanHesitations = ProductDefaults.CleanHesitations;
+        value.StreamDirect = ProductDefaults.StreamDirect;
+        value.StartOnLogin = ProductDefaults.StartOnLogin;
+        value.HidePillWhenIdle = ProductDefaults.HidePillWhenIdle;
+        value.UseAppContext = ProductDefaults.UseAppContext;
+        value.UseNearbyText = ProductDefaults.UseNearbyText;
+        value.ShareNearbyText = ProductDefaults.ShareNearbyText;
+        value.SmartFormatterRouting = ProductDefaults.SmartFormatterRouting;
+        value.FormatterWordThreshold = ProductDefaults.FormatterWordThreshold;
         if (value.ShortcutKey != 0 && !ShortcutBinding.From(value).Valid) { value.ShortcutKey = 0; value.ShortcutModifiers = 0; value.ShortcutMode = "Toggle"; }
         return value;
     }

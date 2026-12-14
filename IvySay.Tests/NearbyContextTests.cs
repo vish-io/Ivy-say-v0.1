@@ -1,4 +1,4 @@
-using IvySay;
+﻿using IvySay;
 using Xunit;
 
 public class NearbyContextTests
@@ -10,7 +10,10 @@ public class NearbyContextTests
         // bounded, skipped on sensitive fields, and never sent when local use is off.
         Assert.True(new Preferences().UseNearbyText); Assert.True(new Preferences().ShareNearbyText);
         var old = Preferences.ParseExisting("{}"); Assert.True(old.UseNearbyText); Assert.True(old.ShareNearbyText);
-        Assert.False(Preferences.ParseExisting("{\"UseNearbyText\":false,\"ShareNearbyText\":false}").ShareNearbyText);
+        // Sharing is disclosed in Settings rather than offered as a switch: a file that turns it
+        // off is ignored, and the excerpt stays bounded, skipped on sensitive fields, and absent
+        // when there is nothing near the cursor to share.
+        Assert.True(Preferences.ParseExisting("{\"UseNearbyText\":false,\"ShareNearbyText\":false}").ShareNearbyText);
     }
     [Fact] public void SharingRequiresBothConsentsAndBoundedValidText()
     {

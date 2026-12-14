@@ -159,14 +159,17 @@ public partial class MainWindow : Window
             keeperTimer.Start();
             PillSurface.UpdateLayout();
             // Always appear expanded for a moment on every launch, so the version and build
-            // are readable even if the user hides the bar. Then rest in the natural shape.
+            // are readable. Then rest in the natural shape.
             ApplyIslandShape(true, animate: false);
             // Shortcut registration happens in OnSourceInitialized; settle the shape after it.
             Dispatcher.BeginInvoke(new Action(() => UpdateIslandShape(animate: false)), DispatcherPriority.Loaded);
             if (updater.Enabled) { updateCheckTimer.Start(); updateInstallTimer.Start(); _ = CheckForUpdatesAsync(); }
             if (!KeyStore.Exists) ShowSettings();
             else if (startupRegistrationFailed) ShowPill();
-            else if (startupLaunch && hotkeyRegistered && notificationArea != null) Hide();
+            // A sign-in launch used to hide the bar, on the theory that nobody wants a new
+            // window after logging in. Hiding it was removed as an option, so leaving it hidden
+            // here would be the same behaviour by a different door. The bar rests collapsed on
+            // the top edge instead, and ExpandOnLaunch (above) still shows the version first.
             else ScheduleIdleHide();
         };
         Closed += (_, _) => { updateCheckTimer.Stop(); updateInstallTimer.Stop(); if (stagedUpdate != null) AutomaticUpdates.DeleteStage(stagedUpdate.Directory); updater.Dispose(); levelTimer.Stop(); keeperTimer.Stop(); microphoneKeeper.Dispose(); notificationArea?.Dispose(); holdShortcut?.Dispose(); idleHideTimer.Stop(); StopMorph(); hoverTimer.Stop(); recordingTimer.Stop(); chunkTimer.Stop(); historyCleanupTimer.Stop(); DictationHistory.Invalidate(); lifetime.Cancel(); recordingCancellation?.Cancel(); recorder?.Dispose(); if (hotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, hotkeyId); if (selectionHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, selectionHotkeyId); if (quickNoteHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, quickNoteHotkeyId); if (modeHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, modeHotkeyId); if (commandHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, commandHotkeyId); if (menuHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, menuHotkeyId); SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged; source?.RemoveHook(Hook); provider.Dispose(); lifetime.Dispose(); };
@@ -300,12 +303,14 @@ public partial class MainWindow : Window
         // and two registrations of the same key would silently mean only one of them ever fires.
         notesHotkeyRegistered = Native.RegisterHotKey(source.Handle, notesHotkeyId, Native.MOD_CONTROL | Native.MOD_ALT | Native.MOD_WIN | Native.MOD_NOREPEAT, 0x57);
         bool preferencesReadable = Preferences.TryLoad(out var preferences);
-        if (preferencesReadable) { try { StartupRegistration.Set(preferences.StartOnLogin); } catch { startupRegistrationFailed = true; } }
+        // Startup is fixed behaviour now: every signed-in launch is registered, and a Windows
+        // block is reported rather than silently accepted.
+        if (preferencesReadable) { try { StartupRegistration.Set(ProductDefaults.StartOnLogin); } catch { startupRegistrationFailed = true; } }
         else startupRegistrationFailed = true;
         currentShortcut = ShortcutBinding.From(preferences);
         string? error = ConfigureShortcut(currentShortcut, true);
         if (error != null) SetStatus("Shortcut taken", "Open Settings and choose another shortcut", PillState.Problem);
-        else if (startupRegistrationFailed) SetStatus("Startup blocked", "Windows startup could not be configured; open Settings", PillState.Problem);
+        else if (startupRegistrationFailed) SetStatus("Startup blocked", "Windows blocked starting with Windows; see Settings", PillState.Problem);
         else SetStatus("Ready", !selectionHotkeyRegistered || !quickNoteHotkeyRegistered || !modeHotkeyRegistered || !commandHotkeyRegistered ? "One shortcut is in use by another app" : shortcutLabel, PillState.Idle);
         EnsurePillReachable();
         SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;

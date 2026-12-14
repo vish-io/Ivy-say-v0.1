@@ -28,14 +28,14 @@
         </StackPanel></TabItem>
       <TabItem Header="Extras"><StackPanel MaxWidth="760" Margin="24,24,24,12"><Border Style="{StaticResource Card}"><StackPanel>
           <TextBlock Text="Startup and the pill" Style="{StaticResource SectionTitle}" Margin="0,0,0,16"/>
-          <CheckBox x:Name="StartOnLogin" Content="Start Ivy Say when I sign in to Windows" Margin="0,0,0,8"/>
-          <TextBlock x:Name="StartupStatus" TextWrapping="Wrap" Foreground="{StaticResource mutedForeground}" FontSize="12" Margin="20,0,0,16"/>
-          <CheckBox x:Name="HidePillWhenIdle" Content="Hide the bar completely when not in use" Margin="0,0,0,8"/>
-          <TextBlock Text="Drag the bar to move it. Double-click to centre it." TextWrapping="Wrap" Foreground="{StaticResource mutedForeground}" FontSize="12" Margin="20,0,0,8"/>
-          <TextBlock Text="The tray icon always opens Settings, even when the bar is hidden." TextWrapping="Wrap" Foreground="{StaticResource mutedForeground}" FontSize="12" Margin="20,0,0,8"/>
+          <TextBlock Text="Ivy Say starts when you sign in to Windows." TextWrapping="Wrap" Foreground="{StaticResource foreground}" FontSize="12" Margin="0,0,0,8"/>
+          <TextBlock x:Name="StartupStatus" TextWrapping="Wrap" Foreground="{StaticResource mutedForeground}" FontSize="12" Margin="0,0,0,16"/>
+          <TextBlock Text="The bar stays at the top of your screen, ready for your shortcut." TextWrapping="Wrap" Foreground="{StaticResource mutedForeground}" FontSize="12" Margin="0,0,0,8"/>
+          <TextBlock Text="Drag the bar to move it. Double-click to centre it." TextWrapping="Wrap" Foreground="{StaticResource mutedForeground}" FontSize="12" Margin="0,0,0,8"/>
+          <TextBlock Text="The tray icon always opens Settings." TextWrapping="Wrap" Foreground="{StaticResource mutedForeground}" FontSize="12" Margin="0,0,0,8"/>
           <Border Background="{StaticResource card}" CornerRadius="8" Padding="14,11" Margin="20,0,0,16">
             <StackPanel>
-              <TextBlock Text="If the bar is hidden, off screen, or not drawing" Foreground="{StaticResource foreground}" FontSize="12" FontWeight="SemiBold" TextWrapping="Wrap"/>
+              <TextBlock Text="If the bar is off screen or not drawing" Foreground="{StaticResource foreground}" FontSize="12" FontWeight="SemiBold" TextWrapping="Wrap"/>
               <TextBlock Text="Ctrl + Alt + Win + I opens the menu from anywhere." TextWrapping="Wrap" Foreground="{StaticResource mutedForeground}" FontSize="12" Margin="0,6,0,0"/>
             </StackPanel>
           </Border>
@@ -164,33 +164,19 @@
 
         <Border Style="{StaticResource Card}"><StackPanel>
           <TextBlock Text="How your words are tidied" Style="{StaticResource SectionTitle}"/>
-          <TextBlock Text="How much Ivy Say may change your words." Style="{StaticResource CardLead}"/>
-          <CheckBox x:Name="EditBasedFormatting" Content="Fix mistakes only, don't rewrite" Margin="0,4,0,0"/>
-          <TextBlock Text="Ivy Say tidies your words without changing what you meant." Style="{StaticResource IndentedHint}"/>
-          <CheckBox x:Name="CleanHesitations" Content="Remove filler sounds like um and uh" Margin="0,16,0,0"/>
-          <TextBlock Text="Removes um and uh. Done on this device before cleanup." Style="{StaticResource IndentedHint}"/>
-          <CheckBox x:Name="SmartFormatterRouting" Content="Use the sharper cleanup for long dictations" Margin="0,16,0,0"/>
+          <TextBlock Text="Ivy Say tidies your words without changing what you meant." Style="{StaticResource CardLead}"/>
+          <TextBlock Text="Filler sounds like um and uh are removed on this device." Style="{StaticResource IndentedHint}" Margin="0,8,0,0"/>
           <TextBlock Text="Short notes use the fast model. Longer ones use the sharper one." Style="{StaticResource IndentedHint}"/>
-          <StackPanel x:Name="ThresholdOptions" Margin="20,12,0,0">
-            <TextBlock Text="Switch at this many words (20–500)" Style="{StaticResource FieldLabel}"/>
-            <TextBox x:Name="FormatterWordThreshold" MaxLength="3" Width="120" HorizontalAlignment="Left" AutomationProperties.Name="Formatter word threshold"/>
-          </StackPanel>
-          <TextBlock Text="When should text be typed?" Style="{StaticResource FieldLabel}" Margin="0,18,0,7"/>
-          <ComboBox x:Name="StreamingMode" SelectedIndex="0"><ComboBoxItem Content="When the whole result is ready (recommended)"/><ComboBoxItem Content="While words appear · no safety checks only"/></ComboBox>
-          <TextBlock Text="Typing as you speak can leave half-written text. Waiting is safer." Style="{StaticResource IndentedHint}"/>
+          <TextBlock Text="Text is typed once the whole result is ready, never half-written." Style="{StaticResource IndentedHint}"/>
         </StackPanel></Border>
 
         <Border Style="{StaticResource Card}"><StackPanel>
           <TextBlock Text="What Ivy Say can see" Style="{StaticResource SectionTitle}"/>
-          <TextBlock Text="More context means better text, but more is shared. All off by default." Style="{StaticResource CardLead}"/>
-          <CheckBox x:Name="UseAppContext" Content="Adapt formatting to the app I am typing in" Margin="0,4,0,0"/>
-          <TextBlock Text="Shares which app you're typing in. Never what's in it." Style="{StaticResource IndentedHint}"/>
-          <CheckBox x:Name="UseNearbyText" Content="Match capitalization from nearby text on this device" Margin="0,16,0,0"/>
-          <TextBlock Text="Reads the words around your cursor to match their capitalisation. Password boxes are skipped." Style="{StaticResource IndentedHint}"/>
-          <StackPanel x:Name="NearbyOptions" Margin="20,0,0,0">
-            <CheckBox x:Name="ShareNearbyText" Content="Also send those nearby words" Margin="0,12,0,0"/>
-            <TextBlock Text="Your nearby text goes with each dictation. It may contain private words." Style="{StaticResource IndentedHint}" Margin="20,7,0,0"/>
-          </StackPanel>
+          <TextBlock Text="Context makes the text better. Here is exactly what is used." Style="{StaticResource CardLead}"/>
+          <TextBlock Text="It knows which app you type in. Never what is inside it." Style="{StaticResource IndentedHint}" Margin="0,8,0,0"/>
+          <TextBlock Text="It reads up to 256 characters near your cursor." Style="{StaticResource IndentedHint}"/>
+          <TextBlock Text="It matches their capitalisation. Password boxes are skipped." TextWrapping="Wrap" Style="{StaticResource IndentedHint}"/>
+          <TextBlock Text="Those nearby characters go to Groq with your words. They may be private." TextWrapping="Wrap" Foreground="{StaticResource mutedForeground}" FontSize="12" Margin="20,7,0,0"/>
         </StackPanel></Border>
 
         <Border Style="{StaticResource Card}"><StackPanel>

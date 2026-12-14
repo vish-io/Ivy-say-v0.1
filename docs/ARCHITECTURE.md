@@ -1,4 +1,4 @@
-# How Ivy Say turns a voice into text
+﻿# How Ivy Say turns a voice into text
 
 A full walkthrough of one dictation, stage by stage, with the actual decisions each stage makes and why. Everything here is drawn from the code in `IvySay/`; file and type names are given so any claim can be checked.
 
@@ -284,7 +284,7 @@ One rule dominates the chain: **if any text may already have reached the target 
 
 ### The streaming preview
 
-While the rewrite streams, the last ~90 characters are shown in the pill's status tooltip with newlines and tabs flattened to spaces. That is all it is — a preview. In normal mode nothing is typed until the whole response is complete and checked. In **direct streaming** mode (opt-in, and only at security level 0 with no nearby text shared) fragments are typed as they arrive; see Stage 7.
+While the rewrite streams, the last ~90 characters are shown in the pill's status tooltip with newlines and tabs flattened to spaces. That is all it is — a preview. In normal mode nothing is typed until the whole response is complete and checked. There is no direct-streaming mode to select; see Stage 7.
 
 ---
 
@@ -356,7 +356,7 @@ Trailing whitespace policy: prose gets one trailing space so consecutive dictati
 
 `DirectStreamBuffer` coalesces provider fragments into **whole-word** submissions, at most 256 characters. It refuses to submit half a word, and it refuses to submit half a surrogate pair — throwing rather than emitting broken Unicode.
 
-Its ordering rule is the important one: **the buffer removes text before submitting it**, so a partial OS submission can never be retried and duplicated. Direct streaming is only enabled when *all* of these hold (`NearbyContext.CanStreamDirect`): you asked for it, security is Unrestricted, it is not a Quick Note, the dictation does not look like a question (`DictationGuard`), and no nearby text is being shared.
+Its ordering rule is the important one: **the buffer removes text before submitting it**, so a partial OS submission can never be retried and duplicated. Direct streaming cannot happen at all any more: it was removed as an option (`ProductDefaults.StreamDirect = false`), and `NearbyContext.CanStreamDirect` still fails safe if it were ever requested. Text is typed only from a complete, checked result.
 
 ---
 
@@ -395,6 +395,27 @@ Everything here is best-effort and can never change what was already typed.
 
 ---
 
+## Behaviour that is no longer a preference
+
+`ProductDefaults.cs` is the one place that states what Ivy Say does, now that the switches are
+gone. These were Advanced options and are now properties of the product:
+
+| what | value | why |
+|---|---|---|
+| hesitations removed | always | local, bounded, and it never rewrites an ordinary word |
+| sharper model for long dictations | always, at 33 words | the length where punctuation starts to matter |
+| propose edits instead of rewriting | never | experimental, and the shipped path is the rewrite |
+| type while words appear | never | half-written text in somebody's document is not a trade a product offers |
+| start with Windows | always | the app is meant to be there when you sign in |
+| hide the bar when idle | never | hiding was a support surface, not a preference |
+| use the app name | always | makes the text better; disclosed |
+| read nearby text, and send it | always | disclosed in Settings beside what it reads |
+
+`Preferences.ParseExisting` pins every one of them, so a `preferences.json` written while the
+switches existed cannot keep a different answer alive.
+
+---
+
 ## What leaves the machine, exactly
 
 | data | where | when |
@@ -402,9 +423,9 @@ Everything here is best-effort and can never change what was already typed.
 | audio (WAV or Opus) | Groq `audio/transcriptions` | on stop, or per chunk while recording if chunking is on |
 | vocabulary + spelling hints (≤160 chars) | Groq, as the Whisper `prompt` | with every recording |
 | cleaned transcript | Groq `chat/completions` | only if tidy-up is enabled |
-| app name (process name only) | Groq, as `<app>` | if app context is on (default on) |
+| app name (process name only) | Groq, as `<app>` | always, when tidy-up is on |
 | app-style hint | Groq, as `<app_style>` | if style learning is on (default off) |
-| nearby text (≤256 chars) | Groq, as `<nearby>` | only if you opted in to sharing it (default off) |
+| nearby text (≤256 chars) | Groq, as `<nearby>` | always, whenever one is available (disclosed in Settings; no switch) |
 | saved-phrase **titles** + random markers | Groq | only for smart phrase matching |
 | API key | `Authorization: Bearer` | every request |
 

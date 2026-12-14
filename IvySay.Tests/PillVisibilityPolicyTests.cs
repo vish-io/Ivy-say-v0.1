@@ -1,4 +1,4 @@
-using IvySay;
+﻿using IvySay;
 using Xunit;
 
 public class PillVisibilityPolicyTests
@@ -14,6 +14,10 @@ public class PillVisibilityPolicyTests
         Assert.False(PillVisibilityPolicy.ShouldHide(true, true, false, false, false, false));
     }
     [Fact] public void HidePreferenceDefaultsOff() => Assert.False(new Preferences().HidePillWhenIdle);
+    // "Hide the bar" left Settings as an option; the policy still has to be honest about a state
+    // no screen can now produce, because a bar nobody can see is a support question.
+    [Fact] public void HidingCannotBeSwitchedOnFromDisk() =>
+        Assert.False(Preferences.ParseExisting("{\"HidePillWhenIdle\":true}").HidePillWhenIdle);
     [Fact] public void IdleBarCollapsesOnlyWhenHealthy()
     {
         Assert.True(PillVisibilityPolicy.IsCollapsed("idle", false, true, true));

@@ -32,7 +32,11 @@ internal static class Program
             try
             {
                 Check(window, "Start here");
-                if (((CheckBox)window.FindName("StartOnLogin")).IsChecked != true) throw new Exception("Startup should be enabled by default");
+                // Startup and the bar are no longer switches; the labels that replaced them
+                // must exist, and the switches must be gone.
+                if (window.FindName("StartOnLogin") != null || window.FindName("HidePillWhenIdle") != null)
+                    throw new Exception("Removed startup switches are still on the page");
+                if (window.FindName("StartupStatus") == null) throw new Exception("Startup status is missing");
                 CheckStartupRegistration();
                 if (((ComboBox)window.FindName("SpokenLanguage")).SelectedIndex != 1 || ((ComboBox)window.FindName("SecurityLevel")).SelectedIndex != 0 || ((CheckBox)window.FindName("Polish")).IsChecked != true) throw new Exception("New installation general defaults are incorrect");
                 if (AppCursors.Arrow == System.Windows.Input.Cursors.Arrow || AppCursors.Hand == System.Windows.Input.Cursors.Hand)
@@ -171,8 +175,11 @@ internal static class Program
                 if (((Button)welcome.FindName("DoneButton")).Visibility != Visibility.Collapsed) throw new Exception("The finish button appeared before a key was saved");
                 welcome.Close();
 
-                if (((ComboBox)window.FindName("Model")).SelectedIndex != 1 || ((ComboBox)window.FindName("Compression")).SelectedIndex != 1 || ((TextBox)window.FindName("FormatterWordThreshold")).Text != "20" || ((CheckBox)window.FindName("UseAppContext")).IsChecked != true || ((CheckBox)window.FindName("StatusSounds")).IsChecked != true || window.FindName("WarmConnection") != null) throw new Exception("New installation advanced defaults are incorrect");
-                if (((CheckBox)window.FindName("UseNearbyText")).IsChecked != true || ((CheckBox)window.FindName("ShareNearbyText")).IsChecked != true) throw new Exception("Nearby text defaults are incorrect");
+                if (((ComboBox)window.FindName("Model")).SelectedIndex != 1 || ((ComboBox)window.FindName("Compression")).SelectedIndex != 1 || ((CheckBox)window.FindName("StatusSounds")).IsChecked != true || window.FindName("WarmConnection") != null) throw new Exception("New installation advanced defaults are incorrect");
+                // Six options left the page. A product does not ask these questions, so a
+                // control for any of them would be a regression, not a convenience.
+                foreach (string removed in new[] { "EditBasedFormatting", "CleanHesitations", "SmartFormatterRouting", "FormatterWordThreshold", "StreamingMode", "UseAppContext", "UseNearbyText", "ShareNearbyText", "ThresholdOptions", "NearbyOptions" })
+                    if (window.FindName(removed) != null) throw new Exception($"Removed option {removed} is still on the page");
                 if (((ComboBox)window.FindName("SecurityLevel")).SelectedIndex != 0) throw new Exception("New installations must not require review");
                 if (((CheckBox)window.FindName("EnableChunking")).IsChecked != true) throw new Exception("Chunking should be on by default");
                 if (!((StackPanel)window.FindName("ChunkOptions")).IsEnabled) throw new Exception("Chunk options must be enabled while chunking is on");

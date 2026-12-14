@@ -73,7 +73,6 @@ public partial class SettingsWindow : Window
     // consequential change. Typed numbers wait too: they can be half-finished.
     private bool NeedsConfirmation(object source) => source is TextBox
         || ReferenceEquals(source, HistoryEnabled) || ReferenceEquals(source, HistoryAudioEnabled)
-        || ReferenceEquals(source, ShareNearbyText) || ReferenceEquals(source, UseNearbyText)
         || ReferenceEquals(source, VoiceCommandsEnabled) || ReferenceEquals(source, VoiceCommandsAutoOpen)
         || ReferenceEquals(source, QuickNotesEnabled);
     private void ScheduleAutoSave()
@@ -206,28 +205,20 @@ public partial class SettingsWindow : Window
         Model.SelectedIndex = preferences.TranscriptionModel == "whisper-large-v3-turbo" ? 1 : 0;
         RefreshMicrophoneList(preferences.Microphone);
         microphoneSignature = string.Join("|", AudioRecorder.EnumerateDevices().Select(d => d.Name));
-        HidePillWhenIdle.IsChecked = preferences.HidePillWhenIdle;
         KeepMicrophoneReady.IsChecked = preferences.KeepMicrophoneReady;
-        StartOnLogin.IsChecked = preferences.StartOnLogin;
         RefreshStartupStatus(preferences.StartOnLogin);
         Polish.IsChecked = preferences.Polish;
-        SmartFormatterRouting.IsChecked = preferences.SmartFormatterRouting;
-        FormatterWordThreshold.Text = preferences.FormatterWordThreshold.ToString();
         SecurityLevel.SelectedIndex = preferences.SecurityLevel switch { "Unrestricted" => 0, "ReviewAll" => 2, _ => 1 };
         SecurityLevelChanged(SecurityLevel, null!);
         ShowComparison.IsChecked = preferences.ShowComparison;
         ShowTestingTools.IsChecked = preferences.ShowTestingTools;
         TestingTools.Visibility = preferences.ShowTestingTools ? Visibility.Visible : Visibility.Collapsed;
-        StreamingMode.SelectedIndex = preferences.StreamDirect ? 1 : 0;
         StatusSounds.IsChecked = preferences.StatusSounds;
         VoiceCommandsEnabled.IsChecked = preferences.VoiceCommandsEnabled;
         VoiceCommandsAutoOpen.IsChecked = preferences.VoiceCommandsAutoOpen;
         QuickNotesEnabled.IsChecked = preferences.QuickNotesEnabled;
         chosenNotesFolder = preferences.QuickNotesFolder ?? "";
         ShowNotesFolder(chosenNotesFolder);
-        UseAppContext.IsChecked = preferences.UseAppContext;
-        UseNearbyText.IsChecked = preferences.UseNearbyText;
-        ShareNearbyText.IsChecked = preferences.ShareNearbyText;
         HistoryEnabled.IsChecked = preferences.HistoryEnabled;
         HistoryAudioEnabled.IsChecked = preferences.HistoryAudioEnabled;
         HistoryDays.SelectedIndex = preferences.HistoryDays switch { 7 => 0, 90 => 2, _ => 1 };
@@ -239,8 +230,6 @@ public partial class SettingsWindow : Window
             UpdateStatus.Text = UpdateDescription(updates);
         UseSnippets.IsChecked = preferences.UseSnippets;
         SmartSnippetsEnabled.IsChecked = preferences.SmartSnippets;
-        EditBasedFormatting.IsChecked = preferences.EditBasedFormatting;
-        CleanHesitations.IsChecked = preferences.CleanHesitations;
         try { var data = PersonalizationStore.Load(); Vocabulary.Text = data.Vocabulary; LearnedWords.Text = data.LearnedWords; Corrections.Text = data.Corrections; Snippets.Text = data.Snippets; RefreshAppStyles(data); }
         catch { personalizationReadable = false; IvyDialog.Show("Your saved words can't be opened. Delete them before saving new ones.", "Ivy Say"); }
         selectedShortcut = ShortcutBinding.From(preferences);
@@ -274,8 +263,6 @@ public partial class SettingsWindow : Window
             if (HistoryAudioEnabled.IsChecked == true && HistoryEnabled.IsChecked != true) { IvyDialog.Show("Enable dictation history before saving audio.", "Ivy Say"); return; }
             if (HistoryEnabled.IsChecked == true && !existing.HistoryEnabled && IvyDialog.Show("Save your dictations privately on this device? You can delete them later.", "Ivy Say · History", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
             if (HistoryAudioEnabled.IsChecked == true && !(existing.HistoryEnabled && existing.HistoryAudioEnabled) && IvyDialog.Show("Also save the audio, privately on this device?", "Ivy Say · Audio history", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
-            if (ShareNearbyText.IsChecked == true && UseNearbyText.IsChecked != true) { IvyDialog.Show("Enable nearby text on this device before sharing it.", "Ivy Say"); return; }
-            if (ShareNearbyText.IsChecked == true && !(existing.ShareNearbyText && existing.UseNearbyText) && IvyDialog.Show("Ivy Say will send the words around your cursor. That may be private. Allow it?", "Ivy Say · Nearby text", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
             if (VoiceCommandsAutoOpen.IsChecked == true && VoiceCommandsEnabled.IsChecked != true) { IvyDialog.Show("Turn on voice commands first.", "Ivy Say"); return; }
             if (VoiceCommandsEnabled.IsChecked == true && !existing.VoiceCommandsEnabled && IvyDialog.Show("Voice commands can open apps. Speech can be misheard, so check each one. Enable?", "Ivy Say · Voice commands", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
             if (VoiceCommandsAutoOpen.IsChecked == true && !existing.VoiceCommandsAutoOpen && IvyDialog.Show("Allow the four built-in open actions to run without confirmation? Speech can be misrecognized, and opening a website sends a request to that site.", "Ivy Say · Voice commands", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
@@ -288,57 +275,37 @@ public partial class SettingsWindow : Window
             }
             if (QuickNotesEnabled.IsChecked == true && !existing.QuickNotesEnabled && IvyDialog.Show("Quick Notes saves your words as plain text anyone on this PC can read. Enable?", "Ivy Say · Quick Notes", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
             if (!int.TryParse(ChunkThreshold.Text, out int threshold) || threshold < 14 || threshold > 120) { IvyDialog.Show("Chunk threshold must be between 14 and 120 seconds.", "Ivy Say"); return; }
-            if (!int.TryParse(FormatterWordThreshold.Text, out int formatterThreshold) || formatterThreshold is < 20 or > 500) { IvyDialog.Show("Formatter word threshold must be between 20 and 500.", "Ivy Say"); return; }
             string security = SecurityLevel.SelectedIndex switch { 0 => "Unrestricted", 2 => "ReviewAll", _ => "Guarded" };
             if (security == "Unrestricted" && existing.SecurityLevel != "Unrestricted" &&
                 IvyDialog.Show("Without checks, anything can be typed anywhere, including commands. Continue?", "Ivy Say · Security", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
-            if (StreamingMode.SelectedIndex == 1 && security == "Unrestricted" && (!existing.StreamDirect || existing.SecurityLevel != "Unrestricted") &&
-                IvyDialog.Show("Text appears as you speak and can't be undone. Half-written lines may stay. Enable?", "Ivy Say · Streaming", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
             EndCapture();
             var proposed = selectedShortcut with { Hold = ShortcutMode.SelectedIndex == 1 };
             var oldShortcut = ShortcutBinding.From(existing);
             string? shortcutError = proposed != oldShortcut ? ApplyShortcut?.Invoke(proposed) : null;
             if (shortcutError != null) { IvyDialog.Show(shortcutError, "Ivy Say · Shortcut"); return; }
-            bool startOnLogin = StartOnLogin.IsChecked == true;
-            bool startupChanged = startOnLogin != existing.StartOnLogin;
-            StartupRegistration.Previous? previousStartup = null;
-            if (startupChanged)
-            {
-                try { previousStartup = StartupRegistration.Read(); StartupRegistration.Set(startOnLogin); }
-                catch
-                {
-                    if (proposed != oldShortcut) ApplyShortcut?.Invoke(oldShortcut);
-                    bool restored = true;
-                    if (previousStartup != null) try { StartupRegistration.Restore(previousStartup); } catch { restored = false; }
-                    IvyDialog.Show(restored ? "Can't change Windows startup. Move Ivy Say to a permanent folder and try again." : "Can't change Windows startup. Check Windows startup settings.", "Ivy Say · Startup");
-                    RefreshStartupStatus(existing.StartOnLogin);
-                    return;
-                }
-            }
             DictationHistory.Invalidate();
-            try { new Preferences { ShortcutKey = proposed.Key, ShortcutModifiers = proposed.Modifiers, ShortcutMode = proposed.Hold ? "Hold" : "Toggle", HidePillWhenIdle = HidePillWhenIdle.IsChecked == true, KeepMicrophoneReady = KeepMicrophoneReady.IsChecked == true, StartOnLogin = startOnLogin, SmartFormatterRouting = SmartFormatterRouting.IsChecked == true, FormatterWordThreshold = formatterThreshold, CompressionKbps = Compression.SelectedIndex switch { 1 => 24, 2 => 32, 3 => 48, _ => 0 }, EnableChunking = EnableChunking.IsChecked == true, ChunkThresholdSeconds = threshold, StreamDirect = StreamingMode.SelectedIndex == 1, SecurityLevel = security, UsePersonalization = existing.UsePersonalization, LearnCorrections = existing.LearnCorrections, LearnAppStyles = existing.LearnAppStyles, UseSnippets = existing.UseSnippets, SmartSnippets = existing.SmartSnippets, EditBasedFormatting = EditBasedFormatting.IsChecked == true, CleanHesitations = CleanHesitations.IsChecked == true, FormattingMode = existing.FormattingMode, StatusSounds = StatusSounds.IsChecked == true, VoiceCommandsEnabled = VoiceCommandsEnabled.IsChecked == true, VoiceCommandsAutoOpen = VoiceCommandsAutoOpen.IsChecked == true && VoiceCommandsEnabled.IsChecked == true, QuickNotesEnabled = QuickNotesEnabled.IsChecked == true, QuickNotesFolder = chosenNotesFolder, Language = SpokenLanguage.SelectedIndex switch { 1 => "en", 2 => "hi", 3 => "pa", _ => "auto" }, SpellingHints = SpellingHints.Text.Trim(), TranscriptionModel = Model.SelectedIndex == 1 ? "whisper-large-v3-turbo" : "whisper-large-v3", Microphone = (Microphone.SelectedItem as MicrophoneOption)?.DeviceName, Polish = Polish.IsChecked == true, ShowComparison = ShowComparison.IsChecked == true, ComparisonSettingMigrated = true, ShowTestingTools = ShowTestingTools.IsChecked == true, UseAppContext = UseAppContext.IsChecked == true, UseNearbyText = UseNearbyText.IsChecked == true, ShareNearbyText = ShareNearbyText.IsChecked == true && UseNearbyText.IsChecked == true, HistoryEnabled = HistoryEnabled.IsChecked == true, HistoryAudioEnabled = HistoryAudioEnabled.IsChecked == true && HistoryEnabled.IsChecked == true, HistoryDays = HistoryDays.SelectedIndex switch { 0 => 7, 2 => 90, _ => 30 }, Shortcut = existing.Shortcut }.Save(); }
+            try { new Preferences { ShortcutKey = proposed.Key, ShortcutModifiers = proposed.Modifiers, ShortcutMode = proposed.Hold ? "Hold" : "Toggle", KeepMicrophoneReady = KeepMicrophoneReady.IsChecked == true, SmartFormatterRouting = ProductDefaults.SmartFormatterRouting, FormatterWordThreshold = ProductDefaults.FormatterWordThreshold, CompressionKbps = Compression.SelectedIndex switch { 1 => 24, 2 => 32, 3 => 48, _ => 0 }, EnableChunking = EnableChunking.IsChecked == true, ChunkThresholdSeconds = threshold, StreamDirect = ProductDefaults.StreamDirect, SecurityLevel = security, UsePersonalization = existing.UsePersonalization, LearnCorrections = existing.LearnCorrections, LearnAppStyles = existing.LearnAppStyles, UseSnippets = existing.UseSnippets, SmartSnippets = existing.SmartSnippets, EditBasedFormatting = ProductDefaults.EditBasedFormatting, CleanHesitations = ProductDefaults.CleanHesitations, FormattingMode = existing.FormattingMode, StatusSounds = StatusSounds.IsChecked == true, VoiceCommandsEnabled = VoiceCommandsEnabled.IsChecked == true, VoiceCommandsAutoOpen = VoiceCommandsAutoOpen.IsChecked == true && VoiceCommandsEnabled.IsChecked == true, QuickNotesEnabled = QuickNotesEnabled.IsChecked == true, QuickNotesFolder = chosenNotesFolder, Language = SpokenLanguage.SelectedIndex switch { 1 => "en", 2 => "hi", 3 => "pa", _ => "auto" }, SpellingHints = SpellingHints.Text.Trim(), TranscriptionModel = Model.SelectedIndex == 1 ? "whisper-large-v3-turbo" : "whisper-large-v3", Microphone = (Microphone.SelectedItem as MicrophoneOption)?.DeviceName, Polish = Polish.IsChecked == true, ShowComparison = ShowComparison.IsChecked == true, ComparisonSettingMigrated = true, ShowTestingTools = ShowTestingTools.IsChecked == true, UseAppContext = ProductDefaults.UseAppContext, UseNearbyText = ProductDefaults.UseNearbyText, ShareNearbyText = ProductDefaults.ShareNearbyText, HistoryEnabled = HistoryEnabled.IsChecked == true, HistoryAudioEnabled = HistoryAudioEnabled.IsChecked == true && HistoryEnabled.IsChecked == true, HistoryDays = HistoryDays.SelectedIndex switch { 0 => 7, 2 => 90, _ => 30 }, Shortcut = existing.Shortcut }.Save(); }
             catch
             {
                 if (proposed != oldShortcut) ApplyShortcut?.Invoke(oldShortcut);
-                bool restored = true;
-                if (previousStartup != null) try { StartupRegistration.Restore(previousStartup); } catch { restored = false; }
-                IvyDialog.Show(restored ? "Could not save preferences." : "Settings didn't save. Check Windows startup settings.", "Ivy Say");
-                RefreshStartupStatus(existing.StartOnLogin);
+                IvyDialog.Show("Could not save preferences.", "Ivy Say");
                 return;
             }
             DictationHistory.Invalidate();
             _ = CleanupHistoryAsync();
             selectedShortcut = proposed;
-            RefreshStartupStatus(startOnLogin);
+            RefreshStartupStatus(existing.StartOnLogin);
             SavedFeedback();
             PreferencesSaved?.Invoke(this, EventArgs.Empty);
 
         }
         catch { IvyDialog.Show("Could not save preferences.", "Ivy Say"); }
     }
+    // Startup is not a choice any more, so this only ever reports how it is going. If Windows
+    // has blocked it, saying so plainly is the useful half of the feature that is left.
     private void RefreshStartupStatus(bool enabled)
     {
-        if (!enabled) { StartupStatus.Text = "Off. Open Ivy Say manually to use the shortcut."; return; }
+        if (!enabled) { StartupStatus.Text = "Not starting with Windows. Turn it back on in Task Manager, Startup apps."; return; }
         try
         {
             var saved = StartupRegistration.Read();
@@ -397,7 +364,7 @@ public partial class SettingsWindow : Window
     // hidden, so the layout does not jump and the relationship stays visible.
     private void HookOptionDependencies()
     {
-        foreach (var parent in new[] { EnableChunking, UseNearbyText, HistoryEnabled, VoiceCommandsEnabled, QuickNotesEnabled, SmartFormatterRouting })
+        foreach (var parent in new[] { EnableChunking, HistoryEnabled, VoiceCommandsEnabled, QuickNotesEnabled })
         {
             parent.Checked += (_, _) => ApplyDependencies();
             parent.Unchecked += (_, _) => ApplyDependencies();
@@ -409,11 +376,9 @@ public partial class SettingsWindow : Window
     {
         if (ChunkOptions == null) return;
         SetEnabled(ChunkOptions, EnableChunking.IsChecked == true);
-        SetEnabled(NearbyOptions, UseNearbyText.IsChecked == true);
         SetEnabled(HistoryOptions, HistoryEnabled.IsChecked == true);
         SetEnabled(VoiceCommandOptions, VoiceCommandsEnabled.IsChecked == true);
         SetEnabled(QuickNoteOptions, QuickNotesEnabled.IsChecked == true);
-        SetEnabled(ThresholdOptions, SmartFormatterRouting.IsChecked == true);
         // The history length and delete controls still need history to be on.
         HistoryDays.IsEnabled = HistoryEnabled.IsChecked == true;
         if (HistoryEnabled.IsChecked != true) HistoryAudioEnabled.IsEnabled = false;
