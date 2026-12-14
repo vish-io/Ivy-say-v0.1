@@ -220,7 +220,8 @@
   <Style x:Key="PrimaryButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
     <Setter Property="Background" Value="{StaticResource primary}"/>
     <Setter Property="Foreground" Value="{StaticResource primaryForeground}"/>
-    <Setter Property="BorderBrush" Value="{StaticResource primary}"/>
+    <!-- A filled button has no outline: the amber fill is the shape. -->
+    <Setter Property="BorderBrush" Value="Transparent"/>
   </Style>
   <!-- Secondary: white with a control-weight outline. The default button already looks like this
        on paper, so the variant only pins the white fill. -->
