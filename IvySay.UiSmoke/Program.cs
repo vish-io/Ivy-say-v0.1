@@ -368,7 +368,11 @@ internal static class Program
         if (card.BorderBrush is not SolidColorBrush { Color: var rim } || rim != Color.FromRgb(0x2C, 0x4A, 0x3B) || card.BorderThickness.Left != 1)
             throw new Exception("Card must have a single Moss hairline border");
         if (card.Effect != null) throw new Exception("Card must not carry a shadow or glow effect");
-        if (Math.Abs(card.CornerRadius.TopLeft - 12) > 0.01) throw new Exception("Card radius must be 12");
+        // The leaf corner: a card is rounder on the corners it grows from than on the ones it
+        // reaches toward, which is what distinguishes it from a plain control panel.
+        if (Math.Abs(card.CornerRadius.TopLeft - 20) > 0.01 || Math.Abs(card.CornerRadius.TopRight - 6) > 0.01 ||
+            Math.Abs(card.CornerRadius.BottomRight - 20) > 0.01 || Math.Abs(card.CornerRadius.BottomLeft - 6) > 0.01)
+            throw new Exception("Card must use the leaf corner (20,6,20,6)");
     }
         // The recovery dialog is what users screenshot into a bug report; it must never contain
     // the exception's message, which can carry paths, window titles or provider payloads.
