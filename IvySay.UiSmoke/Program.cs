@@ -629,13 +629,33 @@ internal static class Program
     }
     private static void CheckDialog(MessageBoxResult expected, string buttonName)
     {
-        Dispatcher.CurrentDispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
+        // The click has to happen inside the dialog's own nested message loop. It used to be
+        // queued at ApplicationIdle, which is only reached when nothing else is pending: if any
+        // element keeps invalidating, the callback never runs and the whole run hangs until the
+        // CI watchdog kills it with no message. Send priority plus an explicit layout pass is
+        // deterministic, and the watchdog below turns a hang into a named failure.
+        bool handled = false, timedOut = false;
+        Dispatcher.CurrentDispatcher.BeginInvoke(DispatcherPriority.Send, new Action(() =>
         {
-            var dialog = Application.Current.Windows.OfType<IvyDialog>().Single();
+            var dialog = Application.Current.Windows.OfType<IvyDialog>().FirstOrDefault();
+            if (dialog == null) { timedOut = true; return; }
+            dialog.UpdateLayout();
             Check(dialog, "Dialog");
             ((Button)dialog.FindName(buttonName)).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            handled = true;
         }));
+        var watchdog = new DispatcherTimer(DispatcherPriority.Send) { Interval = TimeSpan.FromSeconds(10) };
+        watchdog.Tick += (_, _) =>
+        {
+            watchdog.Stop();
+            if (handled) return;
+            timedOut = true;
+            foreach (var open in Application.Current.Windows.OfType<IvyDialog>().ToArray()) open.Close();
+        };
+        watchdog.Start();
         var actual = IvyDialog.Show("Test confirmation", "Ivy Say", expected == MessageBoxResult.OK ? MessageBoxButton.OK : MessageBoxButton.YesNo, MessageBoxImage.Warning);
+        watchdog.Stop();
+        if (timedOut && !handled) throw new Exception($"{buttonName}: the dialog never became clickable");
         if (actual != expected) throw new Exception($"Dialog returned {actual} instead of {expected}");
     }
     private static void Check(Window window, string tab)
