@@ -20,8 +20,9 @@ internal static class ShortcutNames
 
     public const string Unset = "Not set — click to choose";
 
-    // "Ctrl + Alt + Win + I" for a chosen key. Modifier bits are RegisterHotKey's own numbering:
-    // Alt = 1, Control = 2, Shift = 4, Win = 8.
+    // "Ctrl + Win + Alt + I" for a chosen key. Modifier bits are RegisterHotKey's own numbering:
+    // Alt = 1, Control = 2, Shift = 4, Win = 8. The order is Ctrl, Win, Alt, Shift, which is how
+    // the app has always written them, so an existing binding reads as it did before.
     public static string Label(int virtualKey, uint modifiers, Func<int, string> nameForVirtualKey)
     {
         var parts = new List<string>();
