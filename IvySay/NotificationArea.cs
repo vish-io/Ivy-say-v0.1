@@ -32,7 +32,7 @@ internal sealed class NotificationArea : IDisposable
         var settings = Item("Settings", "⚙", openSettings);
         settings.ToolTipText = "Open Ivy Say Settings";
         var notes = Item("Notes", "✎", openNotes);
-        notes.ToolTipText = "Write a note by typing or dictating · Ctrl+Alt+Win+W";
+        notes.ToolTipText = "Write a note by typing or dictating";
         var recovery = Item("Get last text back", "↶", recover);
         var style = Item("Tone of the tidy-up", "❞", cycleStyle);
         var exit = Item("Quit Ivy Say", "⏻", quit);

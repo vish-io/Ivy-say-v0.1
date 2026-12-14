@@ -14,44 +14,70 @@ public partial class SettingsWindow : Window
     private bool initialized;
     private bool settingsDirty, personalDirty;
     private string? editingHeard;
-    private bool capturingShortcut;
-    private ShortcutBinding selectedShortcut;
+    private bool capturingShortcut, capturingUndo;
+    private ShortcutBinding selectedShortcut, selectedUndoShortcut;
     internal Func<ShortcutBinding, string?>? ApplyShortcut { get; set; }
+    internal Func<ShortcutBinding, string?>? ApplyUndoShortcut { get; set; }
     internal Action<bool>? ShortcutCaptureChanged { get; set; }
     internal Func<bool>? CanCaptureShortcut { get; set; }
-    private void CaptureShortcut(object sender, RoutedEventArgs e)
+
+    // One capture routine for both shortcuts. The button pressed decides which one is being
+    // changed, so the two cannot get out of step or both listen at once.
+    private void CaptureShortcut(object sender, RoutedEventArgs e) => BeginCapture(undo: false);
+    private void CaptureUndoShortcut(object sender, RoutedEventArgs e) => BeginCapture(undo: true);
+
+    private void BeginCapture(bool undo)
     {
-        if (capturingShortcut) { EndCapture(); return; }
+        if (capturingShortcut || capturingUndo) { EndCapture(); return; }
         if (CanCaptureShortcut?.Invoke() == false) { IvyDialog.Show("Finish this dictation before changing the shortcut.", "Ivy Say"); return; }
-        capturingShortcut = true;
+        capturingShortcut = !undo;
+        capturingUndo = undo;
         ShortcutCaptureChanged?.Invoke(true);
-        ShortcutCapture.Content = "Press shortcut… (click to cancel)";
-        ShortcutCapture.Focus();
+        var button = undo ? UndoShortcutCapture : ShortcutCapture;
+        button.Content = "Press shortcut… (click to cancel)";
+        button.Focus();
     }
+
     private void EndCapture()
     {
-        if (!capturingShortcut) return;
-        capturingShortcut = false;
+        if (!capturingShortcut && !capturingUndo) return;
+        capturingShortcut = capturingUndo = false;
         ShortcutCaptureChanged?.Invoke(false);
         ShortcutCapture.Content = ShortcutLabel(selectedShortcut);
+        UndoShortcutCapture.Content = ShortcutLabel(selectedUndoShortcut);
     }
+
     private void ShortcutCaptureLostFocus(object sender, KeyboardFocusChangedEventArgs e) => EndCapture();
+
     private void ShortcutKeyDown(object sender, KeyEventArgs e)
     {
-        if (!capturingShortcut) return;
+        if (!capturingShortcut && !capturingUndo) return;
         e.Handled = true;
         var key = e.Key == Key.System ? e.SystemKey : e.Key;
         int vk = KeyInterop.VirtualKeyFromKey(key);
         var mods = Keyboard.Modifiers;
         uint mask = ((mods & ModifierKeys.Alt) != 0 ? 1u : 0) | ((mods & ModifierKeys.Control) != 0 ? 2u : 0) | ((mods & ModifierKeys.Shift) != 0 ? 4u : 0) | ((mods & ModifierKeys.Windows) != 0 ? 8u : 0);
-        var chosen = new ShortcutBinding(vk, mask, ShortcutMode.SelectedIndex == 1);
-        if (!chosen.Valid) return;
-        selectedShortcut = chosen;
+        if (capturingUndo)
+        {
+            var chosenUndo = new ShortcutBinding(vk, mask, false);
+            // Two different actions on one key would mean only one of them ever fires.
+            if (!chosenUndo.Valid || chosenUndo == selectedShortcut) return;
+            selectedUndoShortcut = chosenUndo;
+        }
+        else
+        {
+            var chosen = new ShortcutBinding(vk, mask, ShortcutMode.SelectedIndex == 1);
+            if (!chosen.Valid || chosen == selectedUndoShortcut) return;
+            selectedShortcut = chosen;
+        }
         EndCapture();
         MarkDirty(this, new RoutedEventArgs(Selector.SelectionChangedEvent, ShortcutMode));
     }
     internal static string ShortcutLabel(ShortcutBinding binding)
     {
+        // Key 0 is "not chosen yet". Saying so is the only honest label: an empty button would
+        // look like a rendering fault.
+        if (!binding.Valid) return "Not set — click to choose";
         var parts = new List<string>();
         if ((binding.Modifiers & 2) != 0) parts.Add("Ctrl");
         if ((binding.Modifiers & 8) != 0) parts.Add("Win");
@@ -226,8 +252,10 @@ public partial class SettingsWindow : Window
         try { var data = PersonalizationStore.Load(); Vocabulary.Text = data.Vocabulary; LearnedWords.Text = data.LearnedWords; Corrections.Text = data.Corrections; Snippets.Text = data.Snippets; RefreshAppStyles(data); }
         catch { personalizationReadable = false; IvyDialog.Show("Your saved words can't be opened. Delete them before saving new ones.", "Ivy Say"); }
         selectedShortcut = ShortcutBinding.From(preferences);
+        selectedUndoShortcut = new ShortcutBinding(preferences.UndoShortcutKey, preferences.UndoShortcutModifiers, false);
         ShortcutMode.SelectedIndex = selectedShortcut.Hold ? 1 : 0;
         ShortcutCapture.Content = ShortcutLabel(selectedShortcut);
+        UndoShortcutCapture.Content = ShortcutLabel(selectedUndoShortcut);
         AddHandler(Selector.SelectionChangedEvent, new SelectionChangedEventHandler(MarkDirty));
         AddHandler(TextBox.TextChangedEvent, new TextChangedEventHandler(MarkDirty));
         AddHandler(ToggleButton.CheckedEvent, new RoutedEventHandler(MarkDirty));
@@ -268,10 +296,16 @@ public partial class SettingsWindow : Window
             EndCapture();
             var proposed = selectedShortcut with { Hold = ShortcutMode.SelectedIndex == 1 };
             var oldShortcut = ShortcutBinding.From(existing);
-            string? shortcutError = proposed != oldShortcut ? ApplyShortcut?.Invoke(proposed) : null;
+            // An unbound dictation shortcut is a valid state: the user is asked to pick one, not
+            // forced to keep a default. Only a real change is registered.
+            string? shortcutError = proposed.Valid && proposed != oldShortcut ? ApplyShortcut?.Invoke(proposed) : null;
             if (shortcutError != null) { IvyDialog.Show(shortcutError, "Ivy Say · Shortcut"); return; }
+            var proposedUndo = selectedUndoShortcut;
+            var oldUndo = new ShortcutBinding(existing.UndoShortcutKey, existing.UndoShortcutModifiers, false);
+            string? undoError = proposedUndo != oldUndo ? ApplyUndoShortcut?.Invoke(proposedUndo) : null;
+            if (undoError != null) { IvyDialog.Show(undoError, "Ivy Say · Undo shortcut"); return; }
             DictationHistory.Invalidate();
-            try { new Preferences { ShortcutKey = proposed.Key, ShortcutModifiers = proposed.Modifiers, ShortcutMode = proposed.Hold ? "Hold" : "Toggle", KeepMicrophoneReady = KeepMicrophoneReady.IsChecked == true, SmartFormatterRouting = ProductDefaults.SmartFormatterRouting, FormatterWordThreshold = ProductDefaults.FormatterWordThreshold, CompressionKbps = Compression.SelectedIndex switch { 1 => 24, 2 => 32, 3 => 48, _ => 0 }, EnableChunking = EnableChunking.IsChecked == true, ChunkThresholdSeconds = threshold, StreamDirect = ProductDefaults.StreamDirect, SecurityLevel = ProductDefaults.SecurityLevel, Polish = ProductDefaults.Polish, UsePersonalization = existing.UsePersonalization, LearnCorrections = existing.LearnCorrections, LearnAppStyles = existing.LearnAppStyles, UseSnippets = existing.UseSnippets, SmartSnippets = existing.SmartSnippets, EditBasedFormatting = ProductDefaults.EditBasedFormatting, CleanHesitations = ProductDefaults.CleanHesitations, FormattingMode = existing.FormattingMode, StatusSounds = ProductDefaults.StatusSounds, VoiceCommandsEnabled = ProductDefaults.VoiceCommandsEnabled, VoiceCommandsAutoOpen = ProductDefaults.VoiceCommandsAutoOpen, QuickNotesEnabled = QuickNotesEnabled.IsChecked == true, QuickNotesFolder = chosenNotesFolder, Language = SpokenLanguage.SelectedIndex switch { 1 => "en", 2 => "hi", 3 => "pa", _ => "auto" }, SpellingHints = SpellingHints.Text.Trim(), TranscriptionModel = Model.SelectedIndex == 1 ? "whisper-large-v3-turbo" : "whisper-large-v3", Microphone = (Microphone.SelectedItem as MicrophoneOption)?.DeviceName,  ShowComparison = ShowComparison.IsChecked == true, ComparisonSettingMigrated = true, ShowTestingTools = ShowTestingTools.IsChecked == true, UseAppContext = ProductDefaults.UseAppContext, UseNearbyText = ProductDefaults.UseNearbyText, ShareNearbyText = ProductDefaults.ShareNearbyText, HistoryEnabled = HistoryEnabled.IsChecked == true, HistoryAudioEnabled = HistoryAudioEnabled.IsChecked == true && HistoryEnabled.IsChecked == true, HistoryDays = HistoryDays.SelectedIndex switch { 0 => 7, 2 => 90, _ => 30 }, Shortcut = existing.Shortcut }.Save(); }
+            try { new Preferences { ShortcutKey = proposed.Key, ShortcutModifiers = proposed.Modifiers, ShortcutMode = proposed.Hold ? "Hold" : "Toggle", KeepMicrophoneReady = KeepMicrophoneReady.IsChecked == true, SmartFormatterRouting = ProductDefaults.SmartFormatterRouting, FormatterWordThreshold = ProductDefaults.FormatterWordThreshold, CompressionKbps = Compression.SelectedIndex switch { 1 => 24, 2 => 32, 3 => 48, _ => 0 }, EnableChunking = EnableChunking.IsChecked == true, ChunkThresholdSeconds = threshold, StreamDirect = ProductDefaults.StreamDirect, SecurityLevel = ProductDefaults.SecurityLevel, Polish = ProductDefaults.Polish, UsePersonalization = existing.UsePersonalization, LearnCorrections = existing.LearnCorrections, LearnAppStyles = existing.LearnAppStyles, UseSnippets = existing.UseSnippets, SmartSnippets = existing.SmartSnippets, EditBasedFormatting = ProductDefaults.EditBasedFormatting, CleanHesitations = ProductDefaults.CleanHesitations, FormattingMode = existing.FormattingMode, StatusSounds = ProductDefaults.StatusSounds, VoiceCommandsEnabled = ProductDefaults.VoiceCommandsEnabled, VoiceCommandsAutoOpen = ProductDefaults.VoiceCommandsAutoOpen, QuickNotesEnabled = QuickNotesEnabled.IsChecked == true, QuickNotesFolder = chosenNotesFolder, Language = SpokenLanguage.SelectedIndex switch { 1 => "en", 2 => "hi", 3 => "pa", _ => "auto" }, SpellingHints = SpellingHints.Text.Trim(), TranscriptionModel = Model.SelectedIndex == 1 ? "whisper-large-v3-turbo" : "whisper-large-v3", Microphone = (Microphone.SelectedItem as MicrophoneOption)?.DeviceName,  ShowComparison = ShowComparison.IsChecked == true, ComparisonSettingMigrated = true, ShowTestingTools = ShowTestingTools.IsChecked == true, UseAppContext = ProductDefaults.UseAppContext, UseNearbyText = ProductDefaults.UseNearbyText, ShareNearbyText = ProductDefaults.ShareNearbyText, HistoryEnabled = HistoryEnabled.IsChecked == true, HistoryAudioEnabled = HistoryAudioEnabled.IsChecked == true && HistoryEnabled.IsChecked == true, HistoryDays = HistoryDays.SelectedIndex switch { 0 => 7, 2 => 90, _ => 30 }, Shortcut = proposed.Valid ? existing.Shortcut : "", UndoShortcutKey = proposedUndo.Key, UndoShortcutModifiers = proposedUndo.Modifiers }.Save(); }
             catch
             {
                 if (proposed != oldShortcut) ApplyShortcut?.Invoke(oldShortcut);

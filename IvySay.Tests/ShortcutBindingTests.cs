@@ -3,14 +3,16 @@ using Xunit;
 
 public class ShortcutBindingTests
 {
-    [Fact] public void TheShippedDefaultIsWinPlusAltSpace()
+    [Fact] public void DictationStartsUnboundAndUndoDoesNot()
     {
-        var binding = ShortcutBinding.From(new Preferences());
-        Assert.Equal(0x20, binding.Key); Assert.Equal(9u, binding.Modifiers);
-        Assert.True(binding.Valid);
-        // Ctrl + Alt + Win + V and friends are taken by the app's own shortcuts, so the dictation
-        // shortcut must not be one of them.
-        Assert.NotEqual(10u, binding.Modifiers);
+        var preferences = new Preferences();
+        // No invented dictation key: a key nobody chose may already belong to something else.
+        Assert.False(ShortcutBinding.From(preferences).Valid);
+        // Undo is the one pre-assigned key besides the way back into the menu.
+        var undo = new ShortcutBinding(preferences.UndoShortcutKey, preferences.UndoShortcutModifiers, false);
+        Assert.True(undo.Valid);
+        Assert.Equal(0xC0, undo.Key);
+        Assert.Equal(0u, undo.Modifiers);
     }
     [Theory]
     [InlineData("AltWinSpace", 9u)]

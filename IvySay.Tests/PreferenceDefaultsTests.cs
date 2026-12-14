@@ -9,8 +9,9 @@ public class PreferenceDefaultsTests
         Assert.Equal("whisper-large-v3-turbo", p.TranscriptionModel); Assert.Equal("en", p.Language);
         Assert.Equal(24, p.CompressionKbps); Assert.True(p.EnableChunking); Assert.Equal(14, p.ChunkThresholdSeconds);
         Assert.True(p.SmartFormatterRouting); Assert.Equal(33, p.FormatterWordThreshold); Assert.True(p.Polish);
-        // Win + Alt + Space: Alt = 1, Win = 8 in RegisterHotKey flags, so 9.
-        Assert.Equal(0x20, shortcut.Key); Assert.Equal(9u, shortcut.Modifiers); Assert.False(shortcut.Hold);
+        // Dictation starts unbound: the user picks the key. Undo ships on Oem3.
+        Assert.False(shortcut.Valid);
+        Assert.Equal(0xC0, p.UndoShortcutKey); Assert.Equal(0u, p.UndoShortcutModifiers);
         Assert.Equal("Guarded", p.SecurityLevel); Assert.True(p.UseAppContext); Assert.True(p.StatusSounds);
         Assert.False(p.StreamDirect);
         Assert.False(p.HistoryEnabled); Assert.False(p.HistoryAudioEnabled); Assert.Equal(30, p.HistoryDays);
@@ -52,8 +53,8 @@ public class PreferenceDefaultsTests
         Assert.Equal("Guarded", p.SecurityLevel); Assert.Equal("auto", p.Language); Assert.Equal(0, p.CompressionKbps);
         Assert.Equal("whisper-large-v3", p.TranscriptionModel); Assert.Equal(33, p.FormatterWordThreshold);
         Assert.True(p.UseAppContext); Assert.True(p.StatusSounds);
-        // A file with no shortcut at all now gets the shipped Win + Alt + Space.
-        Assert.Equal(new ShortcutBinding(0x20, 9, false), ShortcutBinding.From(p));
+        // A file with no shortcut at all leaves dictation unbound rather than inventing a key.
+        Assert.False(ShortcutBinding.From(p).Valid);
     }
 }
 
@@ -118,6 +119,20 @@ public class RemovedOptionsCannotBeRestoredFromDiskTests
         Assert.Equal(33, p.FormatterWordThreshold);
         Assert.True(p.Polish);
         Assert.Equal("Guarded", p.SecurityLevel);
+    }
+
+    [Fact]
+    public void AnUnusableUndoShortcutFallsBackToTheShippedOne()
+    {
+        // Key 0 is "unbound", and a modifier-only key can never be registered. Both must be
+        // repaired on load rather than left to fail silently at startup.
+        var none = Preferences.ParseExisting("""{"UndoShortcutKey":0,"UndoShortcutModifiers":0}""");
+        Assert.Equal(0xC0, none.UndoShortcutKey);
+        var modifier = Preferences.ParseExisting("""{"UndoShortcutKey":17,"UndoShortcutModifiers":2}""");
+        Assert.Equal(0xC0, modifier.UndoShortcutKey);
+        // A real choice is kept exactly.
+        var chosen = Preferences.ParseExisting("""{"UndoShortcutKey":90,"UndoShortcutModifiers":3}""");
+        Assert.Equal(90, chosen.UndoShortcutKey); Assert.Equal(3u, chosen.UndoShortcutModifiers);
     }
 
     [Fact]

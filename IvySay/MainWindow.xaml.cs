@@ -43,11 +43,12 @@ public partial class MainWindow : Window
     private bool busy => session.Busy;
     private bool hotkeyRegistered;
     private bool startupRegistrationFailed;
-    private bool selectionHotkeyRegistered, menuHotkeyRegistered, notesHotkeyRegistered;
-    private bool quickNoteHotkeyRegistered, modeHotkeyRegistered, recordingQuickNote;
-    private const int quickNoteHotkeyId = 9193, modeHotkeyId = 9194;
-    private const int selectionHotkeyId = 9192, menuHotkeyId = 9196, notesHotkeyId = 9197;
-    private int selectionLookupActive;
+    private bool menuHotkeyRegistered, undoHotkeyRegistered;
+    private bool recordingQuickNote;
+    private const int menuHotkeyId = 9196, undoHotkeyId = 9198;
+    // Quick undo: the last insertion this app made, so "that came out wrong" has an answer.
+    private readonly UndoBuffer undoBuffer = new();
+    private ShortcutBinding undoShortcut = ShortcutBinding.Default;
     private int learningGeneration;
     private int hotkeyId = 1;
     private ShortcutBinding currentShortcut;
@@ -172,7 +173,7 @@ public partial class MainWindow : Window
             // the top edge instead, and ExpandOnLaunch (above) still shows the version first.
             else ScheduleIdleHide();
         };
-        Closed += (_, _) => { updateCheckTimer.Stop(); updateInstallTimer.Stop(); if (stagedUpdate != null) AutomaticUpdates.DeleteStage(stagedUpdate.Directory); updater.Dispose(); levelTimer.Stop(); keeperTimer.Stop(); microphoneKeeper.Dispose(); notificationArea?.Dispose(); holdShortcut?.Dispose(); idleHideTimer.Stop(); StopMorph(); hoverTimer.Stop(); recordingTimer.Stop(); chunkTimer.Stop(); historyCleanupTimer.Stop(); DictationHistory.Invalidate(); lifetime.Cancel(); recordingCancellation?.Cancel(); recorder?.Dispose(); if (hotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, hotkeyId); if (selectionHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, selectionHotkeyId); if (quickNoteHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, quickNoteHotkeyId); if (modeHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, modeHotkeyId); if (menuHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, menuHotkeyId); SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged; source?.RemoveHook(Hook); provider.Dispose(); lifetime.Dispose(); };
+        Closed += (_, _) => { updateCheckTimer.Stop(); updateInstallTimer.Stop(); if (stagedUpdate != null) AutomaticUpdates.DeleteStage(stagedUpdate.Directory); updater.Dispose(); levelTimer.Stop(); keeperTimer.Stop(); microphoneKeeper.Dispose(); notificationArea?.Dispose(); holdShortcut?.Dispose(); idleHideTimer.Stop(); StopMorph(); hoverTimer.Stop(); recordingTimer.Stop(); chunkTimer.Stop(); historyCleanupTimer.Stop(); DictationHistory.Invalidate(); lifetime.Cancel(); recordingCancellation?.Cancel(); recorder?.Dispose(); if (hotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, hotkeyId); if (undoHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, undoHotkeyId); if (menuHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, menuHotkeyId); SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged; source?.RemoveHook(Hook); provider.Dispose(); lifetime.Dispose(); };
     }
     // See UpdateSchedule: the interval widens while nothing changes and retries quickly after a
     // transient failure.
@@ -292,29 +293,46 @@ public partial class MainWindow : Window
         source.AddHook(Hook);
         // Load once into the encrypted store's in-memory cache; failures are surfaced when used.
         try { PersonalizationStore.Load(); } catch { }
-        selectionHotkeyRegistered = Native.RegisterHotKey(source.Handle, selectionHotkeyId, Native.MOD_CONTROL | Native.MOD_ALT | Native.MOD_WIN | Native.MOD_NOREPEAT, 0x44);
-        quickNoteHotkeyRegistered = Native.RegisterHotKey(source.Handle, quickNoteHotkeyId, Native.MOD_CONTROL | Native.MOD_ALT | Native.MOD_WIN | Native.MOD_NOREPEAT, 0x4E);
-        modeHotkeyRegistered = Native.RegisterHotKey(source.Handle, modeHotkeyId, Native.MOD_CONTROL | Native.MOD_ALT | Native.MOD_WIN | Native.MOD_NOREPEAT, 0x4D);
-        // The V key with Mod+Alt+Win used to start a voice-command recording. Voice commands were
-        // removed, so that combination is deliberately left unregistered rather than reused.
-        // The way back in when the pill is hidden, off screen or not rendering at all.
+        // Only two shortcuts are pre-assigned now: the way back in when the pill is unreachable
+        // (the very last resort, so it cannot be the user's to configure away), and quick undo.
+        // Everything else -- dictation, notes, quick notes, tone, adding a word -- is either the
+        // user's own combination or a button, because a key nobody chose is a key that may collide.
         menuHotkeyRegistered = Native.RegisterHotKey(source.Handle, menuHotkeyId, RecoveryAccess.MenuModifiers, RecoveryAccess.MenuKey);
-        // Notes get their own shortcut, so opening them never depends on the pill, the tray, or
-        // finding a menu. Ctrl+Alt+Win+W: N is already taken by the Quick Notes recording shortcut,
-        // and two registrations of the same key would silently mean only one of them ever fires.
-        notesHotkeyRegistered = Native.RegisterHotKey(source.Handle, notesHotkeyId, Native.MOD_CONTROL | Native.MOD_ALT | Native.MOD_WIN | Native.MOD_NOREPEAT, 0x57);
         bool preferencesReadable = Preferences.TryLoad(out var preferences);
         // Startup is fixed behaviour now: every signed-in launch is registered, and a Windows
         // block is reported rather than silently accepted.
         if (preferencesReadable) { try { StartupRegistration.Set(ProductDefaults.StartOnLogin); } catch { startupRegistrationFailed = true; } }
         else startupRegistrationFailed = true;
+        undoShortcut = new ShortcutBinding(preferences.UndoShortcutKey, preferences.UndoShortcutModifiers, false);
+        undoHotkeyRegistered = undoShortcut.Valid && Native.RegisterHotKey(source.Handle, undoHotkeyId, undoShortcut.Modifiers | Native.MOD_NOREPEAT, (uint)undoShortcut.Key);
         currentShortcut = ShortcutBinding.From(preferences);
         string? error = ConfigureShortcut(currentShortcut, true);
-        if (error != null) SetStatus("Shortcut taken", "Open Settings and choose another shortcut", PillState.Problem);
+        if (!currentShortcut.Valid)
+            SetStatus("Set your shortcut", "Open Settings and choose your dictation key", PillState.Problem);
+        else if (error != null) SetStatus("Shortcut taken", "Open Settings and choose another shortcut", PillState.Problem);
         else if (startupRegistrationFailed) SetStatus("Startup blocked", "Windows blocked starting with Windows; see Settings", PillState.Problem);
-        else SetStatus("Ready", !selectionHotkeyRegistered || !quickNoteHotkeyRegistered || !modeHotkeyRegistered ? "One shortcut is in use by another app" : shortcutLabel, PillState.Idle);
+        else SetStatus("Ready", shortcutLabel, PillState.Idle);
         EnsurePillReachable();
         SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
+    }
+    // The undo shortcut is registered on its own id and its own key, so the two can never
+    // shadow each other. A failure here leaves the previous one working, like the dictation key.
+    private string? ConfigureUndoShortcut(ShortcutBinding next)
+    {
+        if (source == null || !next.Valid) return "Choose a valid key along with any desired modifiers.";
+        if (next == undoShortcut && undoHotkeyRegistered) return null;
+        // The id is fixed, so the old registration has to go before the new one can be made under
+        // it. If the new one is then refused, the old is put back rather than leaving no undo.
+        if (undoHotkeyRegistered) Native.UnregisterHotKey(source.Handle, undoHotkeyId);
+        if (!Native.RegisterHotKey(source.Handle, undoHotkeyId, next.Modifiers | Native.MOD_NOREPEAT, (uint)next.Key))
+        {
+            var previous = undoShortcut;
+            undoHotkeyRegistered = previous.Valid && Native.RegisterHotKey(source.Handle, undoHotkeyId, previous.Modifiers | Native.MOD_NOREPEAT, (uint)previous.Key);
+            return "Windows could not register the undo shortcut. It may already be in use; choose another.";
+        }
+        undoHotkeyRegistered = true;
+        undoShortcut = next;
+        return null;
     }
     private string? ConfigureShortcut(ShortcutBinding next, bool force = false)
     {
@@ -353,62 +371,14 @@ public partial class MainWindow : Window
     private IntPtr Hook(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
         if (msg == 0x0021) { handled = true; return new IntPtr(3); } // WM_MOUSEACTIVATE: interact without stealing the dictation target.
-        if (msg == Native.WM_HOTKEY && wParam.ToInt32() == quickNoteHotkeyId && quickNoteHotkeyRegistered && !shortcutCapture)
+        if (msg == Native.WM_HOTKEY && wParam.ToInt32() == undoHotkeyId && undoHotkeyRegistered && !shortcutCapture)
         {
             handled = true;
-            if (!busy && (recorder == null || recordingQuickNote)) _ = ToggleAsync(default, true);
-            else if (recorder != null) SetStatus("One at a time", "Quick Notes is a separate recording", PillState.Problem);
-            return IntPtr.Zero;
-        }
-        if (msg == Native.WM_HOTKEY && wParam.ToInt32() == notesHotkeyId && notesHotkeyRegistered)
-        {
-            handled = true;
-            Dispatcher.BeginInvoke(new Action(ToggleNotes));
-            return IntPtr.Zero;
-        }
-        if (msg == Native.WM_HOTKEY && wParam.ToInt32() == menuHotkeyId && menuHotkeyRegistered)
-        {
-            handled = true;
-            Dispatcher.BeginInvoke(new Action(ShowRecoveryMenu));
-            return IntPtr.Zero;
-        }
-        if (msg == Native.WM_HOTKEY && wParam.ToInt32() == modeHotkeyId && modeHotkeyRegistered && !shortcutCapture)
-        { handled = true; ChangeMode(); return IntPtr.Zero; }
-        if (msg == Native.WM_HOTKEY && wParam.ToInt32() == selectionHotkeyId && selectionHotkeyRegistered && !shortcutCapture)
-        {
-            handled = true;
-            if (!busy && recorder == null) _ = AddSelectionAsync(Native.CaptureForeground());
+            UndoLastDictation();
             return IntPtr.Zero;
         }
         if (msg == Native.WM_HOTKEY && wParam.ToInt32() == hotkeyId && !currentShortcut.Hold && !shortcutCapture) { handled = true; if (recordingQuickNote && recorder != null) { SetStatus("Finish current recording", "Press the note shortcut again to finish", PillState.Problem); return IntPtr.Zero; } var captured = recorder == null && !busy ? Native.CaptureForeground() : default; _ = ToggleAsync(captured); }
         return IntPtr.Zero;
-    }
-    private async Task AddSelectionAsync((IntPtr Window, uint ProcessId) captured)
-    {
-        if (settings?.IsVisible == true)
-        {
-            IvyDialog.Show("Close Settings before adding a selection, so unsaved edits are not overwritten.", "Ivy Say");
-            return;
-        }
-        if (Interlocked.Exchange(ref selectionLookupActive, 1) != 0) return;
-        string? value = null;
-        var lookup = Task.Run(() => { try { return SelectionReader.Read(captured); } finally { Interlocked.Exchange(ref selectionLookupActive, 0); } });
-        try { value = await lookup.WaitAsync(TimeSpan.FromSeconds(2)); }
-        catch (TimeoutException) { }
-        catch { }
-        if (settings?.IsVisible == true) { IvyDialog.Show("Close Settings before adding a selection, so unsaved edits are not overwritten.", "Ivy Say"); return; }
-        if (string.IsNullOrEmpty(value)) { IvyDialog.Show("Couldn't read that selection. Select a word in a text box and try again.", "Ivy Say"); return; }
-        if (IvyDialog.Show($"Add this selection to your encrypted dictionary?\n\n{value}\n\nWhen personal words are enabled, it may be sent to Groq.", "Ivy Say", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
-        try
-        {
-            var data = PersonalizationStore.Load();
-            var terms = data.Vocabulary.Split(new[] { '\r', '\n', ',' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-            if (terms.Contains(value, StringComparer.OrdinalIgnoreCase)) { IvyDialog.Show("That word is already in your dictionary.", "Ivy Say"); return; }
-            data.Vocabulary = string.IsNullOrWhiteSpace(data.Vocabulary) ? value : data.Vocabulary.TrimEnd() + "\n" + value;
-            PersonalizationStore.Save(data);
-            IvyDialog.Show("Added. Turn on 'Use my words' in Settings to use it.", "Ivy Say");
-        }
-        catch { IvyDialog.Show("Couldn't add that word. Check that your saved words can still be read.", "Ivy Say"); }
     }
     private async void HoldPressed((IntPtr Window, uint ProcessId) captured)
     {
@@ -895,6 +865,9 @@ public partial class MainWindow : Window
                 return;
             }
             session.Insert(insertedText, target, targetControl, polishedText != null && firstWordTimer != null ? firstWordTimer.Observe : null, ValidateSettingsTarget);
+            // The text is in and the target is unchanged, so this is the one insertion quick undo
+            // may take back. Remember the raw words too: undo puts those back verbatim.
+            undoBuffer.Remember(target, targetControl, targetProcessId, insertedText, raw);
             if (learningSnapshot != null)
             {
                 LearningFeedback.Start();
@@ -992,6 +965,48 @@ public partial class MainWindow : Window
         () => Native.ShortcutHeld(currentShortcut, currentShortcut.Hold ? holdShortcut?.TriggerHeld : null),
         () => SetStatus("Let go of the keys…", "Let go of the shortcut, or right-click to cancel", PillState.Listening),
         TimeSpan.FromSeconds(10), token);
+    // Quick undo: replace the last thing Ivy Say typed with what was actually said.
+    //
+    // It edits the target's own text rather than inserting the raw transcript after the tidy one,
+    // because "undo" that leaves the wrong sentence in place is not an undo. The caret is assumed
+    // to be at the end of the insertion, which is where typing leaves it; the text is removed from
+    // the end backwards, one backspace at a time, so no clipboard and no selection is involved.
+    private void UndoLastDictation()
+    {
+        var entry = undoBuffer.Peek;
+        if (!UndoBuffer.CanUndo(entry, busy, recorder != null, Native.GetForegroundWindow(), Native.FocusedControl(entry?.Window ?? IntPtr.Zero), DateTimeOffset.UtcNow))
+        {
+            // Say why in the user's terms. Every branch here means "nothing was removed".
+            string reason = entry == null ? "Nothing to undo yet"
+                : busy || recorder != null ? "Finish, then undo"
+                : DateTimeOffset.UtcNow - entry.InsertedAt > UndoBuffer.Window ? "Too long ago to undo"
+                : "Click back where the text went, then undo";
+            ShowPill(); SetStatus("Nothing undone", reason, PillState.Problem); ScheduleIdleHide();
+            return;
+        }
+        var undo = entry!;
+        try
+        {
+            ShowPill(); SetStatus("Undoing…", "Putting your words back", PillState.Working);
+            // The caret has to be at the end of what we typed. A right-click menu can be opened
+            // without moving it; Escape dismisses it before the keys are sent.
+            Native.RightClick(); Thread.Sleep(120); Native.SendKey(0x1B);
+            Native.SendBackspace(undo.InsertedLength);
+            Native.TypeTextBatch(undo.Original, undo.Window, undo.Control);
+            undoBuffer.Clear();
+            StatusSounds.Play(Preferences.Load().StatusSounds, 900);
+            SetStatus("Undone", "Your original words are back", PillState.Done);
+        }
+        catch (Exception)
+        {
+            // Partial removal cannot be retried: sending the same backspaces again would eat text
+            // that was never ours. Hand the raw words over instead.
+            SaveRecovery(undo.Original, "Undo could not finish. Some text may have been removed; your original words are here to copy.", false);
+            undoBuffer.Clear();
+        }
+        ScheduleIdleHide();
+    }
+
     private void CancelProcessing(object sender, RoutedEventArgs e)
     {
         if (session.State == SessionCoordinator.Phase.Processing) recordingCancellation?.Cancel();
@@ -1334,6 +1349,7 @@ public partial class MainWindow : Window
         settings.CanCaptureShortcut = () => !busy && recorder == null && !holdSession;
         settings.ShortcutCaptureChanged = CaptureChanged;
         settings.ApplyShortcut = binding => ConfigureShortcut(binding);
+        settings.ApplyUndoShortcut = ConfigureUndoShortcut;
         settings.PreferencesSaved += (_, _) =>
         {
             var saved = Preferences.Load();

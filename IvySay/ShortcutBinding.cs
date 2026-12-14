@@ -3,23 +3,27 @@
 // Windows virtual key and RegisterHotKey modifier flags. Legacy options map here unchanged.
 internal readonly record struct ShortcutBinding(int Key, uint Modifiers, bool Hold)
 {
-    // The shipped shortcut: Win + Alt + Space. Modifier bits are Alt = 1, Control = 2, Shift = 4,
-    // Win = 8 in RegisterHotKey's own numbering, so 9 is Alt + Win. Space is 0x20.
-    public const int DefaultKey = 0x20;
-    public const uint DefaultModifiers = 9;
+    // The shipped shortcuts. Undo is the key above Tab (Oem3); dictation starts unbound, because
+    // a key nobody chose is a key somebody else may already be using. Modifier bits are Alt = 1,
+    // Control = 2, Shift = 4, Win = 8 in RegisterHotKey's own numbering.
+    public const int DefaultKey = 0xC0;
+    public const uint DefaultModifiers = 0;
     public static ShortcutBinding Default => new(DefaultKey, DefaultModifiers, false);
+    // Key 0 means "not chosen yet". It is not a valid binding, and every path that registers a
+    // hotkey checks Valid first, so an unbound shortcut is simply never registered.
+    public static ShortcutBinding None => new(0, 0, false);
     public bool Valid => Key is >= 1 and <= 254 && (Modifiers & ~15u) == 0 && !(Key is >= 0x10 and <= 0x12 or >= 0x5B and <= 0x5C or >= 0xA0 and <= 0xA5);
     public static ShortcutBinding From(Preferences p) => p.ShortcutKey > 0
         ? new(p.ShortcutKey, p.ShortcutModifiers, p.ShortcutMode == "Hold")
-        // Legacy names are still honoured so an existing choice is not silently changed. Only the
-        // fallback moved: it was Ctrl + Win + Space, and Win + Alt + Space is the shipped default.
+        // Legacy names are still honoured so an existing choice is not silently changed. A file
+        // with no shortcut at all gets None: the user picks their own dictation key.
         : p.Shortcut switch
         {
-            "AltWinSpace" => Default,
-            "Oem3" => new(0xC0, 0, false),
+            "Oem3" => Default,
+            "AltWinSpace" => new(0x20, 9, false),
+            "CtrlWinSpace" => new(0x20, 10, false),
             "CtrlShiftSpace" => new(0x20, 6, false),
             "AltShiftSpace" => new(0x20, 5, false),
-            "CtrlWinSpace" => new(0x20, 10, false),
-            _ => Default
+            _ => None
         };
 }

@@ -27,6 +27,7 @@
     <Compile Include="../IvySay/StartupCommand.cs" Link="StartupCommand.cs" />
     <Compile Include="../IvySay/ShortcutReleasePolicy.cs" Link="ShortcutReleasePolicy.cs" />
     <Compile Include="../IvySay/ShortcutBinding.cs" Link="ShortcutBinding.cs" />
+    <Compile Include="../IvySay/UndoBuffer.cs" Link="UndoBuffer.cs" />
     <Compile Include="../IvySay/PillVisibilityPolicy.cs" Link="PillVisibilityPolicy.cs" />
     <Compile Include="../IvySay/IslandGeometry.cs" Link="IslandGeometry.cs" />
     <Compile Include="../IvySay/IslandMorph.cs" Link="IslandMorph.cs" />

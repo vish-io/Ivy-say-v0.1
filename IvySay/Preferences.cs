@@ -9,7 +9,10 @@ internal sealed class Preferences
     public string TranscriptionModel { get; set; } = "whisper-large-v3-turbo";
     public string Language { get; set; } = "en";
     public string SpellingHints { get; set; } = "";
-    public string Shortcut { get; set; } = "AltWinSpace";
+    // Empty means the user has not chosen a dictation shortcut yet. Undo has its own.
+    public string Shortcut { get; set; } = "";
+    public int UndoShortcutKey { get; set; } = ShortcutBinding.DefaultKey;
+    public uint UndoShortcutModifiers { get; set; } = ShortcutBinding.DefaultModifiers;
     public int ShortcutKey { get; set; }
     public uint ShortcutModifiers { get; set; }
     public string ShortcutMode { get; set; } = "Toggle";
@@ -96,7 +99,7 @@ internal sealed class Preferences
         // Missing properties in older preference files retain the earlier defaults.
         if (!root.TryGetProperty(nameof(TranscriptionModel), out _)) value.TranscriptionModel = "whisper-large-v3";
         if (!root.TryGetProperty(nameof(Language), out _)) value.Language = "auto";
-        if (!root.TryGetProperty(nameof(Shortcut), out _)) value.Shortcut = "AltWinSpace";
+        if (!root.TryGetProperty(nameof(Shortcut), out _)) value.Shortcut = "";
         if (!root.TryGetProperty(nameof(SecurityLevel), out _)) value.SecurityLevel = null;
         if (!root.TryGetProperty(nameof(CompressionKbps), out _)) value.CompressionKbps = 0;
         if (!root.TryGetProperty(nameof(FormatterWordThreshold), out _)) value.FormatterWordThreshold = ProductDefaults.FormatterWordThreshold;
@@ -117,7 +120,7 @@ internal sealed class Preferences
         }
         value.SecurityLevel = NormalizeSecurityLevel(value.SecurityLevel, value.AlwaysReview);
         value.AlwaysReview = false;
-        if (value.Shortcut is not ("AltWinSpace" or "Oem3" or "CtrlWinSpace" or "CtrlShiftSpace" or "AltShiftSpace")) value.Shortcut = "AltWinSpace";
+        if (value.Shortcut is not ("" or "AltWinSpace" or "Oem3" or "CtrlWinSpace" or "CtrlShiftSpace" or "AltShiftSpace")) value.Shortcut = "";
         if (value.ShortcutMode is not ("Toggle" or "Hold")) value.ShortcutMode = "Toggle";
         // Fixed behaviour. Anything a settings file saved while these were switches is ignored:
         // there is one answer for everyone now, and no screen left to change it.
@@ -137,6 +140,7 @@ internal sealed class Preferences
         value.SmartFormatterRouting = ProductDefaults.SmartFormatterRouting;
         value.FormatterWordThreshold = ProductDefaults.FormatterWordThreshold;
         if (value.ShortcutKey != 0 && !ShortcutBinding.From(value).Valid) { value.ShortcutKey = 0; value.ShortcutModifiers = 0; value.ShortcutMode = "Toggle"; }
+        if (!new ShortcutBinding(value.UndoShortcutKey, value.UndoShortcutModifiers, false).Valid) { value.UndoShortcutKey = ShortcutBinding.DefaultKey; value.UndoShortcutModifiers = ShortcutBinding.DefaultModifiers; }
         return value;
     }
     // Kept for the audit that reads a file's intent, but it can no longer return anything except

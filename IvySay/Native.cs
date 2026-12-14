@@ -5,6 +5,9 @@ namespace IvySay;
 internal static class Native
 {
     public const int WM_HOTKEY = 0x0312;
+    // Virtual keys used for editing the target's own text.
+    public const int VK_RIGHT = 0x27, VK_BACK = 0x08, VK_SHIFT = 0x10, VK_MENU = 0x12;
+    public const uint MOUSEEVENTF_RIGHTDOWN = 0x0008, MOUSEEVENTF_RIGHTUP = 0x0010;
     public const uint MOD_ALT = 0x0001, MOD_CONTROL = 0x0002, MOD_SHIFT = 0x0004, MOD_WIN = 0x0008, MOD_NOREPEAT = 0x4000, VK_SPACE = 0x20;
     [DllImport("user32.dll", SetLastError = true)] public static extern bool RegisterHotKey(IntPtr hWnd, int id, uint modifiers, uint key);
     [DllImport("user32.dll")] public static extern bool UnregisterHotKey(IntPtr hWnd, int id);
@@ -92,6 +95,54 @@ internal static class Native
     }
     // Completed output: submit all Unicode key events together, without using the clipboard.
     // Focus checks are best effort; focus can still change after events are queued.
+    // ---- Quick undo's editing primitives -------------------------------------------------
+    // Undo removes the end of what we typed, so it has to move the caret and delete backwards.
+    // These deliberately use the target's own editing keys rather than a selection: no clipboard,
+    // no assumption about where the text starts, and every keystroke is visible to the app.
+
+    public static void SendKey(int virtualKey, bool shift = false, bool alt = false)
+    {
+        // Modifiers go down before the key and come up after it, in reverse order. Built as one
+        // list so a partially applied chord cannot leave Shift stuck down inside another app.
+        var all = new List<INPUT>(6);
+        if (shift) all.Add(KeyInput(VK_SHIFT, true));
+        if (alt) all.Add(KeyInput(VK_MENU, true));
+        all.Add(KeyInput(virtualKey, true));
+        all.Add(KeyInput(virtualKey, false));
+        if (alt) all.Add(KeyInput(VK_MENU, false));
+        if (shift) all.Add(KeyInput(VK_SHIFT, false));
+        var inputs = all.ToArray();
+        if (SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<INPUT>()) != inputs.Length)
+            throw new InvalidOperationException("Windows did not accept the keystroke. Some text may already have been removed.");
+    }
+
+    public static void SendBackspace(int count)
+    {
+        // One call per press. A batch of backspaces can outrun the app's own key handling in a
+        // heavy editor, and a dropped press would leave text behind that undo thinks is gone.
+        for (int i = 0; i < count; i++) SendKey(VK_BACK);
+    }
+
+    private static INPUT KeyInput(int virtualKey, bool up) => new()
+    {
+        type = 1,
+        data = new InputUnion
+        {
+            // Scan 0 with no KEYEVENTF_SCANCODE flag: vk is what the key field carries here.
+            keyboard = new KEYBDINPUT { vk = (ushort)virtualKey, scan = 0, flags = up ? 2u : 0u }
+        }
+    };
+
+    public static void RightClick()
+    {
+        var inputs = new INPUT[2];
+        inputs[0].type = inputs[1].type = 0;
+        inputs[0].data.mouse = new MOUSEINPUT { flags = MOUSEEVENTF_RIGHTDOWN };
+        inputs[1].data.mouse = new MOUSEINPUT { flags = MOUSEEVENTF_RIGHTUP };
+        if (SendInput(2, inputs, Marshal.SizeOf<INPUT>()) != 2)
+            throw new InvalidOperationException("Windows did not accept the menu click.");
+    }
+
     public static void TypeTextBatch(string text, IntPtr target, IntPtr focus, Action<char>? onAccepted = null, Action? validateTarget = null)
     {
         BatchInsertion.Send(text, () =>

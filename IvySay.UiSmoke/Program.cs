@@ -87,6 +87,15 @@ internal static class Program
                 // A tab, a switch or an explanation for either would be a regression.
                 if (window.FindName("SecurityLevel") != null || window.FindName("SecurityDescription") != null || window.FindName("Polish") != null)
                     throw new Exception("Removed Writing controls are still on the page");
+                // Exactly two shortcuts are pre-assigned, and both are on this tab: start and undo.
+                // A missing undo picker would mean the feature exists without a way to change it.
+                if (window.FindName("ShortcutCapture") == null || window.FindName("UndoShortcutCapture") == null)
+                    throw new Exception("Both shortcut pickers must be on the page");
+                // An unchosen dictation shortcut must read as an instruction, not a blank button.
+                if (((Button)window.FindName("ShortcutCapture")).Content is not string startLabel || !startLabel.Contains("Not set", StringComparison.OrdinalIgnoreCase))
+                    throw new Exception("An unset dictation shortcut must say so");
+                if (((Button)window.FindName("UndoShortcutCapture")).Content is not string undoLabel || !undoLabel.Contains("Oem3", StringComparison.OrdinalIgnoreCase))
+                    throw new Exception("The undo shortcut must default to the key above Tab");
                 tabs.SelectedIndex = 3;
                 window.UpdateLayout();
                 Check(window, "Updates");
