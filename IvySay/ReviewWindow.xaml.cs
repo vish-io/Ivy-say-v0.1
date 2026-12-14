@@ -53,6 +53,26 @@ public partial class ReviewWindow : Window
         Closed += (_, _) => { closing.Cancel(); StopPlayback(); audio = null; closing.Dispose(); };
     }
     private void RefreshDiff(object sender, RoutedEventArgs e) => UpdateDiff();
+
+    // B9 in the design: when the cleanup changed what a sentence means, the two versions are the
+    // choice, and "keep mine" is a real answer — it puts the words back exactly as they were heard,
+    // so the user is never forced to accept a rewrite to escape a warning.
+    private void KeepMine(object sender, RoutedEventArgs e)
+    {
+        if (Transcript.Text.Length == 0) return;
+        Draft.Text = Transcript.Text;
+        Draft.SelectionStart = Draft.Text.Length;
+        Explanation.Text = "Your own words are in the box. Insert types them unchanged.";
+        HeardLabel.Text = "What was heard · this is what will be typed";
+        RiskBanner.Visibility = Visibility.Collapsed;
+    }
+
+    private void UseCleaned(object sender, RoutedEventArgs e)
+    {
+        RiskBanner.Visibility = Visibility.Collapsed;
+        RiskDetail.Text = "The cleaned version is in the box. Insert types it.";
+        HeardLabel.Text = "What was heard";
+    }
     private void UpdateDiff()
     {
         var (removed, added) = ReviewDifference.Compare(Transcript.Text, Draft.Text);
