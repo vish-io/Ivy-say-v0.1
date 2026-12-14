@@ -66,9 +66,16 @@ On Windows, inspect General, My words and Advanced at 100%, 125%, 150%, 175% and
 
 Check the Ivy Say icon on the executable, taskbar, Alt+Tab and Settings title bar on Windows. Windows may cache an old taskbar icon; unpin/re-pin after updating if needed. In Settings, test Clear stats and Delete my words with Yes, No, X, Escape, and Enter: only explicit Yes should clear data. Test the security and direct-streaming warnings, error/OK messages, and duplicate-instance prompt, including keyboard-only access, long text, DPI scaling and topmost pill interaction. Confirm dialogs stay on screen, are readable, and closing a dialog does not quit the application unexpectedly. Windows CI includes an off-screen rendering and button-result smoke test, not a full desktop or accessibility test.
 
-## Living Ivy (Moss)
+## Living Ivy (Paper windows, Moss Bud)
 
-The app has one design system, `IvySay/LivingIvyTheme.xaml`: the Moss palette (`#10201A` page, `#172B22` surface, `#1F372C` raised, `#2C4A3B` hairline, `#EEF3E6` text, `#A9BCAE` muted text, `#B7E26B` lime, `#F2D35E` warning, `#FF8A80` danger) under the shadcn token names, plus three radii — leaf corners `20,6,20,6` for cards, `8` for controls, `12` for panels. Every window including the pill merges it, and `IvySay/Palette.cs` mirrors it for anything painted from code, including the WinForms tray menu and the kinetic backdrop.
+The app has one design system, `IvySay/LivingIvyTheme.xaml`, in two palettes under the shadcn token names, plus three radii — leaf corners `20,6,20,6` for cards, `8` for controls, `12` for panels.
+
+- **Paper**, every window: `#F3F6EC` page, `#FFFFFF` card, `#E8EEDD` raised, `#D5DEC8` hairline, `#718270` control outline, `#14221B` text, `#4D6155` muted, `#2F6B3A` accent, `#725400` warning, `#B3261E` danger.
+- **Moss**, the Bud, its menu and the tray only: `#10201A` surface, `#1F372C` raised, `#2C4A3B` hairline, `#EEF3E6` text, `#A9BCAE` muted, `#B7E26B` lime, `#D8A13A`/`#F2D35E` warning, `#FF8A80` danger.
+
+Every window merges it, and `IvySay/Palette.cs` mirrors it for anything painted from code, including the WinForms tray menu. The two palettes must not cross: a window rendered on the Bud's dark surface, or a Bud drawn in the window's green, is the failure this split exists to prevent, and `ThemeTests` pins both.
+
+The Garden is 960 × 680 (minimum 760 × 520) with **one scrolling column capped at 720 px and centred**, and the vine is a 120 px gutter inside that column — not a sidebar beside it. Settings is a page of the Garden, hosted in `SettingsHost`, never a window of its own. Check both at the design size and at the minimum: the column must stay centred and ≤720 px, no vine label may truncate, no chip may cross the drawer's edge, and the drawer must cover the page only while it is open.
 
 The signature mark is the Bud (`IvySay/IvyBudView.cs`): one parametric vine drawn in five shapes — Rest (seed), Grow (tendril whose length is the real microphone level), Stem (straight, working), Leaf (curled tip, text landed), Knot (loop, something failed). Shape carries the meaning; colour is the second cue, and every Bud on screen sits beside a word that says the same thing.
 
@@ -76,7 +83,7 @@ On Windows, check every window at 100%, 125%, 150%, 175% and 200% DPI, including
 
 The pill is the Bud. Resting, it is a 34 × 12 capsule holding the 4 px seed and its 2.5 px echo; open, it is a 46 px capsule with the Bud, the state word, a level meter, an elapsed chip, a stop control and — on failure — a recovery chip. Watch one dictation end to end: the seed should grow into a tendril as the microphone opens, hold as a straight stem while the text is being written, curl into a leaf when it lands (one small outward breath), and rest again 0.6 s later. Deny microphone access and confirm the knot, the words "Can't hear you", and the recovery chip, all three.
 
-CI asserts the token set and its agreement with `Palette.cs`, the absence of gradients/shadows, the card surface, the primary button's lime fill, the tray palette, the one-hue kinetic grid, that every window merges the theme and that the retired `ObsidianTheme.xaml` is gone, the seed's size and lime accent, and the capsule geometry on every morph frame (`IvySay.Tests/ThemeTests.cs`, `IvySay.UiSmoke`). Appearance, contrast and motion still need a desktop check.
+CI asserts the two token sets and their agreement with `Palette.cs`, that the Garden is one centred ≤720 px column with a 120 px vine gutter, that `SettingsWindow` is gone and Settings is hosted as a page, that opening Settings creates no window, and that both the Garden and every Settings tab lay out at the design size and at the minimum., the absence of gradients/shadows, the card surface, the primary button's lime fill, the tray palette, the one-hue kinetic grid, that every window merges the theme and that the retired `ObsidianTheme.xaml` is gone, the seed's size and lime accent, and the capsule geometry on every morph frame (`IvySay.Tests/ThemeTests.cs`, `IvySay.UiSmoke`). Appearance, contrast and motion still need a desktop check.
 
 ## The two shortcuts, and quick undo
 

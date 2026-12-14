@@ -38,7 +38,7 @@ public partial class WelcomeWindow : Window
     {
         try
         {
-            string label = SettingsWindow.ShortcutLabel(ShortcutBinding.From(Preferences.Load()));
+            string label = SettingsView.ShortcutLabel(ShortcutBinding.From(Preferences.Load()));
             return $"Click any text box, press {label}, speak, then press it again. Your words appear where the cursor is.";
         }
         catch { return "Click any text box, press Win + Alt + Space, speak, then press it again. Your words appear where the cursor is."; }
@@ -105,13 +105,18 @@ public partial class WelcomeWindow : Window
         Lively.RiseIn(DoneButton);
     }
 
+    // Onboarding's "add my key later" now lands in the Garden with the Settings page open,
+    // because that is where Settings lives. The host is asked, not replaced: the Welcome window
+    // closes itself once the main window has been told which page to show.
     private void OpenSettings(object sender, RoutedEventArgs e)
     {
         MarkWelcomed();
-        var settings = new SettingsWindow();
-        settings.Show();
+        SettingsRequested?.Invoke(this, EventArgs.Empty);
         Close();
     }
+
+    // Set by whoever shows the Welcome window (the app, on first run).
+    internal static event EventHandler? SettingsRequested;
 
     private void Finish(object sender, RoutedEventArgs e)
     {

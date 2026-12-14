@@ -68,7 +68,7 @@ public class PlainLanguageTests
     {
         // The number that matters: how much reading stands between a new user and changing one
         // harmless option. It was over a thousand words.
-        string settings = File.ReadAllText(Path.Combine(RepoRoot(), "IvySay", "SettingsWindow.xaml"));
+        string settings = File.ReadAllText(Path.Combine(RepoRoot(), "IvySay", "SettingsView.xaml"));
         int words = Regex.Matches(settings, @"(?:Text|Content)=""([^""{]+)""")
             .Sum(m => System.Net.WebUtility.HtmlDecode(m.Groups[1].Value).Split(' ', StringSplitOptions.RemoveEmptyEntries).Length);
         // Labels count too, so the honest ceiling for five tabs is a thousand. What matters is

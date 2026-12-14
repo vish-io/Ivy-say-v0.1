@@ -54,7 +54,10 @@ public partial class MainWindow : Window
     private HoldShortcut? holdShortcut;
     private bool holdSession, holdReleased;
     private bool shortcutCapture;
-    private SettingsWindow? settings;
+    private SettingsView? settings;
+    // "Settings is open" is a property of the Garden now, not of a window of its own. One place
+    // answers it, so the pill, learning and the target guard cannot disagree.
+    private bool SettingsOpen => garden is { IsShowingSettings: true };
     private GardenWindow? garden;
     // The pill's state, readable by any other surface. Updated only by SetStatus.
     private PillState CurrentPillState { get; set; } = PillState.Idle;
@@ -103,7 +106,7 @@ public partial class MainWindow : Window
         InitializeComponent();
         // The tray icon must exist before anything that can be slow or throw, and the pill
         // fallback is wired into it so a broken pill never strands the user.
-        try { notificationArea = new NotificationArea(ShowSettings, () => Application.Current.Shutdown(), RecoverLast, ChangeMode, () => pendingRecovery != null, () => FormattingModes.Label(Preferences.Load().FormattingMode), ShowRecoveryMenu, ToggleNotes, ShowGarden); }
+        try { notificationArea = new NotificationArea(ShowSettingsFromMenu, () => Application.Current.Shutdown(), RecoverLast, ChangeMode, () => pendingRecovery != null, () => FormattingModes.Label(Preferences.Load().FormattingMode), ShowRecoveryMenu, ToggleNotes, ShowGarden); }
         catch { notificationArea = null; } // Do not hide the only UI if the tray icon cannot be created.
         double startAnchor = SystemParameters.WorkArea.Left + SystemParameters.WorkArea.Width / 2;
         try
@@ -146,7 +149,7 @@ public partial class MainWindow : Window
             // Resting comes first: a finished dictation shrinks back to the bar, and only a
             // user who asked for "hide when idle" never sees it happen.
             if (islandExpanded) ApplyIslandShape(false, animate: true);
-            if (PillVisibilityPolicy.ShouldHide(Preferences.Load().HidePillWhenIdle, hotkeyRegistered, recorder != null, busy, settings?.IsVisible == true, notificationArea != null)) Hide();
+            if (PillVisibilityPolicy.ShouldHide(Preferences.Load().HidePillWhenIdle, hotkeyRegistered, recorder != null, busy, SettingsOpen, notificationArea != null)) Hide();
         };
         // Whenever nothing is recording, make sure the endpoint is held open. Cheap: it only
         // reopens when the handle is gone or the user changed the saved device.
@@ -317,8 +320,8 @@ public partial class MainWindow : Window
         currentShortcut = ShortcutBinding.From(preferences);
         string? error = ConfigureShortcut(currentShortcut, true);
         if (!currentShortcut.Valid)
-            SetStatus("Set your shortcut", "Open Settings and choose your dictation key", PillState.Problem);
-        else if (error != null) SetStatus("Shortcut taken", "Open Settings and choose another shortcut", PillState.Problem);
+            SetStatus("Set your shortcut", "Choose your dictation key in Settings", PillState.Problem);
+        else if (error != null) SetStatus($"{SettingsView.ShortcutLabel(currentShortcut)} is taken", "Choose a different key in Settings", PillState.Problem);
         else if (startupRegistrationFailed) SetStatus("Startup blocked", "Windows blocked starting with Windows; see Settings", PillState.Problem);
         else SetStatus("Ready", shortcutLabel, PillState.Idle);
         EnsurePillReachable();
@@ -343,9 +346,30 @@ public partial class MainWindow : Window
         undoShortcut = next;
         return null;
     }
+    // Why the shortcut is not working, if it is not. This used to exist only in a pill line that
+    // said "Shortcut taken" while Settings went on showing the key as bound, so the two surfaces
+    // disagreed about the same fact. It lives here, is set in exactly one place, and both the pill
+    // and Settings read it.
+    private string? shortcutProblem;
+    private string? ShortcutFailure(string message)
+    {
+        shortcutProblem = message;
+        // Both surfaces that show the key are told at the same moment, so neither can go on
+        // claiming it works while the other explains why it does not.
+        settings?.ReportShortcutProblem(message);
+        if (garden != null) garden.ShortcutProblem = message;
+        return message;
+    }
+    private void ClearShortcutProblem()
+    {
+        shortcutProblem = null;
+        settings?.ReportShortcutProblem(null);
+        if (garden != null) garden.ShortcutProblem = null;
+    }
+
     private string? ConfigureShortcut(ShortcutBinding next, bool force = false)
     {
-        if (source == null || !next.Valid) return "Choose a valid key along with any desired modifiers.";
+        if (source == null || !next.Valid) return ShortcutFailure("Choose a valid key along with any desired modifiers.");
         if (!force && (busy || recorder != null || holdSession)) return "Finish the current dictation before changing its shortcut.";
         if (!force && next == currentShortcut && hotkeyRegistered) return null;
         HoldShortcut? newHook = null;
@@ -355,13 +379,13 @@ public partial class MainWindow : Window
             if (next.Hold)
                 newHook = new HoldShortcut(next, () => !busy && recorder == null && !holdSession && !shortcutCapture, () => { var captured = Native.CaptureForeground(); Dispatcher.BeginInvoke(new Action(() => HoldPressed(captured))); }, () => Dispatcher.BeginInvoke(new Action(HoldReleased)));
             else if (!Native.RegisterHotKey(source.Handle, nextId, next.Modifiers | Native.MOD_NOREPEAT, (uint)next.Key))
-                return "Windows could not register this shortcut. It may be reserved or already in use; choose another. Your previous shortcut remains active.";
+                return ShortcutFailure("Windows will not give Ivy Say this key. It is in use by another app, so it will not start a dictation until you pick a different one.");
         }
-        catch (Exception) { newHook?.Dispose(); return "Windows could not enable hold-to-speak. Your previous shortcut remains active."; }
+        catch (Exception) { newHook?.Dispose(); return ShortcutFailure("Windows will not let Ivy Say use this key for hold-to-speak. Your previous shortcut remains active."); }
         if (hotkeyRegistered && !currentShortcut.Hold) Native.UnregisterHotKey(source.Handle, hotkeyId);
         holdShortcut?.Dispose(); holdShortcut = newHook;
         currentShortcut = next; hotkeyId = nextId; hotkeyRegistered = true;
-        shortcutLabel = SettingsWindow.ShortcutLabel(next);
+        shortcutLabel = SettingsView.ShortcutLabel(next);
         return null;
     }
     private void CaptureChanged(bool capturing)
@@ -374,7 +398,8 @@ public partial class MainWindow : Window
         }
         else if (ConfigureShortcut(currentShortcut, true) != null)
         {
-            hotkeyRegistered = false; ShowPill(); SetStatus("Shortcut taken", "Choose another shortcut in Settings", PillState.Problem);
+            hotkeyRegistered = false; ShowPill();
+            SetStatus($"{SettingsView.ShortcutLabel(currentShortcut)} is taken", "Choose a different key in Settings", PillState.Problem);
         }
     }
     private IntPtr Hook(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
@@ -427,11 +452,14 @@ public partial class MainWindow : Window
                 // Record the user's target before showing the non-activating pill.
                 ShowPill();
                 settingsTargetElement = null;
-                if (settings?.IsVisible == true && new WindowInteropHelper(settings).Handle == target)
+                // Settings is a page of the Garden now, so the window to compare against is the
+                // Garden's. The rule is unchanged: inside Settings, only a real editable field
+                // takes dictation, and the API-key field never does.
+                if (garden is { IsShowingSettings: true } && settings is { } settingsPage && new WindowInteropHelper(garden).Handle == target)
                 {
                     // Win32 exposes only WPF's top-level HWND, not which WPF control has focus.
                     // Do not dictate into buttons or secret-key fields, and remember the exact editor.
-                    if (Keyboard.FocusedElement is not TextBoxBase editor || !editor.IsEnabled || editor.IsReadOnly || settings.IsSecretEditor(editor))
+                    if (Keyboard.FocusedElement is not TextBoxBase editor || !editor.IsEnabled || editor.IsReadOnly || settingsPage.IsSecretEditor(editor))
                         throw new InvalidOperationException("Click an editable text box before starting dictation. The API key field cannot be used for dictation.");
                     settingsTargetElement = editor;
                 }
@@ -830,7 +858,7 @@ public partial class MainWindow : Window
             var learningTarget = Native.CaptureForeground();
             string? learningApp = recordingAppName is { IsCompletedSuccessfully: true } ? recordingAppName.Result : null;
             bool learnStyle = preferences.LearnAppStyles && preferences.Polish && learningApp != null && AppStyleProfiles.Eligible(corrected, preferences.FormattingMode);
-            if ((preferences.LearnCorrections || learnStyle) && !isSnippet && formattingError == null && settingsTargetElement == null && settings?.IsVisible != true && learningTarget.Window == target && insertedText.Length <= 160)
+            if ((preferences.LearnCorrections || learnStyle) && !isSnippet && formattingError == null && settingsTargetElement == null && !SettingsOpen && learningTarget.Window == target && insertedText.Length <= 160)
             {
                 try { learningSnapshot = await CorrectionReader.TryAsync(() => CorrectionReader.Before(learningTarget.Window, learningTarget.ProcessId)).WaitAsync(TimeSpan.FromMilliseconds(150), lifetime.Token); }
                 catch (TimeoutException) { }
@@ -1024,7 +1052,7 @@ public partial class MainWindow : Window
     private void ValidateSettingsTarget()
     {
         if (settingsTargetElement != null)
-            SettingsTargetGuard.Validate(settingsTargetElement, Keyboard.FocusedElement, settings?.IsVisible == true, settings?.IsActive == true);
+            SettingsTargetGuard.Validate(settingsTargetElement, Keyboard.FocusedElement, SettingsOpen, garden?.IsActive == true);
     }
 
     private async Task ObserveCorrectionAsync((IntPtr Window, uint ProcessId) captured, CorrectionReader.Snapshot snapshot, string inserted, int generation, bool learnWords, string? app, CancellationToken token)
@@ -1038,7 +1066,7 @@ public partial class MainWindow : Window
             if (initial != inserted) { LearningFeedback.Finish("Learning skipped: Ivy Say could not verify the inserted text in the same field after one second."); return; }
             await Task.Delay(TimeSpan.FromSeconds(24), token);
             string? edited = await CorrectionReader.TryAsync(() => CorrectionReader.After(captured.Window, captured.ProcessId, snapshot)).WaitAsync(TimeSpan.FromSeconds(1), token);
-            if (generation != learningGeneration || settings?.IsVisible == true) return;
+            if (generation != learningGeneration || SettingsOpen) return;
             if (edited == null) { LearningFeedback.Finish("Learning skipped: the same text field or insertion could not be read at the final check."); return; }
             var current = Preferences.Load();
             bool useWords = learnWords && current.LearnCorrections;
@@ -1146,8 +1174,8 @@ public partial class MainWindow : Window
         RecoveryButton.Visibility = problem && pendingRecovery != null ? Visibility.Visible : Visibility.Collapsed;
         // The Bud's rim carries the state too, but only as a second cue: the shape above already
         // differs, which is what makes this readable without colour.
-        PillSurface.BorderBrush = Palette.Brush(problem ? Palette.Destructive : listening || done ? Palette.Primary : Palette.Border);
-        PillSurface.Background = Palette.Brush(Palette.Background);
+        PillSurface.BorderBrush = Palette.Brush(problem ? Palette.BudDanger : listening || done ? Palette.BudAccent : Palette.BudBorder);
+        PillSurface.Background = Palette.Brush(Palette.BudSurface);
         // A finished dictation gets one small breath outward and back. It is the difference between
         // "the text was typed" and "the app noticed and is pleased about it".
         if (done && !problem) Breathe();
@@ -1230,7 +1258,7 @@ public partial class MainWindow : Window
         idleHideTimer.Stop();
         // Resting applies even when the bar is never hidden; "hide when not in use" only
         // decides whether the bar disappears entirely instead of shrinking.
-        if (recorder == null && !busy && settings?.IsVisible != true && notificationArea != null)
+        if (recorder == null && !busy && !SettingsOpen && notificationArea != null)
         {
             idleHideTimer.Interval = after ?? IslandGeometry.RestWhenIdle;
             idleHideTimer.Start();
@@ -1366,21 +1394,34 @@ public partial class MainWindow : Window
         }
         return (added, skipped);
     }
-    private void ShowSettings()
+    // Settings is a page of the Garden, so this opens the Garden and puts that page in it.
+    // There is no second window any more: the tray, the pill's menu and the Garden's own links all
+    // land in the same frame, which is why the palette, the vine and the Bud state cannot drift
+    // apart between "the app" and "the options".
+    private void ShowSettings(string page = "start")
     {
         if (recorder != null || busy) { ShowPill(); SetStatus("One at a time", "Press shortcut to stop recording", PillState.Problem); return; }
         // Recover the pill first so a broken window cannot hide the only route to Settings.
         EnsurePillReachable();
-        if (settings?.IsVisible == true) { settings.Activate(); return; }
         LearningFeedback.Cancel("Learning check stopped because Settings opened before the 25-second check.");
         learningGeneration++;
         idleHideTimer.Stop();
-        settings = new SettingsWindow();
-        settings.CanCaptureShortcut = () => !busy && recorder == null && !holdSession;
-        settings.ShortcutCaptureChanged = CaptureChanged;
-        settings.ApplyShortcut = binding => ConfigureShortcut(binding);
-        settings.ApplyUndoShortcut = ConfigureUndoShortcut;
-        settings.PreferencesSaved += (_, _) =>
+        ShowGarden();
+        garden?.OpenSettings(page);
+    }
+
+    private void ShowSettingsFromMenu() => ShowSettings("start");
+
+    // Everything Settings cannot do by itself: shortcuts that live in the running app, the
+    // windows it opens, the microphone keeper, and quitting.
+    private void AttachSettings(SettingsView page)
+    {
+        settings = page;
+        page.CanCaptureShortcut = () => !busy && recorder == null && !holdSession;
+        page.ShortcutCaptureChanged = CaptureChanged;
+        page.ApplyShortcut = binding => ConfigureShortcut(binding);
+        page.ApplyUndoShortcut = ConfigureUndoShortcut;
+        page.PreferencesSaved += (_, _) =>
         {
             var saved = Preferences.Load();
             // Apply the microphone choice now: the user just changed it, and the next press
@@ -1388,23 +1429,36 @@ public partial class MainWindow : Window
             if (saved.KeepMicrophoneReady) { microphoneKeeper.Stop(); microphoneKeeper.Start(saved.Microphone); }
             else microphoneKeeper.Stop();
             if (!saved.HidePillWhenIdle) { idleHideTimer.Stop(); ShowPill(); }
+            // The key just saved is the one the app now has to register. Reporting the result here
+            // is what keeps the pill's "is taken" line and the page's line about the same fact.
+            var proposed = ShortcutBinding.From(Preferences.Load());
+            if (proposed.Valid)
+            {
+                if (ConfigureShortcut(proposed) is { } problem) ShortcutFailure(problem);
+                else ClearShortcutProblem();
+            }
+            RefreshGarden();
         };
+        page.OpenHistoryRequested = ShowHistory;
+        page.Exit = () => Application.Current.Shutdown();
+        // Settings shows the same fact the pill does: the key on the button, and one line
+        // underneath saying whether Windows actually accepted it.
+        page.ReportShortcutProblem(shortcutProblem);
         WakeUpdateCheck();
-        settings.CheckForUpdates = () => CheckForUpdatesFromSettingsAsync();
-        settings.DownloadLatestUpdate = () => DownloadUpdateFromSettingsAsync();
-        settings.LastUpdateProblem = () => LastUpdateProblem;
-        settings.LastInstallProblem = () => LastInstallProblem;
-        settings.OpenNotes = ToggleNotes;
-        settings.OpenNotesForSnippetsRequested = () =>
+        page.CheckForUpdates = () => CheckForUpdatesFromSettingsAsync();
+        page.DownloadLatestUpdate = () => DownloadUpdateFromSettingsAsync();
+        page.LastUpdateProblem = () => LastUpdateProblem;
+        page.LastInstallProblem = () => LastInstallProblem;
+        page.OpenNotes = ToggleNotes;
+        page.OpenNotesForSnippetsRequested = () =>
         {
             ToggleNotes();
-            // The window is created on the first call, so this runs after Show.
+            // The notes window is created on the first call, so this runs after Show.
             notesWindow?.PromptSnippets();
         };
-        settings.Closed += (_, _) => Dispatcher.BeginInvoke(new Action(() => ScheduleIdleHide()));
-        settings.Show();
-        settings.Activate();
     }
+    // Called by onboarding's hand-off and by anything outside this class that needs the page.
+    internal void ShowSettingsPage() => ShowSettings("start");
 
     // The Garden is the app's home. It is a view over the same state the pill shows, so the two
     // can never disagree: every refresh reads pillVisualState, pendingRecovery and the recorder,
@@ -1440,9 +1494,17 @@ public partial class MainWindow : Window
                 };
                 garden.RecoveryRequested += (_, _) => RecoverLast();
                 garden.HistoryRequested += (_, _) => ShowHistory();
+                // The Settings page is created by the Garden when it is first opened, and asks the
+                // host for its capabilities here. Every callback below used to be attached to a
+                // SettingsWindow in ShowSettings; the page is the same page, one frame over.
+                garden.SettingsOpened += (_, page) => AttachSettings(page);
+                garden.SettingsClosed += (_, _) => settings = null;
                 garden.Closed += (_, _) =>
                 {
+                    // The Settings page died with the window, so the host must not keep pointing at
+                    // it: a stale page would answer "is Settings open?" after it has gone.
                     garden = null;
+                    settings = null;
                     Dispatcher.BeginInvoke(new Action(() => ScheduleIdleHide()));
                 };
             }
@@ -1453,7 +1515,11 @@ public partial class MainWindow : Window
         catch (Exception exception) { CrashGuard.Report(exception, "opening the Garden"); }
     }
 
-    private void RefreshGarden() => RefreshGardenIfOpen();
+    private void RefreshGarden()
+    {
+        if (garden != null) garden.ShortcutProblem = shortcutProblem;
+        RefreshGardenIfOpen();
+    }
     private async void StopPillRecording(object sender, RoutedEventArgs e)
     {
         if (recorder != null && !busy && !currentShortcut.Hold) await ToggleAsync();

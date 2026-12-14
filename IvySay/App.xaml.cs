@@ -27,7 +27,12 @@ public partial class App : Application
         // Settings can wait until the user has seen the app work once.
         Preferences.TryLoad(out var preferences);
         if (FirstRun.IsWelcomeNeeded(KeyStore.Exists, File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "IvySay", "preferences.json")), preferences.WelcomeSeen))
+        {
+            // Welcome can hand off to Settings, which is a page of the Garden now, so the hand-off
+            // is a request to the main window rather than a window being opened behind it.
+            WelcomeWindow.SettingsRequested += (_, _) => window.ShowSettingsPage();
             new WelcomeWindow().Show();
+        }
     }
     protected override void OnExit(ExitEventArgs e)
     {

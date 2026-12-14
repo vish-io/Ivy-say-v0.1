@@ -16,8 +16,8 @@ public class QuickNotesAndModesTests
         // A switch for an unreachable feature is worse than no switch, so the setting is retired
         // and the notes window is the only door: open it and dictate into it.
         string root = RepoRoot();
-        Assert.DoesNotContain("QuickNotesEnabled.IsChecked", File.ReadAllText(Path.Combine(root, "IvySay", "SettingsWindow.xaml.cs")));
-        Assert.DoesNotContain("QuickNotesEnabled", File.ReadAllText(Path.Combine(root, "IvySay", "SettingsWindow.xaml")));
+        Assert.DoesNotContain("QuickNotesEnabled.IsChecked", File.ReadAllText(Path.Combine(root, "IvySay", "SettingsView.xaml.cs")));
+        Assert.DoesNotContain("QuickNotesEnabled", File.ReadAllText(Path.Combine(root, "IvySay", "SettingsView.xaml")));
         // Direct streaming into a note still appends as it goes; what must be gone is the
         // separate inbox.md recording.
         Assert.DoesNotContain("QuickNotes.AppendAsync", File.ReadAllText(Path.Combine(root, "IvySay", "MainWindow.xaml.cs")));

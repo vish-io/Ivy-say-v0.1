@@ -52,8 +52,10 @@ public sealed class IvyBudView : FrameworkElement
     public double Sway { get; set; }
 
     // Colour is passed in, not looked up, so the same view can be drawn on the dark Bud surface
-    // and in the window's own palette without a second copy of the shape.
-    public Brush Stem { get; set; } = new SolidColorBrush(Palette.Primary);
+    // and in the window's own palette without a second copy of the shape. The default is the Moss
+    // accent because every Bud in the app sits on the dark Bud surface; a window that draws one
+    // on Paper passes its own brush.
+    public Brush Stem { get; set; } = new SolidColorBrush(Palette.BudAccent);
 
     protected override void OnRender(DrawingContext dc)
     {

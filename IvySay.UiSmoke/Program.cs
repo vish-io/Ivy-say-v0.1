@@ -58,7 +58,10 @@ internal static class Program
         watchdog.Start();
         var app = new App();
         app.InitializeComponent();
-        var window = new SettingsWindow();
+        // Settings is a page of the Garden now, so the harness hosts it exactly as the app does:
+        // a real window with the page inside it. Rendering the page alone would pass while the
+        // thing the user actually sees stayed broken.
+        var window = new SettingsHostWindow(new SettingsView());
         window.Show();
         int result = 1;
         var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
@@ -67,7 +70,7 @@ internal static class Program
             timer.Stop();
             try
             {
-                phase = 1; Check(window, "Start here");
+                phase = 1; Check(window.Page, "Start here");
                 // Startup and the bar are no longer switches; the labels that replaced them
                 // must exist, and the switches must be gone.
                 phase = 2; if (window.FindName("StartOnLogin") != null || window.FindName("HidePillWhenIdle") != null)
@@ -136,15 +139,15 @@ internal static class Program
                     throw new Exception("The undo shortcut must default to the key above Tab");
                 phase = 9; tabs.SelectedIndex = 3;
                 window.UpdateLayout();
-                Check(window, "Updates");
+                Check(window.Page, "Updates");
                 if (((TextBlock)window.FindName("UpdateStatus")).Text.Length == 0) throw new Exception("Update status missing");
                 if (!((TextBlock)window.FindName("UpdateStatus")).Text.StartsWith("Version ")) throw new Exception("Update status must lead with the running version");
                 phase = 10; tabs.SelectedIndex = 2;
                 window.UpdateLayout();
-                Check(window, "My words");
+                Check(window.Page, "My words");
                 if (((TextBlock)window.FindName("LearningStatus")).Text.Length == 0) throw new Exception("Learning feedback missing");
                 if (((CheckBox)window.FindName("LearnCorrections")).IsChecked != false || ((CheckBox)window.FindName("LearnAppStyles")).IsChecked != false) throw new Exception("Correction learning must be opt-in");
-                var assembly = typeof(SettingsWindow).Assembly;
+                var assembly = typeof(SettingsView).Assembly;
                 var dataType = assembly.GetType("IvySay.PersonalizationData")!;
                 var storeType = assembly.GetType("IvySay.PersonalizationStore")!;
                 var profile = Activator.CreateInstance(dataType)!;
@@ -171,7 +174,7 @@ internal static class Program
                 CheckCardSurface(statsCard);
                 phase = 13; tabs.SelectedIndex = 4;
                 window.UpdateLayout();
-                Check(window, "Advanced");
+                Check(window.Page, "Advanced");
                 // On the tab it lives on, the comparison switch must be reachable while the
                 // testing panel is still closed: it used to be inside that panel, which is how a
                 // saved true kept opening the window with no way to turn it off.
@@ -226,7 +229,14 @@ internal static class Program
                 // The Garden is the app's home: it has to lay out on its own, show the current Bud
                 // state as a word, and never claim a page it cannot reach.
                 Check(garden, "Garden");
-                if (((VineNav)garden.FindName("Vine")).Labels.Count != 5) throw new Exception("Garden must have five vine nodes");
+                // Five vine nodes, one per page, each one a whole row so its label is never cut.
+                var nodes = new[] { "NodeCanopy", "NodeToday", "NodeWords", "NodeVoice", "NodeSeasons" }
+                    .Select(name => (VineNode)garden.FindName(name)).ToArray();
+                if (nodes.Any(n => n == null) || nodes.Length != 5) throw new Exception("Garden must have five vine nodes");
+                if (nodes.Select(n => n.Label).Distinct().Count() != 5) throw new Exception("Two vine nodes share a label");
+                foreach (var node in nodes)
+                    if (node.ActualWidth < 60 || node.ActualHeight < 20)
+                        throw new Exception($"Vine node \"{node.Label}\" did not lay out: {node.ActualWidth}x{node.ActualHeight}");
                 if (((TextBlock)garden.FindName("StatusLine")).Text.Length == 0) throw new Exception("Garden status line is empty");
                 if (((IvyBudView)garden.FindName("TitleBud")).State != IvyBudView.BudState.Rest) throw new Exception("The Garden must rest when nothing is happening");
                 for (int page = 0; page < 5; page++)
@@ -234,8 +244,15 @@ internal static class Program
                     garden.StartPage = page;
                     garden.UpdateLayout();
                     Check(garden, "Garden " + page);
+                    // Exactly the current page's node is marked, so "where am I" is always answered.
+                    for (int i = 0; i < nodes.Length; i++)
+                        if (nodes[i].IsSelected != (i == page)) throw new Exception($"Page {page}: the vine marks the wrong node");
                 }
                 garden.StartPage = 0;
+                // The one column the mock draws: 720 px maximum, centred, with the gutter inside it.
+                var column = (Grid)garden.FindName("Column");
+                if (column.ActualWidth > 720.5) throw new Exception($"The Garden column is {column.ActualWidth:F0} px wide; the design caps it at 720");
+                if (column.ActualWidth < garden.ActualWidth * 0.6) throw new Exception("The Garden column does not fill the window; the right half is empty again");
                 // The drawer opens over the page and closes without closing the window.
                 var drawer = (Border)garden.FindName("Drawer");
                 if (drawer.Visibility != Visibility.Collapsed) throw new Exception("The settings drawer must start closed");
@@ -243,7 +260,41 @@ internal static class Program
                 if (drawer.Visibility != Visibility.Visible) throw new Exception("The settings drawer did not open");
                 garden.UpdateLayout();
                 Check(garden, "Garden drawer");
-                drawer.Visibility = Visibility.Collapsed;
+                ((Button)garden.FindName("DrawerButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                // Settings is a page of this window, not a second one: opening it must reveal the
+                // page inside the Garden and leave the Garden the only window on screen.
+                var before = Application.Current.Windows.OfType<Window>().Count(w => w.IsVisible);
+                garden.OpenSettings("start");
+                garden.UpdateLayout();
+                if (garden.FindName("SettingsHost") is not Grid host || host.Visibility != Visibility.Visible)
+                    throw new Exception("Settings did not open as a page of the Garden");
+                if (garden.FindName("SettingsSlot") is not ContentControl slot || slot.Content is not SettingsView page)
+                    throw new Exception("The Settings page was not hosted in the Garden");
+                if (Application.Current.Windows.OfType<Window>().Count(w => w.IsVisible) != before)
+                    throw new Exception("Opening Settings created a second window");
+                if (garden.FindName("PageScroll") is not ScrollViewer columnView || columnView.Visibility != Visibility.Collapsed)
+                    throw new Exception("The page behind Settings stayed visible underneath it");
+                Check(page, "Settings page in the Garden");
+                // Every tab has to lay out inside the Garden's frame, not only in a test host.
+                var tabs = (TabControl)page.FindName("SettingsTabs");
+                for (int tab = 0; tab < tabs.Items.Count; tab++)
+                {
+                    tabs.SelectedIndex = tab;
+                    garden.UpdateLayout();
+                    Check(page, "Settings page in the Garden, tab " + tab);
+                }
+                tabs.SelectedIndex = 0;
+                garden.UpdateLayout();
+                // The Garden is one column at every size: at its minimum it must still be one
+                // column wide, not a narrow strip with a dead half.
+                garden.Width = 760; garden.Height = 520;
+                garden.UpdateLayout();
+                if (column.ActualWidth > 720.5) throw new Exception("The Garden column exceeds 720 px at the minimum size");
+                if (garden.ActualWidth >= 960) throw new Exception("The Garden did not actually resize");
+                Check(garden, "Garden at minimum size");
+                garden.Width = 960; garden.Height = 680;
+                garden.UpdateLayout();
+                Check(garden, "Garden at its design size");
                 var leaves = (LeafMeter)garden.FindName("WeekLeaves");
                 leaves.Levels = new[] { 0.2, 0.5, 1.0, 0.0, 0.8 };
                 leaves.Measure(new Size(150, 26)); leaves.Arrange(new Rect(0, 0, 150, 26));
@@ -313,7 +364,7 @@ internal static class Program
                 // marker still reads as a failure rather than as success.
                 result = Math.Max(1, Math.Min(99, phase));
             }
-            finally { typeof(SettingsWindow).GetField("initialized", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.SetValue(window, false); window.Close(); Dispatcher.CurrentDispatcher.BeginInvokeShutdown(DispatcherPriority.Normal); }
+            finally { typeof(SettingsView).GetField("initialized", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.SetValue(window, false); window.Close(); Dispatcher.CurrentDispatcher.BeginInvokeShutdown(DispatcherPriority.Normal); }
         };
         timer.Start();
         Dispatcher.Run();
@@ -321,7 +372,7 @@ internal static class Program
     }
     private static void CheckStartupRegistration()
     {
-        var type = typeof(SettingsWindow).Assembly.GetType("IvySay.StartupRegistration")!;
+        var type = typeof(SettingsView).Assembly.GetType("IvySay.StartupRegistration")!;
         string subkey = @"Software\IvySaySmokeTests\" + Guid.NewGuid().ToString("N");
         string temp = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "startup-smoke");
         System.IO.Directory.CreateDirectory(temp);
@@ -347,7 +398,7 @@ internal static class Program
     }
     private static void CheckHistoryStorage()
     {
-        var assembly = typeof(SettingsWindow).Assembly;
+        var assembly = typeof(SettingsView).Assembly;
         var prefsType = assembly.GetType("IvySay.Preferences")!;
         var store = assembly.GetType("IvySay.DictationHistory")!;
         var prefs = Activator.CreateInstance(prefsType)!;
@@ -414,7 +465,7 @@ internal static class Program
     }
     private static void CheckHoldEvents()
     {
-        var assembly = typeof(SettingsWindow).Assembly;
+        var assembly = typeof(SettingsView).Assembly;
         var bindingType = assembly.GetType("IvySay.ShortcutBinding")!;
         object binding = Activator.CreateInstance(bindingType, 0x78, 0u, true)!;
         var hookType = assembly.GetType("IvySay.HoldShortcut")!;
@@ -478,7 +529,7 @@ internal static class Program
     {
         // IslandGeometry is internal to the app, so reflect on it the way the rest of this file
         // does. The values are the contract the user asked for, not styling knobs.
-        var geometry = typeof(SettingsWindow).Assembly.GetType("IvySay.IslandGeometry")
+        var geometry = typeof(SettingsView).Assembly.GetType("IvySay.IslandGeometry")
             ?? throw new Exception("Island geometry missing");
         static double Const(Type t, string name) => Convert.ToDouble(
             t.GetField(name, System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static)?.GetRawConstantValue()
@@ -518,7 +569,7 @@ internal static class Program
     // silent failure mode is the feature simply never being wired up.
     private static void CheckPillHoverWiring()
     {
-        var assembly = typeof(SettingsWindow).Assembly;
+        var assembly = typeof(SettingsView).Assembly;
         var policy = assembly.GetType("IvySay.PillHoverPolicy") ?? throw new Exception("Pill hover policy missing");
         // The policy's members are internal, so the lookup must include non-public statics.
         const System.Reflection.BindingFlags PolicyFlags = System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic;
@@ -605,7 +656,7 @@ internal static class Program
     // wrong for an audio fault, so assert the microphone stage never produces one.
     private static void CheckAudioDialogSpeaksAboutAudio()
     {
-        var classify = typeof(SettingsWindow).Assembly.GetType("IvySay.AudioCapture")
+        var classify = typeof(SettingsView).Assembly.GetType("IvySay.AudioCapture")
             ?? throw new Exception("Audio classifier missing");
         var noDevice = classify.GetMethod("NoDevice", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)
             ?? throw new Exception("No-device verdict missing");
@@ -614,7 +665,7 @@ internal static class Program
             ?? throw new Exception("Audio failure carrier missing");
         var carrier = (Exception)Activator.CreateInstance(carrierType, verdict, null)!;
         // FailureDetails is internal to the app; reach it the same way as the rest of this file.
-        var details = typeof(SettingsWindow).Assembly.GetType("IvySay.FailureDetails")
+        var details = typeof(SettingsView).Assembly.GetType("IvySay.FailureDetails")
             ?? throw new Exception("Failure details missing");
         var explain = details.GetMethod("Explain", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic)
             ?? throw new Exception("Failure details cannot explain an exception");
@@ -625,7 +676,7 @@ internal static class Program
     }
     private static void CheckCrashReportHidesMessages()
     {
-        var type = typeof(SettingsWindow).Assembly.GetType("IvySay.CrashGuard") ?? throw new Exception("Crash guard missing");
+        var type = typeof(SettingsView).Assembly.GetType("IvySay.CrashGuard") ?? throw new Exception("Crash guard missing");
         var describe = type.GetMethod("Describe", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public)
             ?? throw new Exception("Crash guard cannot describe exceptions");
         var error = new InvalidOperationException("C:/Users/alice/secret-notes.txt", new HttpRequestException("patient record"));
@@ -636,7 +687,7 @@ internal static class Program
     }
     private static void CheckNotificationArea()
     {
-        var type = typeof(SettingsWindow).Assembly.GetType("IvySay.NotificationArea") ?? throw new Exception("Notification area is missing");
+        var type = typeof(SettingsView).Assembly.GetType("IvySay.NotificationArea") ?? throw new Exception("Notification area is missing");
         bool opened = false, quit = false, menuOpened = false;
         // The tray icon is the fallback when the bar is unreachable, so every route through
         // it must work: opening the pill menu, opening Settings and quitting.
@@ -717,13 +768,16 @@ internal static class Program
         }
         finally { if (dialog.IsVisible) dialog.Close(); }
     }
-    private static void Check(Window window, string tab)
+    private static void Check(FrameworkElement surface, string tab)
     {
-        window.UpdateLayout();
-        if (window.ActualWidth < 100 || window.ActualHeight < 100 || window.Content is not FrameworkElement content || content.ActualWidth < 100)
-            throw new Exception($"{tab}: window content did not lay out");
-        var bitmap = new RenderTargetBitmap((int)window.ActualWidth, (int)window.ActualHeight, 96, 96, PixelFormats.Pbgra32);
-        bitmap.Render(window);
+        surface.UpdateLayout();
+        // A page has no window of its own now, so the sizes come from the surface being checked.
+        // The thresholds are the same as when this always took a window: something substantial
+        // has to be laid out, or the check is not looking at anything.
+        double width = surface.ActualWidth, height = surface.ActualHeight;
+        if (width < 100 || height < 100) throw new Exception($"{tab}: content did not lay out");
+        var bitmap = new RenderTargetBitmap((int)width, (int)height, 96, 96, PixelFormats.Pbgra32);
+        bitmap.Render(surface);
         var bytes = new byte[bitmap.PixelWidth * bitmap.PixelHeight * 4];
         bitmap.CopyPixels(bytes, bitmap.PixelWidth * 4, 0);
         int dark = 0, light = 0;
@@ -733,6 +787,28 @@ internal static class Program
             if (bytes[i + 3] > 0 && bytes[i] > 150 && bytes[i + 1] > 150 && bytes[i + 2] > 150) light++;
         }
         Console.WriteLine($"{tab}: {bitmap.PixelWidth}x{bitmap.PixelHeight}, dark pixels {dark}, light pixels {light}");
-        if (dark < 10000 || light < 40) throw new Exception($"{tab}: expected visible dark settings with text");
+        // Paper is a light palette, so "there is text" is now light ink on a pale ground: the
+        // assertion is inverted with the palette, not dropped.
+        if (light < 10000 || dark < 40) throw new Exception($"{tab}: expected visible text on the light Paper surface");
+    }
+
+    // The host a Settings page needs to be checked as the user meets it: a real window with a
+    // title bar around the page. The app's host is the Garden; this stands in for it so the page
+    // is rendered at a real size rather than measured on its own.
+    private sealed class SettingsHostWindow : Window
+    {
+        public SettingsView Page { get; }
+        public SettingsHostWindow(SettingsView page)
+        {
+            Page = page;
+            Title = "Ivy Say · Settings";
+            Width = 900; Height = 760; MinWidth = 520; MinHeight = 540;
+            WindowStartupLocation = WindowStartupLocation.CenterScreen;
+            // Paper, inline: this window merges no dictionary, exactly like the pill.
+            Background = new SolidColorBrush(Color.FromRgb(0xF3, 0xF6, 0xEC));
+            FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI");
+            FontSize = 13;
+            Content = page;
+        }
     }
 }

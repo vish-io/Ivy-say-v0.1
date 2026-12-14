@@ -1,4 +1,4 @@
-﻿<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:IvySay">
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:IvySay">
   <!--
     Ivy Say design system — "Living Ivy" v3.
 
@@ -9,9 +9,11 @@
 
     Rules this file follows, so every surface stays one product:
     * Colour comes from the tokens below. Nothing outside this file invents a colour.
-    * Moss (deep forest + luminous lime) is the shipped theme. The Bud and Tendril always use
-      Moss on a dark backing, because they are drawn over somebody else's application and must
-      read on a white page as well as a black one.
+    * The windows are Paper: light, near-white, forest-green ink and one green accent. That is
+      what the v3 mocks are drawn on (every reference page is `bg-light-raised`), so it is the
+      palette in force. Moss (deep forest + luminous lime) is kept for the Bud, the Tendril and
+      the tray only: those float over somebody else's application and must be findable against
+      a white page as well as a black one.
     * Separation comes from tonal layering (bg -> surface -> raised) and 1px hairlines.
     * Cards use leaf corners: 20 top-left, 6 top-right, 20 bottom-right, 6 bottom-left.
     * Controls are 8. Chips are fully round. Stems are 2px with round ends.
@@ -22,35 +24,44 @@
     Token names keep the shadcn names (background, foreground, card, muted, border, primary,
     ...) so anything that already speaks that vocabulary maps without a translation table.
   -->
-  <SolidColorBrush x:Key="background" Color="#10201A"/>
-  <SolidColorBrush x:Key="foreground" Color="#EEF3E6"/>
-  <SolidColorBrush x:Key="card" Color="#172B22"/>
-  <SolidColorBrush x:Key="cardForeground" Color="#EEF3E6"/>
-  <SolidColorBrush x:Key="popover" Color="#172B22"/>
-  <SolidColorBrush x:Key="popoverForeground" Color="#EEF3E6"/>
-  <SolidColorBrush x:Key="primary" Color="#B7E26B"/>
-  <SolidColorBrush x:Key="primaryForeground" Color="#10201A"/>
-  <SolidColorBrush x:Key="secondary" Color="#1F372C"/>
-  <SolidColorBrush x:Key="secondaryForeground" Color="#EEF3E6"/>
-  <SolidColorBrush x:Key="muted" Color="#1F372C"/>
-  <SolidColorBrush x:Key="mutedForeground" Color="#A9BCAE"/>
-  <SolidColorBrush x:Key="accent" Color="#1F372C"/>
-  <SolidColorBrush x:Key="accentForeground" Color="#EEF3E6"/>
-  <SolidColorBrush x:Key="destructive" Color="#FF8A80"/>
-  <SolidColorBrush x:Key="destructiveForeground" Color="#10201A"/>
-  <SolidColorBrush x:Key="border" Color="#2C4A3B"/>
-  <SolidColorBrush x:Key="input" Color="#6F8F7D"/>
-  <SolidColorBrush x:Key="ring" Color="#B7E26B"/>
-  <!-- The darker tone used only by the Bud and its menu: it floats over other apps. -->
+  <!-- ===== Paper: the palette every window is drawn on, straight from the v3 mock ===== -->
+  <!-- bg #F3F6EC is the page, surface #FFFFFF is every card, raised #E8EEDD is a card's inner
+       well or a selected chip. The greens are ink, never decoration. -->
+  <SolidColorBrush x:Key="background" Color="#F3F6EC"/>
+  <SolidColorBrush x:Key="foreground" Color="#14221B"/>
+  <SolidColorBrush x:Key="card" Color="#FFFFFF"/>
+  <SolidColorBrush x:Key="cardForeground" Color="#14221B"/>
+  <SolidColorBrush x:Key="popover" Color="#FFFFFF"/>
+  <SolidColorBrush x:Key="popoverForeground" Color="#14221B"/>
+  <SolidColorBrush x:Key="primary" Color="#2F6B3A"/>
+  <SolidColorBrush x:Key="primaryForeground" Color="#FFFFFF"/>
+  <SolidColorBrush x:Key="secondary" Color="#E8EEDD"/>
+  <SolidColorBrush x:Key="secondaryForeground" Color="#14221B"/>
+  <SolidColorBrush x:Key="muted" Color="#E8EEDD"/>
+  <SolidColorBrush x:Key="mutedForeground" Color="#4D6155"/>
+  <SolidColorBrush x:Key="accent" Color="#E8EEDD"/>
+  <SolidColorBrush x:Key="accentForeground" Color="#14221B"/>
+  <SolidColorBrush x:Key="destructive" Color="#B3261E"/>
+  <SolidColorBrush x:Key="destructiveForeground" Color="#FFFFFF"/>
+  <SolidColorBrush x:Key="border" Color="#D5DEC8"/>
+  <!-- The control outline is darker than the hairline on purpose: a border that only just
+       separates two surfaces makes a field look decorative rather than editable. -->
+  <SolidColorBrush x:Key="input" Color="#718270"/>
+  <SolidColorBrush x:Key="ring" Color="#2F6B3A"/>
+  <!-- Moss: kept only for the Bud, its menu and the tray. That surface floats over other apps,
+       so it stays dark and is never repainted by the palette above. -->
   <SolidColorBrush x:Key="budSurface" Color="#10201A"/>
   <SolidColorBrush x:Key="budBorder" Color="#2C4A3B"/>
   <SolidColorBrush x:Key="budText" Color="#EEF3E6"/>
+  <SolidColorBrush x:Key="budAccent" Color="#B7E26B"/>
+  <SolidColorBrush x:Key="budMutedForeground" Color="#A9BCAE"/>
+  <SolidColorBrush x:Key="budRaised" Color="#1F372C"/>
 
   <!-- Semantic state colours. Colour is never the only signal: every state also has a shape
        and a word, because a red dot means nothing to somebody who cannot see red. -->
-  <SolidColorBrush x:Key="StatusSuccess" Color="#B7E26B"/>
-  <SolidColorBrush x:Key="StatusWarning" Color="#F2D35E"/>
-  <SolidColorBrush x:Key="StatusDanger" Color="#FF8A80"/>
+  <SolidColorBrush x:Key="StatusSuccess" Color="#2F6B3A"/>
+  <SolidColorBrush x:Key="StatusWarning" Color="#725400"/>
+  <SolidColorBrush x:Key="StatusDanger" Color="#B3261E"/>
 
   <!-- Leaf corners, one name so no page invents its own curve. -->
   <CornerRadius x:Key="LeafCorners">20,6,20,6</CornerRadius>

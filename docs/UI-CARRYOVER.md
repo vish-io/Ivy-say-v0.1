@@ -17,7 +17,7 @@ one; where a mock showed something that does not exist, the UI says so instead o
 | Right-click menu | pill | pill: Open Ivy Say, Settings, Session recovery, Formatting style, Notes, How to use, Cancel processing, version, Quit |
 | Session recovery / "Get last text back" | pill chip, menu, tray | unchanged, plus the Garden's Canopy card |
 | Formatting style (Clean / Concise / Structured) | pill menu | pill menu, and the Garden's Voice page explains what the three do |
-| Settings: 5 tabs | Settings window | unchanged window, reached from the Garden drawer, the tray, and the pill menu |
+| Settings: 5 tabs | Settings window | **a page of the Garden** (`SettingsView`, hosted in `SettingsHost`), reached from the Garden drawer, the tray and the pill menu; no second window, no native title bar |
 | Shortcut and undo-shortcut capture | Settings → Start here | unchanged; the Garden shows the current shortcut as a fact, not a control |
 | Microphone picker, language, trigger mode | Settings → Start here | unchanged; the Garden's Voice page shows what they are set to and links to them |
 | Personal words, corrections, learning, app styles | Settings → My words | unchanged; the Garden's Words page shows the first four corrections and links to the rest |
@@ -29,8 +29,9 @@ one; where a mock showed something that does not exist, the UI says so instead o
 | Comparison window (diagnostics) | Settings → Advanced switch | unchanged |
 | Review window | own window | restyled: warning banner, Keep mine / Use cleaned, Ctrl+Enter to insert |
 | Onboarding | Welcome window | restyled: the Bud is the mark, and the last step shows the before-and-after sentence |
-| Tray menu | WinForms menu | Moss colours, and "Open Ivy Say" is now the first row |
+| Tray menu | WinForms menu | Moss colours, and "Open Ivy Say" is the first row |
 | Reduced motion, high contrast | everywhere | honoured by the Bud's growth, the drawer, the tab underline and the pill morph |
+| Vine navigation | n/a (added) | `VineNode` per page: a 120 px gutter inside the content column, a filled leaf and a bold word for the current page |
 
 ## What the app has that the mocks do not show
 
@@ -65,9 +66,10 @@ than discovered later.
 
 Each of these is now either implemented honestly or shown as absent in the UI. None is faked.
 
-1. **Paper theme** — the design documents a light palette. It is not built. The drawer shows
-   System and Moss selected and Paper **disabled**, with a sentence saying it is designed and not
-   built. Shipping a switch that changes nothing would be worse than saying so.
+1. **Paper theme** — **built.** Every window is drawn on the mock's Paper palette (`#F3F6EC` page,
+   `#FFFFFF` cards, `#14221B` ink, `#2F6B3A` accent). Moss is kept only for the Bud, its menu and
+   the tray, which float over other applications. The drawer's Look row still names both, but it
+   now describes what each one covers instead of offering a disabled switch.
 2. **A plan, quota and Pro tier** — the mocks show "Free · ₹0", "1,240 / 2,000 words this week" and
    "Pro ₹199". Ivy Say has no billing, no quota and no server of its own; it uses the user's Groq
    key. The Plan page says exactly that and shows local usage instead of a limit.
@@ -97,11 +99,19 @@ Each of these is now either implemented honestly or shown as absent in the UI. N
 
 ## Known gaps in this pass
 
-- The Garden's Voice page has no microphone test button of its own; it opens Settings, where the
-  level test lives.
-- History and Notes keep their own windows rather than becoming Garden pages. Moving them would be
-  a design decision about the drawer's scope, not a styling one.
-- Paper is designed but not built, and the drawer says so.
+- The Garden's Voice page has no microphone level meter of its own; "Test mic" opens Settings,
+  where the test lives.
+- History, Notes, Review, Recovery and the comparison view keep their own windows rather than
+  becoming Garden pages. Settings is the one surface the design puts inside the Garden, and it is
+  the one that moved.
+- The drawer's Plan row is not shown: the mock's quota card describes a product that does not
+  exist (see 2 above). The Garden's Settings page has no Plan tab for the same reason.
+- The mock's per-section vine is a stem that runs the length of each section. It is drawn that way
+  now, and the last node's stem stops at the node rather than running to the window edge.
+- The layout assertions are structural: `ThemeTests` pins the 720 px column, the 120 px gutter,
+  the hosted Settings page and both palettes, and `IvySay.UiSmoke` renders the Garden and every
+  Settings tab at 960 × 680 **and** at 760 × 520, checks that opening Settings creates no window,
+  and checks that each vine node laid out with its full label.
 - Nothing in this document was verified by rendering it. CI checks layout, colour tokens, control
   presence and the absence of banned vocabulary; a desktop pass (DPI 100–200 %, contrast,
   reduced motion) is still needed. `docs/TESTING.md` lists what to look at.

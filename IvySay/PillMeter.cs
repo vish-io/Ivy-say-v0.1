@@ -14,7 +14,7 @@ public sealed class PillMeter : FrameworkElement
     {
         base.OnRender(dc);
         // Lime: the meter is the live state, and lime is the live state's colour.
-        var brush = new SolidColorBrush(Palette.Primary); brush.Freeze();
+        var brush = new SolidColorBrush(Palette.BudAccent); brush.Freeze();
         double level = Math.Clamp(Level, 0, 1);
         // A little life while nobody is speaking: the bars breathe at rest rather than sitting
         // dead, which is what makes the pill feel switched on instead of frozen. The floor is

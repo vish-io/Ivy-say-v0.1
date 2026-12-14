@@ -8,7 +8,16 @@ using System.Windows.Threading;
 using NAudio.Wave;
 
 namespace IvySay;
-public partial class SettingsWindow : Window
+
+// Settings is a page of the Garden, not a window of its own.
+//
+// It used to be a separate 900x760 window with a native frame: a second OS window with a blue
+// title bar, its own wordmark and its own Esc contract, which is exactly what the v3 design does
+// not do. Everything here — the tabs, the five pages, the save bar, all of the behaviour — is
+// unchanged; what changed is that the Garden hosts it inside its own frame, beside its own vine,
+// so there is one window and one palette. The only seams are Detached when the host puts the page
+// away (the same cleanup a close did) and Exit.
+public partial class SettingsView : UserControl
 {
     private bool personalizationReadable = true;
     private bool initialized;
@@ -190,21 +199,6 @@ public partial class SettingsWindow : Window
     // devices actually changed, so re-activating the window never disturbs a choice the
     // user has made but not yet saved.
     private string microphoneSignature = "";
-    protected override void OnActivated(EventArgs e)
-    {
-        base.OnActivated(e);
-        try
-        {
-            var devices = AudioRecorder.EnumerateDevices();
-            string signature = string.Join("|", devices.Select(d => d.Name));
-            if (signature == microphoneSignature) return;
-            // First build is done by the constructor, which seeds the saved preference.
-            if (string.IsNullOrEmpty(microphoneSignature)) { microphoneSignature = signature; return; }
-            microphoneSignature = signature;
-            RefreshMicrophoneList(null);
-        }
-        catch { /* The list keeps its previous contents. */ }
-    }
     // Rebuilds the picker from the devices that are present right now, keeping the current
     // choice if it still exists. Called on open and when the window is re-activated, so
     // plugging in or unplugging a headset is reflected without restarting Ivy Say.
@@ -217,7 +211,7 @@ public partial class SettingsWindow : Window
         var match = Microphone.Items.Cast<MicrophoneOption>().FirstOrDefault(item => item.DeviceName == wanted);
         Microphone.SelectedItem = match ?? Microphone.Items[0];
     }
-    public SettingsWindow()
+    public SettingsView()
     {
         InitializeComponent(); RefreshStatus(); RefreshStats(); KeySection.IsExpanded = !KeyStore.Exists; RefreshUpdateStatus();
         var preferences = Preferences.Load();
@@ -263,11 +257,15 @@ public partial class SettingsWindow : Window
                 VisibleApiKey.Visibility = Visibility.Collapsed; ApiKey.Visibility = Visibility.Visible; KeyVisibility.Content = "Show";
             }
         };
-        Closing += (_, e) =>
+        Detached += (_, _) =>
         {
-            if (initialized && (settingsDirty || personalDirty || HasCorrectionDraft()) && IvyDialog.Show("You have unsaved changes. Close without saving?", "Ivy Say", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) e.Cancel = true;
+            // The page is being put away. Nothing here survives a host change, so this is the
+            // same cleanup the old window's Closed handler did: stop capturing, drop both copies
+            // of a key that was typed but never saved.
+            EndCapture();
+            ClearKeyEditors();
+            WipeKeyBuffers();
         };
-        Closed += (_, _) => { EndCapture(); ClearKeyEditors(); WipeKeyBuffers(); };
         HookOptionDependencies();
         initialized = true;
     }
@@ -335,7 +333,9 @@ public partial class SettingsWindow : Window
         try { await DictationHistory.CleanupAsync(Preferences.Load().HistoryDays); }
         catch { /* Existing history is retained if cleanup fails. */ }
     }
-    private void OpenHistory(object sender, RoutedEventArgs e) => new HistoryWindow { Owner = this }.Show();
+    private void OpenHistory(object sender, RoutedEventArgs e) => OpenHistoryRequested?.Invoke();
+    // The host owns the windows; this page only asks for them.
+    internal Action? OpenHistoryRequested { get; set; }
     // The folder is not a prerequisite any more: it is created before it is needed, and this
     // label only says where it is. Changing it remains possible, but it is an option, not a step.
     private void ShowNotesFolder(string configured)
@@ -355,7 +355,7 @@ public partial class SettingsWindow : Window
     {
         if (OpenNotes == null) { IvyDialog.Show("The notes window is not available right now.", "Ivy Say"); return; }
         OpenNotes();
-        Close();
+        LetGo();
     }
     // The same window, opened on the snippet action, so "make snippets from a note" is one path
     // from the settings page where snippets live.
@@ -363,7 +363,7 @@ public partial class SettingsWindow : Window
     {
         if (OpenNotesForSnippetsRequested == null) { OpenNotesFromSettings(sender, e); return; }
         OpenNotesForSnippetsRequested();
-        Close();
+        LetGo();
     }
     private void ChooseNotesFolder(object sender, RoutedEventArgs e)
     {
@@ -439,25 +439,72 @@ public partial class SettingsWindow : Window
             : "All changes saved";
         if (SaveDot != null)
             SaveDot.Fill = Palette.Brush(HasCorrectionDraft() || personalDirty ? Palette.Warning : settingsDirty ? Palette.MutedForeground : Palette.Success);
-        // The header's Bud holds the same state as the dot: a knot while something is wrong or
-        // unsaved, a landed leaf when everything is saved. Two places, one meaning.
-        if (SettingsBud != null)
+        // The Garden's header Bud holds the same state as this dot: a knot while something is
+        // wrong or unsaved, a landed leaf when everything is saved. Two places, one meaning, and
+        // the page owns the value so the shell never has to guess it.
+        bool draft = HasCorrectionDraft();
+        bool unsavedNow = settingsDirty || personalDirty;
+        var next = draft ? IvyBudView.BudState.Knot : unsavedNow ? IvyBudView.BudState.Grow : IvyBudView.BudState.Leaf;
+        if (SaveStateBud != next)
         {
-            bool problem = HasCorrectionDraft();
-            bool unsaved = settingsDirty || personalDirty;
-            SettingsBud.State = problem ? IvyBudView.BudState.Knot : unsaved ? IvyBudView.BudState.Grow : IvyBudView.BudState.Leaf;
-            SettingsBud.Growth = 1;
+            SaveStateBud = next;
+            SaveStateChanged?.Invoke(this, next);
         }
     }
-    // The window keeps its native frame, so this only moves it when the user drags the header
-    // itself; the tabs below stay clickable.
-    private void DragSettings(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    private void BackToGarden(object sender, RoutedEventArgs e) => LetGo();
+
+    // Asking to leave is asynchronous: the host may refuse while something is unsaved. The host
+    // answers by calling Detach (via LetGo) once it is satisfied, so this is the only place the
+    // page has to know about being put away.
+    internal event EventHandler? Detached;
+    internal event EventHandler? CloseRequested;
+    private void LetGo() => CloseRequested?.Invoke(this, EventArgs.Empty);
+    internal void Detach() => Detached?.Invoke(this, EventArgs.Empty);
+
+    // The Garden can be asked to show a specific page, so "Manage words" lands on My words rather
+    // than at the top of Start here.
+    internal bool HasUnsavedChanges => initialized && (settingsDirty || personalDirty || HasCorrectionDraft());
+
+    // What the page's own state means, in the shape the shell draws beside the title.
+    internal IvyBudView.BudState SaveStateBud { get; private set; } = IvyBudView.BudState.Leaf;
+    internal event EventHandler<IvyBudView.BudState>? SaveStateChanged;
+    internal bool ConfirmDiscard() =>
+        !HasUnsavedChanges || IvyDialog.Show("You have unsaved changes. Close without saving?", "Ivy Say", MessageBoxButton.YesNo, MessageBoxImage.Warning) == MessageBoxResult.Yes;
+
+    // Entering the page puts the caret somewhere sensible without scrolling the page away from
+    // what the user asked for. Start here begins at the first control; every other page begins at
+    // its own content, which the TabControl's own focus already does.
+    internal void FocusFirstControl()
     {
-        if (e.ButtonState != System.Windows.Input.MouseButtonState.Pressed) return;
-        try { DragMove(); } catch (InvalidOperationException) { }
+        try
+        {
+            if (KeySection.IsExpanded) { ApiKey.Focus(); return; }
+            ShortcutCapture.Focus();
+        }
+        catch { /* Focus is a convenience; the page is fully usable without it. */ }
     }
 
-    private void CloseSettings(object sender, RoutedEventArgs e) => Close();
+    // The host owns the hotkey, so it owns whether the key above actually works. Reporting it here
+    // means the page never shows a binding as fine while the app is saying it is taken.
+    internal void ReportShortcutProblem(string? problem)
+    {
+        ShortcutProblem.Text = problem ?? "";
+        ShortcutProblem.Visibility = string.IsNullOrEmpty(problem) ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    internal void RefreshMicrophones()
+    {
+        try
+        {
+            var devices = AudioRecorder.EnumerateDevices();
+            string signature = string.Join("|", devices.Select(d => d.Name));
+            if (signature == microphoneSignature) return;
+            if (string.IsNullOrEmpty(microphoneSignature)) { microphoneSignature = signature; return; }
+            microphoneSignature = signature;
+            RefreshMicrophoneList(null);
+        }
+        catch { /* The list keeps its previous contents. */ }
+    }
 
     // The Garden's pages link straight to the tab that answers them. Naming pages by what the
     // user is trying to do, rather than by tab index, keeps that link readable from the caller.
@@ -468,6 +515,9 @@ public partial class SettingsWindow : Window
             "words" => 2,
             "updates" => 3,
             "advanced" => 4,
+            // The mocks' drawer groups map here too, so "More" and "All settings" land where the
+            // control they describe actually lives.
+            "extras" => 1,
             _ => 0,
         };
         if (SettingsTabs != null && index < SettingsTabs.Items.Count) SettingsTabs.SelectedIndex = index;
@@ -621,6 +671,7 @@ public partial class SettingsWindow : Window
     }
     // Quitting from the footer looked like closing the window and instead stopped dictation for
     // the rest of the day. The label now says what it does, and it asks once.
+    internal Action? Exit { get; set; }
     private void Quit(object sender, RoutedEventArgs e)
     {
         if (settingsDirty || personalDirty)
@@ -628,18 +679,15 @@ public partial class SettingsWindow : Window
             if (IvyDialog.Show("You have unsaved changes. Quit anyway?", "Ivy Say · Quit", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
         }
         else if (IvyDialog.Show("Quit Ivy Say? Dictation stops until you start it again.", "Ivy Say · Quit", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
-        Application.Current.Shutdown();
+        // The host owns the application lifetime. Without one (a bare page in a harness), quitting
+        // still has to mean quitting rather than silently doing nothing.
+        if (Exit != null) Exit();
+        else Application.Current?.Shutdown();
     }
 
-    // Escape closes the window and leaves the app running, which is what a Settings window should
-    // do and what every other panel in the app already does.
-    protected override void OnPreviewKeyDown(KeyEventArgs e)
-    {
-        base.OnPreviewKeyDown(e);
-        if (e.Key != Key.Escape || ShortcutCapture.IsKeyboardFocusWithin) return;
-        e.Handled = true;
-        Close();
-    }
+    // Escape belongs to the Garden now: it closes the drawer, then the Settings page, then the
+    // window, and it must not do any of that while a shortcut is being captured.
+    internal bool IsCapturingShortcut => capturingShortcut || capturingUndo;
 
     private DateTime? lastUpdateCheck;
     private string? updateResult;
