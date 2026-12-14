@@ -44,7 +44,6 @@ public partial class MainWindow : Window
     private bool hotkeyRegistered;
     private bool startupRegistrationFailed;
     private bool menuHotkeyRegistered, undoHotkeyRegistered;
-    private bool recordingQuickNote;
     private const int menuHotkeyId = 9196, undoHotkeyId = 9198;
     // Quick undo: the last insertion this app made, so "that came out wrong" has an answer.
     private readonly UndoBuffer undoBuffer = new();
@@ -344,7 +343,7 @@ public partial class MainWindow : Window
         try
         {
             if (next.Hold)
-                newHook = new HoldShortcut(next, () => !busy && recorder == null && !holdSession && !shortcutCapture && !recordingQuickNote, () => { var captured = Native.CaptureForeground(); Dispatcher.BeginInvoke(new Action(() => HoldPressed(captured))); }, () => Dispatcher.BeginInvoke(new Action(HoldReleased)));
+                newHook = new HoldShortcut(next, () => !busy && recorder == null && !holdSession && !shortcutCapture, () => { var captured = Native.CaptureForeground(); Dispatcher.BeginInvoke(new Action(() => HoldPressed(captured))); }, () => Dispatcher.BeginInvoke(new Action(HoldReleased)));
             else if (!Native.RegisterHotKey(source.Handle, nextId, next.Modifiers | Native.MOD_NOREPEAT, (uint)next.Key))
                 return "Windows could not register this shortcut. It may be reserved or already in use; choose another. Your previous shortcut remains active.";
         }
@@ -377,7 +376,7 @@ public partial class MainWindow : Window
             UndoLastDictation();
             return IntPtr.Zero;
         }
-        if (msg == Native.WM_HOTKEY && wParam.ToInt32() == hotkeyId && !currentShortcut.Hold && !shortcutCapture) { handled = true; if (recordingQuickNote && recorder != null) { SetStatus("Finish current recording", "Press the note shortcut again to finish", PillState.Problem); return IntPtr.Zero; } var captured = recorder == null && !busy ? Native.CaptureForeground() : default; _ = ToggleAsync(captured); }
+        if (msg == Native.WM_HOTKEY && wParam.ToInt32() == hotkeyId && !currentShortcut.Hold && !shortcutCapture) { handled = true; var captured = recorder == null && !busy ? Native.CaptureForeground() : default; _ = ToggleAsync(captured); }
         return IntPtr.Zero;
     }
     private async void HoldPressed((IntPtr Window, uint ProcessId) captured)
@@ -396,7 +395,7 @@ public partial class MainWindow : Window
         else if (!busy) holdSession = false;
     }
 
-    private async Task ToggleAsync((IntPtr Window, uint ProcessId) captured = default, bool quickNote = false)
+    private async Task ToggleAsync((IntPtr Window, uint ProcessId) captured = default)
     {
         if (busy) return;
         idleHideTimer.Stop();
@@ -409,20 +408,16 @@ public partial class MainWindow : Window
             string startStage = "Setup";
             try
             {
-                recordingQuickNote = quickNote;
                 var settingsSnapshot = Preferences.Load();
                 if (settingsSnapshot.LearnCorrections || settingsSnapshot.LearnAppStyles) LearningFeedback.Finish("No learning check has completed for the current dictation yet.");
-                // Quick Notes no longer requires a folder to have been chosen: the notes folder is
-                // created on first use, which is the friction this whole release removes.
-                if (quickNote && !settingsSnapshot.QuickNotesEnabled) { recordingQuickNote = false; ShowPill(); IvyDialog.Show("Turn on Quick Notes in Settings → Advanced first.", "Ivy Say"); return; }
                 target = captured.Window;
                 targetProcessId = captured.ProcessId;
-                if (!quickNote && (target == IntPtr.Zero || target == source?.Handle)) throw new InvalidOperationException("Focus the app where you want to type first.");
-                targetControl = quickNote ? IntPtr.Zero : Native.FocusedControl(target);
+                if (target == IntPtr.Zero || target == source?.Handle) throw new InvalidOperationException("Focus the app where you want to type first.");
+                targetControl = Native.FocusedControl(target);
                 // Record the user's target before showing the non-activating pill.
                 ShowPill();
                 settingsTargetElement = null;
-                if (!quickNote && settings?.IsVisible == true && new WindowInteropHelper(settings).Handle == target)
+                if (settings?.IsVisible == true && new WindowInteropHelper(settings).Handle == target)
                 {
                     // Win32 exposes only WPF's top-level HWND, not which WPF control has focus.
                     // Do not dictate into buttons or secret-key fields, and remember the exact editor.
@@ -430,7 +425,7 @@ public partial class MainWindow : Window
                         throw new InvalidOperationException("Click an editable text box before starting dictation. The API key field cannot be used for dictation.");
                     settingsTargetElement = editor;
                 }
-                if (!quickNote && notesWindow is { IsVisible: true })
+                if (notesWindow is { IsVisible: true })
                 {
                     // Notes is open, so a dictation belongs to the note even after the user looks
                     // away: reading something in a browser with a note open and pressing the
@@ -454,10 +449,10 @@ public partial class MainWindow : Window
                     ? Task.Run(() => Native.ResolveProcessName(captured)) : null;
                 recordingPersonal = personal;
                 IntPtr contextControl = targetControl;
-                recordingNearby = settingsSnapshot.UseNearbyText && settingsSnapshot.Polish && !quickNote && settingsTargetElement == null && captured.ProcessId != 0 && targetControl != IntPtr.Zero
+                recordingNearby = settingsSnapshot.UseNearbyText && settingsSnapshot.Polish && settingsTargetElement == null && captured.ProcessId != 0 && targetControl != IntPtr.Zero
                     ? CorrectionReader.TryAsync(() => NearbyContextReader.Read(captured, contextControl)) : null;
                 recordingHistoryGeneration = DictationHistory.Generation;
-                recordingHistoryTarget = settingsSnapshot.HistoryEnabled && !quickNote && settingsTargetElement == null && captured.ProcessId != 0 && contextControl != IntPtr.Zero
+                recordingHistoryTarget = settingsSnapshot.HistoryEnabled && settingsTargetElement == null && captured.ProcessId != 0 && contextControl != IntPtr.Zero
                     ? HistoryFieldSafety.TryAsync(() => HistoryFieldSafety.Capture(captured, contextControl)) : null;
                 recordingCancellation = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
                 chunkSession = new ChunkedTranscription(settingsSnapshot.ChunkThresholdSeconds, settingsSnapshot.CompressionKbps, hints,
@@ -479,10 +474,10 @@ public partial class MainWindow : Window
                 });
                 // A microphone that went away is reported, never silently swapped: the pill says
                 // which input is actually recording and how to change it.
-                string listeningDetail = quickNote ? "Press Quick Note shortcut again to finish" : currentShortcut.Hold ? "Release your shortcut to finish" : "Press shortcut again to finish";
+                string listeningDetail = currentShortcut.Hold ? "Release your shortcut to finish" : "Press shortcut again to finish";
                 if (recorder?.SelectionFellBack == true) listeningDetail = recorder.SelectionDetail;
-                SetStatus(quickNote ? "Note listening…" : "Listening…",
-                    notesWindow is { IsVisible: true } && !quickNote ? "Goes into your open note" : listeningDetail,
+                SetStatus("Listening…",
+                    notesWindow is { IsVisible: true } ? "Goes into your open note" : listeningDetail,
                     PillState.Listening);
                 // The chime is played through the speakers while the microphone is open, so a
                 // user who stops on the chime records the chime. Mark the window and let the
@@ -491,7 +486,7 @@ public partial class MainWindow : Window
                 StatusSounds.Play(settingsSnapshot.StatusSounds, 680);
             }
             catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
-            catch (Exception ex) { StatusSounds.Play(recordingPreferences?.StatusSounds == true, 250); recordingQuickNote = false; recordingCancellation?.Cancel(); recordingCancellation?.Dispose(); recordingCancellation = null; chunkSession = null; recordingPreferences = null; recordingPersonal = null; recordingKey = null; recordingAppName = null; recordingNearby = null; recordingHistoryTarget = null; settingsTargetElement = null; recorder?.Dispose(); recorder = null; ShowPill(); ShowError(ex, startStage); }
+            catch (Exception ex) { StatusSounds.Play(recordingPreferences?.StatusSounds == true, 250); recordingCancellation?.Cancel(); recordingCancellation?.Dispose(); recordingCancellation = null; chunkSession = null; recordingPreferences = null; recordingPersonal = null; recordingKey = null; recordingAppName = null; recordingNearby = null; recordingHistoryTarget = null; settingsTargetElement = null; recorder?.Dispose(); recorder = null; ShowPill(); ShowError(ex, startStage); }
             finally { session.Prepared(recorder != null); if (recorder == null) { ScheduleIdleHide(); ResumeMicrophoneKeeper(); } }
             return;
         }
@@ -566,7 +561,7 @@ public partial class MainWindow : Window
             var snippetRules = preferences.UseSnippets ? SnippetRules.Parse(personal.Snippets) : null;
             bool isSnippet = snippetRules != null && snippetRules.TryMatch(raw, out expansion);
             var names = snippetRules?.Entries ?? Array.Empty<KeyValuePair<string, string>>();
-            bool smartEnabled = !isSnippet && !recordingQuickNote && preferences.Polish && preferences.SmartSnippets && names.Count > 0 && string.Join("\n", names.Select(x => x.Key)) == personal.ApprovedSnippetNames;
+            bool smartEnabled = !isSnippet && preferences.Polish && preferences.SmartSnippets && names.Count > 0 && string.Join("\n", names.Select(x => x.Key)) == personal.ApprovedSnippetNames;
             SmartSnippets? smartSnippets = smartEnabled ? new SmartSnippets(names) : null;
             bool smartMatched = false;
             recoverableText = isSnippet ? expansion! : corrected;
@@ -626,7 +621,7 @@ public partial class MainWindow : Window
             if (preferences.Polish && !isSnippet && !preferences.EditBasedFormatting)
             {
                 SetStatus("One moment…", "Tidying your words", PillState.Working);
-                bool direct = !smartEnabled && NearbyContext.CanStreamDirect(preferences.StreamDirect, allowUnsafeCopy, recordingQuickNote, guardedQuestion, sharedNearby);
+                bool direct = !smartEnabled && NearbyContext.CanStreamDirect(preferences.StreamDirect, allowUnsafeCopy, guardedQuestion, sharedNearby);
                 bool directAttempted = false;
                 var streamed = new StringBuilder();
                 try
@@ -720,33 +715,6 @@ public partial class MainWindow : Window
                         _ => "Formatting error"
                     };
                 }
-            }
-            if (recordingQuickNote)
-            {
-                if (preferences.LearnCorrections || preferences.LearnAppStyles) LearningFeedback.Finish("Quick Notes do not use correction or app-style learning.");
-                if (formattingError != null)
-                {
-                    SetStatus("Note wasn't saved", "Formatting failed; review your text", PillState.Problem);
-                    StatusSounds.Play(preferences.StatusSounds, 250);
-                    SaveRecovery(recoverableText!, "Quick Note formatting failed, so nothing was saved. Review and copy if needed.", allowUnsafeCopy);
-                    recoverableText = null;
-                    return;
-                }
-                try { await QuickNotes.AppendAsync(NotesStore.EnsureFolder(preferences.QuickNotesFolder), recoverableText!, DateTimeOffset.Now, lifetime.Token); }
-                catch (Exception ex) when (ex is not OperationCanceledException)
-                {
-                    SetStatus("Note wasn't saved", "Check your notes folder", PillState.Problem);
-                    StatusSounds.Play(preferences.StatusSounds, 250);
-                    SaveRecovery(recoverableText!, "Quick Note could not be saved completely. The file may contain a partial entry; check it before copying or retrying.", allowUnsafeCopy);
-                    recoverableText = null;
-                    return;
-                }
-                _ = UsageStatistics.Default.RecordAsync(recoverableText!, recordingDuration, DateTime.Now);
-                recoverableText = null;
-                SetStatus("Note saved", "Saved to inbox.md in your notes folder", PillState.Done);
-                notificationArea?.ShowSavedNote();
-                StatusSounds.Play(preferences.StatusSounds, 900);
-                return;
             }
             if (directComplete)
             {
@@ -904,7 +872,7 @@ public partial class MainWindow : Window
             }
             else ShowError(ex, stage);
         }
-        finally { listeningStartedAt = null; ResumeMicrophoneKeeper(); recordingCancellation?.Cancel(); recordingCancellation?.Dispose(); recordingCancellation = null; chunkSession = null; recordingPreferences = null; recordingPersonal = null; recordingKey = null; recordingAppName = null; recordingNearby = null; recordingHistoryTarget = null; recordingQuickNote = false; settingsTargetElement = null; current.Dispose(); session.Complete(); ScheduleIdleHide(); }
+        finally { listeningStartedAt = null; ResumeMicrophoneKeeper(); recordingCancellation?.Cancel(); recordingCancellation?.Dispose(); recordingCancellation = null; chunkSession = null; recordingPreferences = null; recordingPersonal = null; recordingKey = null; recordingAppName = null; recordingNearby = null; recordingHistoryTarget = null; settingsTargetElement = null; current.Dispose(); session.Complete(); ScheduleIdleHide(); }
     }
 
     private void SaveRecovery(string text, string explanation, bool allowUnsafeCopy)
@@ -1143,7 +1111,7 @@ public partial class MainWindow : Window
         StateDisc.Background = Palette.Brush(listening ? Palette.Foreground : Palette.Muted);
         MicGlyph.Stroke = Palette.Brush(listening ? Palette.Card : Palette.Foreground);
         InputMeter.Visibility = listening ? Visibility.Visible : Visibility.Collapsed;
-        StopButton.Visibility = listening && (!currentShortcut.Hold || recordingQuickNote) ? Visibility.Visible : Visibility.Collapsed;
+        StopButton.Visibility = listening && !currentShortcut.Hold ? Visibility.Visible : Visibility.Collapsed;
         RecoveryButton.Visibility = problem && pendingRecovery != null ? Visibility.Visible : Visibility.Collapsed;
         if (listening && SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast) levelTimer.Start(); else { levelTimer.Stop(); InputMeter.Level = 0; }
         // A finished dictation shows its result for a moment, then rests back to the bar. A
@@ -1377,7 +1345,7 @@ public partial class MainWindow : Window
     }
     private async void StopPillRecording(object sender, RoutedEventArgs e)
     {
-        if (recorder != null && !busy && (!currentShortcut.Hold || recordingQuickNote)) await ToggleAsync();
+        if (recorder != null && !busy && !currentShortcut.Hold) await ToggleAsync();
     }
     // The pill's own context menu, opened from the keyboard shortcut or the tray icon. Works
     // whether or not the pill window is visible, on screen, or rendering correctly.

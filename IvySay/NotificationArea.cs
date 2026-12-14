@@ -127,7 +127,6 @@ internal sealed class NotificationArea : IDisposable
     }
     public void ShowBalloonTip(string title, string text) { try { icon.ShowBalloonTip(5000, title, text, Forms.ToolTipIcon.Info); } catch { } }
     public void ShowRecoveryAvailable() { try { icon.ShowBalloonTip(4000, "Ivy Say", "A dictation needs a look. Right-click Ivy Say and choose Session Recovery.", Forms.ToolTipIcon.Info); } catch { } }
-    public void ShowSavedNote() { try { icon.ShowBalloonTip(3000, "Ivy Say", "Saved to Quick Notes", Forms.ToolTipIcon.Info); } catch { } }
     public void Dispose()
     {
         TaskbarCreatedFilter.Instance.TaskbarCreated -= RestoreAfterExplorerRestart;

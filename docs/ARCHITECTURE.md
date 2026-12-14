@@ -33,16 +33,17 @@ Two clocks run over that. The **audio clock** starts at the hotkey and stops whe
 
 ## Stage 0 — The hotkey, and what happens before any audio
 
-`MainWindow.Hook` (`MainWindow.xaml.cs`) receives `WM_HOTKEY` from a `RegisterHotKey` registration made in `OnSourceInitialized`. Five shortcuts are registered on separate ids and separate virtual keys, because Windows silently allows only one registration per combination:
+`MainWindow.Hook` (`MainWindow.xaml.cs`) receives `WM_HOTKEY` from a `RegisterHotKey` registration made in `OnSourceInitialized`. **Two shortcuts ship**, on separate ids and separate virtual keys, because Windows silently allows only one registration per combination:
 
 | id | combination | purpose |
 |---|---|---|
-| `1` | your chosen binding, default `Alt+Win+Space` | dictation |
-| `9192` | `Ctrl+Alt+Win+D` | add the selected word to *Your words* |
-| `9193` | `Ctrl+Alt+Win+N` | Quick Note recording |
-| `9194` | `Ctrl+Alt+Win+M` | cycle the tidy-up tone |
-| `9196` | `Ctrl+Alt+Win+I` | the menu, when the bar is unreachable |
-| `9197` | `Ctrl+Alt+Win+W` | Notes |
+| `1` / `2` | your chosen binding — **nothing until you choose one** | dictation |
+| `9198` | your chosen undo binding, default `Oem3` (the key above Tab) | quick undo, if a dictation happened in the last minute |
+| `9196` | `Ctrl+Alt+Win+I` | the menu and Settings, when the bar is unreachable |
+
+Dictation alternates between ids `1` and `2` so a change of shortcut can be registered before the old one is released. `ShortcutBinding.None` (key `0`) is not `Valid`, so an unchosen dictation shortcut registers nothing at all and the pill says *"Set your shortcut"*. The ids `9192`, `9193`, `9194` and `9197` used to belong to add-a-word, Quick Note, tone cycling and Notes; those keys are no longer pre-assigned, and those actions live in the pill and tray menus. `Ctrl+Alt+Win+I` is the deliberate exception: it is how the app is reached when the bar is hidden, so it is fixed rather than choosable.
+
+Undo and dictation must never collide. Saving a shortcut that equals the other one is refused in the picker, and both are registered on ids of their own, so the failure cannot be silent.
 
 The first thing `ToggleAsync` does is **`Native.CaptureForeground()`** — the foreground window handle *and* its process id — before the pill appears. This is the single most important idea in the architecture:
 
@@ -371,6 +372,8 @@ Everything here is best-effort and can never change what was already typed.
 - **Usage statistics.** Words and audio duration only, unencrypted, in `%LOCALAPPDATA%\IvySay\usage-statistics.json`. Feeds the seven-day words-per-minute estimate.
 - **History.** Opt-in. The transcript and result, plus the audio if you enabled that separately, DPAPI-encrypted per user under `history\`, with a 7/30/90-day retention, 100 entries and 64 MB cap, cleaned hourly.
 - **Learning.** Opt-in. A snapshot of the 24 characters either side of the caret is taken *before* insertion; one second later the app verifies the inserted text is exactly there; 24 seconds later it reads the field again. Only a **single small spelling edit** with reliable boundaries becomes a learned word (`CorrectionLearning.Candidate`). App-style profiles need three consistent signals about final periods or list layout. Neither ever touches password fields (`IsPasswordProperty`), and both finish with a session-only explanation of what happened.
+- **Quick undo.** A successful automatic insertion is remembered in `UndoBuffer`: the window, the focused control, the process, exactly what was sent, the raw transcript, and the time. Undo is offered for **one** insertion, for **60 seconds**, only while the same window (and the same control, when the app can name it) is foreground, and never while a recording or a pipeline is running. It is *not* remembered for review-window insertions, snippets, or anything partially typed, because those are not ours to take back.
+  Undo **edits the target's own text**: it sends backspaces to remove exactly the characters it typed, then types the raw transcript in their place. It does not select, delete or use the clipboard, and it does not insert the raw words after the tidy ones — an undo that leaves the wrong sentence in place is not an undo. The caret is assumed to be where typing left it; a right-click followed by `Esc` closes any context menu without moving it. Every keystroke is checked for the foreground window and focused control, the same discipline as insertion. A failed removal is never retried (that would eat text that was never ours): the raw transcript goes into **Get last text back** and the buffer is cleared.
 - **Recovery.** On any failure after text may have been produced, the text is kept in memory (`SaveRecovery`) with an explanation, the pill says *"Needs a quick look"*, and **Get last text back** offers copy (or insert, where safe). One item only, never written to disk.
 
 ---

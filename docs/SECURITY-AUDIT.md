@@ -123,7 +123,6 @@ These were attacked and held; recording them is the point of the exercise as muc
 | Snippet markers (`SmartSnippets`) | Random 12-byte markers, fail-closed on invented or repeated markers, snippet *values* never leave the device. |
 | Insertion (`InsertionGuard`, `Native`, `BatchInsertion`) | Unicode `KEYEVENTF_UNICODE` input, per-character foreground + focused-control recheck, no clipboard usage, no blind retry, rejects controls except `\r\n\t`, bidi overrides/isolates and lone surrogates, forces review for terminals and unknown targets. |
 | App context (`AppContextData.Normalize`) | ≤80 chars, alnum plus ` _-.`, rejects anything path-like; window titles and paths are never collected for this feature. |
-| Quick Notes (`QuickNotes`) | Requires a fully-qualified existing directory, refuses traversal, append-only, no automatic retry. |
 | Startup registration (`StartupCommand`) | Per-user `Run` key, quotes and newlines rejected, command must resolve to `IvySay.exe` at its full path. |
 | Privilege | No elevation, no service, no scheduled task, no driver, no kernel component anywhere in the tree. |
 | Network surface | Outbound HTTPS to Groq and the release feed only. Nothing listens on a socket. |

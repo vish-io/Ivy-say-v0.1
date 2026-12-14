@@ -1,4 +1,4 @@
-using IvySay;
+﻿using IvySay;
 using Xunit;
 public class QuickNotesAndModesTests
 {
@@ -10,18 +10,23 @@ public class QuickNotesAndModesTests
         Assert.Equal("clean", FormattingModes.Next("structured"));
         var p = new Preferences(); Assert.False(p.QuickNotesEnabled); Assert.True(p.StatusSounds);
     }
-    [Fact] public async Task NotesAppendToExplicitFolderAndRejectMissingFolder()
+    [Fact] public void QuickNotesHasNoSwitchLeftToTurnOn()
     {
-        string folder = Path.Combine(Path.GetTempPath(), "ivy-test-" + Guid.NewGuid());
-        Directory.CreateDirectory(folder);
-        try
-        {
-            await QuickNotes.AppendAsync(folder, "first", new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.Zero), CancellationToken.None);
-            await QuickNotes.AppendAsync(folder, "second", new DateTimeOffset(2026, 1, 2, 3, 4, 6, TimeSpan.Zero), CancellationToken.None);
-            string text = await File.ReadAllTextAsync(Path.Combine(folder, "inbox.md"));
-            Assert.Contains("2026-01-02 03:04:05 +00:00", text); Assert.Contains("first", text); Assert.Contains("second", text);
-            await Assert.ThrowsAsync<IOException>(() => QuickNotes.AppendAsync(Path.Combine(folder, "missing"), "x", DateTimeOffset.Now, CancellationToken.None));
-        }
-        finally { Directory.Delete(folder, true); }
+        // The separate Quick Notes recording had exactly one entry point, a shortcut that is gone.
+        // A switch for an unreachable feature is worse than no switch, so the setting is retired
+        // and the notes window is the only door: open it and dictate into it.
+        string root = RepoRoot();
+        Assert.DoesNotContain("QuickNotesEnabled.IsChecked", File.ReadAllText(Path.Combine(root, "IvySay", "SettingsWindow.xaml.cs")));
+        Assert.DoesNotContain("QuickNotesEnabled", File.ReadAllText(Path.Combine(root, "IvySay", "SettingsWindow.xaml")));
+        Assert.DoesNotContain("AppendAsync", File.ReadAllText(Path.Combine(root, "IvySay", "MainWindow.xaml.cs")));
+        Assert.False(new Preferences().QuickNotesEnabled);
+    }
+
+    private static string RepoRoot()
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory != null && !File.Exists(Path.Combine(directory.FullName, "IvySay", "MainWindow.xaml.cs")))
+            directory = directory.Parent;
+        return directory?.FullName ?? throw new InvalidOperationException("Repository root not found");
     }
 }

@@ -193,17 +193,14 @@
           <TextBlock Text="Keeps the mic awake so the first press works. It never records." Style="{StaticResource IndentedHint}"/>
           <TextBlock Text="A soft sound plays when listening starts and stops." Style="{StaticResource IndentedHint}" Margin="0,12,0,0"/>
           <TextBlock Text="Say bullet point, new line or period while dictating." Style="{StaticResource IndentedHint}" Margin="0,8,0,0"/>
-          <CheckBox x:Name="QuickNotesEnabled" Content="Enable Quick Notes" Margin="0,16,0,0"/>
-          <TextBlock Text="Record straight into a note instead of typing into an app." Style="{StaticResource IndentedHint}"/>
-          <StackPanel x:Name="QuickNoteOptions" Margin="20,0,0,0">
-            <!-- No folder picker: the folder exists already, and asking for one was the single
-                 biggest reason people never used the old feature. A move is offered, not demanded. -->
-            <TextBlock x:Name="QuickNotesFolderLabel" Margin="0,12,0,0" TextWrapping="Wrap" Foreground="{StaticResource mutedForeground}" FontSize="12"/>
-            <WrapPanel Margin="0,8,0,0">
-              <Button Content="Open notes window" Click="OpenNotesFromSettings" AutomationProperties.Name="Open the notes window"/>
-              <Button Content="Change folder…" Click="ChooseNotesFolder" Background="{StaticResource secondary}" Foreground="{StaticResource foreground}" Margin="8,0,0,0" ToolTip="Optional. The default folder is inside your Documents folder."/>
-            </WrapPanel>
-          </StackPanel>
+          <!-- Notes has one door now: open a note and dictate into it. The separate Quick Notes
+               recording that skipped the window lost its shortcut, so its switch would have turned
+               on something the user could not reach. -->
+          <TextBlock x:Name="QuickNotesFolderLabel" Margin="0,16,0,0" TextWrapping="Wrap" Foreground="{StaticResource mutedForeground}" FontSize="12"/>
+          <WrapPanel Margin="0,8,0,0">
+            <Button Content="Open notes window" Click="OpenNotesFromSettings" AutomationProperties.Name="Open the notes window"/>
+            <Button Content="Change folder…" Click="ChooseNotesFolder" Background="{StaticResource secondary}" Foreground="{StaticResource foreground}" Margin="8,0,0,0" ToolTip="Optional. The default folder is inside your Documents folder."/>
+          </WrapPanel>
         </StackPanel></Border>
       </StackPanel></TabItem>
     </TabControl>

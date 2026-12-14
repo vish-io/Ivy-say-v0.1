@@ -33,6 +33,8 @@ internal sealed class Preferences
     // Retained only so an old file loads; both are pinned off and nothing reads them.
     public bool VoiceCommandsEnabled { get; set; } = ProductDefaults.VoiceCommandsEnabled;
     public bool VoiceCommandsAutoOpen { get; set; } = ProductDefaults.VoiceCommandsAutoOpen;
+    // Retired: the separate Quick Note recording lost its only entry point, so the switch would
+    // have enabled something unreachable. Kept in the file shape so old settings still parse.
     public bool QuickNotesEnabled { get; set; }
     public string QuickNotesFolder { get; set; } = "";
     public bool StatusSounds { get; set; } = ProductDefaults.StatusSounds;

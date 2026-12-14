@@ -5,7 +5,7 @@ Press one key, talk, and your words appear in whatever app you were typing in. N
 - **Say it, it's typed.** Press the key, speak, press it again. Ivy Say tidies the text and types it for you.
 - **Fixes itself as you talk.** "Send it Tuesday — no, Thursday" arrives as Thursday.
 - **Learns your words.** Names and spellings it gets wrong, you add once.
-- **Notes.** Press **Ctrl + Alt + Win + W** to type or talk into a note. Turn a note into a phrase you can say later.
+- **Notes.** Open a note from the bar and type or talk into it. Turn a note into a phrase you can say later.
 - **Says what it's doing.** The small bar at the top of your screen shows when it is listening, working, or done.
 
 No account. Your key stays on your PC, encrypted. Audio goes to Groq while you dictate; nothing else is uploaded.
@@ -14,7 +14,7 @@ No account. Your key stays on your PC, encrypted. Audio goes to Groq while you d
 
 1. Install and launch. One small window appears asking for your key — nothing else.
 2. Paste your Groq key. That is the only thing you must do.
-3. Click a text box anywhere — a browser, a document, an email — and press **Win + Alt + Space**, or whatever shortcut you chose. Speak. Press it again.
+3. Click a text box anywhere — a browser, a document, an email — and press the shortcut you just picked. Speak. Press it again.
 4. Your words appear where your cursor was.
 
 If something does not work, the bar tells you why in one short sentence. Right-click it and choose **Get last text back**. The first time you need that, Ivy Say offers to check each dictation before it types — once, and it never asks again.
@@ -31,7 +31,7 @@ Everything on the Settings page is optional and explained in one line each. The 
 
 ## Notes and phrases
 
-Press **Ctrl + Alt + Win + W** (or choose **Notes** from the bar's menu) to open a notes window. There is nothing to set up: the folder is created for you at `%USERPROFILE%\Documents\Ivy Say Notes`, one Markdown file per note, readable in any editor and backed up with the rest of your Documents. Type, or speak into the note. Notes title themselves from their first few words, save a second after you stop typing, and can be searched, pinned, copied, and restored from earlier versions.
+Choose **Notes** from the bar's menu to open a notes window. There is nothing to set up: the folder is created for you at `%USERPROFILE%\Documents\Ivy Say Notes`, one Markdown file per note, readable in any editor and backed up with the rest of your Documents. Type, or speak into the note. Notes title themselves from their first few words, save a second after you stop typing, and can be searched, pinned, copied, and restored from earlier versions.
 
 **Shortcuts inside Notes:** `Ctrl+N` new note · `Ctrl+F` search · `Ctrl+S` save now · `Ctrl+W` or `Esc` close · `j`/`k` or arrows move · `Enter` edit · `c` create · `Delete` trash.
 
@@ -149,7 +149,7 @@ In Advanced settings, enable **Adapt formatting to the active app** to send its 
 
 ### Personal words and snippets
 
-Enable personal words in **My words** to send bounded vocabulary hints to the formatter as well as Whisper; explicit corrections still apply before formatting. To add a selection manually, select a short word or phrase in a supported app and press **Ctrl + Alt + Win + D**, then confirm. No global typing monitor or clipboard is used; some apps do not expose selections, and Windows or another app may reserve the shortcut. Close Ivy Say Settings before using it.
+Enable personal words in **My words** to send bounded vocabulary hints to the formatter as well as Whisper; explicit corrections still apply before formatting. To add a word it already misheard, correct it once in your text and Ivy Say learns it. You can also type a word into **My words** in settings. No global typing monitor or clipboard is used; some apps do not expose selections, and Windows or another app may reserve the shortcut. Close Ivy Say Settings before using it.
 
 Optional **Snippets** are configured in My words using one `spoken phrase => expansion` per line. Enable the separate checkbox and save words and snippets. Only an exact whole-utterance match (ignoring case and final punctuation) expands; it skips the AI formatter but still uses normal insertion and review protections. Snippets are stored encrypted with your personal words. The option is off by default.
 
@@ -175,13 +175,13 @@ In Advanced, **Save encrypted dictation history** is off by default. When enable
 
 Use **View or delete saved history** to compare the transcript and inserted text, play saved audio, delete an entry, delete all saved audio while keeping text, or delete everything. Retention is 7, 30 or 90 days (30 by default), with up to 100 entries and 64 MB; cleanup runs while Ivy Say is running and when history is opened or new entries are saved. Turning saving off keeps existing entries until expiration or deletion. File timestamps and sizes remain visible, and deletion is not guaranteed secure erasure from disk, backups or cloud sync.
 
-Quick Notes, snippets, review-only and failed insertions are not saved by this history. The app checks the focused control for password state and identity before and after insertion; unavailable, unknown or password fields are skipped. UI Automation providers can misreport or hang, and other non-password fields can contain sensitive information. History saving is best-effort and runs after insertion; if storage is busy or fails, the dictation is not saved. It does not interrupt insertion. DPAPI does not protect against malware operating as the same Windows user.
+Snippets, review-only and failed insertions are not saved by this history. The app checks the focused control for password state and identity before and after insertion; unavailable, unknown or password fields are skipped. UI Automation providers can misreport or hang, and other non-password fields can contain sensitive information. History saving is best-effort and runs after insertion; if storage is busy or fails, the dictation is not saved. It does not interrupt insertion. DPAPI does not protect against malware operating as the same Windows user.
 
-### Styles, Quick Notes and sounds
+### Styles, notes and sounds
 
-Right-click the pill and choose **Change formatting style**, or use Ctrl+Alt+Win+M to cycle Clean, Concise and Structured for the next AI-formatted dictation. Concise and Structured can change wording or layout; review important text. Explicit opening format commands take precedence. Snippets and disabled AI formatting bypass the mode.
+Right-click the pill and choose **Change formatting style** to cycle Clean, Concise and Structured for the next AI-formatted dictation. Concise and Structured can change wording or layout; review important text. Explicit opening format commands take precedence. Snippets and disabled AI formatting bypass the mode.
 
-Quick Notes is disabled by default. Enable it in Extras and confirm the plaintext warning; the folder is created for you. Ctrl+Alt+Win+N starts/stops a separate note, without inserting into the focused app; audio and text still go to Groq. Completed notes append unencrypted to `inbox.md` in that folder. An append failure may leave a partial entry; check before retrying. No automatic fallback saves notes. AI formatting must be enabled.
+Notes are plain text in the folder shown in Extras; it is created for you and can be moved, never demanded. Open a note from the bar and dictate straight into it, or type. Note text is still sent to Groq when you dictate, and everything is saved unencrypted, so anyone who can open that folder can read it.
 
 Sounds are always on: a soft cue marks the start and end of listening, and there is no switch. Speakers may be picked up by the microphone, and the app accounts for that when it explains a failed recording. There are no voice commands: nothing Ivy Say hears can open an app or run a command. Spoken layout words such as “bullet point”, “new line” or “period” still edit the text you are dictating.
 

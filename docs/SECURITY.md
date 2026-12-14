@@ -40,9 +40,9 @@ When comparison is enabled, the original recorded WAV is retained in memory unti
 
 Ivy Say can dictate while Settings is open. For editable fields within its own Settings window, WPF controls share an HWND, so the app additionally checks that the same editor remains focused. It does not permit dictation into the API key field or non-editable settings controls. An in-progress recording uses the preferences and key captured at start; removing or changing the saved key affects subsequent dictations, not a request already in progress. The key remains in memory for the in-progress request, never intentionally written in plaintext.
 
-## Quick Notes and style modes
+## Notes and style modes
 
-Quick Notes requires explicit enablement and a user-chosen folder, and appends plaintext with timestamps. Folder ACLs, backups and cloud sync may expose notes; no encryption or automatic desktop fallback is provided. Audio and transcription are still sent to Groq. A failed append may be partial and is not automatically retried. Concise and structured modes may alter wording or omit important details despite prompt instructions, so review output. Sound cues are opt-in and may be recorded by the microphone.
+Notes are plaintext Markdown in the notes folder, which is created for you and can be moved but is never demanded. Folder ACLs, backups and cloud sync may expose notes; there is no encryption. Audio and transcription are still sent to Groq. Concise and structured modes may alter wording or omit important details despite prompt instructions, so review output. Sound cues are always on and may be recorded by the microphone.
 
 Completed non-streaming output is submitted as one Unicode SendInput batch after the existing target and policy checks; this does not use the clipboard. Focus can change after the check or while Windows processes the queued events, and the target may process or reject them differently. A partial acceptance is treated as an uncertain insertion and is not retried automatically. Direct streaming remains incremental.
 

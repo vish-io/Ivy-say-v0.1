@@ -23,8 +23,8 @@ public class NearbyContextTests
         Assert.Null(NearbyContext.ForSharing(true, true, "secret\0text"));
         Assert.Null(NearbyContext.Validate("bad\uD800"));
         Assert.Equal("Hello 😀 there", NearbyContext.ForSharing(true, true, "Hello 😀 there"));
-        Assert.True(NearbyContext.CanStreamDirect(true, true, false, false, null));
-        Assert.False(NearbyContext.CanStreamDirect(true, true, false, false, "context"));
+        Assert.True(NearbyContext.CanStreamDirect(true, true, false, null));
+        Assert.False(NearbyContext.CanStreamDirect(true, true, false, "context"));
     }
     [Fact] public void LocallyMatchesOnlyAlreadyPresentWordsAndCase()
     {
