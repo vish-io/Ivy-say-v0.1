@@ -257,25 +257,28 @@
 
                     <!-- The inline editor. Amber 2 px edge: this is the one row that is open. -->
                     <Border x:Name="CorrectionDraft" Visibility="Collapsed" Background="{StaticResource card}" BorderBrush="{StaticResource primary}" BorderThickness="2" CornerRadius="12" Padding="12" Margin="0,12,0,0">
-                      <Grid>
-                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                        <TextBox x:Name="HeardInput" FontFamily="{StaticResource MonoFont}" MaxLength="80" TextChanged="CorrectionDraftChanged" Tag="Ivy hears (e.g. indira nagar)" AutomationProperties.Name="Spoken phrase"/>
-                        <TextBlock Grid.Column="1" Text="→" Foreground="{StaticResource mutedForeground}" VerticalAlignment="Center" Margin="10,0"/>
-                        <TextBox x:Name="WrittenInput" Grid.Column="2" MaxLength="80" TextChanged="CorrectionDraftChanged" Tag="You mean (e.g. Indiranagar)" AutomationProperties.Name="Preferred written phrase"/>
-                        <Button x:Name="SaveCorrectionButton" Grid.Column="3" Content="Save" Click="AddCorrection" Style="{StaticResource PrimaryButton}" Margin="8,0,0,0"/>
-                        <Button Grid.Column="4" Content="Cancel" Click="CancelCorrectionDraft" Style="{StaticResource SecondaryButton}" Margin="8,0,0,0"/>
-                      </Grid>
+                      <StackPanel>
+                        <Grid>
+                          <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                          <TextBox x:Name="HeardInput" FontFamily="{StaticResource MonoFont}" MaxLength="80" TextChanged="CorrectionDraftChanged" Tag="Ivy hears" AutomationProperties.Name="Spoken phrase"/>
+                          <TextBlock Grid.Column="1" Text="→" Foreground="{StaticResource mutedForeground}" VerticalAlignment="Center" Margin="10,0"/>
+                          <TextBox x:Name="WrittenInput" Grid.Column="2" MaxLength="80" TextChanged="CorrectionDraftChanged" Tag="You mean" AutomationProperties.Name="Preferred written phrase"/>
+                        </Grid>
+                        <WrapPanel HorizontalAlignment="Right" Margin="0,10,0,0">
+                          <Button Content="Cancel" Click="CancelCorrectionDraft" Style="{StaticResource SecondaryButton}" Margin="0,0,8,0"/>
+                          <Button x:Name="SaveCorrectionButton" Content="Save" Click="SaveCorrection" Style="{StaticResource PrimaryButton}"/>
+                        </WrapPanel>
+                      </StackPanel>
                     </Border>
-                    <TextBlock x:Name="CorrectionMessage" Foreground="{StaticResource StatusDanger}" FontSize="12" TextWrapping="Wrap" Margin="0,8,0,0"/>
+                    <TextBlock x:Name="CorrectionMessage" Foreground="{StaticResource StatusDanger}" FontSize="12" TextWrapping="Wrap" Margin="0,4,0,0"/>
 
                     <!-- The list. A header row of two column names, a hairline, then 48 px rows.
-                         Each row's edit/remove actions appear on hover, because a column of
-                         crosses down a list of corrections is a list you are afraid to read. -->
+                         Actions stay visible so they also work with keyboard and touch. -->
                     <Border Style="{StaticResource CardGroup}" Margin="0,16,0,0">
                       <StackPanel>
                         <Border Background="{StaticResource secondary}" Padding="16,8" CornerRadius="12,12,0,0">
                           <Grid>
-                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="72"/></Grid.ColumnDefinitions>
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="84"/></Grid.ColumnDefinitions>
                             <TextBlock Text="Ivy hears" Style="{StaticResource HintText}" Margin="0"/>
                             <TextBlock Grid.Column="1" Text="You mean" Style="{StaticResource HintText}" Margin="0"/>
                           </Grid>

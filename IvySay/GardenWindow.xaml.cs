@@ -27,6 +27,7 @@ public partial class GardenWindow : Window
     private static readonly string[] PageNames = { "Home", "Your words", "Style", "Garden", "History", "Settings" };
     private const int SettingsIndex = 5;
     private int currentPage;
+    private string? editingCorrection;
 
     public GardenWindow()
     {
@@ -39,6 +40,7 @@ public partial class GardenWindow : Window
             // take focus. The pages themselves never do.
             Activate();
         };
+        foreach (var button in NavButtons) Lively.MakeTactile(button);
         PreviewKeyDown += OnPreviewKey;
         Closed += (_, _) => settingsPage = null;
     }
@@ -72,6 +74,7 @@ public partial class GardenWindow : Window
         if (index == SettingsIndex) EnsureSettingsPage();
         else if (leavingSettings) ReleaseSettingsPage();
 
+        bool pageChanged = currentPage != index;
         currentPage = index;
         var pages = new FrameworkElement[] { PageHome, PageWords, PageStyle, PageGarden, PageHistory, PageSettings };
         for (int i = 0; i < pages.Length; i++) pages[i].Visibility = i == index ? Visibility.Visible : Visibility.Collapsed;
@@ -94,6 +97,7 @@ public partial class GardenWindow : Window
         PageScroll.Visibility = index == SettingsIndex ? Visibility.Collapsed : Visibility.Visible;
         PageScroll.ScrollToTop();
         RefreshGarden();
+        if (pageChanged && IsLoaded) { Lively.FadeIn(pages[index], 200); Lively.RiseIn(pages[index]); }
     }
 
     public void RefreshGarden()
@@ -112,6 +116,9 @@ public partial class GardenWindow : Window
         FillHistory(preferences);
         FillSidebar(now);
     }
+
+    // Status updates must not rebuild editable correction rows or overwrite an unfinished draft.
+    internal void RefreshStatus() => FillHome(SafeLoadPreferences(), DateTime.Now);
 
     // ---------- Home ----------
 
@@ -182,36 +189,31 @@ public partial class GardenWindow : Window
         }
         catch (Exception) { }
         CorrectionRows.Children.Clear();
-        var pairs = corrections.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .Select(line => line.Split('=', StringSplitOptions.None))
-            .Select(parts => parts.Length == 2 ? (Heard: parts[0].Trim().TrimEnd('>', '=').Trim(), Written: parts[1].Trim()) : default)
-            .Where(pair => pair.Heard is { Length: > 0 } && pair.Written is { Length: > 0 })
-            .ToList();
+        List<KeyValuePair<string, string>> all;
+        try { all = CorrectionList.Read(corrections); }
+        catch (ArgumentException) { CorrectionEmpty.Text = "Could not read saved corrections. Open My words in Settings to review them."; all = new(); }
         string filter = WordsSearch.Text.Trim();
-        if (filter.Length > 0) pairs = pairs.Where(p => p.Heard.Contains(filter, StringComparison.OrdinalIgnoreCase) || p.Written.Contains(filter, StringComparison.OrdinalIgnoreCase)).ToList();
-        foreach (var (heard, written) in pairs)
-        {
-            string remove = heard, replace = written;
-            CorrectionRows.Children.Add(CorrectionRow(heard, written, remove, replace));
-        }
+        var pairs = all.Where(p => p.Key.Contains(filter, StringComparison.OrdinalIgnoreCase) || p.Value.Contains(filter, StringComparison.OrdinalIgnoreCase)).ToList();
+        foreach (var pair in pairs) CorrectionRows.Children.Add(CorrectionRow(pair.Key, pair.Value, pair.Key, pair.Value));
+        if (all.Count > 0) CorrectionEmpty.Text = "No corrections match your search.";
+        else if (corrections.Length == 0) CorrectionEmpty.Text = "No corrections yet. Add the words Ivy gets wrong.";
         CorrectionEmpty.Visibility = pairs.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        CorrectionCount.Text = $"{pairs.Count} of {"25"}";
+        CorrectionCount.Text = filter.Length == 0 ? $"{all.Count} of 25" : $"{pairs.Count} shown · {all.Count} of 25";
         FillStats();
     }
 
-    // One row: what Ivy heard in mono, an arrow, what it should write, and two actions that appear
-    // on hover. A column of visible crosses down a list of corrections is a list you are afraid of.
+    // The two actions remain visible and focusable for mouse, touch and keyboard users.
     private Border CorrectionRow(string heard, string written, string removeHeard, string replaceWritten)
     {
         var grid = new Grid();
         grid.ColumnDefinitions.Add(new ColumnDefinition());
         grid.ColumnDefinitions.Add(new ColumnDefinition());
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(72) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(84) });
         var left = new TextBlock { Text = heard, Style = (Style)FindResource("Mono"), VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
         var right = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
         right.Children.Add(new TextBlock { Text = "→", Foreground = (Brush)FindResource("mutedForeground"), Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center });
         right.Children.Add(new TextBlock { Text = written, Style = (Style)FindResource("Body"), TextTrimming = TextTrimming.CharacterEllipsis });
-        var actions = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Opacity = 0 };
+        var actions = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
         var edit = new Button { Content = "✎", Style = (Style)FindResource("IconButton"), ToolTip = "Edit " + written };
         var remove = new Button { Content = "✕", Style = (Style)FindResource("IconButton"), ToolTip = "Remove " + written };
         AutomationProperties.SetName(edit, "Edit " + written);
@@ -228,15 +230,17 @@ public partial class GardenWindow : Window
             Child = grid,
             Background = Brushes.Transparent,
         };
-        row.MouseEnter += (_, _) => actions.Opacity = 1;
-        row.MouseLeave += (_, _) => actions.Opacity = 0;
+        Lively.MakeTactile(edit);
+        Lively.MakeTactile(remove);
         return row;
     }
 
     private void BeginCorrectionEdit(string heard, string written)
     {
         OpenCorrectionsTab();
+        editingCorrection = heard;
         ShowCorrectionDraft(true);
+        Lively.FadeIn(CorrectionDraft); Lively.RiseIn(CorrectionDraft);
         HeardInput.Text = heard; WrittenInput.Text = written;
         HeardInput.Focus();
     }
@@ -247,22 +251,24 @@ public partial class GardenWindow : Window
 
     private void AddCorrection(object sender, RoutedEventArgs e)
     {
-        if (CorrectionDraft.Visibility != Visibility.Visible) { OpenCorrectionsTab(); ShowCorrectionDraft(true); HeardInput.Focus(); return; }
+        editingCorrection = null;
+        HeardInput.Clear(); WrittenInput.Clear(); CorrectionMessage.Text = "";
+        OpenCorrectionsTab(); ShowCorrectionDraft(true);
+        Lively.FadeIn(CorrectionDraft); Lively.RiseIn(CorrectionDraft); HeardInput.Focus();
+    }
+
+    private void SaveCorrection(object sender, RoutedEventArgs e)
+    {
         string heard = HeardInput.Text.Trim(), written = WrittenInput.Text.Trim();
         if (heard.Length == 0 || written.Length == 0) { CorrectionMessage.Text = "Fill in both sides, then save."; return; }
         if (heard.Contains('=') || written.Contains('=')) { CorrectionMessage.Text = "Phrases cannot contain the equals sign."; return; }
         try
         {
             var data = PersonalizationStore.Load();
-            var lines = (data.Corrections ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-                .Where(line => !line.Split('=')[0].Trim().Equals(heard, StringComparison.OrdinalIgnoreCase)).ToList();
-            lines.Add(heard + " => " + written);
-            string candidate = string.Join('\n', lines);
-            if (candidate.Length > 4500) throw new ArgumentException("Corrections are too long.");
-            PersonalizationRules.Parse(candidate);
-            data.Corrections = candidate;
+            data.Corrections = CorrectionList.Save(data.Corrections ?? "", editingCorrection, heard, written);
             PersonalizationStore.Save(data);
             CorrectionMessage.Text = "";
+            editingCorrection = null;
             HeardInput.Clear(); WrittenInput.Clear();
             ShowCorrectionDraft(false);
             FillWords(SafeLoadPreferences());
@@ -277,8 +283,7 @@ public partial class GardenWindow : Window
         try
         {
             var data = PersonalizationStore.Load();
-            data.Corrections = string.Join('\n', (data.Corrections ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-                .Where(line => !line.Split('=')[0].Trim().Equals(heard, StringComparison.OrdinalIgnoreCase)));
+            data.Corrections = CorrectionList.Remove(data.Corrections ?? "", heard, written);
             PersonalizationStore.Save(data);
             FillWords(SafeLoadPreferences());
         }
@@ -290,7 +295,7 @@ public partial class GardenWindow : Window
 
     private void CancelCorrectionDraft(object sender, RoutedEventArgs e)
     {
-        HeardInput.Clear(); WrittenInput.Clear(); CorrectionMessage.Text = ""; ShowCorrectionDraft(false);
+        editingCorrection = null; HeardInput.Clear(); WrittenInput.Clear(); CorrectionMessage.Text = ""; ShowCorrectionDraft(false);
     }
 
     private void WordsSearchChanged(object sender, TextChangedEventArgs e)
@@ -309,7 +314,8 @@ public partial class GardenWindow : Window
     private void WordsTabChanged(object sender, SelectionChangedEventArgs e)
     {
         if (!IsLoaded) return;
-        if (WordsTabs.SelectedIndex != 1) ShowCorrectionDraft(false);
+        if (WordsTabs.SelectedIndex != 1) { editingCorrection = null; ShowCorrectionDraft(false); }
+        if (WordsTabs.SelectedContent is UIElement content && e.Source == WordsTabs) { Lively.FadeIn(content, 160); Lively.RiseIn(content); }
     }
 
     private void FillStats()

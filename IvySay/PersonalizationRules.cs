@@ -31,6 +31,7 @@ internal sealed class PersonalizationRules
         }
         return new PersonalizationRules(entries);
     }
+    internal IReadOnlyList<KeyValuePair<string, string>> Entries => replacements.ToArray();
     public string Apply(string transcript) => matcher == null ? transcript : matcher.Replace(transcript, match => replacements.TryGetValue(match.Value, out string? value) ? value : match.Value);
 
     // Whole terms only; never truncate a term or include extra spelling hints.

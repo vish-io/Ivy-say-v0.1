@@ -73,6 +73,7 @@
     <Compile Include="../IvySay/ReviewOffer.cs" Link="ReviewOffer.cs" />
     <Compile Include="../IvySay/ReviewDifference.cs" Link="ReviewDifference.cs" />
     <Compile Include="../IvySay/InsertionGuard.cs" Link="InsertionGuard.cs" />
+    <Compile Include="../IvySay/CorrectionList.cs" Link="CorrectionList.cs" />
     <Compile Include="../IvySay/PersonalizationRules.cs" Link="PersonalizationRules.cs" />
     <Compile Include="../IvySay/ChunkedTranscription.cs" Link="ChunkedTranscription.cs" />
     <Compile Include="../IvySay/AudioSignal.cs" Link="AudioSignal.cs" />

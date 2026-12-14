@@ -142,7 +142,7 @@ public partial class MainWindow : Window
         // Deleted notes are kept for a week, then removed, so Trash does not grow forever.
         try { Task.Run(() => NotesStore.CleanTrash(null, TimeSpan.FromDays(7))); } catch { }
         SourceInitialized += OnSourceInitialized;
-        hoverTimer.Tick += (_, _) => { PollPillHover(); RefreshGardenIfOpen(); };
+        hoverTimer.Tick += (_, _) => PollPillHover();
         idleHideTimer.Tick += (_, _) =>
         {
             idleHideTimer.Stop();
@@ -967,6 +967,8 @@ public partial class MainWindow : Window
     private void PillMenuClosed(object sender, RoutedEventArgs e) { updateInstallTimer.Start(); ScheduleIdleHide(); }
     private void PillMenuOpened(object sender, RoutedEventArgs e)
     {
+        // A short entrance is decorative; menu commands are immediately available.
+        Lively.FadeIn(PillMenu, 140);
         // The user is here and looking at the pill; if an update is waiting, notice it now.
         WakeUpdateCheck();
         try { CancelProcessingMenu.Visibility = session.State == SessionCoordinator.Phase.Processing ? Visibility.Visible : Visibility.Collapsed; }
@@ -1175,7 +1177,8 @@ public partial class MainWindow : Window
         CurrentPillState = state;
         lastProblemText = problem ? title + ". " + detail : null;
         string visualState = problem ? "problem" : listening ? "listening" : processing ? "processing" : done ? "done" : "idle";
-        if (visualState != pillVisualState)
+        bool stateChanged = visualState != pillVisualState;
+        if (stateChanged)
         {
             pillVisualState = visualState;
             if (SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast)
@@ -1238,6 +1241,7 @@ public partial class MainWindow : Window
         PillSurface.UpdateLayout();
         RefreshIslandWidth();
         UpdateIslandShape();
+        if (stateChanged) RefreshGardenIfOpen();
     }
     private void ShowPill()
     {
@@ -1267,7 +1271,7 @@ public partial class MainWindow : Window
         garden.CurrentState = CurrentPillState;
         garden.LastProblem = lastProblemText;
         garden.RecoverableText = pendingRecovery?.Text;
-        garden.RefreshGarden();
+        garden.RefreshStatus();
     }
 
     // A preference written from the Garden applies to the running app straight away: the microphone
@@ -1577,8 +1581,12 @@ public partial class MainWindow : Window
 
     private void RefreshGarden()
     {
-        if (garden != null) garden.ShortcutProblem = shortcutProblem;
-        RefreshGardenIfOpen();
+        if (garden == null) return;
+        garden.ShortcutProblem = shortcutProblem;
+        garden.CurrentState = CurrentPillState;
+        garden.LastProblem = lastProblemText;
+        garden.RecoverableText = pendingRecovery?.Text;
+        garden.RefreshGarden();
     }
     private async void StopPillRecording(object sender, RoutedEventArgs e)
     {

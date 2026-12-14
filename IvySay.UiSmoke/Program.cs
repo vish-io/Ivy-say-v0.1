@@ -269,6 +269,7 @@ internal static class Program
                     if (navs[page].Background is not SolidColorBrush marked || marked.Color != ((SolidColorBrush)garden.FindResource("secondary")).Color)
                         throw new Exception($"Sidebar row {page} is not marked as the current page");
                 }
+                CheckGardenCorrections(garden, navs[1]);
                 navs[0].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 garden.UpdateLayout();
                 // The one reading column the mock draws: 680 px maximum, 32 px gutters, centred.
@@ -801,6 +802,51 @@ internal static class Program
     }
     // Find a button by the words on it and click it. Used where the route matters as much as the
     // destination: a test that calls a method directly cannot notice a missing button.
+    private static void CheckGardenCorrections(GardenWindow garden, Button wordsNav)
+    {
+        // CI supplies an isolated LOCALAPPDATA. Restore the original data even if the check fails.
+        var store = typeof(GardenWindow).Assembly.GetType("IvySay.PersonalizationStore")!;
+        var load = store.GetMethod("Load")!; var save = store.GetMethod("Save")!;
+        object original = load.Invoke(null, null)!;
+        object testData = load.Invoke(null, null)!;
+        var corrections = testData.GetType().GetProperty("Corrections")!;
+        corrections.SetValue(testData, "ivi say => Ivy Say\npanjab => Punjab");
+        save.Invoke(null, new[] { testData });
+        try
+        {
+            wordsNav.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); garden.UpdateLayout();
+            var rows = (StackPanel)garden.FindName("CorrectionRows");
+            if (rows.Children.Count != 2) throw new Exception("Correction rows did not load");
+            Button[] Actions(int i)
+            {
+                var grid = (Grid)((Border)rows.Children[i]).Child;
+                return grid.Children.OfType<StackPanel>().Last().Children.OfType<Button>().ToArray();
+            }
+            var firstGrid = (Grid)((Border)rows.Children[0]).Child;
+            var written = ((StackPanel)firstGrid.Children[1]).Children.OfType<TextBlock>().Last().Text;
+            if (written != "Ivy Say") throw new Exception("Correction delimiter leaked into the displayed text: " + written);
+            var buttons = Actions(0);
+            if (buttons.Length != 2 || buttons.Any(x => !x.IsVisible)) throw new Exception("Correction actions must be visible and reachable");
+            buttons[0].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var heard = (TextBox)garden.FindName("HeardInput"); var output = (TextBox)garden.FindName("WrittenInput");
+            if (heard.Text != "ivi say" || output.Text != "Ivy Say") throw new Exception("Edit did not open the correct values");
+            heard.Text = "ivy said"; output.Text = "Ivy Say app";
+            ((Button)garden.FindName("SaveCorrectionButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            string afterEdit = (string)corrections.GetValue(load.Invoke(null, null))!;
+            if (!afterEdit.Contains("ivy said => Ivy Say app") || afterEdit.Contains("ivi say =>")) throw new Exception("Renaming did not update the saved correction");
+            garden.UpdateLayout();
+            Application.Current.Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
+            {
+                var dialog = Application.Current.Windows.OfType<IvyDialog>().FirstOrDefault();
+                if (dialog?.FindName("YesButton") is Button yes) yes.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            }));
+            Actions(0)[1].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            string afterDelete = (string)corrections.GetValue(load.Invoke(null, null))!;
+            if (afterDelete.Contains("ivy said") || !afterDelete.Contains("panjab => Punjab")) throw new Exception("Delete did not preserve the other correction");
+        }
+        finally { save.Invoke(null, new[] { original }); }
+    }
+
     private static bool ClickButton(DependencyObject root, string content)
     {
         if (root is Button button && button.Content is string text && text == content)
