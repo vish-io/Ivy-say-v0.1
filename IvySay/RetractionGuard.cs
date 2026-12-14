@@ -74,12 +74,13 @@ internal static partial class RetractionGuard
         if (string.IsNullOrWhiteSpace(reviewed)) return new Check(false, 0, 0, "");
         // Check every explicit retraction, not just the first. The prefix ends immediately
         // after each marker so Find identifies the sentence preceding that marker.
+        int previous = 0;
         foreach (Match marker in Marker().Matches(reviewed))
         {
-            int previous = 0;
-            foreach (Match earlier in Marker().Matches(reviewed[..marker.Index])) previous = earlier.Index + earlier.Length;
-            var check = CompareOne(reviewed[previous..(marker.Index + marker.Length)], output);
+            int end = marker.Index + marker.Length;
+            var check = CompareOne(reviewed[previous..end], output);
             if (check.NeedsReview) return check;
+            previous = end;
         }
         return new Check(false, 0, 0, "");
     }
