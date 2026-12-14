@@ -274,9 +274,11 @@ public class ThemeTests
         var code = Read("IvySay/GardenWindow.xaml.cs");
         foreach (var state in new[] { "PillState.Listening => IvyBudView.BudState.Grow", "PillState.Working => IvyBudView.BudState.Stem", "PillState.Done => IvyBudView.BudState.Leaf", "PillState.Problem => IvyBudView.BudState.Knot" })
             Assert.Contains(state, code);
-        // And each of those states also has a word.
-        foreach (var word in new[] { "\"Listening\"", "\"Working\"", "\"Done\"", "\"Needs you\"" })
-            Assert.Contains(word, code);
+        // And each of those states also has a word. The word now leads a sentence ("Listening.
+        // Speak normally."), because the Garden had room for the whole state and not just its
+        // name; what matters is that the state is still spelled out beside the shape.
+        foreach (var word in new[] { "Listening.", "Working.", "Done.", "Needs you." })
+            Assert.Contains($"\"{word}", code);
     }
 
     [Fact]
