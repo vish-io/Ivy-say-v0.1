@@ -30,15 +30,17 @@ public class PreferenceDefaultsTests
         Assert.False(p.WelcomeSeen);
         Assert.False(p.ReviewOfferSeen);
     }
-    [Fact] public void ExistingSavedChoicesArePreserved()
+    [Fact] public void ExistingSavedChoicesArePreservedExceptTheRemovedOnes()
     {
         var p = Preferences.ParseExisting("{\"TranscriptionModel\":\"whisper-large-v3\",\"Language\":\"pa\",\"Shortcut\":\"CtrlShiftSpace\",\"SecurityLevel\":\"Guarded\",\"CompressionKbps\":0,\"EnableChunking\":false,\"FormatterWordThreshold\":120,\"UseAppContext\":false,\"StatusSounds\":false,\"Polish\":false,\"WarmConnection\":false}");
         Assert.Equal("whisper-large-v3", p.TranscriptionModel); Assert.Equal("pa", p.Language);
         Assert.Equal(0, p.CompressionKbps); Assert.False(p.EnableChunking);
-        // The switch point left Settings with the other tidying options, so a saved 120 is not a
-        // choice the product can honour any more: everybody gets the verified 33.
+        // The switch point and the app-context switch both left Settings with the other tidying
+        // options, so a saved 120 or false is not a choice the product can honour any more:
+        // everybody gets the verified values.
         Assert.Equal(33, p.FormatterWordThreshold);
-        Assert.Equal("Guarded", p.SecurityLevel); Assert.False(p.UseAppContext); Assert.False(p.StatusSounds); Assert.False(p.Polish);
+        Assert.True(p.UseAppContext);
+        Assert.Equal("Guarded", p.SecurityLevel); Assert.False(p.StatusSounds); Assert.False(p.Polish);
         Assert.Equal(new ShortcutBinding(0x20, 6, false), ShortcutBinding.From(p));
     }
     [Fact] public void OlderMissingValuesKeepOldDefaults()
