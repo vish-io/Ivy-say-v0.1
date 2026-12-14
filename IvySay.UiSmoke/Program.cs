@@ -332,6 +332,18 @@ internal static class Program
                 if (!((TextBlock)garden.FindName("LearningStatus")).Text.Contains("timed out")) throw new Exception("Your words did not update live learning status");
                 learnToggle.IsChecked = false;
                 saveWords.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                wordTabs.SelectedIndex = 2;
+                var snippetsDraft = (TextBox)garden.FindName("Snippets");
+                var snippetsToggle = (CheckBox)garden.FindName("UseSnippets");
+                snippetsDraft.Text = "my sign off => Kind regards";
+                snippetsToggle.IsChecked = true;
+                ((Button)garden.FindName("SavePhrasesButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                wordsData = storeType.GetMethod("Load")!.Invoke(null, null)!;
+                loadedPrefs = prefsType.GetMethod("Load")!.Invoke(null, null)!;
+                if ((string?)dataType.GetProperty("Snippets")!.GetValue(wordsData) != "my sign off => Kind regards" || !(bool)prefsType.GetProperty("UseSnippets")!.GetValue(loadedPrefs)!)
+                    throw new Exception("Saved phrase controls did not persist");
+                snippetsToggle.IsChecked = false;
+                ((Button)garden.FindName("SavePhrasesButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 storeType.GetMethod("Delete")!.Invoke(null, null);
 
                 navs[0].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
