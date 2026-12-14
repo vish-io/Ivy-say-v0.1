@@ -1193,7 +1193,7 @@ public partial class MainWindow : Window
         if (garden?.IsVisible != true) return;
         garden.CurrentState = CurrentPillState;
         garden.LastProblem = lastProblemText;
-        garden.RecoverableText = recoverableText;
+        garden.RecoverableText = pendingRecovery?.Text;
         garden.RefreshGarden();
     }
 
