@@ -4,7 +4,7 @@ Use a test Groq account and non-sensitive sample text. Automated tests cover WAV
 
 1. Build, run tests, and publish using the README commands. Launch the published app on a clean Windows 10/11 account with microphone permission enabled.
 2. First launch opens settings. Save a valid key, close and reopen the app, and verify dictation works; confirm `groq.key` is ciphertext and contains no plaintext key. Replace and remove the key; restarting after removal should show settings. Check that another Windows account cannot decrypt the first account's key.
-3. Focus Notepad; press Oem3, speak, and press it again. Check output for default prose and for Code, Email, and Bullet prefixes. Exercise punctuation, Unicode, multiline output, fast repeated shortcuts and very short or silent recordings.
+3. Focus Notepad; press Win + Alt + Space, speak, and press it again. Check output for default prose and for Code, Email, and Bullet prefixes. Exercise punctuation, Unicode, multiline output, fast repeated shortcuts and very short or silent recordings.
 4. Test both models and disable polishing. Confirm disabled polish returns raw transcript and does not interpret spoken mode prefixes. Check observed timings over a range of utterances and network conditions; do not assume a fixed latency.
 5. Focus another window while processing. Verify nothing is injected into it and the recovery window shows the output. Change focus during a long insertion and verify the partial-insertion warning. Copy manually and check the target before pasting.
 6. Exercise invalid key, network disconnect, provider rejection and formatter failure. Verify errors reveal neither keys nor response bodies; formatting failure should insert the raw transcript if the original target is still focused, and display a warning in the pill. With history and audio retention disabled, check that no audio or transcript files were written.
@@ -22,7 +22,7 @@ Use non-sensitive invented terms. Save vocabulary and a correction like `grindel
 
 ## Insertion and provider security
 
-Use only harmless sample text. Check normal one-line dictation in Notepad remains automatic. There is one behaviour now, not levels: check that multi-line and tabbed output, and a known Windows Terminal window, show a review window without typing. Confirm the review window refuses to offer insertion into a terminal or an unverifiable field, and that there is no Settings control that can turn these checks off. Verify copying is explicit, and that control characters cannot be automatically typed or copied. Automated unit tests cover the guard itself (InsertionGuardTests); a signed-in Windows session is still needed for the UI half. Check target/focus switches during processing and insertion; confirm warnings and verify potential partial output. Test IDE integrated terminals, browsers, remote desktop, password fields and elevated applications: detection is incomplete, so level 2 is recommended. Automated tests use mock HTTP responses for oversized responses, unexpected finish reasons, and insertion policy; they are not a live provider or Windows UI test.
+Use only harmless sample text. Check normal one-line dictation in Notepad remains automatic. There is one behaviour now, not levels: check that multi-line and tabbed output, and a known Windows Terminal window, show a review window without typing. Confirm the review window refuses to offer insertion into a terminal, that an unidentifiable process is typed into normally, and that there is no Settings control that can turn these checks off. Verify copying is explicit, and that control characters cannot be automatically typed or copied. Automated unit tests cover the guard itself (InsertionGuardTests); a signed-in Windows session is still needed for the UI half. Check target/focus switches during processing and insertion; confirm warnings and verify potential partial output. Test IDE integrated terminals, browsers, remote desktop, password fields and elevated applications: detection is incomplete, so level 2 is recommended. Automated tests use mock HTTP responses for oversized responses, unexpected finish reasons, and insertion policy; they are not a live provider or Windows UI test.
 
 ## Streaming output
 
@@ -108,7 +108,7 @@ On Windows start a dictation, disconnect Wi-Fi during the upload or idle, then r
 
 ## New installation defaults
 
-With an empty temporary LOCALAPPDATA, check Oem3 toggle, English, Whisper Turbo, 24 kbps, chunking at 14 seconds, smart routing at 40 words, AI polish, unrestricted automatic insertion, app context, and sounds. The warm-connection option should not be present; connection preparation starts for every recording. Separately load existing preference files and verify their explicit settings and old missing-property defaults remain unchanged, while connection preparation runs.
+With an empty temporary LOCALAPPDATA, check the Win + Alt + Space toggle, English, Whisper Turbo, 24 kbps, chunking at 14 seconds, smart routing at 40 words, AI polish, unrestricted automatic insertion, app context, and sounds. The warm-connection option should not be present; connection preparation starts for every recording. Separately load existing preference files and verify their explicit settings and old missing-property defaults remain unchanged, while connection preparation runs.
 
 ## Correction learning (Windows interactive)
 
@@ -192,7 +192,7 @@ Direct streaming has been removed; the remaining checks are that the pill previe
 
 ## Session and review hardening
 
-Shell review no longer exists; there is no command to review and nothing to run. Cover instead the remaining safety paths above: a held result in a terminal, an unverifiable target, and a dictated line break. In Settings, change General and My words independently, check the footer's unsaved indicator and each save action, switch tabs, close via both X and Close, and verify cancellation preserves edits. Test failed persistence and separate scopes.
+Shell review no longer exists; there is no command to review and nothing to run. Cover instead the remaining safety paths: a held result in a known terminal, and a dictated line break. An app whose process cannot be read must type normally, not hold. In Settings, change General and My words independently, check the footer's unsaved indicator and each save action, switch tabs, close via both X and Close, and verify cancellation preserves edits. Test failed persistence and separate scopes.
 
 For chunking, unmatched overlaps now trigger a complete WAV retranscription instead of joining uncertain text; this can increase latency, data use and cost on long recordings, including when the overlap was only silence. Test a quiet split, repeated words, accent changes and later corrections, and compare with the original audio. This is not a guarantee of transcription fidelity.
 

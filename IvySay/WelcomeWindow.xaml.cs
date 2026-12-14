@@ -1,4 +1,4 @@
-using System.Windows;
+﻿using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
 
@@ -41,7 +41,7 @@ public partial class WelcomeWindow : Window
             string label = SettingsWindow.ShortcutLabel(ShortcutBinding.From(Preferences.Load()));
             return $"Click any text box, press {label}, speak, then press it again. Your words appear where the cursor is.";
         }
-        catch { return "Click any text box, press Oem3, speak, then press it again. Your words appear where the cursor is."; }
+        catch { return "Click any text box, press Win + Alt + Space, speak, then press it again. Your words appear where the cursor is."; }
     }
 
     private void DragWindow(object sender, MouseButtonEventArgs e)

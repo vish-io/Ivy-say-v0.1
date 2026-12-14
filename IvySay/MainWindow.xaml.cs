@@ -813,8 +813,11 @@ public partial class MainWindow : Window
             }
             // Always look up the target. This used to be skipped for "type automatically", which
             // meant a terminal was never noticed on a default install.
-            var (riskyTarget, targetUnknown) = smartMatched ? (false, false) : Native.AssessTarget(target);
-            string? reviewReason = InsertionGuard.ReviewReason(resultText, riskyTarget, targetUnknown || targetControl == IntPtr.Zero);
+            // The second half of AssessTarget ("could not read the process") is deliberately not
+            // used any more: it only fed the old "could not be verified" hold, and an unreadable
+            // process name is not a reason to withhold text somebody dictated.
+            var (riskyTarget, _) = smartMatched ? (false, false) : Native.AssessTarget(target);
+            string? reviewReason = InsertionGuard.ReviewReason(resultText, riskyTarget);
             if (smartMatched) reviewReason ??= "A saved phrase may have matched. Check it before it's typed.";
             // The formatter is not allowed to change polarity. When the count of negations in
             // the output differs from the transcript it was given, the text is held for review
@@ -844,7 +847,7 @@ public partial class MainWindow : Window
                     (NegationGuard.Compare(corrected, resultText).NeedsReview || RetractionGuard.Compare(corrected, resultText).NeedsReview);
                 // Anything held for safety can be inserted once the user has read it, as long as the
                 // target is still trustworthy. A terminal or an unverifiable field never qualifies.
-                bool canInsert = !riskyTarget && !targetUnknown && reviewTarget != IntPtr.Zero && reviewControl != IntPtr.Zero && reviewProcess != 0 && settingsTargetElement == null;
+                bool canInsert = !riskyTarget && reviewTarget != IntPtr.Zero && reviewControl != IntPtr.Zero && reviewProcess != 0 && settingsTargetElement == null;
                 async Task<string?> InsertReviewed(string text, CancellationToken cancel)
                 {
                     // User explicitly returns focus to the original field. Do not force focus or paste.

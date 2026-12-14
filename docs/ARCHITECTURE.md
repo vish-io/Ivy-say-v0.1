@@ -37,7 +37,7 @@ Two clocks run over that. The **audio clock** starts at the hotkey and stops whe
 
 | id | combination | purpose |
 |---|---|---|
-| `1` | your chosen binding, default `Oem3` (the key above Tab) | dictation |
+| `1` | your chosen binding, default `Alt+Win+Space` | dictation |
 | `9192` | `Ctrl+Alt+Win+D` | add the selected word to *Your words* |
 | `9193` | `Ctrl+Alt+Win+N` | Quick Note recording |
 | `9194` | `Ctrl+Alt+Win+M` | cycle the tidy-up tone |
@@ -311,8 +311,13 @@ If the count differs in either direction, the text is held for review. It never 
 
 There are no levels. `InsertionGuard.ReviewReason` takes no security argument, so no caller can
 weaken it: it holds text containing control characters, bidi overrides, unpaired surrogates, line
-breaks or tabs, and it holds any dictation aimed at a detected terminal or an unverifiable target.
-The old three-way setting was removed with the rest of the Writing tab.
+breaks or tabs, and it holds any dictation aimed at a *positively identified* terminal.
+
+The asymmetry is deliberate. A known shell is refused because getting it wrong runs a command. An
+app that could not be identified is **typed into**, because an unreadable process name is not
+evidence of a shell, and holding on that basis stopped ordinary dictation for a reason the user
+could not see or fix. `Native.AssessTarget` therefore contributes only its `risky` half; its
+`unknown` half is no longer consulted.
 
 `Native.AssessTarget` compares the process name against a list of consoles and terminals (`WindowsTerminal`, `conhost`, `cmd`, `powershell`, `pwsh`, `wsl`, `bash`, `mintty`, `putty`, `wezterm-gui`, `alacritty`, `kitty`, `ConEmu`, …). An unreadable process is treated as **unknown**, and unknown is held, not assumed safe.
 

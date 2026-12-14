@@ -1,9 +1,19 @@
-using IvySay;
+﻿using IvySay;
 using Xunit;
 
 public class ShortcutBindingTests
 {
+    [Fact] public void TheShippedDefaultIsWinPlusAltSpace()
+    {
+        var binding = ShortcutBinding.From(new Preferences());
+        Assert.Equal(0x20, binding.Key); Assert.Equal(9u, binding.Modifiers);
+        Assert.True(binding.Valid);
+        // Ctrl + Alt + Win + V and friends are taken by the app's own shortcuts, so the dictation
+        // shortcut must not be one of them.
+        Assert.NotEqual(10u, binding.Modifiers);
+    }
     [Theory]
+    [InlineData("AltWinSpace", 9u)]
     [InlineData("CtrlWinSpace", 10u)]
     [InlineData("CtrlShiftSpace", 6u)]
     [InlineData("AltShiftSpace", 5u)]

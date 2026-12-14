@@ -3,31 +3,39 @@ using Xunit;
 
 public class InsertionGuardTests
 {
-    [Fact] public void NormalTextPasses() => Assert.Null(InsertionGuard.ReviewReason("Hello, world!", false, false));
+    [Fact] public void NormalTextPasses() => Assert.Null(InsertionGuard.ReviewReason("Hello, world!", false));
     [Theory]
     [InlineData("line one\nline two")]
     [InlineData("a\tb")]
     [InlineData("secret\u001b[31m")]
     [InlineData("hidden\u202Etext")]
-    public void RiskyCharactersRequireReview(string text) => Assert.NotNull(InsertionGuard.ReviewReason(text, false, false));
-    [Fact] public void UnknownOrConsoleTargetsRequireReview()
+    public void RiskyCharactersRequireReview(string text) => Assert.NotNull(InsertionGuard.ReviewReason(text, false));
+    [Fact] public void AnUnidentifiedAppIsTypedIntoRatherThanHeld()
     {
-        Assert.NotNull(InsertionGuard.ReviewReason("hello", true, false));
-        Assert.NotNull(InsertionGuard.ReviewReason("hello", false, true));
+        // "We could not read the process name" is not evidence of a shell. Holding text on that
+        // basis stopped ordinary dictation for no reason the user could see, so the guard now
+        // needs a positive identification before it refuses: known terminal, or nothing.
+        Assert.Null(InsertionGuard.ReviewReason("Just an ordinary sentence.", riskyTarget: false));
+        // An unidentified app still cannot receive control characters; that check is about the
+        // text, not the target, and does not depend on knowing the app.
+        Assert.NotNull(InsertionGuard.ReviewReason("hidden\u202Etext", riskyTarget: false));
+    }
+    [Fact] public void ConsoleTargetsRequireReview()
+    {
+        Assert.NotNull(InsertionGuard.ReviewReason("hello", true));
     }
     [Fact] public void NoLevelCanBypassTheChecksAnyMore()
     {
         // "Type automatically · no safety checks" was the default and skipped the terminal lookup
         // entirely. That option is gone; a stale "Unrestricted" in a saved file must not restore it.
-        Assert.NotNull(InsertionGuard.ReviewReason("a\n\tb\u001b", true, true));
-        Assert.NotNull(InsertionGuard.ReviewReason("hello", true, false));
-        Assert.NotNull(InsertionGuard.ReviewReason("hello", false, true));
-        Assert.Null(InsertionGuard.ReviewReason("Hello, world!", false, false));
+        Assert.NotNull(InsertionGuard.ReviewReason("a\n\tb\u001b", true));
+        Assert.NotNull(InsertionGuard.ReviewReason("hello", true));
+        Assert.Null(InsertionGuard.ReviewReason("Hello, world!", false));
     }
     [Fact] public void ATerminalIsHeldOnEveryInstallation()
     {
         // The exact reason the terminal list exists for: a command in a shell can execute itself.
-        string? reason = InsertionGuard.ReviewReason("rm -rf build", riskyTarget: true, unknownTarget: false);
+        string? reason = InsertionGuard.ReviewReason("rm -rf build", riskyTarget: true);
         Assert.NotNull(reason);
         Assert.Contains("terminal", reason);
     }

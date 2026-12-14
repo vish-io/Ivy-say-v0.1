@@ -9,7 +9,8 @@ public class PreferenceDefaultsTests
         Assert.Equal("whisper-large-v3-turbo", p.TranscriptionModel); Assert.Equal("en", p.Language);
         Assert.Equal(24, p.CompressionKbps); Assert.True(p.EnableChunking); Assert.Equal(14, p.ChunkThresholdSeconds);
         Assert.True(p.SmartFormatterRouting); Assert.Equal(33, p.FormatterWordThreshold); Assert.True(p.Polish);
-        Assert.Equal(0xC0, shortcut.Key); Assert.Equal(0u, shortcut.Modifiers); Assert.False(shortcut.Hold);
+        // Win + Alt + Space: Alt = 1, Win = 8 in RegisterHotKey flags, so 9.
+        Assert.Equal(0x20, shortcut.Key); Assert.Equal(9u, shortcut.Modifiers); Assert.False(shortcut.Hold);
         Assert.Equal("Guarded", p.SecurityLevel); Assert.True(p.UseAppContext); Assert.True(p.StatusSounds);
         Assert.False(p.StreamDirect);
         Assert.False(p.HistoryEnabled); Assert.False(p.HistoryAudioEnabled); Assert.Equal(30, p.HistoryDays);
@@ -51,7 +52,8 @@ public class PreferenceDefaultsTests
         Assert.Equal("Guarded", p.SecurityLevel); Assert.Equal("auto", p.Language); Assert.Equal(0, p.CompressionKbps);
         Assert.Equal("whisper-large-v3", p.TranscriptionModel); Assert.Equal(33, p.FormatterWordThreshold);
         Assert.True(p.UseAppContext); Assert.True(p.StatusSounds);
-        Assert.Equal(new ShortcutBinding(0x20, 10, false), ShortcutBinding.From(p));
+        // A file with no shortcut at all now gets the shipped Win + Alt + Space.
+        Assert.Equal(new ShortcutBinding(0x20, 9, false), ShortcutBinding.From(p));
     }
 }
 
