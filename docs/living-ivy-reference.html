@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Ivy Say · Living Ivy, as built</title>
+<style>
+  /* Self-contained on purpose: this page is opened from the repository in a viewer with no
+     network, so there are no fonts or CSS to fetch. Colours are the shipped Moss tokens. */
+  :root{
+    --bg:#10201A; --surface:#172B22; --raised:#1F372C; --border:#2C4A3B; --input:#6F8F7D;
+    --text:#EEF3E6; --muted:#A9BCAE; --lime:#B7E26B; --warn:#F2D35E; --danger:#FF8A80;
+    --leaf:20px 6px 20px 6px;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);
+       font:14px/20px "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;padding:32px 24px 64px}
+  h1{font-size:32px;line-height:40px;margin:0 0 4px;font-weight:600}
+  h2{font-size:16px;line-height:24px;margin:40px 0 12px;font-weight:600}
+  p.lead{color:var(--muted);margin:0 0 8px;max-width:70ch}
+  .note{color:var(--muted);font-size:12px;line-height:16px;max-width:76ch}
+  .eyebrow{color:var(--lime);font-size:11px;letter-spacing:.09em;text-transform:uppercase;font-weight:700}
+  .card{background:var(--surface);border:1px solid var(--border);border-radius:var(--leaf);padding:20px;margin:0 0 16px}
+  .row{display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start}
+  .grow{flex:1 1 320px;min-width:280px}
+  .mono{font-family:"Cascadia Mono",Consolas,monospace;font-size:13px;line-height:20px}
+  .btn{display:inline-block;background:var(--lime);color:var(--bg);border:1px solid transparent;
+       border-radius:8px;padding:8px 16px;font-weight:600;font-size:13px;height:36px;line-height:18px}
+  .btn.ghost{background:transparent;color:var(--text);border-color:var(--input)}
+  .btn.quiet{background:transparent;color:var(--muted);border-color:transparent}
+  .btn.danger{background:transparent;color:var(--danger);border-color:var(--danger)}
+  .btn[disabled]{opacity:.45}
+  .chip{display:inline-block;background:var(--raised);border:1px solid var(--border);border-radius:9999px;
+        padding:2px 10px;font-size:12px;color:var(--muted)}
+  .field{background:var(--bg);border:1px solid var(--input);border-radius:8px;padding:9px 12px;color:var(--muted);min-height:36px}
+  /* ---- the pill ---- */
+  .pill{display:inline-flex;align-items:center;gap:10px;background:var(--bg);border:1px solid var(--border);
+        border-radius:23px;height:46px;padding:0 14px;min-width:132px}
+  .pill.rest{border-color:var(--border)}
+  .pill.live{border-color:var(--lime)}
+  .pill.bad{border-color:var(--danger)}
+  .seedbar{display:inline-flex;align-items:center;gap:3px;background:var(--bg);border:1px solid var(--border);
+           border-radius:6px;height:12px;width:34px;justify-content:center}
+  .dot{width:4px;height:4px;border-radius:50%;background:var(--lime)}
+  .seed{width:2.5px;height:2.5px;border-radius:50%;background:var(--lime);opacity:.45}
+  .state{font-size:13px;font-weight:600}
+  .stop{width:18px;height:18px;border-radius:50%;border:1.4px solid var(--muted);
+        display:inline-flex;align-items:center;justify-content:center}
+  .stop i{width:7px;height:7px;border-radius:1px;background:var(--lime);display:block}
+  .meter{display:flex;align-items:center;gap:2px;height:16px}
+  .meter i{display:block;width:3px;background:var(--lime);border-radius:1px}
+  /* ---- the bud, drawn as the app draws it ---- */
+  .bud{width:44px;height:44px;border-radius:var(--leaf);background:var(--bg);
+       border:1px solid var(--border);display:flex;align-items:center;justify-content:center}
+  svg{overflow:visible}
+  .stateword{font-size:12px;color:var(--muted);margin-top:6px;text-align:center;width:96px}
+  /* ---- garden ---- */
+  .garden{display:flex;border:1px solid var(--border);border-radius:var(--leaf);overflow:hidden;background:var(--bg)}
+  .vine{width:200px;border-right:1px solid var(--border);padding:18px 12px 18px 16px;background:var(--bg)}
+  .vine ul{list-style:none;margin:0;padding:0;position:relative}
+  .vine ul:before{content:"";position:absolute;left:14px;top:21px;bottom:21px;width:2px;background:var(--border)}
+  .vine li{height:42px;display:flex;align-items:center;gap:10px;position:relative;color:var(--muted)}
+  .vine li .node{width:9px;height:9px;border-radius:50%;border:1.4px solid var(--border);
+                 background:var(--bg);margin-left:10px;flex:0 0 9px}
+  .vine li.on{color:var(--text);font-weight:600}
+  .vine li.on .node{border:0;background:var(--lime);border-radius:9px 2px 9px 2px;width:14px;height:14px;margin-left:8px}
+  .page{flex:1;padding:18px;min-width:0}
+  .page h3{margin:0;font-size:22px;line-height:28px;font-weight:600}
+  .page .sub{color:var(--muted);font-size:12px;margin-top:4px}
+  .leaves{display:flex;gap:4px;align-items:flex-end;height:26px}
+  .leaf{width:13px;height:22px;background:var(--border);border:1px solid var(--border);
+        border-radius:9px 2px 9px 2px}
+  .leaf.half{background:var(--input);border-color:var(--input)}
+  .leaf.full{background:var(--lime);border-color:var(--lime)}
+  .drawer{margin-top:16px;border-left:3px solid var(--lime)}
+  .divider{height:1px;background:var(--border);margin:18px 0}
+  .seg{display:inline-flex;border:1px solid var(--border);border-radius:8px;overflow:hidden}
+  .seg span{padding:7px 14px;font-size:13px;color:var(--muted)}
+  .seg span.on{background:var(--raised);color:var(--text);font-weight:600}
+  .seg span[aria-disabled]{opacity:.45}
+  table{border-collapse:collapse;width:100%;font-size:13px}
+  th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--border);vertical-align:top}
+  th{color:var(--muted);font-weight:600;font-size:12px}
+  code{font-family:"Cascadia Mono",Consolas,monospace;font-size:12px;color:var(--muted)}
+</style>
+</head>
+<body>
+
+<p class="eyebrow">Living Ivy · Moss</p>
+<h1>What was built</h1>
+<p class="lead">A static rendering of the shipped design system and the new surfaces, written from the same tokens the WPF theme uses. It is a reference sheet, not a screenshot: the real windows were not rendered here, and CI checks their layout, colours and controls rather than their appearance.</p>
+
+<h2>The Bud, in its five states</h2>
+<p class="note">Shape carries the meaning; the word beside it says the same thing. Rest is a seed, Grow is a tendril whose length is the real microphone level, Stem is a working vine with no sway, Leaf is the landed result, and Knot is the only closed loop in the set.</p>
+<div class="row" style="margin-top:12px">
+
+  <div>
+    <div class="pill rest">
+      <svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true">
+        <line x1="11" y1="19" x2="11" y2="13" stroke="#B7E26B" stroke-width="1.6" stroke-linecap="round"/>
+        <ellipse cx="11" cy="11.5" rx="3.5" ry="4.4" fill="#B7E26B"/>
+      </svg>
+      <span class="state">Ready</span>
+    </div>
+    <p class="stateword">Rest · a seed</p>
+  </div>
+
+  <div>
+    <div class="pill live">
+      <svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true">
+        <path d="M11 19 C10 14 12 11 13 5" fill="none" stroke="#B7E26B" stroke-width="1.6" stroke-linecap="round"/>
+        <path d="M12 12 C9 11 8 9 8.5 7.5 C10.5 8 12 9.5 12 12 Z" fill="#B7E26B"/>
+        <path d="M12.6 8 C14.5 7.4 15.8 6 15.6 4.6 C13.8 5 12.7 6.4 12.6 8 Z" fill="#B7E26B"/>
+        <ellipse cx="13" cy="4.4" rx="1.7" ry="2" fill="#B7E26B"/>
+      </svg>
+      <span class="meter"><i style="height:4px"></i><i style="height:9px"></i><i style="height:14px"></i><i style="height:7px"></i></span>
+      <span class="state">Listening</span>
+      <span class="chip mono">0:06</span>
+      <span class="stop"><i></i></span>
+    </div>
+    <p class="stateword">Grow · a tendril</p>
+  </div>
+
+  <div>
+    <div class="pill live">
+      <svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true">
+        <line x1="11" y1="19" x2="11" y2="6" stroke="#B7E26B" stroke-width="1.6" stroke-linecap="round"/>
+        <path d="M11 13 C8.5 12.4 7.2 10.6 7.6 9 C9.8 9.6 11 11.2 11 13 Z" fill="#B7E26B"/>
+        <circle cx="11" cy="6" r="1.6" fill="#B7E26B"/>
+      </svg>
+      <span class="state">Working</span>
+      <span class="chip mono">0:12</span>
+    </div>
+    <p class="stateword">Stem · straight</p>
+  </div>
+
+  <div>
+    <div class="pill live">
+      <svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true">
+        <line x1="11" y1="19" x2="11" y2="8" stroke="#B7E26B" stroke-width="1.6" stroke-linecap="round"/>
+        <path d="M11 8 C17 7 16 12 14 14" fill="none" stroke="#B7E26B" stroke-width="1.6" stroke-linecap="round"/>
+        <path d="M14.5 13.5 C17 12 18 9.5 16.8 8.2 C14.6 9 13.8 11 14.5 13.5 Z" fill="#B7E26B"/>
+      </svg>
+      <span class="state">Done</span>
+      <span class="chip mono">Sent · 1.4s</span>
+    </div>
+    <p class="stateword">Leaf · the curl</p>
+  </div>
+
+  <div>
+    <div class="pill bad">
+      <svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true">
+        <circle cx="11" cy="11" r="5.7" fill="none" stroke="#FF8A80" stroke-width="1.6"/>
+        <line x1="7.6" y1="14.4" x2="14.4" y2="7.6" stroke="#FF8A80" stroke-width="1.6" stroke-linecap="round"/>
+      </svg>
+      <span class="state">Can't hear you</span>
+      <span class="btn danger" style="height:22px;line-height:14px;padding:2px 9px;font-size:11px">View</span>
+    </div>
+    <p class="stateword">Knot · a failure</p>
+  </div>
+</div>
+
+<div class="card">
+  <p class="eyebrow" style="margin:0 0 8px">Resting</p>
+  <div class="seedbar"><span class="dot"></span><span class="seed"></span></div>
+  <p class="note" style="margin-top:10px">The resting mark is a 34 × 12 capsule with the 4 px seed and its 2.5 px echo. Hovering near it opens the full pill.</p>
+</div>
+
+<h2>The Garden</h2>
+<p class="note">960 × 680, with a vine of five pages and a 360 px drawer. The page on the right is Canopy: the status, and a box to try dictating in.</p>
+<div class="garden" style="margin-top:12px">
+  <div class="vine">
+    <ul>
+      <li class="on"><span class="node"></span>Canopy</li>
+      <li><span class="node"></span>Today</li>
+      <li><span class="node"></span>Words</li>
+      <li><span class="node"></span>Voice</li>
+      <li><span class="node"></span>Seasons</li>
+    </ul>
+  </div>
+  <div class="page">
+    <p class="eyebrow" style="margin:0 0 8px">Canopy</p>
+    <h3>Ready. Press your key anywhere.</h3>
+    <p class="sub">The Bud at the top of your screen is your dictation button, and it never covers what you type.</p>
+    <p style="margin:14px 0 0"><span class="btn">Start dictating</span> <span class="btn ghost">Settings</span></p>
+    <div class="divider"></div>
+    <p class="eyebrow" style="margin:0 0 6px">Today</p>
+    <div class="leaves">
+      <span class="leaf half"></span><span class="leaf full"></span><span class="leaf full"></span>
+      <span class="leaf"></span><span class="leaf half"></span>
+    </div>
+    <p class="sub">412 words · 3 min spoken</p>
+  </div>
+</div>
+
+<div class="card drawer">
+  <p class="eyebrow" style="margin:0 0 10px">The drawer · 360 px</p>
+  <table>
+    <tr><td><b>Dictation</b><br><span class="sub">Shortcut, language, trigger</span></td><td class="mono">Ctrl + Alt + Space<br>English<br>Press once, again to finish</td></tr>
+    <tr><td><b>Look</b><br><span class="sub">Theme, placement</span></td>
+        <td><span class="seg"><span class="on">System</span><span>Moss</span><span aria-disabled>Paper</span></span>
+        <p class="note" style="margin:8px 0 0">Moss is built. Paper is designed, not built: shown, not offered.</p></td></tr>
+    <tr><td><b>Privacy</b><br><span class="sub">Review</span></td><td>Guarded means a risky sentence waits for you before it is typed.</td></tr>
+    <tr><td><b>Plan</b><br><span class="sub">What you have written</span></td><td>All of it runs on your own Groq key. No subscription, no quota from us.</td></tr>
+  </table>
+</div>
+
+<h2>Type and controls</h2>
+<div class="card">
+  <p style="font-size:32px;line-height:40px;margin:0 0 4px;font-weight:600">Display 32 / 40</p>
+  <p style="font-size:22px;line-height:28px;margin:0 0 4px;font-weight:600">Title 22 / 28</p>
+  <p style="font-size:16px;line-height:24px;margin:0 0 8px;font-weight:600">Section 16 / 24</p>
+  <p style="margin:0 0 8px">Body 14 / 20 — the sentence you are reading is this size.</p>
+  <p class="sub" style="margin:0 0 14px">Caption 12 / 16 · muted</p>
+  <p style="margin:0 0 6px"><span class="btn">Primary · one per page</span> <span class="btn ghost">Secondary</span> <span class="btn quiet">Quiet</span> <span class="btn danger">Destructive</span> <span class="btn" disabled>Disabled</span></p>
+  <p style="margin:14px 0 6px"><span class="chip">a chip states a fact</span> <span class="chip mono">Oem3</span></p>
+  <p style="margin:14px 0 0"><span class="field" style="display:inline-block;width:280px">A field takes the input hairline: #6F8F7D</span></p>
+</div>
+
+<h2>Colour, and what it is not used for</h2>
+<p class="note">Colour is never the only signal. The Bud's five states are five shapes; the vine's current page is a filled leaf and a bolder word; the settings Bud is a knot when something needs fixing. Everywhere a colour changes, a word or a shape changes with it.</p>
+<div class="row" style="margin-top:12px">
+  <div class="card grow"><p class="mono">#10201A background</p><p class="mono">#172B22 surface</p><p class="mono">#1F372C raised / muted</p><p class="mono">#2C4A3B hairline</p></div>
+  <div class="card grow"><p class="mono">#6F8F7D input hairline</p><p class="mono">#EEF3E6 text</p><p class="mono">#A9BCAE muted text</p><p class="mono">#B7E26B lime · primary, ring, success</p></div>
+  <div class="card grow"><p class="mono">#F2D35E warning</p><p class="mono">#FF8A80 destructive</p><p class="note">Leaf corners 20/6, controls 8, panels 12. No gradients, no shadows.</p></div>
+</div>
+
+<p class="note" style="margin-top:32px">Not shown here because it is not built: the Paper palette, a paid plan with a quota, and a floating edge tab at the caret. `docs/UI-CARRYOVER.md` lists them with the reason for each decision.</p>
+
+</body>
+</html>
