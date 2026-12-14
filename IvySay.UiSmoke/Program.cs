@@ -320,16 +320,21 @@ internal static class Program
                 // tabs scroll inside themselves and the save bar stays pinned at the bottom.
                 navs[5].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 garden.UpdateLayout();
-                settingsTabs.SelectedIndex = 4;
+                // Leaving Settings releases the page, so coming back makes a new one: read the
+                // tab control from the slot rather than reusing the detached one above.
+                if (garden.FindName("SettingsSlot") is not ContentControl minSlot || minSlot.Content is not SettingsView minPage)
+                    throw new Exception("Settings was not re-hosted at the minimum size");
+                var minTabs = (TabControl)minPage.FindName("SettingsTabs");
+                minTabs.SelectedIndex = 4;
                 garden.UpdateLayout();
-                if (settingsTabs.Template.FindName("TabScroll", settingsTabs) is not ScrollViewer minScroller)
+                if (minTabs.Template.FindName("TabScroll", minTabs) is not ScrollViewer minScroller)
                     throw new Exception("The settings tabs have no scroll region at the minimum size");
                 CheckScrolls(minScroller, "Settings tab 4 at minimum size");
-                var saveBar = (FrameworkElement)settingsPage.FindName("GeneralSettingsSave");
+                var saveBar = (FrameworkElement)minPage.FindName("GeneralSettingsSave");
                 double saveBottom = saveBar.TransformToAncestor(garden).Transform(new Point(0, saveBar.ActualHeight)).Y;
                 if (saveBottom > garden.ActualHeight + 1)
                     throw new Exception($"The save bar ends {saveBottom:F0} px down a {garden.ActualHeight:F0} px window: it scrolled off the bottom");
-                settingsTabs.SelectedIndex = 0;
+                minTabs.SelectedIndex = 0;
                 garden.UpdateLayout();
                 navs[0].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 garden.UpdateLayout();
