@@ -47,7 +47,7 @@ public sealed class PillEyes : FrameworkElement
     {
         base.OnRender(dc);
         double mid = ActualWidth / 2, y = ActualHeight / 2;
-        dc.DrawEllipse(Brushes.White, null, new Point(mid - 4.5, y), 2.2, 2.2);
-        dc.DrawEllipse(Brushes.White, null, new Point(mid + 4.5, y), 2.2, 2.2);
+        dc.DrawEllipse(Brushes.White, null, new Point(mid - 4.8, y), 2.42, 2.42);
+        dc.DrawEllipse(Brushes.White, null, new Point(mid + 4.8, y), 2.42, 2.42);
     }
 }

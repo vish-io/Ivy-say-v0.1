@@ -70,6 +70,8 @@ public partial class MainWindow : Window
     private (string Text, string Explanation, bool AllowUnsafeCopy)? pendingRecovery;
     private HwndSource? source;
     private readonly DispatcherTimer idleHideTimer = new() { Interval = TimeSpan.FromSeconds(5) };
+    private bool postInsertionRestPending;
+    private bool suppressHoverUntilLeave;
     // 80 ms is imperceptible to the user and costs nothing: the check is one GetCursorPos call.
     private readonly DispatcherTimer hoverTimer = new() { Interval = TimeSpan.FromMilliseconds(80) };
     // Whether the pointer is currently holding the pill open. Separate from islandExpanded, so a
@@ -146,7 +148,22 @@ public partial class MainWindow : Window
         idleHideTimer.Tick += (_, _) =>
         {
             idleHideTimer.Stop();
-            if (recorder != null || busy) return; // Still working: the status path reschedules.
+            if (recorder != null || busy)
+            {
+                // Completion may still be finishing bookkeeping. Do not lose the fast return.
+                if (postInsertionRestPending) { idleHideTimer.Interval = TimeSpan.FromMilliseconds(20); idleHideTimer.Start(); }
+                return;
+            }
+            if (postInsertionRestPending)
+            {
+                postInsertionRestPending = false;
+                hoverExpanded = false;
+                suppressHoverUntilLeave = true;
+                SetStatus("Ready", shortcutLabel, PillState.Idle);
+                if (islandExpanded) ApplyIslandShape(false, animate: true);
+                if (PillVisibilityPolicy.ShouldHide(Preferences.Load().HidePillWhenIdle, hotkeyRegistered, false, false, SettingsOpen, notificationArea != null)) Hide();
+                return;
+            }
             // A pointer resting near the bar is the user looking at it. Do not pull it back down
             // from under them; the hover poll re-arms this when the pointer leaves.
             if (hoverExpanded) return;
@@ -468,6 +485,7 @@ public partial class MainWindow : Window
     {
         if (busy) return;
         idleHideTimer.Stop();
+        postInsertionRestPending = false;
         if (recorder == null)
         {
             LearningFeedback.Cancel("Learning check stopped because a new dictation started.");
@@ -653,6 +671,7 @@ public partial class MainWindow : Window
                     ValidateSettingsTarget();
                     Native.SendKey(0x0D);
                 }
+                if (output.Length > 0) SchedulePostInsertionRest();
                 recoverableText = null;
                 SetStatus("Done", "Command complete", PillState.Done);
                 return;
@@ -863,12 +882,14 @@ public partial class MainWindow : Window
                     // Direct streaming into a note is not offered: a note is a document, and
                     // partial sentences appearing in it are worse than waiting a moment.
                     noteInsertTarget(polishedText!);
+                    SchedulePostInsertionRest();
                     noteInsertTarget = null;
                     recoverableText = null;
                     ClearReportedProblem();
                     SetStatus("Note updated", "Saved automatically", PillState.Done);
                     return;
                 }
+                SchedulePostInsertionRest();
                 if (preferences.ShowComparison)
                     new ComparisonWindow(raw, corrected, polishedText, TranscribeLabel() + (chunkSession!.UsedFullRecordingFallback ? " · full WAV retry" : chunkSession.ChunkCount > 0 ? " · chunked" : " · full recording"), transcriptionTimer.Elapsed, formattingTime, firstDeltaTime, formattingError, ModelLabel(formattingModel), usedFallback, preferences.Polish && !isSnippet, preferences.UsePersonalization, wav, preferences.Microphone ?? "Windows default (may change after restart)", formatterChoice.Reason, isSnippet ? expansion : null).Show();
                 return;
@@ -914,11 +935,13 @@ public partial class MainWindow : Window
             if (noteInsertTarget != null)
             {
                 noteInsertTarget(insertedText);
+                SchedulePostInsertionRest();
                 noteInsertTarget = null;
                 SetStatus("Note updated", "Saved automatically", PillState.Done);
                 return;
             }
             session.Insert(insertedText, target, targetControl, polishedText != null && firstWordTimer != null ? firstWordTimer.Observe : null, ValidateSettingsTarget);
+            SchedulePostInsertionRest();
             // The text is in and the target is unchanged, so this is the one insertion quick undo
             // may take back. Remember the raw words too: undo puts those back verbatim.
             undoBuffer.Remember(target, targetControl, targetProcessId, insertedText, raw);
@@ -1180,6 +1203,11 @@ public partial class MainWindow : Window
             transcriptAvailable = false;
             TranscriptPreview.SetPreview("");
         }
+        if (state == PillState.Problem && postInsertionRestPending)
+        {
+            postInsertionRestPending = false;
+            idleHideTimer.Stop();
+        }
         StatusTitle.Text = title; StatusTitle.Tag = detail;
         bool listening = state == PillState.Listening;
         bool processing = state == PillState.Working;
@@ -1321,6 +1349,11 @@ public partial class MainWindow : Window
         double left = Left + SurfaceShift.X;
         double top = Top + Canvas.GetTop(PillSurface);
         bool near = PillHoverPolicy.IsNear(x, y, left, top, barWidth, barHeight, hoverExpanded);
+        if (suppressHoverUntilLeave)
+        {
+            if (near) return;
+            suppressHoverUntilLeave = false;
+        }
         if (near == hoverExpanded) return;
         hoverExpanded = near;
         UpdateIslandShape();
@@ -1328,8 +1361,18 @@ public partial class MainWindow : Window
         // dictation does: back to the bar, then hidden if the user asked for that.
         if (!near) ScheduleIdleHide();
     }
+    // Called immediately after confirmed insertion, even while the session is still busy.
+    // Later status/cleanup calls must not replace this with the five-second idle timer.
+    private void SchedulePostInsertionRest()
+    {
+        postInsertionRestPending = true;
+        idleHideTimer.Stop();
+        idleHideTimer.Interval = IslandGeometry.RestAfterInsertion;
+        idleHideTimer.Start();
+    }
     private void ScheduleIdleHide(TimeSpan? after = null)
     {
+        if (postInsertionRestPending) return;
         idleHideTimer.Stop();
         // Resting applies even when the bar is never hidden; "hide when not in use" only
         // decides whether the bar disappears entirely instead of shrinking.

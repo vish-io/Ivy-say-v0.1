@@ -606,8 +606,8 @@ internal static class Program
 
         if (Const(geometry, "CollapsedWidth") > 52 || Const(geometry, "CollapsedHeight") > 18)
             throw new Exception("The resting mark is not small enough");
-        if (Span(geometry, "RestAfterInsertion") != TimeSpan.FromMilliseconds(600))
-            throw new Exception("The bar must rest 0.6s after an insertion");
+        if (Span(geometry, "RestAfterInsertion") + Span(geometry, "CollapseDuration") > TimeSpan.FromMilliseconds(700))
+            throw new Exception("The complete return must take at most 700 ms after insertion");
         if (!(Span(geometry, "CollapseDuration") < Span(geometry, "ExpandDuration")))
             throw new Exception("Leaving must be quicker than arriving");
 

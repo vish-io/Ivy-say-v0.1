@@ -56,13 +56,12 @@ public class IslandGeometryTests
     [Fact]
     public void RestingBarSmallAndQuickToReturnAfterInsertion()
     {
-        // The mock's resting mark is its idle leaf bud: a 48 x 16 capsule with a 12 x 6 leaf in
-        // it. Still a presence mark rather than a control, and still back within 0.6 s of an
-        // insertion landing. Both are contracts, not styling.
+        // The resting face fits in its capsule, and the entire return includes the morph time.
         Assert.True(IslandGeometry.CollapsedWidth <= 52);
         Assert.True(IslandGeometry.CollapsedHeight <= 18);
         Assert.Equal(16, IslandGeometry.CollapsedHeight);
-        Assert.Equal(TimeSpan.FromMilliseconds(600), IslandGeometry.RestAfterInsertion);
+        Assert.Equal(TimeSpan.FromMilliseconds(350), IslandGeometry.RestAfterInsertion);
+        Assert.True(IslandGeometry.RestAfterInsertion + IslandGeometry.CollapseDuration <= TimeSpan.FromMilliseconds(700));
         // The return is quicker than the arrival, so the bar reads as settling away.
         Assert.True(IslandGeometry.CollapseDuration < IslandGeometry.ExpandDuration);
     }

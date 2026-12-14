@@ -24,9 +24,8 @@ internal static class IslandGeometry
     // same bottom line, so the pill shrinks into the confirmation instead of jumping to it.
     public const double SentHeight = 36;
 
-    // A finished dictation holds its result on screen for a moment, then rests back to the bar.
-    // Short enough to feel like a settled state rather than a stuck one.
-    public static readonly TimeSpan RestAfterInsertion = TimeSpan.FromMilliseconds(600);
+    // Delay before the 300 ms collapse: 350 + 300 = 650 ms after successful insertion.
+    public static readonly TimeSpan RestAfterInsertion = TimeSpan.FromMilliseconds(350);
     // Everything else (idle, nothing to report) keeps the old, calmer delay.
     public static readonly TimeSpan RestWhenIdle = TimeSpan.FromSeconds(5);
     // The morph itself. The return is quicker than the arrival so the bar appears to settle.
