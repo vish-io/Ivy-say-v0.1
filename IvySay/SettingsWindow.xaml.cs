@@ -441,6 +441,20 @@ public partial class SettingsWindow : Window
             SaveDot.Fill = Palette.Brush(HasCorrectionDraft() || personalDirty ? Palette.Warning : settingsDirty ? Palette.MutedForeground : Palette.Success);
     }
     private void CloseSettings(object sender, RoutedEventArgs e) => Close();
+
+    // The Garden's pages link straight to the tab that answers them. Naming pages by what the
+    // user is trying to do, rather than by tab index, keeps that link readable from the caller.
+    internal void MoveToPage(string page)
+    {
+        int index = page switch
+        {
+            "words" => 2,
+            "updates" => 3,
+            "advanced" => 4,
+            _ => 0,
+        };
+        if (SettingsTabs != null && index < SettingsTabs.Items.Count) SettingsTabs.SelectedIndex = index;
+    }
     private void RefreshStats()
     {
         try

@@ -208,6 +208,39 @@ internal static class Program
                 snippetComparison.Show(); snippetComparison.UpdateLayout();
                 if (((TextBox)snippetComparison.FindName("OutputText")).Text != "snippet expansion") throw new Exception("Snippet comparison shows the wrong output");
                 snippetComparison.Close();
+                phase = 30; var garden = new GardenWindow(); garden.Show(); garden.UpdateLayout();
+                // The Garden is the app's home: it has to lay out on its own, show the current Bud
+                // state as a word, and never claim a page it cannot reach.
+                Check(garden, "Garden");
+                if (((VineNav)garden.FindName("Vine")).Labels.Count != 5) throw new Exception("Garden must have five vine nodes");
+                if (((TextBlock)garden.FindName("StatusLine")).Text.Length == 0) throw new Exception("Garden status line is empty");
+                if (((IvyBudView)garden.FindName("TitleBud")).State != IvyBudView.BudState.Rest) throw new Exception("The Garden must rest when nothing is happening");
+                for (int page = 0; page < 5; page++)
+                {
+                    garden.StartPage = page;
+                    garden.UpdateLayout();
+                    Check(garden, "Garden " + page);
+                }
+                garden.StartPage = 0;
+                // The drawer opens over the page and closes without closing the window.
+                var drawer = (Border)garden.FindName("Drawer");
+                if (drawer.Visibility != Visibility.Collapsed) throw new Exception("The settings drawer must start closed");
+                ((Button)garden.FindName("DrawerButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                if (drawer.Visibility != Visibility.Visible) throw new Exception("The settings drawer did not open");
+                garden.UpdateLayout();
+                Check(garden, "Garden drawer");
+                drawer.Visibility = Visibility.Collapsed;
+                var leaves = (LeafMeter)garden.FindName("WeekLeaves");
+                leaves.Levels = new[] { 0.2, 0.5, 1.0, 0.0, 0.8 };
+                leaves.Measure(new Size(150, 26)); leaves.Arrange(new Rect(0, 0, 150, 26));
+                var leafBitmap = new RenderTargetBitmap(150, 26, 96, 96, PixelFormats.Pbgra32);
+                leafBitmap.Render(leaves);
+                var leafPixels = new byte[150 * 26 * 4];
+                leafBitmap.CopyPixels(leafPixels, 150 * 4, 0);
+                int leafInk = 0;
+                for (int i = 0; i < leafPixels.Length; i += 4) if (leafPixels[i + 3] > 40) leafInk++;
+                if (leafInk < 100) throw new Exception("The leaf meter rendered nothing");
+                garden.Close();
                 phase = 17; var historyWindow = new HistoryWindow(); historyWindow.Show(); historyWindow.UpdateLayout(); historyWindow.Close();
                 // The welcome screen is the entire first run, so it has to lay out and be readable
                 // on its own: no owner, no key in the store, nothing else on screen.

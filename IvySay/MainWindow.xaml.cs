@@ -55,6 +55,10 @@ public partial class MainWindow : Window
     private bool holdSession, holdReleased;
     private bool shortcutCapture;
     private SettingsWindow? settings;
+    private GardenWindow? garden;
+    // The pill's state, readable by any other surface. Updated only by SetStatus.
+    private PillState CurrentPillState { get; set; } = PillState.Idle;
+    private string? lastProblemText;
     private NotificationArea? notificationArea;
     private (string Text, string Explanation, bool AllowUnsafeCopy)? pendingRecovery;
     private HwndSource? source;
@@ -99,7 +103,7 @@ public partial class MainWindow : Window
         InitializeComponent();
         // The tray icon must exist before anything that can be slow or throw, and the pill
         // fallback is wired into it so a broken pill never strands the user.
-        try { notificationArea = new NotificationArea(ShowSettings, () => Application.Current.Shutdown(), RecoverLast, ChangeMode, () => pendingRecovery != null, () => FormattingModes.Label(Preferences.Load().FormattingMode), ShowRecoveryMenu, ToggleNotes); }
+        try { notificationArea = new NotificationArea(ShowSettings, () => Application.Current.Shutdown(), RecoverLast, ChangeMode, () => pendingRecovery != null, () => FormattingModes.Label(Preferences.Load().FormattingMode), ShowRecoveryMenu, ToggleNotes, ShowGarden); }
         catch { notificationArea = null; } // Do not hide the only UI if the tray icon cannot be created.
         double startAnchor = SystemParameters.WorkArea.Left + SystemParameters.WorkArea.Width / 2;
         try
@@ -131,7 +135,7 @@ public partial class MainWindow : Window
         // Deleted notes are kept for a week, then removed, so Trash does not grow forever.
         try { Task.Run(() => NotesStore.CleanTrash(null, TimeSpan.FromDays(7))); } catch { }
         SourceInitialized += OnSourceInitialized;
-        hoverTimer.Tick += (_, _) => PollPillHover();
+        hoverTimer.Tick += (_, _) => { PollPillHover(); RefreshGardenIfOpen(); };
         idleHideTimer.Tick += (_, _) =>
         {
             idleHideTimer.Stop();
@@ -726,6 +730,7 @@ public partial class MainWindow : Window
             {
                 if (preferences.LearnCorrections || preferences.LearnAppStyles) LearningFeedback.Finish("Direct streaming skips learning; choose Wait until the text is ready to learn from edits.");
                 _ = UsageStatistics.Default.RecordAsync(polishedText!, recordingDuration, DateTime.Now);
+                SproutHistory.Default.Record(WordCount.Count(polishedText!), DateTime.Now);
                 if (preferences.HistoryEnabled && !isSnippet) _ = SaveHistoryAsync(raw, polishedText!, wav, preferences.HistoryAudioEnabled, recordingHistoryTarget, recordingHistoryGeneration, lifetime.Token);
                 recoverableText = null;
                 ClearReportedProblem();
@@ -851,6 +856,7 @@ public partial class MainWindow : Window
                 LearningFeedback.Finish("Learning skipped: this insertion or field was not eligible or could not be read safely.");
             if (polishedText != null) firstWordTimer?.Complete();
             _ = UsageStatistics.Default.RecordAsync(resultText, recordingDuration, DateTime.Now);
+            SproutHistory.Default.Record(WordCount.Count(resultText), DateTime.Now);
             if (preferences.HistoryEnabled && !isSnippet) _ = SaveHistoryAsync(raw, resultText, wav, preferences.HistoryAudioEnabled, recordingHistoryTarget, recordingHistoryGeneration, lifetime.Token);
             recoverableText = null;
             StatusSounds.Play(preferences.StatusSounds, 900);
@@ -1096,6 +1102,10 @@ public partial class MainWindow : Window
         bool processing = state == PillState.Working;
         bool problem = state == PillState.Problem;
         bool done = state == PillState.Done;
+        // The Garden reads the same state, so the two surfaces cannot disagree about what is
+        // happening now. This is the single assignment; nothing derives state from status text.
+        CurrentPillState = state;
+        lastProblemText = problem ? title + ". " + detail : null;
         string visualState = problem ? "problem" : listening ? "listening" : processing ? "processing" : done ? "done" : "idle";
         if (visualState != pillVisualState)
         {
@@ -1171,10 +1181,22 @@ public partial class MainWindow : Window
         var preferences = Preferences.Load();
         if (preferences.KeepMicrophoneReady) microphoneKeeper.EnsureRunning(preferences.Microphone);
     }
-    // The resting bar is a 34 x 10 sliver. When the pointer comes near it, the full pill opens,
+    // The resting mark is a 34 x 12 capsule. When the pointer comes near it, the full pill opens,
     // so the status, stop button and menu are reachable without landing on a few pixels; when the
     // pointer leaves, it goes back to the bar. Hover can only ever open the pill, never close
     // something the user needs to read, and never runs while the pill is hidden.
+    // The Garden shows a live state, so it is refreshed from the same poll that drives the pill
+    // rather than from its own timer. A window that still says "listening" a second after the
+    // recording stopped is worse than one that says nothing.
+    private void RefreshGardenIfOpen()
+    {
+        if (garden?.IsVisible != true) return;
+        garden.CurrentState = CurrentPillState;
+        garden.LastProblem = lastProblemText;
+        garden.RecoverableText = recoverableText;
+        garden.RefreshGarden();
+    }
+
     private void PollPillHover()
     {
         if (!IsVisible || !IsLoaded) { hoverExpanded = false; return; }
@@ -1256,6 +1278,7 @@ public partial class MainWindow : Window
         catch { IvyDialog.Show("Could not save formatting style.", "Ivy Say"); }
     }
     private void OpenSettings(object sender, RoutedEventArgs e) => ShowSettings();
+    private void OpenGarden(object sender, RoutedEventArgs e) => ShowGarden();
     private void OpenNotes(object sender, RoutedEventArgs e) { PillMenu.IsOpen = false; ToggleNotes(); }
     // Notes: one window, reused, opened from anywhere.
     private NotesWindow? notesWindow;
@@ -1382,6 +1405,51 @@ public partial class MainWindow : Window
         settings.Show();
         settings.Activate();
     }
+
+    // The Garden is the app's home. It is a view over the same state the pill shows, so the two
+    // can never disagree: every refresh reads pillVisualState, pendingRecovery and the recorder,
+    // exactly as the pill does, rather than keeping its own copy.
+    private void ShowHistory()
+    {
+        try
+        {
+            var history = new HistoryWindow { Owner = garden?.IsVisible == true ? garden : this };
+            history.Show();
+        }
+        catch (Exception exception) { CrashGuard.Report(exception, "opening saved dictations"); }
+    }
+
+    private void ShowGarden()
+    {
+        try
+        {
+            EnsurePillReachable();
+            if (garden?.IsVisible == true) { RefreshGarden(); garden.Activate(); return; }
+            if (garden == null)
+            {
+                garden = new GardenWindow();
+                garden.DictationRequested += async (_, action) =>
+                {
+                    if (action == "stop") { if (recorder != null && !busy) await ToggleAsync(); }
+                    else if (recorder == null && !busy) await ToggleAsync();
+                    RefreshGarden();
+                };
+                garden.RecoveryRequested += (_, _) => RecoverLast();
+                garden.HistoryRequested += (_, _) => ShowHistory();
+                garden.Closed += (_, _) =>
+                {
+                    garden = null;
+                    Dispatcher.BeginInvoke(new Action(() => ScheduleIdleHide()));
+                };
+            }
+            RefreshGarden();
+            garden.Show();
+            garden.Activate();
+        }
+        catch (Exception exception) { CrashGuard.Report(exception, "opening the Garden"); }
+    }
+
+    private void RefreshGarden() => RefreshGardenIfOpen();
     private async void StopPillRecording(object sender, RoutedEventArgs e)
     {
         if (recorder != null && !busy && !currentShortcut.Hold) await ToggleAsync();

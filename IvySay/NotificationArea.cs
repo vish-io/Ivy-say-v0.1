@@ -15,10 +15,13 @@ internal sealed class NotificationArea : IDisposable
     private readonly Action openMenu;
     public NotificationArea(Action openSettings, Action quit, Action recover, Action cycleStyle, Func<bool> hasRecovery, Func<string> styleLabel) : this(openSettings, quit, recover, cycleStyle, hasRecovery, styleLabel, openSettings) { }
     public NotificationArea(Action openSettings, Action quit, Action recover, Action cycleStyle, Func<bool> hasRecovery, Func<string> styleLabel, Action openMenu)
-        : this(openSettings, quit, recover, cycleStyle, hasRecovery, styleLabel, openMenu, openSettings) { }
+        : this(openSettings, quit, recover, cycleStyle, hasRecovery, styleLabel, openMenu, openSettings, openSettings) { }
+    // Kept for the older call shape: a tray with no Garden falls back to Settings for both.
+    public NotificationArea(Action openSettings, Action quit, Action recover, Action cycleStyle, Func<bool> hasRecovery, Func<string> styleLabel, Action openMenu, Action openNotes)
+        : this(openSettings, quit, recover, cycleStyle, hasRecovery, styleLabel, openMenu, openNotes, openSettings) { }
     // The tray is the one entry point that survives a hidden or broken pill, so Notes belongs in it:
     // a new user must never have to know a shortcut to find the feature.
-    public NotificationArea(Action openSettings, Action quit, Action recover, Action cycleStyle, Func<bool> hasRecovery, Func<string> styleLabel, Action openMenu, Action openNotes)
+    public NotificationArea(Action openSettings, Action quit, Action recover, Action cycleStyle, Func<bool> hasRecovery, Func<string> styleLabel, Action openMenu, Action openNotes, Action openGarden)
     {
         this.openMenu = openMenu;
         var resource = System.Windows.Application.GetResourceStream(new Uri("pack://application:,,,/IvySay;component/IvySay.ico"))
@@ -29,6 +32,10 @@ internal sealed class NotificationArea : IDisposable
         // First item opens the same menu the pill shows, without depending on the pill.
         var openPillMenu = Item("Ivy Say menu…", "▤", openMenu);
         openPillMenu.ToolTipText = "Run everything the pill menu offers, even if the bar is hidden or off screen";
+        // The Garden is the front door now: status, words, voice and seasons. Settings is one
+        // panel inside it, and also its own row for anybody who knows what they want.
+        var garden = Item("Open Ivy Say", "❦", openGarden);
+        garden.ToolTipText = "Status, your words, your voice and your seasons";
         var settings = Item("Settings", "⚙", openSettings);
         settings.ToolTipText = "Open Ivy Say Settings";
         var notes = Item("Notes", "✎", openNotes);
@@ -36,13 +43,13 @@ internal sealed class NotificationArea : IDisposable
         var recovery = Item("Get last text back", "↶", recover);
         var style = Item("Tone of the tidy-up", "❞", cycleStyle);
         var exit = Item("Quit Ivy Say", "⏻", quit);
-        menu.Items.AddRange(new Forms.ToolStripItem[] { openPillMenu, settings, notes, recovery, style, new Forms.ToolStripSeparator(), exit });
+        menu.Items.AddRange(new Forms.ToolStripItem[] { openPillMenu, garden, settings, notes, recovery, style, new Forms.ToolStripSeparator(), exit });
         menu.Opening += (_, _) => { recovery.Tag = new MenuInfo("↶", hasRecovery() ? "1 available" : "", false); style.Tag = new MenuInfo("❞", styleLabel(), true); };
         // The tray icon is the fallback that does not depend on the pill window at all.
         // Its tooltip and its first menu item both say how to reach the menu from the
         // keyboard, and it is never removed while the app runs.
         icon = new Forms.NotifyIcon { Icon = image, Text = "Ivy Say — click for settings, or press Ctrl+Alt+Win+I", ContextMenuStrip = menu, Visible = true };
-        icon.MouseClick += (_, e) => { if (e.Button != Forms.MouseButtons.Left) return; try { openSettings(); } catch (Exception exception) { CrashGuard.Report(exception, "a tray click"); } };
+        icon.MouseClick += (_, e) => { if (e.Button != Forms.MouseButtons.Left) return; try { openGarden(); } catch (Exception exception) { CrashGuard.Report(exception, "a tray click"); } };
         // Explorer restarts (crash, update, sign-out of the shell) silently drop tray icons.
         // Windows raises this once the new taskbar exists, so the way back in is re-created.
         Forms.Application.AddMessageFilter(TaskbarCreatedFilter.Instance);
