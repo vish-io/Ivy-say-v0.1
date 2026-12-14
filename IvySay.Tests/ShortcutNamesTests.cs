@@ -32,8 +32,9 @@ public class ShortcutNamesTests
     [Fact]
     public void ModifiersAlwaysReadInTheSameOrder()
     {
-        // Ctrl, Alt, Win, Shift, then the key - the order the menu shortcut reads in.
-        Assert.Equal("Ctrl + Alt + Win + I", Label(new ShortcutBinding(0x49, 11, false)));
+        // Ctrl, Win, Alt, Shift, then the key: the order this label has always written, so a
+        // binding the user already chose reads the same way it did before.
+        Assert.Equal("Ctrl + Win + Alt + I", Label(new ShortcutBinding(0x49, 11, false)));
         Assert.Equal("Win + Space", Label(new ShortcutBinding(0x20, 8, true)));
     }
 

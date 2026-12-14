@@ -1,4 +1,4 @@
-<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:IvySay">
+﻿<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:IvySay">
   <!--
     Ivy Say design system.
 
@@ -485,7 +485,11 @@
                 <TabPanel IsItemsHost="True" HorizontalAlignment="Stretch" VerticalAlignment="Center"/>
               </StackPanel>
             </Border>
-            <ContentPresenter Grid.Row="1" x:Name="PART_SelectedContentHost" ContentSource="SelectedContent"/>
+            <!-- The page scrolls inside its tab, so a short window never runs a long page under
+                 the save bar: the bar stays pinned and the content above it scrolls instead. -->
+            <ScrollViewer Grid.Row="1" x:Name="TabScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,4,0">
+              <ContentPresenter x:Name="PART_SelectedContentHost" ContentSource="SelectedContent"/>
+            </ScrollViewer>
           </Grid>
         </ControlTemplate>
       </Setter.Value>
