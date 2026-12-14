@@ -166,10 +166,11 @@
               <Grid Margin="0,16,0,0">
                 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="16"/><ColumnDefinition Width="*"/><ColumnDefinition Width="16"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                 <Border Style="{StaticResource Card}" MinHeight="96">
-                  <StackPanel VerticalAlignment="SpaceBetween">
+                  <Grid>
+                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
                     <TextBlock Text="Words dictated" Style="{StaticResource HintText}" Margin="0"/>
                     <TextBlock x:Name="StatWords" Text="—" Style="{StaticResource Display}" Margin="0,6,0,0"/>
-                  </StackPanel>
+                  </Grid>
                 </Border>
                 <Border Grid.Column="2" Style="{StaticResource Card}" MinHeight="96">
                   <StackPanel>
