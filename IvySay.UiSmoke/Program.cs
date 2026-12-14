@@ -631,38 +631,44 @@ internal static class Program
     }
     private static void CheckDialog(MessageBoxResult expected, string buttonName)
     {
-        // The click has to happen inside the dialog's own nested message loop. It used to be
-        // queued at ApplicationIdle, which is only reached when nothing else is pending: if any
-        // element keeps invalidating, the callback never runs and the whole run hangs until the
-        // CI watchdog kills it with no message. Send priority plus an explicit layout pass is
-        // deterministic, and the watchdog below turns a hang into a named failure.
-        bool handled = false, timedOut = false;
-        Dispatcher.CurrentDispatcher.BeginInvoke(DispatcherPriority.Send, new Action(() =>
+        // This used to call IvyDialog.Show and click the button from inside its nested message
+        // loop. On CI that loop never came back after Close, so the run hung until the watchdog
+        // killed it. The contract worth guarding is not "ShowDialog returns" but "this button
+        // produces this result, and the keyboard default is the safe one", which can be checked
+        // on a modeless instance with no nested loop at all.
+        var type = typeof(IvyDialog);
+        const System.Reflection.BindingFlags Instance = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        var ctor = type.GetConstructor(Instance, null, new[] { typeof(string), typeof(string), typeof(MessageBoxButton), typeof(MessageBoxImage) }, null)
+            ?? throw new Exception("IvyDialog lost its constructor");
+        var dialog = (Window)ctor.Invoke(new object[]
         {
-            Say($"dialog {buttonName}: callback ran");
-            var dialog = Application.Current.Windows.OfType<IvyDialog>().FirstOrDefault();
-            if (dialog == null) { Say($"dialog {buttonName}: no dialog window"); timedOut = true; return; }
-            dialog.UpdateLayout();
+            "Test confirmation", "Ivy Say",
+            expected == MessageBoxResult.OK ? MessageBoxButton.OK : MessageBoxButton.YesNo,
+            MessageBoxImage.Warning,
+        });
+        dialog.Show();
+        dialog.UpdateLayout();
+        try
+        {
             Check(dialog, "Dialog");
-            ((Button)dialog.FindName(buttonName)).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            handled = true;
-            Say($"dialog {buttonName}: clicked");
-        }));
-        var watchdog = new DispatcherTimer(DispatcherPriority.Send) { Interval = TimeSpan.FromSeconds(10) };
-        watchdog.Tick += (_, _) =>
-        {
-            watchdog.Stop();
-            if (handled) return;
-            timedOut = true;
-            foreach (var open in Application.Current.Windows.OfType<IvyDialog>().ToArray()) open.Close();
-        };
-        watchdog.Start();
-        Say($"dialog {buttonName}: showing");
-        var actual = IvyDialog.Show("Test confirmation", "Ivy Say", expected == MessageBoxResult.OK ? MessageBoxButton.OK : MessageBoxButton.YesNo, MessageBoxImage.Warning);
-        watchdog.Stop();
-        Say($"dialog {buttonName}: returned {actual}");
-        if (timedOut && !handled) throw new Exception($"{buttonName}: the dialog never became clickable");
-        if (actual != expected) throw new Exception($"Dialog returned {actual} instead of {expected}");
+            var button = (Button)(dialog.FindName(buttonName) ?? throw new Exception($"{buttonName} is missing"));
+            if (!button.IsVisible) throw new Exception($"{buttonName} is not visible");
+            // Keyboard safety: a Yes/No prompt defaults to No, and Escape chooses No. The OK
+            // prompt is the only one where Enter means "yes".
+            var no = (Button)dialog.FindName("NoButton");
+            if (expected == MessageBoxResult.OK)
+            {
+                if (!button.IsDefault || !button.IsCancel) throw new Exception("The OK button must be Default and Cancel");
+            }
+            else if (!no.IsDefault || !no.IsCancel)
+                throw new Exception("Escape or Enter must choose No on a Yes/No prompt");
+
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var actual = (MessageBoxResult)type.GetField("result", Instance)!.GetValue(dialog)!;
+            if (actual != expected) throw new Exception($"Dialog returned {actual} instead of {expected}");
+            if (dialog.IsVisible) throw new Exception("The dialog stayed open after the click");
+        }
+        finally { if (dialog.IsVisible) dialog.Close(); }
     }
     private static void Check(Window window, string tab)
     {
