@@ -1,4 +1,4 @@
-using IvySay;
+﻿using IvySay;
 using Xunit;
 
 /// <summary>
@@ -63,5 +63,14 @@ public class UndoBufferTests
         var buffer = new UndoBuffer();
         buffer.Remember(Window, Control, 11, "same words", "same words");
         Assert.Null(buffer.Peek);
+    }
+
+    [Fact] public void AnEmojiCountsAsOneBackspace()
+    {
+        // "🙂" is a surrogate pair: two chars in memory, one character on screen. Counting it as
+        // two backspaces would delete a character that Ivy Say never typed.
+        var buffer = new UndoBuffer();
+        buffer.Remember(Window, Control, 11, "hi 🙂 ok", "hi smiley ok");
+        Assert.Equal(7, buffer.Peek!.InsertedLength);
     }
 }

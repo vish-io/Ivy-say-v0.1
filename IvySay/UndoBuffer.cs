@@ -15,9 +15,10 @@ internal sealed class UndoBuffer
 
     public sealed record Entry(IntPtr Window, IntPtr Control, uint ProcessId, string Inserted, string Original, DateTimeOffset InsertedAt)
     {
-        // The inserted text is a known quantity only because we typed it. The original is what the
-        // user said before tidy-up, so it is what undo puts back.
-        public int InsertedLength => Inserted.Length;
+        // How many backspaces take the insertion away again. Counted in text elements, not UTF-16
+        // units: an emoji is two chars in memory but one press of the key, and counting it as two
+        // would eat a character that was never ours.
+        public int InsertedLength => new System.Globalization.StringInfo(Inserted).LengthInTextElements;
     }
 
     private Entry? entry;
@@ -25,11 +26,12 @@ internal sealed class UndoBuffer
     // Only ever called after a complete automatic insertion that we know landed.
     public void Remember(IntPtr window, IntPtr control, uint processId, string inserted, string original)
     {
-        if (string.IsNullOrEmpty(inserted) || string.IsNullOrEmpty(original)) { Clear(); return; }
-        // A selection was replaced rather than extended: the original transcript is not a
-        // substitute for it, so undo is not offered.
-        if (!string.Equals(inserted, original, StringComparison.Ordinal)) entry = new Entry(window, control, processId, inserted, original, DateTimeOffset.UtcNow);
-        else entry = null;
+        if (string.IsNullOrEmpty(inserted) || string.IsNullOrEmpty(original)) { entry = null; return; }
+        // If tidy-up changed nothing, the inserted text already *is* the raw words; undoing it would
+        // delete the sentence and type the same sentence back. Nothing to offer, so offer nothing.
+        entry = string.Equals(inserted, original, StringComparison.Ordinal)
+            ? null
+            : new Entry(window, control, processId, inserted, original, DateTimeOffset.UtcNow);
     }
 
     public void Clear() => entry = null;

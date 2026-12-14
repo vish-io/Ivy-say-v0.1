@@ -956,11 +956,17 @@ public partial class MainWindow : Window
         var undo = entry!;
         try
         {
-            ShowPill(); SetStatus("Undoing…", "Putting your words back", PillState.Working);
+            ShowPill(); SetStatus("Retracting…", "Removing that last dictation", PillState.Working);
             // The caret is left where typing put it, at the end. Nothing else is sent first: a
             // synthetic click or Escape could act on the other app, and undo must only ever touch
-            // the text Ivy Say itself typed.
-            Native.SendBackspace(undo.InsertedLength);
+            // the text Ivy Say itself typed. Every keystroke is re-checked against the window and
+            // field it is going into, exactly as insertion is.
+            void ValidateTarget()
+            {
+                if (Native.GetForegroundWindow() != undo.Window || (undo.Control != IntPtr.Zero && Native.FocusedControl(undo.Window) != undo.Control))
+                    throw new InvalidOperationException("The target or focused control changed.");
+            }
+            Native.SendBackspace(undo.InsertedLength, ValidateTarget);
             Native.TypeTextBatch(undo.Original, undo.Window, undo.Control);
             undoBuffer.Clear();
             StatusSounds.Play(Preferences.Load().StatusSounds, 900);

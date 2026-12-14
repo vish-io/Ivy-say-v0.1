@@ -108,11 +108,16 @@ internal static class Native
             throw new InvalidOperationException("Windows did not accept the keystroke. Some text may already have been removed.");
     }
 
-    public static void SendBackspace(int count)
+    public static void SendBackspace(int count, Action? validateTarget = null)
     {
-        // One call per press. A batch of backspaces can outrun the app's own key handling in a
-        // heavy editor, and a dropped press would leave text behind that undo thinks is gone.
-        for (int i = 0; i < count; i++) SendKey(VK_BACK);
+        // One call per press, with the target re-checked first every time. A batch of backspaces
+        // can outrun a heavy editor's own key handling, and a dropped press would leave text
+        // behind that undo then believes is gone.
+        for (int i = 0; i < count; i++)
+        {
+            validateTarget?.Invoke();
+            SendKey(VK_BACK);
+        }
     }
 
     private static INPUT KeyInput(int virtualKey, bool up) => new()
