@@ -58,8 +58,9 @@ internal static class Program
                 // The primary action is the lime fill with ink text on it. Anything else means
                 // the design system's Button style was overridden locally.
                 static bool IsIvyPrimary(Border? surface) =>
-                    surface is { BorderThickness.Left: 0, CornerRadius.BottomLeft: 8 } &&
-                    surface.Background is SolidColorBrush { Color.R: 0xB7, Color.G: 0xE2, Color.B: 0x6B };
+                    surface is { BorderThickness.Left: 1, CornerRadius.BottomLeft: 8 } &&
+                    surface.Background is SolidColorBrush { Color.R: 0xB7, Color.G: 0xE2, Color.B: 0x6B } &&
+                    surface.BorderBrush is SolidColorBrush { Color.A: 0 };
                 if (!IsIvyPrimary(save.Template.FindName("Surface", save) as Border) ||
                     save.Template.FindName("Shine", save) != null)
                     throw new Exception("Primary button is not the flat lime Ivy surface");
