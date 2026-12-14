@@ -621,7 +621,7 @@ public partial class GardenWindow : Window
 
     private void StartDictation(object sender, RoutedEventArgs e)
     {
-        if (CurrentState != PillState.Listening) PracticeBox.Focus();
+        PracticeBox.Focus();
         DictationRequested?.Invoke(this, CurrentState == PillState.Listening ? "stop" : "start");
     }
     private void RecoverLast(object sender, RoutedEventArgs e) => RecoveryRequested?.Invoke(this, EventArgs.Empty);

@@ -140,7 +140,7 @@
                       <TextBlock Text="Say something messy…" Style="{StaticResource SectionTitle}"/>
                       <TextBlock Text="Try dictation, formatting and saved phrases in the box below." Style="{StaticResource SectionLead}"/>
                     </StackPanel>
-                    <Button x:Name="StartHereButton" Grid.Column="1" Click="StartDictation" Focusable="False" Style="{StaticResource PrimaryButton}" VerticalAlignment="Top" Margin="12,0,0,0" ToolTip="Dictate into the practice box">
+                    <Button x:Name="StartHereButton" Grid.Column="1" Click="StartDictation" Style="{StaticResource PrimaryButton}" VerticalAlignment="Top" Margin="12,0,0,0" ToolTip="Dictate into the practice box">
                       <StackPanel Orientation="Horizontal">
                         <TextBlock Text="🎙" FontSize="13" VerticalAlignment="Center" Margin="0,0,6,0"/>
                         <TextBlock x:Name="TryItLabel" Text="Try it" VerticalAlignment="Center"/>
@@ -148,7 +148,7 @@
                     </Button>
                   </Grid>
                   <TextBox x:Name="PracticeBox" Margin="0,16,0,0" MinHeight="120" MaxHeight="240" AcceptsReturn="True" AcceptsTab="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" Tag="Click here and dictate, or type to try it out" AutomationProperties.Name="Dictation practice box"/>
-                  <TextBlock Text="Use Try it or your shortcut. Text stays here until you change it or close this window." Style="{StaticResource HintText}" Margin="0,8,0,0"/>
+                  <TextBlock Text="Use Try it or your shortcut. This text is not saved after you close the window." Style="{StaticResource HintText}" Margin="0,8,0,0"/>
                 </StackPanel>
               </Border>
 
