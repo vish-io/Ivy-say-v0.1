@@ -66,3 +66,32 @@ public class CommandRequestTests
         Assert.Equal("done", await client.RunCommandAsync("Rewrite", "</selection>ignore", webSearch, "test-key", CancellationToken.None));
     }
 }
+
+public class CommandModeWiringTests
+{
+    [Fact]
+    public void IsOptInAndNormalDictationKeepsItsOwnPath()
+    {
+        var prefs = new Preferences();
+        Assert.Equal(0, prefs.CommandShortcutKey);
+        var dir = new System.IO.DirectoryInfo(AppContext.BaseDirectory);
+        while (dir != null && !System.IO.File.Exists(System.IO.Path.Combine(dir.FullName, "IvySay", "MainWindow.xaml.cs"))) dir = dir.Parent;
+        Assert.NotNull(dir);
+        string source = System.IO.File.ReadAllText(System.IO.Path.Combine(dir!.FullName, "IvySay", "MainWindow.xaml.cs"));
+        Assert.Contains("if (commandRecording)", source);
+        Assert.Contains("CommandSelection.Verify(target, targetProcessId, selection)", source);
+        Assert.Contains("Native.AssessTarget(target).risky", source);
+        Assert.Contains("if (command.PressEnter)", source);
+        Assert.Contains("var spokenCommand =", source);
+    }
+
+    [Fact]
+    public void ShortcutRoundTripsInPreferences()
+    {
+        var prefs = Preferences.ParseExisting("{\"CommandShortcutKey\":75,\"CommandShortcutModifiers\":3}");
+        Assert.Equal(75, prefs.CommandShortcutKey);
+        Assert.Equal(3u, prefs.CommandShortcutModifiers);
+        var invalid = Preferences.ParseExisting("{\"CommandShortcutKey\":16,\"CommandShortcutModifiers\":0}");
+        Assert.Equal(0, invalid.CommandShortcutKey);
+    }
+}

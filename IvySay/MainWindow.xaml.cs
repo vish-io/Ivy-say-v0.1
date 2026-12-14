@@ -638,11 +638,12 @@ public partial class MainWindow : Window
                     else SetStatus("Not sent", "The target or selection changed", PillState.Problem);
                     return;
                 }
-                if (output.Length > 0) session.Insert(output, target, targetControl);
+                if (output.Length > 0) session.Insert(output, target, targetControl, validate: ValidateSettingsTarget);
                 if (command.PressEnter)
                 {
                     if (Native.GetForegroundWindow() != target || Native.FocusedControl(target) != targetControl || Native.AssessTarget(target).risky)
                         throw new InvalidOperationException("Focus changed before Enter; it was not sent.");
+                    ValidateSettingsTarget();
                     Native.SendKey(0x0D);
                 }
                 recoverableText = null;
