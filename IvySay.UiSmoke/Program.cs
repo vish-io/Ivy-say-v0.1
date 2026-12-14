@@ -250,7 +250,7 @@ internal static class Program
                 // The vine sprig is drawn, and it says how many leaves the words have earned.
                 var sprig = (VineSprig)garden.FindName("HomeSprig");
                 if (sprig == null || sprig.ActualWidth < 20) throw new Exception("The Home vine sprig did not lay out");
-                if (!((TextBlock)garden.FindName("SprigLeaves")).Text.Contains("leaf")) throw new Exception("The sprig does not say what it counts");
+                if (!((TextBlock)garden.FindName("SprigLeaves")).Text.Contains("leav")) throw new Exception("The sprig does not say what it counts");
                 // One page at a time, all six reachable, and the sidebar marks exactly the open one.
                 for (int page = 0; page < 6; page++)
                 {
