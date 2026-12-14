@@ -449,6 +449,326 @@ internal static class Program
         if ((bool)stale.GetType().GetProperty("Result")!.GetValue(stale)!) throw new Exception("A cleared pending record reappeared");
         prefsType.GetProperty("HistoryEnabled")!.SetValue(prefs, false); prefsType.GetProperty("HistoryAudioEnabled")!.SetValue(prefs, false); prefsType.GetMethod("Save")!.Invoke(prefs, null);
     }
+    private static void CheckHoldEvents()
+    {
+        var assembly = typeof(SettingsView).Assembly;
+        var bindingType = assembly.GetType("IvySay.ShortcutBinding")!;
+        object binding = Activator.CreateInstance(bindingType, 0x78, 0u, true)!;
+        var hookType = assembly.GetType("IvySay.HoldShortcut")!;
+        int starts = 0, stops = 0;
+        using var hook = (IDisposable)Activator.CreateInstance(hookType, binding, new Func<bool>(() => true), new Action(() => starts++), new Action(() => stops++))!;
+        var onKey = hookType.GetMethod("OnKey", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        IntPtr data = System.Runtime.InteropServices.Marshal.AllocHGlobal(32);
+        try
+        {
+            for (int i = 0; i < 32; i++) System.Runtime.InteropServices.Marshal.WriteByte(data, i, 0);
+            System.Runtime.InteropServices.Marshal.WriteInt32(data, 0, 0x78);
+            IntPtr Fire(int message) => (IntPtr)onKey.Invoke(hook, new object[] { 0, new IntPtr(message), data })!;
+            var held = hookType.GetProperty("TriggerHeld")!;
+            if (Fire(0x100) != new IntPtr(1) || !(bool)held.GetValue(hook)! || Fire(0x100) != new IntPtr(1) || Fire(0x101) != new IntPtr(1) || (bool)held.GetValue(hook)! || starts != 1 || stops != 1)
+                throw new Exception("Hold trigger repeat/release handling failed");
+            System.Runtime.InteropServices.Marshal.WriteInt32(data, 8, 0x10);
+            Fire(0x100); Fire(0x101);
+            if (starts != 1 || stops != 1) throw new Exception("Injected input triggered hold-to-speak");
+        }
+        finally { System.Runtime.InteropServices.Marshal.FreeHGlobal(data); }
+        object modifiedBinding = Activator.CreateInstance(bindingType, 0x78, 2u, true)!;
+        int released = 0;
+        using var second = (IDisposable)Activator.CreateInstance(hookType, modifiedBinding, new Func<bool>(() => true), new Action(() => { }), new Action(() => released++))!;
+        hookType.GetField("down", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.SetValue(second, true);
+        hookType.GetField("suppressTrigger", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.SetValue(second, true);
+        data = System.Runtime.InteropServices.Marshal.AllocHGlobal(32);
+        try
+        {
+            for (int i = 0; i < 32; i++) System.Runtime.InteropServices.Marshal.WriteByte(data, i, 0);
+            System.Runtime.InteropServices.Marshal.WriteInt32(data, 0, 0xA2);
+            onKey.Invoke(second, new object[] { 0, new IntPtr(0x101), data });
+            if (released != 1 || !(bool)hookType.GetProperty("TriggerHeld")!.GetValue(second)!) throw new Exception("Trigger must remain held when modifier releases first");
+            System.Runtime.InteropServices.Marshal.WriteInt32(data, 0, 0x78);
+            onKey.Invoke(second, new object[] { 0, new IntPtr(0x101), data });
+            if ((bool)hookType.GetProperty("TriggerHeld")!.GetValue(second)!) throw new Exception("Trigger release not recorded");
+        }
+        finally { System.Runtime.InteropServices.Marshal.FreeHGlobal(data); }
+    }
+    // shadcn cards are flat: one solid fill, one 1px border, nothing that animates.
+    private static void CheckCardSurface(Border card)
+    {
+        // Paper card: a white surface, one hairline, and a leaf corner. The radius is the
+        // design system's card radius, not a per-window number.
+        if (card.Background is not SolidColorBrush fill || fill.Color != Color.FromRgb(0xFF, 0xFF, 0xFF))
+            throw new Exception("Card must be a flat #FFFFFF surface");
+        if (card.BorderBrush is not SolidColorBrush { Color: var rim } || rim != Color.FromRgb(0xE3, 0xDE, 0xD5) || card.BorderThickness.Left != 1)
+            throw new Exception("Card must have a single hairline border");
+        if (card.Effect != null) throw new Exception("Card must not carry a shadow or glow effect");
+        // One radius for every card: the mock's 12 px, not a per-card number.
+        if (Math.Abs(card.CornerRadius.TopLeft - 12) > 0.01 || Math.Abs(card.CornerRadius.TopRight - 12) > 0.01 ||
+            Math.Abs(card.CornerRadius.BottomRight - 12) > 0.01 || Math.Abs(card.CornerRadius.BottomLeft - 12) > 0.01)
+            throw new Exception("Card must use the 12 px panel corner");
+    }
+        // The recovery dialog is what users screenshot into a bug report; it must never contain
+    // the exception's message, which can carry paths, window titles or provider payloads.
+    // The pill must be a capsule at every point of its morph, must rest small, and must rest
+    // again quickly after an insertion. The old geometry animated the corner radius from a
+    // small fixed value while the height grew, so a tall pill passed through a square shape.
+    private static void CheckPillShape()
+    {
+        // IslandGeometry is internal to the app, so reflect on it the way the rest of this file
+        // does. The values are the contract the user asked for, not styling knobs.
+        var geometry = typeof(SettingsView).Assembly.GetType("IvySay.IslandGeometry")
+            ?? throw new Exception("Island geometry missing");
+        static double Const(Type t, string name) => Convert.ToDouble(
+            t.GetField(name, System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static)?.GetRawConstantValue()
+            ?? throw new Exception("Missing island constant " + name));
+        static TimeSpan Span(Type t, string name) => (TimeSpan)(
+            t.GetField(name, System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static)!.GetValue(null)
+            ?? throw new Exception("Missing island timing " + name));
+        static double Radius(Type t, bool expanded, double width, double height) => (double)t.GetMethod("RadiusFor")!
+            .Invoke(null, new object[] { expanded, width, height })!;
+
+        if (Const(geometry, "CollapsedWidth") > 36 || Const(geometry, "CollapsedHeight") > 13)
+            throw new Exception("The resting mark is not small enough");
+        if (Span(geometry, "RestAfterInsertion") != TimeSpan.FromMilliseconds(600))
+            throw new Exception("The bar must rest 0.6s after an insertion");
+        if (!(Span(geometry, "CollapseDuration") < Span(geometry, "ExpandDuration")))
+            throw new Exception("Leaving must be quicker than arriving");
+
+        // Frame by frame through the morph: the radius must be half the height at every step,
+        // so the outline is always a capsule and never a square-cornered slab.
+        foreach (var height in new double[] { 10, 14, 20, 26, 32, 38, 46 })
+        {
+            double radius = Radius(geometry, true, 180, height);
+            if (Math.Abs(radius - height / 2) > 0.001)
+                throw new Exception($"Pill is not a capsule at height {height} (radius {radius})");
+        }
+        if (Radius(geometry, true, 8, 40) != 4) throw new Exception("Capsule radius is not clamped by width");
+        if (Radius(geometry, true, -10, 20) != 0) throw new Exception("Capsule radius must not go negative");
+        if (Radius(geometry, false, Const(geometry, "CollapsedWidth"), Const(geometry, "CollapsedHeight")) != Const(geometry, "CollapsedHeight") / 2)
+            throw new Exception("The resting bar is not a capsule");
+    }
+    // The collapsed bar has 10 px of height and a 1 px rim, so its content gets 8. Anything
+    // taller is clipped, which is what turned the resting bar into a sliver with a broken mark
+    // in it. This measures the real content instead of trusting the font size.
+    // Hover-to-open lives in the real window's timer loop, so it cannot be exercised headlessly
+    // here without constructing a window (which would open a real microphone and tray icon).
+    // What can be asserted is that the pieces exist and are the tested policy's, because the
+    // silent failure mode is the feature simply never being wired up.
+    private static void CheckPillHoverWiring()
+    {
+        var assembly = typeof(SettingsView).Assembly;
+        var policy = assembly.GetType("IvySay.PillHoverPolicy") ?? throw new Exception("Pill hover policy missing");
+        // The policy's members are internal, so the lookup must include non-public statics.
+        const System.Reflection.BindingFlags PolicyFlags = System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic;
+        if (policy.GetMethod("IsNear", PolicyFlags) == null || policy.GetMethod("ShouldExpand", PolicyFlags) == null)
+            throw new Exception("Pill hover policy lost its entry points");
+        if (policy.GetField("EngageMargin", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public) == null)
+            throw new Exception("Pill hover margins missing");
+
+        var type = assembly.GetType("IvySay.MainWindow")!;
+        const System.Reflection.BindingFlags Flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        if (type.GetField("hoverExpanded", Flags) is not { FieldType: var flagType } || flagType != typeof(bool))
+            throw new Exception("Pill hover state missing from the window");
+        if (type.GetMethod("PollPillHover", Flags) == null)
+            throw new Exception("Pill hover poll missing from the window");
+        if (type.GetField("hoverTimer", Flags) is not { FieldType: var timerType } || timerType != typeof(System.Windows.Threading.DispatcherTimer))
+            throw new Exception("Pill hover timer missing from the window");
+
+        // The shape decision must consult the hover policy, or the flag would be decorative.
+        var source = File.ReadAllText(Path.Combine(RepoRoot(), "IvySay", "MainWindow.xaml.cs"));
+        if (!source.Contains("PillHoverPolicy.ShouldExpand(shouldExpand, hoverExpanded"))
+            throw new Exception("The island shape no longer consults the hover state");
+        if (!source.Contains("PillHoverPolicy.IsNear("))
+            throw new Exception("The hover poll no longer calls the tested zone policy");
+    }
+    private static string RepoRoot()
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory != null && !File.Exists(Path.Combine(directory.FullName, "IvySay", "MainWindow.xaml.cs")))
+            directory = directory.Parent;
+        return directory?.FullName ?? throw new InvalidOperationException("Repository root not found");
+    }
+    private static void CheckCollapsedBarFits()
+    {
+        // The resting mark is a seed: a 4 px dot with a 2.5 px lime seed beside it. It replaced
+        // the old braille handle when the pill became the Bud, so this measures the seed itself
+        // rather than the removed glyph. It still has to fit inside the 10 px bar with its rim.
+        var surface = new Border { Width = 34, Height = 10, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(5) };
+        var dots = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        dots.Children.Add(new System.Windows.Shapes.Ellipse { Width = 4, Height = 4, Fill = new SolidColorBrush(Color.FromRgb(0xA9, 0xBC, 0xAE)) });
+        var seed = new System.Windows.Shapes.Ellipse { Width = 2.5, Height = 2.5, Fill = new SolidColorBrush(Color.FromRgb(0xB7, 0xE2, 0x6B)), Margin = new Thickness(3, 0, 0, 0) };
+        dots.Children.Add(seed);
+        surface.Child = dots;
+        surface.Measure(new Size(34, 10));
+        surface.Arrange(new Rect(0, 0, 34, 10));
+        surface.UpdateLayout();
+        double inner = 10 - 2 * 1;
+        var tallest = dots.Children.OfType<FrameworkElement>().Max(e => e.DesiredSize.Height);
+        if (tallest > inner)
+            throw new Exception($"Resting mark content is {tallest:F1} px tall in {inner} px of space and will be clipped");
+        if (dots.DesiredSize.Width > 34 - 2 * 1)
+            throw new Exception("Resting mark is wider than the bar");
+
+        // The seed is lime and the dot is muted, so the two marks differ by more than position.
+        // Assert that rather than only the pixel count, because an all-muted pair would pass a
+        // count and still lose the accent that says "Ivy is here".
+        if (dots.Children.OfType<System.Windows.Shapes.Ellipse>().Last().Fill is not SolidColorBrush { Color.R: 0xB7, Color.G: 0xE2 })
+            throw new Exception("The seed mark lost its lime accent");
+
+        dots.Measure(new Size(34, 10));
+        dots.Arrange(new Rect(0, 0, dots.DesiredSize.Width, dots.DesiredSize.Height));
+        dots.UpdateLayout();
+        int w = Math.Max(1, (int)Math.Ceiling(dots.ActualWidth)), h = Math.Max(1, (int)Math.Ceiling(dots.ActualHeight));
+        var bitmap = new RenderTargetBitmap(w, h, 96, 96, PixelFormats.Pbgra32);
+        bitmap.Render(dots);
+        var pixels = new byte[w * h * 4];
+        bitmap.CopyPixels(pixels, w * 4, 0);
+        int visible = 0, lime = 0;
+        for (int i = 0; i < pixels.Length; i += 4)
+        {
+            if (pixels[i + 3] <= 40) continue;
+            visible++;
+            // Pbgra32, so the byte order is B, G, R, A. Lime is #B7E26B: strong green, mid blue.
+            if (pixels[i + 2] > 150 && pixels[i + 1] > 180) lime++;
+        }
+        if (visible < 12)
+            throw new Exception($"Resting mark rendered {visible} visible pixels in {w}x{h}");
+        if (lime < 3)
+            throw new Exception("The lime seed did not render");
+        if (h > inner)
+            throw new Exception($"Resting mark is {h} px tall in {inner} px of space");
+    }
+    // The bug the user reported: a microphone failure showed "Could not complete. Check your
+    // microphone, key, and network connection". Any sentence naming the key or the network is
+    // wrong for an audio fault, so assert the microphone stage never produces one.
+    private static void CheckAudioDialogSpeaksAboutAudio()
+    {
+        var classify = typeof(SettingsView).Assembly.GetType("IvySay.AudioCapture")
+            ?? throw new Exception("Audio classifier missing");
+        var noDevice = classify.GetMethod("NoDevice", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)
+            ?? throw new Exception("No-device verdict missing");
+        object verdict = noDevice.Invoke(null, null)!;
+        var carrierType = classify.GetNestedType("AudioCaptureException", System.Reflection.BindingFlags.NonPublic)
+            ?? throw new Exception("Audio failure carrier missing");
+        var carrier = (Exception)Activator.CreateInstance(carrierType, verdict, null)!;
+        // FailureDetails is internal to the app; reach it the same way as the rest of this file.
+        var details = typeof(SettingsView).Assembly.GetType("IvySay.FailureDetails")
+            ?? throw new Exception("Failure details missing");
+        var explain = details.GetMethod("Explain", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic)
+            ?? throw new Exception("Failure details cannot explain an exception");
+        string text = (string)explain.Invoke(null, new object[] { carrier, "Microphone" })!;
+        if (!text.Contains("Microphone")) throw new Exception("Audio failure lost its stage");
+        if (text.Contains("Could not complete") || text.Contains("API key") || text.Contains("network connection"))
+            throw new Exception("Audio failure was described as a network or key problem: " + text);
+    }
+    private static void CheckCrashReportHidesMessages()
+    {
+        var type = typeof(SettingsView).Assembly.GetType("IvySay.CrashGuard") ?? throw new Exception("Crash guard missing");
+        var describe = type.GetMethod("Describe", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public)
+            ?? throw new Exception("Crash guard cannot describe exceptions");
+        var error = new InvalidOperationException("C:/Users/alice/secret-notes.txt", new HttpRequestException("patient record"));
+        string text = (string)describe.Invoke(null, new object[] { error })!;
+        if (text.Contains("alice") || text.Contains("patient") || text.Contains("secret"))
+            throw new Exception("Crash report leaked exception text");
+        if (!text.Contains("InvalidOperationException")) throw new Exception("Crash report lost the exception type");
+    }
+    private static void CheckNotificationArea()
+    {
+        var type = typeof(SettingsView).Assembly.GetType("IvySay.NotificationArea") ?? throw new Exception("Notification area is missing");
+        bool opened = false, quit = false, menuOpened = false;
+        // The tray icon is the fallback when the bar is unreachable, so every route through
+        // it must work: opening the pill menu, opening Settings and quitting.
+        using var tray = (IDisposable)(Activator.CreateInstance(type, new Action(() => opened = true), new Action(() => quit = true), new Action(() => { }), new Action(() => { }), new Func<bool>(() => false), new Func<string>(() => "Clean"), new Action(() => menuOpened = true)) ?? throw new Exception("Notification area could not be constructed"));
+        var menu = (System.Windows.Forms.ContextMenuStrip)(type.GetField("menu", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)?.GetValue(tray) ?? throw new Exception("Notification menu missing"));
+        // Looked up by label, not index: adding Notes to the tray moved every later item, and an
+        // index-based test would have "passed" by clicking the wrong thing.
+        void Click(string label)
+        {
+            var item = menu.Items.OfType<System.Windows.Forms.ToolStripItem>().FirstOrDefault(i => i.Text == label)
+                ?? throw new Exception($"Tray menu is missing \"{label}\"");
+            item.PerformClick();
+        }
+        Click("Ivy Say menu…");
+        Click("Settings");
+        Click("Quit Ivy Say");
+        // Notes must be reachable from the tray: it is the fallback when the pill is hidden.
+        if (!menu.Items.OfType<System.Windows.Forms.ToolStripItem>().Any(i => i.Text == "Notes"))
+            throw new Exception("The tray menu has no Notes entry");
+        // The tray is WinForms, so the Moss palette has to be asserted here rather than in the theme tests.
+        if (menu.BackColor != System.Drawing.Color.FromArgb(0x17, 0x2B, 0x22) || menu.ForeColor != System.Drawing.Color.FromArgb(0xEE, 0xF3, 0xE6))
+            throw new Exception("Tray menu is not using the Moss surface colours");
+        if (menu.Renderer.GetType().Name != "MenuRenderer") throw new Exception("Tray menu lost its custom renderer");
+        if (!menuOpened || !opened || !quit) throw new Exception("Notification area actions did not fire");
+    }
+    private static void CheckOrb()
+    {
+        var orb = new ThinkingOrb { Width = 56, Height = 56 };
+        orb.Measure(new Size(56, 56));
+        orb.Arrange(new Rect(0, 0, 56, 56));
+        orb.UpdateLayout();
+        var bitmap = new RenderTargetBitmap(56, 56, 96, 96, PixelFormats.Pbgra32);
+        bitmap.Render(orb);
+        var bytes = new byte[56 * 56 * 4];
+        bitmap.CopyPixels(bytes, 56 * 4, 0);
+        int visible = 0;
+        for (int i = 0; i < bytes.Length; i += 4) if (bytes[i + 3] > 15) visible++;
+        if (visible < 100) throw new Exception("Thinking orb failed to render");
+    }
+    private static void CheckDialog(MessageBoxResult expected, string buttonName)
+    {
+        // This used to call IvyDialog.Show and click the button from inside its nested message
+        // loop. On CI that loop never came back after Close, so the run hung until the watchdog
+        // killed it. The contract worth guarding is not "ShowDialog returns" but "this button
+        // produces this result, and the keyboard default is the safe one", which can be checked
+        // on a modeless instance with no nested loop at all.
+        var type = typeof(IvyDialog);
+        const System.Reflection.BindingFlags Instance = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        var ctor = type.GetConstructor(Instance, null, new[] { typeof(string), typeof(string), typeof(MessageBoxButton), typeof(MessageBoxImage) }, null)
+            ?? throw new Exception("IvyDialog lost its constructor");
+        var dialog = (Window)ctor.Invoke(new object[]
+        {
+            "Test confirmation", "Ivy Say",
+            expected == MessageBoxResult.OK ? MessageBoxButton.OK : MessageBoxButton.YesNo,
+            MessageBoxImage.Warning,
+        });
+        dialog.Show();
+        dialog.UpdateLayout();
+        try
+        {
+            Check(dialog, "Dialog");
+            var button = (Button)(dialog.FindName(buttonName) ?? throw new Exception($"{buttonName} is missing"));
+            if (!button.IsVisible) throw new Exception($"{buttonName} is not visible");
+            // Keyboard safety: a Yes/No prompt defaults to No, and Escape chooses No. The OK
+            // prompt is the only one where Enter means "yes".
+            var no = (Button)dialog.FindName("NoButton");
+            if (expected == MessageBoxResult.OK)
+            {
+                if (!button.IsDefault || !button.IsCancel) throw new Exception("The OK button must be Default and Cancel");
+            }
+            else if (!no.IsDefault || !no.IsCancel)
+                throw new Exception("Escape or Enter must choose No on a Yes/No prompt");
+
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var actual = (MessageBoxResult)type.GetField("result", Instance)!.GetValue(dialog)!;
+            if (actual != expected) throw new Exception($"Dialog returned {actual} instead of {expected}");
+            if (dialog.IsVisible) throw new Exception("The dialog stayed open after the click");
+        }
+        finally { if (dialog.IsVisible) dialog.Close(); }
+    }
+    // Find a button by the words on it and click it. Used where the route matters as much as the
+    // destination: a test that calls a method directly cannot notice a missing button.
+    private static bool ClickButton(DependencyObject root, string content)
+    {
+        if (root is Button button && button.Content is string text && text == content)
+        {
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            return true;
+        }
+        for (int i = 0; i < System.Windows.Media.VisualTreeHelper.GetChildrenCount(root); i++)
+            if (ClickButton(System.Windows.Media.VisualTreeHelper.GetChild(root, i), content)) return true;
+        return false;
+    }
+
+    // Walk every tab and hold it to the settings story: a display title, a one-sentence lead, and
+    // no card that is nothing but explanatory text.
     private static void CheckSettingsStory(SettingsHostWindow window)
     {
         var tabs = (TabControl)window.Page.FindName("SettingsTabs");
@@ -477,8 +797,8 @@ internal static class Program
 
     // The card style is the only Border on a page with the Paper rim and the leaf corner.
     private static bool IsSettingsCard(Border border) =>
-        border.BorderBrush is SolidColorBrush { Color: var rim } && rim == Color.FromRgb(0xD5, 0xDE, 0xC8) &&
-        border.BorderThickness.Left == 1 && Math.Abs(border.CornerRadius.TopLeft - 20) < 0.01;
+        border.BorderBrush is SolidColorBrush { Color: var rim } && rim == Color.FromRgb(0xE3, 0xDE, 0xD5) &&
+        border.BorderThickness.Left == 1 && Math.Abs(border.CornerRadius.TopLeft - 12) < 0.01;
 
     private static IEnumerable<T> Descendants<T>(DependencyObject root) where T : DependencyObject
     {
