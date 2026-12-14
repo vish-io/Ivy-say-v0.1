@@ -853,7 +853,7 @@ internal static class Program
             WindowStartupLocation = WindowStartupLocation.CenterScreen;
             // Paper, inline: this window merges no dictionary, exactly like the pill.
             Background = new SolidColorBrush(Color.FromRgb(0xFA, 0xF8, 0xF4));
-            FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI");
+            FontFamily = new FontFamily("Fonts/#Instrument Sans, Segoe UI");
             FontSize = 13;
             Content = page;
         }

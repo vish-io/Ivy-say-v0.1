@@ -72,9 +72,9 @@
   <CornerRadius x:Key="PanelCorners">12</CornerRadius>
   <CornerRadius x:Key="ChipCorners">9999</CornerRadius>
 
-  <FontFamily x:Key="DisplayFont">Segoe UI Variable Display, Segoe UI, Nirmala UI</FontFamily>
-  <FontFamily x:Key="BodyFont">Segoe UI Variable Text, Segoe UI, Nirmala UI</FontFamily>
-  <FontFamily x:Key="MonoFont">Cascadia Mono, Consolas, Courier New</FontFamily>
+  <FontFamily x:Key="DisplayFont">Fonts/#Afacad Flux, Segoe UI, Nirmala UI</FontFamily>
+  <FontFamily x:Key="BodyFont">Fonts/#Instrument Sans, Segoe UI, Nirmala UI</FontFamily>
+  <FontFamily x:Key="MonoFont">Fonts/#Source Code Pro, Consolas, Courier New</FontFamily>
 
   <!-- ===== Type ===== -->
   <!-- Display: the greeting and a page's title. 28/36, semibold, tightened slightly. -->

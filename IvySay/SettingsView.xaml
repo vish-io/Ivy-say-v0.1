@@ -1,4 +1,4 @@
-<UserControl x:Class="IvySay.SettingsView" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:IvySay" Foreground="{DynamicResource foreground}" FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="13" UseLayoutRounding="True" SnapsToDevicePixels="True">
+<UserControl x:Class="IvySay.SettingsView" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:IvySay" Foreground="{DynamicResource foreground}" FontFamily="Fonts/#Instrument Sans, Segoe UI, Nirmala UI" FontSize="13" UseLayoutRounding="True" SnapsToDevicePixels="True">
   <!-- Settings, as five sections inside the app's window.
        The structure is the same on every section, and it is the one thing that makes a settings
        screen navigable rather than a scroller:

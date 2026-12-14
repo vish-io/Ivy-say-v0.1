@@ -170,7 +170,7 @@ public sealed class VineCanvas : FrameworkElement
     {
         string text = $"{weeks[hovered].Caption} · {weeks[hovered].Words.ToString("N0", CultureInfo.CurrentCulture)} words";
         var formatted = new FormattedText(text, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
-            new Typeface("Segoe UI Variable Text, Segoe UI"), 12, Palette.Brush(Palette.Foreground),
+            new Typeface("Fonts/#Instrument Sans, Segoe UI"), 12, Palette.Brush(Palette.Foreground),
             VisualTreeHelper.GetDpi(this).PixelsPerDip);
         double width = formatted.Width + 20, height = 26;
         double x = Math.Min(Math.Max(4, ActualWidth / 2 - width / 2), Math.Max(4, ActualWidth - width - 4));
