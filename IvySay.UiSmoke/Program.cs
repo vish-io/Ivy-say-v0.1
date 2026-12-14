@@ -218,7 +218,15 @@ internal static class Program
                 CheckDialog(MessageBoxResult.OK, "OkButton");
                 result = 0;
             }
-            catch (Exception ex) { Console.Error.WriteLine(ex); }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine(ex);
+                // Also emit a workflow command: this file's stdout is echoed by the CI step, and
+                // the runner turns "::error::" lines into annotations, which are the only part of
+                // the log that survives when the job's blob storage is unreachable.
+                Console.WriteLine($"::error::UI smoke failed: {ex.GetType().Name}: {ex.Message}");
+                Console.Out.Flush();
+            }
             finally { typeof(SettingsWindow).GetField("initialized", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.SetValue(window, false); window.Close(); Dispatcher.CurrentDispatcher.BeginInvokeShutdown(DispatcherPriority.Normal); }
         };
         timer.Start();
@@ -308,7 +316,8 @@ internal static class Program
         {
             // The page is Moss #10201A, and every mark blends from lime toward the text colour,
             // so a pixel is on-palette when green is its strongest channel.
-            if (bytes[i + 3] > 8 && bytes[i] == 0x10 && bytes[i + 1] == 0x20 && bytes[i + 2] == 0x1A) background++;
+            // Pbgra32 byte order is B, G, R, A: the Moss page #10201A is B=1A G=20 R=10.
+            if (bytes[i + 3] > 8 && bytes[i] == 0x1A && bytes[i + 1] == 0x20 && bytes[i + 2] == 0x10) background++;
             if (bytes[i + 3] > 8 && bytes[i + 1] > bytes[i] && bytes[i + 1] > bytes[i + 2]) lines++;
             if (bytes[i + 3] > 8 && (bytes[i] > bytes[i + 1] || bytes[i + 2] > bytes[i + 1])) offPalette++;
         }
@@ -495,6 +504,7 @@ internal static class Program
         {
             if (pixels[i + 3] <= 40) continue;
             visible++;
+            // Pbgra32, so the byte order is B, G, R, A. Lime is #B7E26B: strong green, mid blue.
             if (pixels[i + 2] > 150 && pixels[i + 1] > 180) lime++;
         }
         if (visible < 12)
