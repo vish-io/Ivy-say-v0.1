@@ -139,8 +139,8 @@ internal static class Program
                 // An unchosen dictation shortcut must read as an instruction, not a blank button.
                 if (((Button)window.Page.FindName("ShortcutCapture")).Content is not string startLabel || !startLabel.Contains("Not set", StringComparison.OrdinalIgnoreCase))
                     throw new Exception("An unset dictation shortcut must say so");
-                if (((Button)window.Page.FindName("UndoShortcutCapture")).Content is not string undoLabel || !undoLabel.Contains("Oem3", StringComparison.OrdinalIgnoreCase))
-                    throw new Exception("The undo shortcut must default to the key above Tab");
+                if (((Button)window.Page.FindName("UndoShortcutCapture")).Content is not string undoLabel || undoLabel != "`")
+                    throw new Exception("The undo shortcut must read as the key above Tab, not an OEM code");
                 phase = 9; tabs.SelectedIndex = 3;
                 window.UpdateLayout();
                 Check(window.Page, "Updates");

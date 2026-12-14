@@ -82,19 +82,10 @@ public partial class SettingsView : UserControl
         EndCapture();
         MarkDirty(this, new RoutedEventArgs(Selector.SelectionChangedEvent, ShortcutMode));
     }
-    internal static string ShortcutLabel(ShortcutBinding binding)
-    {
-        // Key 0 is "not chosen yet". Saying so is the only honest label: an empty button would
-        // look like a rendering fault.
-        if (!binding.Valid) return "Not set — click to choose";
-        var parts = new List<string>();
-        if ((binding.Modifiers & 2) != 0) parts.Add("Ctrl");
-        if ((binding.Modifiers & 8) != 0) parts.Add("Win");
-        if ((binding.Modifiers & 1) != 0) parts.Add("Alt");
-        if ((binding.Modifiers & 4) != 0) parts.Add("Shift");
-        parts.Add(KeyInterop.KeyFromVirtualKey(binding.Key).ToString());
-        return string.Join(" + ", parts);
-    }
+    internal static string ShortcutLabel(ShortcutBinding binding) =>
+        binding.Valid
+            ? ShortcutNames.Label(binding.Key, binding.Modifiers, key => KeyInterop.KeyFromVirtualKey(key).ToString())
+            : ShortcutNames.Unset;
     public event EventHandler? PreferencesSaved;
     private int saveVersion;
     internal bool IsSecretEditor(TextBoxBase editor) => ReferenceEquals(editor, VisibleApiKey);
