@@ -19,6 +19,25 @@ public partial class ReviewWindow : Window
         // dismissing a decision without acting on it is a valid choice: nothing is inserted.
         PreviewKeyDown += (_, key) => { if (key.Key == Key.Escape && !Draft.IsKeyboardFocusWithin) { key.Handled = true; Close(); } };
         Draft.Text = draft; Transcript.Text = transcript; Explanation.Text = explanation;
+        // Ctrl+Enter inserts, the way the design shows it: the keyboard route to the one action
+        // this window exists for, without having to tab to it.
+        PreviewKeyDown += (_, key) =>
+        {
+            if (key.Key == Key.Enter && (Keyboard.Modifiers & ModifierKeys.Control) != 0)
+            {
+                key.Handled = true;
+                Insert(this, new RoutedEventArgs());
+            }
+        };
+        // A sentence whose meaning changed is why this window exists at all; say so at the top,
+        // in words, and keep the draft readable underneath. The words come from the caller's
+        // explanation, never invented here.
+        if (!string.IsNullOrWhiteSpace(explanation) && explanation.Contains("meaning", StringComparison.OrdinalIgnoreCase))
+        {
+            RiskBanner.Visibility = Visibility.Visible;
+            RiskHeadline.Text = "A word changed meaning";
+            RiskDetail.Text = "Nothing is typed until you choose Insert.";
+        }
         audio = wav; this.insert = insert;
         InsertButton.IsEnabled = insert != null;
         if (insert == null) Explanation.Text += " Insert is unavailable for this target; review and copy instead.";
