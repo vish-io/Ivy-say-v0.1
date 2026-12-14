@@ -6,7 +6,7 @@ Researched from Wispr Flow's own documentation (help centre, Notetaker pages, Au
 the feature is called **Scratchpad** for typed/dictated drafts and **Notetaker** for meetings). What
 they built, in the order a new user meets it:
 
-1. **One entry point, one keystroke.** A global shortcut (`Win+Alt+S`) opens a scratchpad window.
+1. **One entry point.** A shortcut opens a scratchpad window. *(Ivy Say reaches Notes from the pill and the tray instead: it ships only two shortcuts, and both are the user's to choose.)*
    If nothing is open it opens a fresh tab; a short tap hides it; holding it starts dictating into
    a new tab. No folder chooser, no file naming, no format decision.
 2. **Dictation lands in the editor, not in another app.** You speak, the transcript appears at the
@@ -53,7 +53,7 @@ configured, it keeps working; new users never see it.
 | Wisp feature | Ivy Say |
 
 |---|---|
-| Global shortcut opens notes | **New:** `Ctrl+Alt+Win+W` opens the Notes window; it can be changed like the other shortcuts. |
+| Global shortcut opens notes | **Deliberately not shipped.** Notes has no pre-assigned key: the app ships two shortcuts (undo and dictation) and the user chooses both. Notes opens from the pill and the tray. |
 | Short tap hides, hold dictates | **New:** tap toggles the window; a second shortcut inside Notes records straight into the open note. |
 | Auto titles | **New:** first three words at 10+ characters, never overwriting a title the user typed. |
 | Autosave, blank notes skipped | **New:** 1.2 s after the last keystroke; empty notes are discarded. |

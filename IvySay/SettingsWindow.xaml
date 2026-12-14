@@ -15,7 +15,7 @@
         </StackPanel></Border>
         <Border Style="{StaticResource Card}"><StackPanel>
           <TextBlock Text="Speech and input" Style="{StaticResource SectionTitle}"/>
-          <TextBlock Text="Pick your language, microphone and shortcut." Style="{StaticResource CardLead}"/>
+          <TextBlock Text="Pick your language, microphone and your two shortcuts." Style="{StaticResource CardLead}"/>
           <Grid><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="16"/><ColumnDefinition/></Grid.ColumnDefinitions><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
             <StackPanel><TextBlock Text="Spoken language" Style="{StaticResource FieldLabel}"/><ComboBox x:Name="SpokenLanguage" SelectedIndex="1"><ComboBoxItem Content="Detect automatically"/><ComboBoxItem Content="English"/><ComboBoxItem Content="Hindi"/><ComboBoxItem Content="Punjabi"/></ComboBox></StackPanel>
             <StackPanel Grid.Column="2"><TextBlock Text="Microphone" Style="{StaticResource FieldLabel}"/><ComboBox x:Name="Microphone" DisplayMemberPath="Label" AutomationProperties.Name="Microphone" ToolTip="Follows whatever mic Windows is using, including a new headset."/></StackPanel>
@@ -25,7 +25,8 @@
           </Grid>
           <TextBlock Text="Windows default follows whatever you plug in." Style="{StaticResource HintText}"/>
           <TextBlock Text="Pick a key plus modifiers. Hold mode captures that key while you speak." TextWrapping="Wrap" Foreground="{StaticResource mutedForeground}" FontSize="12" Margin="0,8,0,0"/>
-          <TextBlock Text="Undo replaces the last dictation with your original words." TextWrapping="Wrap" Foreground="{StaticResource mutedForeground}" FontSize="12" Margin="0,4,0,0"/>
+          <TextBlock Text="Undo swaps the last dictation for your own words." TextWrapping="Wrap" Foreground="{StaticResource mutedForeground}" FontSize="12" Margin="0,4,0,0"/>
+          <TextBlock Text="Undo works for one minute, in the same box." TextWrapping="Wrap" Foreground="{StaticResource mutedForeground}" FontSize="12" Margin="0,4,0,0"/>
         </StackPanel></Border>
         </StackPanel></TabItem>
       <TabItem Header="Extras"><StackPanel MaxWidth="760" Margin="24,24,24,12"><Border Style="{StaticResource Card}"><StackPanel>
