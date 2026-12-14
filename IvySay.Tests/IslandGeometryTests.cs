@@ -39,9 +39,11 @@ public class IslandGeometryTests
     public void RestingBarSmallAndQuickToReturnAfterInsertion()
     {
         // The user asked for a smaller resting bar, and for it to be back within 0.6 s of an
-        // insertion landing. Both are contracts, not styling.
+        // insertion landing. Both are contracts, not styling. The height grew by two pixels when
+        // the resting mark became the Bud's seed, which needs 8 px of inner space to stay clear
+        // of the rim; it is still a presence mark, not a control.
         Assert.True(IslandGeometry.CollapsedWidth <= 36);
-        Assert.True(IslandGeometry.CollapsedHeight <= 11);
+        Assert.True(IslandGeometry.CollapsedHeight <= 12);
         Assert.Equal(TimeSpan.FromMilliseconds(600), IslandGeometry.RestAfterInsertion);
         // The return is quicker than the arrival, so the bar reads as settling away.
         Assert.True(IslandGeometry.CollapseDuration < IslandGeometry.ExpandDuration);
@@ -71,7 +73,7 @@ public class IslandGeometryTests
     {
         // Regression guard: the bar must stay a small handle, not grow back into a pill.
         Assert.True(IslandGeometry.CollapsedWidth <= 36);
-        Assert.True(IslandGeometry.CollapsedHeight <= 11);
+        Assert.True(IslandGeometry.CollapsedHeight <= 12);
         Assert.True(IslandGeometry.CollapsedWidth > IslandGeometry.CollapsedHeight * 2);
     }
 

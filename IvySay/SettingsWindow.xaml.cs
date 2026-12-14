@@ -479,14 +479,20 @@ public partial class SettingsWindow : Window
             var row = new Grid { Margin = new Thickness(0, 4, 0, 0) };
             row.ColumnDefinitions.Add(new ColumnDefinition()); row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             var label = new TextBlock { Text = heard + "  →  " + written, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 4, 8, 4) };
-            var edit = new Button { Content = "Edit", Height = 34, Padding = new Thickness(12, 0, 12, 0), ToolTip = "Edit " + heard };
-            var remove = new Button { Content = "Remove", Height = 34, Padding = new Thickness(12, 0, 12, 0), Margin = new Thickness(6, 0, 0, 0), ToolTip = "Remove " + heard };
+            // Quiet buttons: the row is the content, and two filled buttons on every line would
+            // turn the list into a wall of green.
+            var edit = new Button { Content = "Edit", Style = TryStyle("QuietButton"), ToolTip = "Edit " + heard };
+            var remove = new Button { Content = "Remove", Style = TryStyle("QuietButton"), Margin = new Thickness(6, 0, 0, 0), ToolTip = "Remove " + heard };
             edit.Click += (_, _) => { editingHeard = heard; HeardInput.Text = heard; WrittenInput.Text = written; AddCorrectionButton.Content = "Update"; CorrectionMessage.Text = "Editing this entry. Update it, or clear it to cancel."; HeardInput.Focus(); };
             remove.Click += (_, _) => { var current = Corrections.Text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Where(x => !string.Equals(x, line, StringComparison.Ordinal)).ToArray(); Corrections.Text = string.Join("\n", current); if (editingHeard == heard) ClearCorrectionDraft(); };
             Grid.SetColumn(edit, 1); Grid.SetColumn(remove, 2); row.Children.Add(label); row.Children.Add(edit); row.Children.Add(remove);
-            CorrectionCards.Children.Add(new Border { Background = Palette.Brush(Palette.Card), BorderBrush = Palette.Brush(Palette.Secondary), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Padding = new Thickness(4), Child = row, Margin = new Thickness(0, 0, 0, 6) });
+            // A correction is a leaf-shaped card, the same shape as every other row in the app.
+            CorrectionCards.Children.Add(new Border { Background = Palette.Brush(Palette.Card), BorderBrush = Palette.Brush(Palette.Border), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(12), Padding = new Thickness(6, 4, 6, 4), Child = row, Margin = new Thickness(0, 0, 0, 6) });
         }
     }
+    // Styles live in the merged theme, so a code-painted button asks for one by key. A missing
+    // key must not throw: the default style is still a usable button.
+    private Style? TryStyle(string key) => TryFindResource(key) as Style;
     private void ClearCorrectionDraft() { editingHeard = null; HeardInput.Clear(); WrittenInput.Clear(); AddCorrectionButton.Content = "Add"; CancelCorrectionEdit.Visibility = Visibility.Collapsed; CorrectionMessage.Text = ""; RefreshSaveState(); }
     private void AddCorrection(object sender, RoutedEventArgs e)
     {

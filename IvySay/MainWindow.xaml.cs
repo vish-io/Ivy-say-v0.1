@@ -114,6 +114,12 @@ public partial class MainWindow : Window
         {
             if (recorder == null || !InputMeter.IsVisible) return;
             InputMeter.Level = recorder.Level;
+            // The vine grows with the real level, so a quiet room keeps a short stem.
+            Bud.Level = recorder.Level;
+            // The level tick is already 60 a second, so the elapsed chip rides on it instead of
+            // starting a second timer that would eventually disagree with the audio.
+            string clock = ElapsedLabel();
+            if (TimerText.Text != clock) TimerText.Text = clock;
             // While the room is quiet the bars still move gently: a dead meter reads as a dead app.
             if (Lively.MotionAllowed) InputMeter.Repaint();
         };
@@ -1101,30 +1107,44 @@ public partial class MainWindow : Window
                 PillScale.BeginAnimation(ScaleTransform.ScaleYProperty, motion.Clone());
             }
         }
-        // The pill shows a short label; the full title and detail stay in the tooltip.
-        StatusTitle.Text = listening ? "Listening…" : processing ? "Working…" : title;
+        // The vine grows in, never pops. A seed that becomes a tendril over 240 ms reads as growth;
+        // one that swaps over a single frame reads as a different icon. Reduced motion swaps it.
+        double targetGrowth = listening || processing || done || problem ? 1 : 0;
+        if (SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast && Bud.IsLoaded)
+            Bud.BeginAnimation(IvyBudView.GrowthProperty, new DoubleAnimation(targetGrowth, TimeSpan.FromMilliseconds(240)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+        else Bud.Growth = targetGrowth;
+        // The Bud shows the state as a shape; the word beside it says the same thing in text.
+        // Neither is derived from the other, and neither is guessed from the status sentence.
+        Bud.State = problem ? IvyBudView.BudState.Knot
+            : done ? IvyBudView.BudState.Leaf
+            : processing ? IvyBudView.BudState.Stem
+            : listening ? IvyBudView.BudState.Grow
+            : IvyBudView.BudState.Rest;
+        // A state that is worth looking at gets a bigger vine: the shape says how much attention
+        // it wants, so a failure is not the same size as a resting seed.
+        double budScale = problem || done ? 1.0 : listening ? 0.92 : processing ? 0.7 : 0.55;
+        Bud.Width = 22 * budScale; Bud.Height = 22 * budScale;
+        StatusTitle.Text = listening ? "Listening" : processing ? "Working" : title;
         StatusTitle.ToolTip = title + " · " + detail;
-        ProcessingDots.Visibility = processing ? Visibility.Visible : Visibility.Collapsed;
-        MicContainer.Visibility = !processing && !problem && !done ? Visibility.Visible : Visibility.Collapsed;
-        StatusIcon.Visibility = !processing && (problem || done) ? Visibility.Visible : Visibility.Collapsed;
-        StateGlyph.Text = problem ? "!" : "✓";
-        // Obsidian semantic states: red for failure, green reserved for a completed dictation,
-        // white for the neutral/idle surface. No neon.
-        var statusColor = problem ? Palette.Destructive : Palette.Success;
-        StateGlyph.Foreground = Palette.Brush(statusColor);
-        StatusRing.Stroke = Palette.Brush(statusColor);
-        StatusRing.Fill = done && !problem ? Palette.Brush(statusColor) : System.Windows.Media.Brushes.Transparent;
-        if (done && !problem) StateGlyph.Foreground = Palette.Brush(Palette.Card);
-        PillSurface.BorderBrush = Palette.Brush(problem ? Palette.Destructive : listening || done ? Palette.Ring : Palette.Input);
+        // The Bud's own Stem state is the working animation, so the three bouncing dots that used
+        // to sit beside it are redundant. Keep the element for layout stability, always hidden.
+        ProcessingDots.Visibility = Visibility.Collapsed;
+        InputMeter.Visibility = listening ? Visibility.Visible : Visibility.Collapsed;
+        // The Bud is the only thing that replaces the old mic disc and tick: one mark, one meaning.
+        TimerChip.Visibility = listening || processing ? Visibility.Visible : Visibility.Collapsed;
+        StopButton.Visibility = listening && !currentShortcut.Hold ? Visibility.Visible : Visibility.Collapsed;
+        RecoveryButton.Visibility = problem && pendingRecovery != null ? Visibility.Visible : Visibility.Collapsed;
+        // The Bud's rim carries the state too, but only as a second cue: the shape above already
+        // differs, which is what makes this readable without colour.
+        PillSurface.BorderBrush = Palette.Brush(problem ? Palette.Destructive : listening || done ? Palette.Primary : Palette.Border);
+        PillSurface.Background = Palette.Brush(Palette.Background);
         // A finished dictation gets one small breath outward and back. It is the difference between
         // "the text was typed" and "the app noticed and is pleased about it".
         if (done && !problem) Breathe();
-        StateDisc.Background = Palette.Brush(listening ? Palette.Foreground : Palette.Muted);
-        MicGlyph.Stroke = Palette.Brush(listening ? Palette.Card : Palette.Foreground);
-        InputMeter.Visibility = listening ? Visibility.Visible : Visibility.Collapsed;
-        StopButton.Visibility = listening && !currentShortcut.Hold ? Visibility.Visible : Visibility.Collapsed;
-        RecoveryButton.Visibility = problem && pendingRecovery != null ? Visibility.Visible : Visibility.Collapsed;
-        if (listening && SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast) levelTimer.Start(); else { levelTimer.Stop(); InputMeter.Level = 0; }
+        if (listening && SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast) levelTimer.Start(); else { levelTimer.Stop(); InputMeter.Level = 0; Bud.Level = 0; }
+        // The elapsed time is read from the recorder's own start, so the chip can never drift
+        // from the audio it is describing.
+        TimerText.Text = listening ? ElapsedLabel() : processing ? "…" : "";
         // A finished dictation shows its result for a moment, then rests back to the bar. A
         // failure needs longer: the user has to be able to read what went wrong.
         if (done) ScheduleIdleHide(IslandGeometry.RestAfterInsertion);
@@ -1201,6 +1221,14 @@ public partial class MainWindow : Window
     private string lastReportedProblem = "";
     // When the user was told "Listening" — the moment speech (or a chime they can beat) began.
     private Stopwatch? listeningStartedAt;
+    // m:ss, capped the way the recorder is capped. The chip is monospaced so a 9 -> 10 change
+    // does not shift everything beside it.
+    private string ElapsedLabel()
+    {
+        var elapsed = listeningStartedAt?.Elapsed ?? TimeSpan.Zero;
+        if (elapsed > TimeSpan.FromMinutes(2)) elapsed = TimeSpan.FromMinutes(2);
+        return $"{(int)elapsed.TotalMinutes}:{elapsed.Seconds:00}";
+    }
     private void ShowError(Exception ex, string stage)
     {
         string message = FailureDetails.Explain(ex, stage);

@@ -5,7 +5,7 @@ using Xunit;
 namespace IvySay.Tests;
 
 /// <summary>
-/// Guards the obsidian shadcn design system. These tests run on CI without a desktop,
+/// Guards the Living Ivy design system (Moss). These tests run on CI without a desktop,
 /// so they inspect the markup and code instead of rendering pixels.
 /// </summary>
 public class ThemeTests
@@ -14,58 +14,74 @@ public class ThemeTests
     {
         "MainWindow.xaml", "SettingsWindow.xaml", "IvyDialog.xaml", "ReviewWindow.xaml",
         "RecoveryWindow.xaml", "ComparisonWindow.xaml", "HistoryWindow.xaml",
+        "WelcomeWindow.xaml", "NotesWindow.xaml", "NoteVersionsWindow.xaml", "SnippetDraftWindow.xaml",
     };
 
     private static string RepoRoot()
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir != null && !File.Exists(Path.Combine(dir.FullName, "IvySay", "ObsidianTheme.xaml"))) dir = dir.Parent;
+        while (dir != null && !File.Exists(Path.Combine(dir.FullName, "IvySay", "LivingIvyTheme.xaml"))) dir = dir.Parent;
         return dir?.FullName ?? throw new InvalidOperationException("Repository root not found");
     }
 
     private static string Read(string relative) => File.ReadAllText(Path.Combine(RepoRoot(), relative));
 
     [Fact]
-    public void ThemeDefinesTheShadcnTokenSet()
+    public void ThemeDefinesTheTokenSet()
     {
-        var doc = XDocument.Parse(Read("IvySay/ObsidianTheme.xaml"));
+        var doc = XDocument.Parse(Read("IvySay/LivingIvyTheme.xaml"));
         var keys = doc.Root!.Elements().Select(e => (string?)e.Attribute(XName.Get("Key", "http://schemas.microsoft.com/winfx/2006/xaml"))).Where(k => k != null).ToHashSet();
+        // The token names stay the shadcn set the WPF code already binds to, so a style change
+        // is a colour change and never a rename that half the windows miss.
         foreach (var token in new[] { "background", "foreground", "card", "popover", "primary", "primaryForeground", "secondary", "muted", "mutedForeground", "accent", "destructive", "border", "input", "ring" })
+            Assert.Contains(token, keys);
+        // The three Bud surfaces are their own tokens: the pill is always Moss-on-dark, even
+        // when the page around it were to change.
+        foreach (var token in new[] { "budSurface", "budBorder", "budText", "LeafCorners", "ControlCorners", "PanelCorners" })
             Assert.Contains(token, keys);
     }
 
     [Fact]
-    public void EveryWindowMergesTheObsidianTheme()
+    public void EveryWindowMergesTheLivingIvyTheme()
     {
-        foreach (var window in Windows.Where(w => w != "MainWindow.xaml"))
+        foreach (var window in Windows)
         {
             var markup = Read("IvySay/" + window);
-            Assert.Contains("ObsidianTheme.xaml", markup);
+            Assert.Contains("LivingIvyTheme.xaml", markup);
+            Assert.DoesNotContain("ObsidianTheme.xaml", markup);
             Assert.DoesNotContain("NightGlowTheme.xaml", markup);
         }
+        // The deleted file must stay deleted, or two systems drift apart again.
+        Assert.False(File.Exists(Path.Combine(RepoRoot(), "IvySay", "ObsidianTheme.xaml")));
     }
 
     [Fact]
-    public void NoWindowHardCodesANonObsidianColour()
+    public void NoWindowHardCodesAColourOutsideThePalette()
     {
-        // The allowed literals are exactly the token values from ObsidianTheme.xaml.
+        // The allowed literals are exactly the Moss token values in LivingIvyTheme.xaml.
         var allowed = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
-            "#000000", "#09090B", "#18181B", "#27272A", "#3F3F46", "#52525B",
-            "#A1A1AA", "#71717A", "#FAFAFA", "#F87171", "#FEE2E2", "#7F1D1D",
-            "#4ADE80", "#FBBF24", "#08090C", "#1F1F23",
+            "#10201A", // background / on-accent
+            "#172B22", // card / popover
+            "#1F372C", // muted / secondary / accent
+            "#2C4A3B", // border
+            "#6F8F7D", // input
+            "#EEF3E6", // foreground
+            "#A9BCAE", // muted foreground
+            "#B7E26B", // primary / ring / success
+            "#F2D35E", // warning
+            "#FF8A80", // destructive
+            "#000000", // transparent-ish fills in the morphing pill background only
         };
         foreach (var window in Windows)
-        {
             foreach (Match match in Regex.Matches(Read("IvySay/" + window), "#[0-9A-Fa-f]{6,8}"))
-                Assert.True(allowed.Contains(match.Value), $"{window} hard-codes {match.Value}, which is outside the obsidian palette");
-        }
+                Assert.True(allowed.Contains(match.Value), $"{window} hard-codes {match.Value}, which is outside the Moss palette");
     }
 
     [Fact]
     public void ThemeHasNoGradientsOrShadows()
     {
-        var markup = Read("IvySay/ObsidianTheme.xaml");
+        var markup = Read("IvySay/LivingIvyTheme.xaml");
         foreach (var banned in new[] { "Gradient", "DropShadow", "BlurEffect" })
             Assert.DoesNotContain(banned, markup);
         Assert.DoesNotContain("GradientStop", Read("IvySay/MainWindow.xaml"));
@@ -73,31 +89,38 @@ public class ThemeTests
     }
 
     [Fact]
-    public void PillAndItsMenuAreFlatObsidian()
+    public void PillIsAMossCapsuleWithTheBud()
     {
         var markup = Read("IvySay/MainWindow.xaml");
         var pill = Regex.Match(markup, "<Border x:Name=\"PillSurface\"[^>]*>").Value;
         Assert.Contains("Canvas.Left=\"0\"", pill);
-        Assert.Contains("BorderBrush=\"#3F3F46\"", pill);
+        Assert.Contains("BorderBrush=\"#2C4A3B\"", pill);
+        Assert.Contains("<SolidColorBrush Color=\"#10201A\"/>", markup);
         Assert.DoesNotContain("Gradient", markup);
         Assert.DoesNotContain("DropShadowEffect", markup);
-        // The popover menu uses the shadcn dropdown geometry: radius 8, 4px padding, no shadow.
+        // The menu is a Moss popover with a leaf-friendly radius and no shadow.
         Assert.Contains("HasDropShadow=\"False\"", markup);
-        // No backdrop band: it was an 18px black strip wider than the bar and read as a bug.
+        // No backdrop band: it was an 18px strip wider than the bar and read as a bug.
         Assert.DoesNotContain("TopBand", markup);
-        Assert.Contains("CornerRadius=\"8\" Padding=\"{TemplateBinding Padding}\"", markup);
+        // The signature mark replaced the mic glyph, the ring and the tick. One mark, one state.
+        Assert.Contains("<local:IvyBudView x:Name=\"Bud\"", markup);
+        foreach (var gone in new[] { "StatusIcon", "StatusRing", "StateGlyph", "StateDisc", "MicGlyph" })
+            Assert.DoesNotContain(gone, markup);
     }
 
     [Fact]
-    public void EveryRadiusStaysInTheObsidianScale()
+    public void EveryRadiusStaysInTheScale()
     {
-        // shadcn radii are small. Anything rounded past 14px reads as a bubble, not a control.
+        // Cards take the leaf corner (20,6,20,6); controls and panels stay at 8 and 12. A radius
+        // past 20 belongs to a pill, and pills are drawn by IslandMorph, not written by hand.
         var offenders = new List<string>();
         foreach (var window in Windows)
             foreach (Match radius in Regex.Matches(Read("IvySay/" + window), "CornerRadius=\"([0-9,]+)\""))
                 foreach (var part in radius.Groups[1].Value.Split(','))
-                    if (int.Parse(part) > 14) offenders.Add($"{window}:{radius.Groups[1].Value}");
-        Assert.True(offenders.Count == 0, "Corner radii outside the obsidian scale: " + string.Join(", ", offenders));
+                    if (int.Parse(part) > 20) offenders.Add($"{window}:{radius.Groups[1].Value}");
+        Assert.True(offenders.Count == 0, "Corner radii outside the Living Ivy scale: " + string.Join(", ", offenders));
+        // The three named radii must exist and agree with the shape language.
+        Assert.Contains("<CornerRadius x:Key=\"LeafCorners\">20,6,20,6</CornerRadius>", Read("IvySay/LivingIvyTheme.xaml"));
     }
 
     [Fact]
@@ -106,38 +129,72 @@ public class ThemeTests
         foreach (var file in new[] { "IvySay/MainWindow.xaml.cs", "IvySay/SettingsWindow.xaml.cs" })
             Assert.DoesNotContain("ColorConverter.ConvertFromString", Read(file));
         var palette = Read("IvySay/Palette.cs");
-        Assert.Contains("Card = FromHex(0x09090B)", palette);
-        Assert.Contains("Foreground = FromHex(0xFAFAFA)", palette);
+        Assert.Contains("Background = FromHex(0x10201A)", palette);
+        Assert.Contains("Foreground = FromHex(0xEEF3E6)", palette);
+        Assert.Contains("Primary = FromHex(0xB7E26B)", palette);
     }
 
     [Fact]
-    public void TrayMenuUsesTheObsidianPalette()
+    public void TrayMenuUsesTheMossPalette()
     {
         var tray = Read("IvySay/NotificationArea.cs");
-        Assert.Contains("Surface = Drawing.Color.FromArgb(9, 9, 11)", tray);
-        Assert.Contains("Glyph = Drawing.Color.FromArgb(161, 161, 170)", tray);
-        // The old mint accent must not come back.
+        Assert.Contains("Surface = Drawing.Color.FromArgb(0x17, 0x2B, 0x22)", tray);
+        Assert.Contains("Glyph = Drawing.Color.FromArgb(0xA9, 0xBC, 0xAE)", tray);
+        // The old monochrome obsidian tray and the older mint accent must both stay gone.
+        Assert.DoesNotContain("FromArgb(9, 9, 11)", tray);
         Assert.DoesNotContain("FromArgb(52, 211, 153)", tray);
         Assert.DoesNotContain("FromArgb(90, 240, 179)", tray);
     }
 
     [Fact]
-    public void KineticBackdropIsMonochrome()
+    public void KineticBackdropIsMossAndOneHue()
     {
         var grid = Read("IvySay/KineticGrid.cs");
+        Assert.Contains("Color.FromRgb(0x10, 0x20, 0x1A)", grid);
+        // Blue and red must not be the strongest channel on any node or line: the grid blends
+        // lime into the text colour, so green always leads.
         Assert.DoesNotContain("74, 158, 255", grid);
-        Assert.Contains("Color.FromRgb(0, 0, 0)", grid);
+        Assert.DoesNotContain("Color.FromRgb(0, 0, 0)", grid);
     }
 
     [Fact]
     public void ThemeAndPaletteAgreeOnTheCoreTokens()
     {
-        var theme = Read("IvySay/ObsidianTheme.xaml");
+        var theme = Read("IvySay/LivingIvyTheme.xaml");
         var palette = Read("IvySay/Palette.cs");
-        foreach (var (token, hex) in new[] { ("background", "0x000000"), ("card", "0x09090B"), ("foreground", "0xFAFAFA"), ("secondary", "0x27272A"), ("mutedForeground", "0xA1A1AA"), ("input", "0x3F3F46") })
+        foreach (var (token, hex, paletteHex) in new[]
+                 {
+                     ("background", "#10201A", "0x10201A"),
+                     ("card", "#172B22", "0x172B22"),
+                     ("foreground", "#EEF3E6", "0xEEF3E6"),
+                     ("muted", "#1F372C", "0x1F372C"),
+                     ("mutedForeground", "#A9BCAE", "0xA9BCAE"),
+                     ("input", "#6F8F7D", "0x6F8F7D"),
+                     ("primary", "#B7E26B", "0xB7E26B"),
+                     ("destructive", "#FF8A80", "0xFF8A80"),
+                 })
         {
             Assert.Contains($"x:Key=\"{token}\"", theme);
-            Assert.Contains(hex, palette);
+            Assert.Contains($"Color=\"{hex}\"", theme);
+            Assert.Contains(paletteHex, palette);
         }
+    }
+
+    [Fact]
+    public void BudCarriesMeaningInItsShapeNotOnlyItsColour()
+    {
+        // The accessibility rule for the Bud: every state is a different outline, so the mark
+        // still reads with colour removed. If a state stopped branching in the geometry, this
+        // fails before anyone ships a colour-only distinction.
+        var bud = Read("IvySay/IvyBudView.cs");
+        Assert.Contains("public enum BudState { Rest, Grow, Stem, Leaf, Knot }", bud);
+        // Each state is drawn by its own routine, not by a colour swap on one glyph.
+        foreach (var drawer in new[] { "DrawSeed", "DrawTendril", "DrawStem", "DrawLeaf", "DrawKnot" })
+            Assert.Contains(drawer, bud);
+        foreach (var call in new[] { "case BudState.Rest: DrawSeed", "case BudState.Grow: DrawTendril", "case BudState.Stem: DrawStem", "case BudState.Leaf: DrawLeaf", "case BudState.Knot: DrawKnot" })
+            Assert.Contains(call, bud);
+        var markup = Read("IvySay/MainWindow.xaml");
+        // And every Bud on screen is paired with a word.
+        Assert.Contains("x:Name=\"StatusTitle\"", markup);
     }
 }

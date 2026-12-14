@@ -55,13 +55,14 @@ internal static class Program
                 window.UpdateLayout();
                 var save = (Button)window.FindName("GeneralSettingsSave");
                 save.ApplyTemplate();
-                static bool IsObsidianPrimary(Border? surface) =>
-                    surface is { BorderThickness.Left: 1 } &&
-                    surface.CornerRadius.BottomLeft == 8 &&
-                    surface.Background is SolidColorBrush { Color.R: 250, Color.G: 250, Color.B: 250 };
-                if (!IsObsidianPrimary(save.Template.FindName("Surface", save) as Border) ||
+                // The primary action is the lime fill with ink text on it. Anything else means
+                // the design system's Button style was overridden locally.
+                static bool IsIvyPrimary(Border? surface) =>
+                    surface is { BorderThickness.Left: 0, CornerRadius.BottomLeft: 8 } &&
+                    surface.Background is SolidColorBrush { Color.R: 0xB7, Color.G: 0xE2, Color.B: 0x6B };
+                if (!IsIvyPrimary(save.Template.FindName("Surface", save) as Border) ||
                     save.Template.FindName("Shine", save) != null)
-                    throw new Exception("Primary button is not the flat obsidian shadcn surface");
+                    throw new Exception("Primary button is not the flat lime Ivy surface");
                 CheckNotificationArea();
                 var language = (ComboBox)window.FindName("SpokenLanguage");
                 language.IsDropDownOpen = true;
@@ -146,8 +147,8 @@ internal static class Program
                 CheckHistoryStorage();
                 var recovery = new RecoveryWindow("sample", "Test"); recovery.Show(); recovery.UpdateLayout();
                 var recoveryText = (TextBox)recovery.FindName("ResultText"); recoveryText.ApplyTemplate();
-                if (recovery.WindowStyle != WindowStyle.None || recoveryText.Template.FindName("Surface", recoveryText) is not Border { BorderBrush: SolidColorBrush { Color: var inputRim } } || inputRim != Color.FromRgb(63, 63, 70))
-                    throw new Exception("Recovery styling must use the neutral obsidian hairline");
+                if (recovery.WindowStyle != WindowStyle.None || recoveryText.Template.FindName("Surface", recoveryText) is not Border { BorderBrush: SolidColorBrush { Color: var inputRim } } || inputRim != Color.FromRgb(0x6F, 0x8F, 0x7D))
+                    throw new Exception("Recovery styling must use the Moss input hairline");
                 recovery.Close();
                 var review = new ReviewWindow("sample draft", "sample transcript", "Review", new byte[44], null);
                 review.Show(); review.UpdateLayout();
@@ -301,16 +302,19 @@ internal static class Program
         bitmap.Render(grid);
         grid.Opacity = originalOpacity;
         var bytes = new byte[bitmap.PixelWidth * bitmap.PixelHeight * 4]; bitmap.CopyPixels(bytes, bitmap.PixelWidth * 4, 0);
-        int background = 0, lines = 0, blue = 0;
+        int background = 0, lines = 0, offPalette = 0;
         for (int i = 0; i < bytes.Length; i += 4)
         {
-            if (bytes[i] == 0 && bytes[i + 1] == 0 && bytes[i + 2] == 0) background++;
-            if (bytes[i] > 35 && Math.Abs(bytes[i + 1] - bytes[i + 2]) < 3 && Math.Abs(bytes[i] - bytes[i + 1]) < 3) lines++;
-            // Any tinted pixel is a failure: the obsidian grid is pure greyscale.
-            if (bytes[i + 3] > 8 && (Math.Abs(bytes[i] - bytes[i + 1]) > 6 || Math.Abs(bytes[i + 1] - bytes[i + 2]) > 6)) blue++;
+            // The page is Moss #10201A, and every mark blends from lime toward the text colour,
+            // so a pixel is on-palette when green is its strongest channel.
+            if (bytes[i + 3] > 8 && bytes[i] == 0x10 && bytes[i + 1] == 0x20 && bytes[i + 2] == 0x1A) background++;
+            if (bytes[i + 3] > 8 && bytes[i + 1] > bytes[i] && bytes[i + 1] > bytes[i + 2]) lines++;
+            if (bytes[i + 3] > 8 && (bytes[i] > bytes[i + 1] || bytes[i + 2] > bytes[i + 1])) offPalette++;
         }
         if (background < 1000 || lines < 100) throw new Exception($"Kinetic grid backdrop or lines missing: {background}/{lines}");
-        if (blue > 0) throw new Exception($"Kinetic grid must be monochrome, found {blue} tinted pixels");
+        // One hue, two tokens: anything blue or redder than it is green means the old
+        // monochrome gradient is back.
+        if (offPalette > 0) throw new Exception($"Kinetic grid left the Moss palette, found {offPalette} off-palette pixels");
     }
     private static void CheckHoldEvents()
     {
@@ -356,10 +360,12 @@ internal static class Program
     // shadcn cards are flat: one solid fill, one 1px border, nothing that animates.
     private static void CheckCardSurface(Border card)
     {
-        if (card.Background is not SolidColorBrush fill || fill.Color != Color.FromRgb(9, 9, 11))
-            throw new Exception("Card must be a flat #09090B surface");
-        if (card.BorderBrush is not SolidColorBrush { Color: var rim } || rim != Color.FromRgb(39, 39, 42) || card.BorderThickness.Left != 1)
-            throw new Exception("Card must have a single neutral hairline border");
+        // Moss card: a raised surface, one hairline, and a leaf corner. The radius is the
+        // design system's card radius, not a per-window number.
+        if (card.Background is not SolidColorBrush fill || fill.Color != Color.FromRgb(0x17, 0x2B, 0x22))
+            throw new Exception("Card must be a flat #172B22 surface");
+        if (card.BorderBrush is not SolidColorBrush { Color: var rim } || rim != Color.FromRgb(0x2C, 0x4A, 0x3B) || card.BorderThickness.Left != 1)
+            throw new Exception("Card must have a single Moss hairline border");
         if (card.Effect != null) throw new Exception("Card must not carry a shadow or glow effect");
         if (Math.Abs(card.CornerRadius.TopLeft - 12) > 0.01) throw new Exception("Card radius must be 12");
     }
@@ -383,8 +389,8 @@ internal static class Program
         static double Radius(Type t, bool expanded, double width, double height) => (double)t.GetMethod("RadiusFor")!
             .Invoke(null, new object[] { expanded, width, height })!;
 
-        if (Const(geometry, "CollapsedWidth") > 36 || Const(geometry, "CollapsedHeight") > 11)
-            throw new Exception("The resting bar is not small enough");
+        if (Const(geometry, "CollapsedWidth") > 36 || Const(geometry, "CollapsedHeight") > 13)
+            throw new Exception("The resting mark is not small enough");
         if (Span(geometry, "RestAfterInsertion") != TimeSpan.FromMilliseconds(600))
             throw new Exception("The bar must rest 0.6s after an insertion");
         if (!(Span(geometry, "CollapseDuration") < Span(geometry, "ExpandDuration")))
@@ -446,10 +452,14 @@ internal static class Program
     }
     private static void CheckCollapsedBarFits()
     {
+        // The resting mark is a seed: a 4 px dot with a 2.5 px lime seed beside it. It replaced
+        // the old braille handle when the pill became the Bud, so this measures the seed itself
+        // rather than the removed glyph. It still has to fit inside the 10 px bar with its rim.
         var surface = new Border { Width = 34, Height = 10, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(5) };
         var dots = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-        dots.Children.Add(new TextBlock { Text = "⠿", FontSize = 7, LineHeight = 8, LineStackingStrategy = LineStackingStrategy.BlockLineHeight, Margin = new Thickness(0, 0, 3, 0) });
-        dots.Children.Add(new System.Windows.Shapes.Ellipse { Width = 3, Height = 3 });
+        dots.Children.Add(new System.Windows.Shapes.Ellipse { Width = 4, Height = 4, Fill = new SolidColorBrush(Color.FromRgb(0xA9, 0xBC, 0xAE)) });
+        var seed = new System.Windows.Shapes.Ellipse { Width = 2.5, Height = 2.5, Fill = new SolidColorBrush(Color.FromRgb(0xB7, 0xE2, 0x6B)), Margin = new Thickness(3, 0, 0, 0) };
+        dots.Children.Add(seed);
         surface.Child = dots;
         surface.Measure(new Size(34, 10));
         surface.Arrange(new Rect(0, 0, 34, 10));
@@ -457,12 +467,16 @@ internal static class Program
         double inner = 10 - 2 * 1;
         var tallest = dots.Children.OfType<FrameworkElement>().Max(e => e.DesiredSize.Height);
         if (tallest > inner)
-            throw new Exception($"Collapsed bar content is {tallest:F1} px tall in {inner} px of space and will be clipped");
+            throw new Exception($"Resting mark content is {tallest:F1} px tall in {inner} px of space and will be clipped");
         if (dots.DesiredSize.Width > 34 - 2 * 1)
-            throw new Exception("Collapsed bar content is wider than the bar");
+            throw new Exception("Resting mark is wider than the bar");
 
-        // Render the content on its own: a border with no background paints only its rim, so
-        // measuring the border would prove nothing about whether the marks are visible.
+        // The seed is lime and the dot is muted, so the two marks differ by more than position.
+        // Assert that rather than only the pixel count, because an all-muted pair would pass a
+        // count and still lose the accent that says "Ivy is here".
+        if (dots.Children.OfType<System.Windows.Shapes.Ellipse>().Last().Fill is not SolidColorBrush { Color.R: 0xB7, Color.G: 0xE2 })
+            throw new Exception("The seed mark lost its lime accent");
+
         dots.Measure(new Size(34, 10));
         dots.Arrange(new Rect(0, 0, dots.DesiredSize.Width, dots.DesiredSize.Height));
         dots.UpdateLayout();
@@ -471,12 +485,19 @@ internal static class Program
         bitmap.Render(dots);
         var pixels = new byte[w * h * 4];
         bitmap.CopyPixels(pixels, w * 4, 0);
-        int visible = 0;
-        for (int i = 0; i < pixels.Length; i += 4) if (pixels[i + 3] > 40) visible++;
+        int visible = 0, lime = 0;
+        for (int i = 0; i < pixels.Length; i += 4)
+        {
+            if (pixels[i + 3] <= 40) continue;
+            visible++;
+            if (pixels[i + 2] > 150 && pixels[i + 1] > 180) lime++;
+        }
         if (visible < 12)
-            throw new Exception($"Collapsed bar content rendered {visible} visible pixels in {w}x{h}");
+            throw new Exception($"Resting mark rendered {visible} visible pixels in {w}x{h}");
+        if (lime < 3)
+            throw new Exception("The lime seed did not render");
         if (h > inner)
-            throw new Exception($"Collapsed bar content is {h} px tall in {inner} px of space");
+            throw new Exception($"Resting mark is {h} px tall in {inner} px of space");
     }
     // The bug the user reported: a microphone failure showed "Could not complete. Check your
     // microphone, key, and network connection". Any sentence naming the key or the network is
@@ -534,9 +555,9 @@ internal static class Program
         // Notes must be reachable from the tray: it is the fallback when the pill is hidden.
         if (!menu.Items.OfType<System.Windows.Forms.ToolStripItem>().Any(i => i.Text == "Notes"))
             throw new Exception("The tray menu has no Notes entry");
-        // The tray is WinForms, so the obsidian palette has to be asserted here rather than in the theme tests.
-        if (menu.BackColor != System.Drawing.Color.FromArgb(9, 9, 11) || menu.ForeColor != System.Drawing.Color.FromArgb(250, 250, 250))
-            throw new Exception("Tray menu is not using the obsidian surface colours");
+        // The tray is WinForms, so the Moss palette has to be asserted here rather than in the theme tests.
+        if (menu.BackColor != System.Drawing.Color.FromArgb(0x17, 0x2B, 0x22) || menu.ForeColor != System.Drawing.Color.FromArgb(0xEE, 0xF3, 0xE6))
+            throw new Exception("Tray menu is not using the Moss surface colours");
         if (menu.Renderer.GetType().Name != "MenuRenderer") throw new Exception("Tray menu lost its custom renderer");
         if (!menuOpened || !opened || !quit) throw new Exception("Notification area actions did not fire");
     }

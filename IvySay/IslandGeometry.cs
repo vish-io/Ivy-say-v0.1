@@ -10,11 +10,13 @@
 internal static class IslandGeometry
 {
     // Surface sizes in device independent pixels at 100% scaling.
-    // The resting bar is deliberately tiny: it is a presence marker, not a control surface.
+    // The resting mark is the Bud's seed, not a control surface: a small capsule with room for
+    // the 4 px seed and its 2.5 px echo, which is what the collapsed content actually renders.
+    // 8 px of inner height keeps both marks clear of the 1 px rim.
     public const double CollapsedWidth = 34;
-    public const double CollapsedHeight = 10;
-    // Fully rounded, not "softened": a 5px radius on a 10px bar is a capsule. The old 4px on
-    // a 12px bar read as a small rectangle, which is what made the bar look boxy on screen.
+    public const double CollapsedHeight = 12;
+    // Fully rounded, not "softened": a 6px radius on a 12px bar is a capsule. A smaller radius
+    // on the same bar reads as a small rectangle, which is what made the old bar look boxy.
     public const double CollapsedRadius = CollapsedHeight / 2;
     public const double ExpandedHeight = 46;
 

@@ -13,8 +13,8 @@ public sealed class PillMeter : FrameworkElement
     protected override void OnRender(DrawingContext dc)
     {
         base.OnRender(dc);
-        // Monochrome obsidian: the meter is white, never mint.
-        var brush = new SolidColorBrush(Palette.Foreground); brush.Freeze();
+        // Lime: the meter is the live state, and lime is the live state's colour.
+        var brush = new SolidColorBrush(Palette.Primary); brush.Freeze();
         double level = Math.Clamp(Level, 0, 1);
         // A little life while nobody is speaking: the bars breathe at rest rather than sitting
         // dead, which is what makes the pill feel switched on instead of frozen. The floor is
