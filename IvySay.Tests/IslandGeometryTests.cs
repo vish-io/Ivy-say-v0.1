@@ -88,10 +88,11 @@ public class IslandGeometryTests
         // The window straddles the surface by WindowPadding, so its bottom edge sits a little
         // below the surface's own bottom edge.
         Assert.Equal(1080 - IslandGeometry.WindowHeight - IslandGeometry.BottomGap + IslandGeometry.WindowPadding, top, 3);
-        double surfaceTop = top + (IslandGeometry.WindowHeight - IslandGeometry.ExpandedHeight) / 2;
+        // The surface is bottom-aligned inside the window, so both the open pill and the resting
+        // capsule end on the same line, BottomGap above the taskbar.
+        double surfaceTop = top + IslandGeometry.WindowHeight - IslandGeometry.WindowPadding - IslandGeometry.ExpandedHeight;
         Assert.Equal(1080 - IslandGeometry.BottomGap, surfaceTop + IslandGeometry.ExpandedHeight, 3);
-        // The resting capsule sits on the same bottom line as the open pill.
-        double capsuleTop = top + (IslandGeometry.WindowHeight - IslandGeometry.CollapsedHeight) / 2;
+        double capsuleTop = top + IslandGeometry.WindowHeight - IslandGeometry.WindowPadding - IslandGeometry.CollapsedHeight;
         Assert.Equal(1080 - IslandGeometry.BottomGap, capsuleTop + IslandGeometry.CollapsedHeight, 3);
     }
 

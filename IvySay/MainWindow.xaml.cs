@@ -1739,10 +1739,10 @@ public partial class MainWindow : Window
         PillSurface.Height = shape.Height;
         PillSurface.CornerRadius = new CornerRadius(shape.Radius);
         SurfaceShift.X = shape.Left;
-        // Keep the surface vertically centred in the fixed window as it changes height, so the
-        // resting capsule and the open pill both sit on the same bottom line instead of the
-        // capsule floating up at the top of the box.
-        Canvas.SetTop(PillSurface, (IslandGeometry.WindowHeight - shape.Height) / 2);
+        // Bottom-align the surface in the fixed window as it changes height, so the resting
+        // capsule and the open pill both sit on the same line above the taskbar, and the pill
+        // grows upward from where the capsule was rather than drifting away from it.
+        Canvas.SetTop(PillSurface, IslandGeometry.WindowHeight - IslandGeometry.WindowPadding - shape.Height);
         PillContent.Opacity = shape.TextOpacity;
         IslandDots.Opacity = shape.DotsOpacity;
         // The resting bar only ever shows its dots; the open pill only ever its content. During
