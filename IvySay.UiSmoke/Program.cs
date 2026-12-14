@@ -10,6 +10,9 @@ using IvySay;
 
 internal static class Program
 {
+    // Write and flush one line. Buffered output is lost when the CI watchdog kills this process,
+    // and the lines before a hang are exactly the ones worth keeping.
+    private static void Say(string line) { Console.WriteLine(line); Console.Out.Flush(); }
     // Which check is running. The step's stderr is only reachable through the job's blob storage,
     // which is not always fetchable, so the exit code carries the number instead: an annotation
     // reading "smoke test failed: 37" says exactly which check to look at.
@@ -24,7 +27,7 @@ internal static class Program
         catch (Exception ex)
         {
             Console.Error.WriteLine(ex);
-            Console.WriteLine($"::error::UI smoke failed before check {phase}: {ex.GetType().Name}: {ex.Message}");
+            Say($"::error::UI smoke failed before check {phase}: {ex.GetType().Name}: {ex.Message}");
             return Math.Max(1, Math.Min(99, phase));
         }
     }
@@ -37,10 +40,9 @@ internal static class Program
         System.Windows.Media.Animation.Timeline.DesiredFrameRateProperty.OverrideMetadata(
             typeof(System.Windows.Media.Animation.Timeline),
             new System.Windows.FrameworkPropertyMetadata(60));
-        // Unbuffered, always: when this process is killed at the CI watchdog, a buffered writer
-        // loses exactly the lines that say where it was.
-        Console.SetOut(new StreamWriter(Console.OpenStandardOutput()) { AutoFlush = true });
-        Console.SetError(new StreamWriter(Console.OpenStandardError()) { AutoFlush = true });
+        // Console.Out stays the runtime's synchronised writer: this file prints from the UI thread
+        // and from a heartbeat thread, and a bare StreamWriter shared between them is not safe.
+        // Flushing is done per line by Say() instead, which is all the auto-flush was for.
         phase = 0;
         // A hang is worse than a failure: nothing is printed and the step just times out. This
         // watchdog prints a heartbeat and the current phase, so a hang names its own check.
@@ -50,7 +52,7 @@ internal static class Program
             while (true)
             {
                 Thread.Sleep(2000);
-                if (phase != last) { last = phase; Console.WriteLine($"heartbeat: check {phase}"); }
+                if (phase != last) { last = phase; Say($"heartbeat: check {phase}"); }
             }
         }) { IsBackground = true };
         watchdog.Start();
@@ -258,7 +260,7 @@ internal static class Program
                 // Also emit a workflow command: this file's stdout is echoed by the CI step, and
                 // the runner turns "::error::" lines into annotations, which are the only part of
                 // the log that survives when the job's blob storage is unreachable.
-                Console.WriteLine($"::error::UI smoke failed: {ex.GetType().Name}: {ex.Message}");
+                Say($"::error::UI smoke failed: {ex.GetType().Name}: {ex.Message}");
                 Console.Out.Flush();
                 // 1-99 are check numbers; keep 1 as the catch-all so a crash before the first
                 // marker still reads as a failure rather than as success.
@@ -637,14 +639,14 @@ internal static class Program
         bool handled = false, timedOut = false;
         Dispatcher.CurrentDispatcher.BeginInvoke(DispatcherPriority.Send, new Action(() =>
         {
-            Console.WriteLine($"dialog {buttonName}: callback ran");
+            Say($"dialog {buttonName}: callback ran");
             var dialog = Application.Current.Windows.OfType<IvyDialog>().FirstOrDefault();
-            if (dialog == null) { Console.WriteLine($"dialog {buttonName}: no dialog window"); timedOut = true; return; }
+            if (dialog == null) { Say($"dialog {buttonName}: no dialog window"); timedOut = true; return; }
             dialog.UpdateLayout();
             Check(dialog, "Dialog");
             ((Button)dialog.FindName(buttonName)).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             handled = true;
-            Console.WriteLine($"dialog {buttonName}: clicked");
+            Say($"dialog {buttonName}: clicked");
         }));
         var watchdog = new DispatcherTimer(DispatcherPriority.Send) { Interval = TimeSpan.FromSeconds(10) };
         watchdog.Tick += (_, _) =>
@@ -655,10 +657,10 @@ internal static class Program
             foreach (var open in Application.Current.Windows.OfType<IvyDialog>().ToArray()) open.Close();
         };
         watchdog.Start();
-        Console.WriteLine($"dialog {buttonName}: showing");
+        Say($"dialog {buttonName}: showing");
         var actual = IvyDialog.Show("Test confirmation", "Ivy Say", expected == MessageBoxResult.OK ? MessageBoxButton.OK : MessageBoxButton.YesNo, MessageBoxImage.Warning);
         watchdog.Stop();
-        Console.WriteLine($"dialog {buttonName}: returned {actual}");
+        Say($"dialog {buttonName}: returned {actual}");
         if (timedOut && !handled) throw new Exception($"{buttonName}: the dialog never became clickable");
         if (actual != expected) throw new Exception($"Dialog returned {actual} instead of {expected}");
     }
