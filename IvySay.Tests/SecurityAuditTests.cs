@@ -21,8 +21,9 @@ public class SecurityAuditTests
         string main = File.ReadAllText(Path.Combine(root, "IvySay", "MainWindow.xaml.cs"));
         Assert.DoesNotContain("cmd.exe", main);
         Assert.DoesNotContain("VoiceCommand", main);
-        // The V key must not be registered again: it started command recordings.
-        Assert.DoesNotContain("RegisterHotKey(source.Handle, commandHotkeyId", main);
+        // Command Mode calls an LLM, not a local shell, and must block known terminal targets.
+        Assert.Contains("Command Mode is not available in terminals or consoles", main);
+        Assert.Contains("Native.AssessTarget(target).risky", main);
         Assert.DoesNotContain("MOD_NOREPEAT, 0x56)", main);
     }
 
