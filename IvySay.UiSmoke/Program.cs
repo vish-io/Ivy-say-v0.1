@@ -356,6 +356,22 @@ internal static class Program
                 int vineInk = 0;
                 for (int i = 0; i < vinePixels.Length; i += 4) if (vinePixels[i + 3] > 40) vineInk++;
                 if (vineInk < 400) throw new Exception("The vine rendered nothing");
+                // Render the completed milestone scene too: the entrance animation can otherwise
+                // hide the flower and bird when this synchronous smoke test takes its snapshot.
+                vine.SetData(1000, new (string, int)[] { ("This week", 300), ("Earlier", 200), ("Oldest", 100) });
+                typeof(VineCanvas).GetField("reveal", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.SetValue(vine, 1d);
+                vine.InvalidateVisual();
+                var fullVine = new RenderTargetBitmap(560, 280, 96, 96, PixelFormats.Pbgra32);
+                fullVine.Render(vine);
+                foreach (IvyBudView.BudState state in Enum.GetValues<IvyBudView.BudState>())
+                {
+                    var bud = new IvyBudView { Width = 40, Height = 40, Growth = 1, State = state };
+                    bud.Measure(new Size(40, 40)); bud.Arrange(new Rect(0, 0, 40, 40));
+                    var frame = new RenderTargetBitmap(40, 40, 96, 96, PixelFormats.Pbgra32);
+                    frame.Render(bud);
+                    var pixels = new byte[40 * 40 * 4]; frame.CopyPixels(pixels, 40 * 4, 0);
+                    if (!pixels.Where((_, i) => i % 4 == 3).Any(alpha => alpha > 0)) throw new Exception("Empty Bud state: " + state);
+                }
                 garden.Close();
                 phase = 17; var historyWindow = new HistoryWindow(); historyWindow.Show(); historyWindow.UpdateLayout(); historyWindow.Close();
                 // The welcome screen is the entire first run, so it has to lay out and be readable

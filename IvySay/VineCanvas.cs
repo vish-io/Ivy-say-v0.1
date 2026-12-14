@@ -73,8 +73,7 @@ public sealed class VineCanvas : FrameworkElement
         InvalidateVisual();
     }
 
-    // Values the drawing reads. Setting them repaints; nothing here animates on its own. One leaf
-    // per hundred words, and a flower at every thousand.
+    // Data drives the leaves and milestone; animation never changes the count.
     public void SetData(int lifetimeWords, (string Caption, int Words)[] weekly)
     {
         int nextLifetime = Math.Max(0, lifetimeWords);
@@ -153,13 +152,14 @@ public sealed class VineCanvas : FrameworkElement
 
         for (int week = 0; week < 3; week++) DrawBranch(dc, stem, leaf, week);
 
-        // The flower is the thousand-word milestone, in amber because it is the one thing on this
-        // page a person earned rather than looked at.
-        // A flower at every thousand words: the one landmark a person can aim at from day one.
+        // One flower at the existing thousand-word milestone. The blossom gently settles into
+        // place with the vine, but its presence is still based solely on the real word count.
         if (lifetime >= 1000)
         {
-            DrawFlower(dc, new Point(314, 34));
-            BotanicalIcons.DrawFlower(dc, new Point(304, 40), 20, leaf);
+            double bloom = MotionAllowed ? Math.Clamp((reveal - .72) / .28, 0, 1) : 1;
+            dc.PushTransform(new ScaleTransform(bloom, bloom, 314, 44));
+            BotanicalIcons.DrawFlower(dc, new Point(304, 25), 20, leaf);
+            dc.Pop();
         }
         dc.Pop(); // reveal clip
 
@@ -191,6 +191,19 @@ public sealed class VineCanvas : FrameworkElement
         }
         curve.Freeze();
         dc.DrawGeometry(null, hovered == index ? HighlightPen(stem) : stem, curve);
+        // A fine curling tendril at the end of each existing branch, purely ornamental.
+        var end = branch[3];
+        double drift = MotionAllowed ? Math.Sin(phase * .9 + index) * 2 : 0;
+        double direction = index == 1 ? 1 : -1;
+        var tendril = new StreamGeometry();
+        using (var g = tendril.Open())
+        {
+            g.BeginFigure(end, false, false);
+            g.BezierTo(new Point(end.X + direction * 10, end.Y - 4), new Point(end.X + direction * (16 + drift), end.Y - 13), new Point(end.X + direction * 9, end.Y - 16), true, false);
+            g.BezierTo(new Point(end.X + direction * 4, end.Y - 18), new Point(end.X + direction * 3, end.Y - 12), new Point(end.X + direction * 7, end.Y - 12), true, false);
+        }
+        tendril.Freeze();
+        dc.DrawGeometry(null, stem, tendril);
         int words = weeks[index].Words;
         int hung = Math.Clamp(words / 100, 0, leaves.Length);
         for (int i = 0; i < hung; i++)
@@ -222,17 +235,6 @@ public sealed class VineCanvas : FrameworkElement
         _ => (new[] { new Point(280, 102), new Point(254, 88), new Point(232, 68), new Point(218, 46) },
               new[] { (new Point(250, 82), new Point(246, 64)), (new Point(218, 46), new Point(224, 30)), (new Point(286, 34), new Point(292, 18)) }),
     };
-
-    private static void DrawFlower(DrawingContext dc, Point center)
-    {
-        var petal = Palette.Brush(Palette.Background);
-        var edge = new Pen(Palette.Brush(Palette.Leaf), 1.5);
-        edge.Freeze();
-        var heart = Palette.Brush(Palette.Primary);
-        var offsets = new[] { new Point(0, -7), new Point(6.5, -2), new Point(4, 5.5), new Point(-4, 5.5), new Point(-6.5, -2) };
-        foreach (var offset in offsets) dc.DrawEllipse(petal, edge, new Point(center.X + offset.X, center.Y + offset.Y), 4.5, 4.5);
-        dc.DrawEllipse(heart, null, center, 3.5, 3.5);
-    }
 
     // The hover caption: a raised chip near the branch, saying which week and how many words.
     private void DrawCaption(DrawingContext dc)
