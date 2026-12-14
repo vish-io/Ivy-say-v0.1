@@ -439,7 +439,24 @@ public partial class SettingsWindow : Window
             : "All changes saved";
         if (SaveDot != null)
             SaveDot.Fill = Palette.Brush(HasCorrectionDraft() || personalDirty ? Palette.Warning : settingsDirty ? Palette.MutedForeground : Palette.Success);
+        // The header's Bud holds the same state as the dot: a knot while something is wrong or
+        // unsaved, a landed leaf when everything is saved. Two places, one meaning.
+        if (SettingsBud != null)
+        {
+            bool problem = HasCorrectionDraft();
+            bool unsaved = settingsDirty || personalDirty;
+            SettingsBud.State = problem ? IvyBudView.BudState.Knot : unsaved ? IvyBudView.BudState.Grow : IvyBudView.BudState.Leaf;
+            SettingsBud.Growth = 1;
+        }
     }
+    // The window keeps its native frame, so this only moves it when the user drags the header
+    // itself; the tabs below stay clickable.
+    private void DragSettings(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        if (e.ButtonState != System.Windows.Input.MouseButtonState.Pressed) return;
+        try { DragMove(); } catch (InvalidOperationException) { }
+    }
+
     private void CloseSettings(object sender, RoutedEventArgs e) => Close();
 
     // The Garden's pages link straight to the tab that answers them. Naming pages by what the
