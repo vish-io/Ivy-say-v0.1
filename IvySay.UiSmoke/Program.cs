@@ -637,12 +637,14 @@ internal static class Program
         bool handled = false, timedOut = false;
         Dispatcher.CurrentDispatcher.BeginInvoke(DispatcherPriority.Send, new Action(() =>
         {
+            Console.WriteLine($"dialog {buttonName}: callback ran");
             var dialog = Application.Current.Windows.OfType<IvyDialog>().FirstOrDefault();
-            if (dialog == null) { timedOut = true; return; }
+            if (dialog == null) { Console.WriteLine($"dialog {buttonName}: no dialog window"); timedOut = true; return; }
             dialog.UpdateLayout();
             Check(dialog, "Dialog");
             ((Button)dialog.FindName(buttonName)).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             handled = true;
+            Console.WriteLine($"dialog {buttonName}: clicked");
         }));
         var watchdog = new DispatcherTimer(DispatcherPriority.Send) { Interval = TimeSpan.FromSeconds(10) };
         watchdog.Tick += (_, _) =>
@@ -653,8 +655,10 @@ internal static class Program
             foreach (var open in Application.Current.Windows.OfType<IvyDialog>().ToArray()) open.Close();
         };
         watchdog.Start();
+        Console.WriteLine($"dialog {buttonName}: showing");
         var actual = IvyDialog.Show("Test confirmation", "Ivy Say", expected == MessageBoxResult.OK ? MessageBoxButton.OK : MessageBoxButton.YesNo, MessageBoxImage.Warning);
         watchdog.Stop();
+        Console.WriteLine($"dialog {buttonName}: returned {actual}");
         if (timedOut && !handled) throw new Exception($"{buttonName}: the dialog never became clickable");
         if (actual != expected) throw new Exception($"Dialog returned {actual} instead of {expected}");
     }
