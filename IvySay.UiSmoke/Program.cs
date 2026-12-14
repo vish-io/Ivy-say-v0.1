@@ -741,6 +741,28 @@ internal static class Program
         }
         if (left < 6 || right < 6 || Math.Abs(left - right) > 3)
             throw new Exception($"Compact eyes did not render evenly: {left} and {right}");
+        // Render the complete catalogue at two moments per performance, verifying that
+        // the variants are actually visible and not merely different labels for one frame.
+        var actor = new PillEyes { Width = 110, Height = 30 };
+        actor.Measure(new Size(110, 30)); actor.Arrange(new Rect(0, 0, 110, 30));
+        var previewAct = typeof(PillEyes).GetMethod("PreviewAct", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        var fingerprints = new HashSet<string>();
+        for (int act = 0; act < 56; act++)
+        {
+            var images = new List<byte>();
+            foreach (double moment in new[] { 0.31, 0.67 })
+            {
+                previewAct.Invoke(actor, new object[] { act, moment });
+                actor.UpdateLayout();
+                var frame = new RenderTargetBitmap(110, 30, 96, 96, PixelFormats.Pbgra32);
+                frame.Render(actor);
+                var framePixels = new byte[110 * 30 * 4]; frame.CopyPixels(framePixels, 110 * 4, 0);
+                if (!framePixels.Where((_, index) => index % 4 == 3).Any(alpha => alpha > 0)) throw new Exception("An Ivy expression rendered blank");
+                images.AddRange(framePixels);
+            }
+            fingerprints.Add(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(images.ToArray())));
+        }
+        if (fingerprints.Count < 51) throw new Exception($"The 56 performances rendered only {fingerprints.Count} distinct animations");
         var preview = new PillTranscript();
         preview.SetPreview("First line\nsecond line\tthird line");
         preview.Measure(new Size(132, 22));

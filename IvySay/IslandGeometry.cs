@@ -47,6 +47,19 @@ internal static class IslandGeometry
     // chip, the timer and the stop with room for a long status beside them.
     public const double WindowPadding = 20;
     public const double WindowWidth = 480;
+    // The native window contracts around the resting capsule; expanded controls retain the
+    // original maximum width. A smaller transparent surface cannot obstruct nearby apps.
+    public static double ContainerWidth(bool expanded) => expanded ? WindowWidth : CollapsedWidth + WindowPadding * 2;
+    public static (double X, double Bottom) ClampVisibleAnchor(double x, double bottom, double left, double top, double right, double workBottom)
+    {
+        double half = CollapsedWidth / 2;
+        if (!double.IsFinite(x)) x = (left + right) / 2;
+        if (!double.IsFinite(bottom)) bottom = workBottom - BottomGap;
+        return (Math.Clamp(x, left + half, Math.Max(left + half, right - half)),
+                Math.Clamp(bottom, top + ExpandedHeight, Math.Max(top + ExpandedHeight, workBottom)));
+    }
+    // Map the fixed virtual morph coordinate to the current native window's coordinate space.
+    public static double LocalLeft(double virtualLeft, double containerWidth) => virtualLeft - (WindowWidth - containerWidth) / 2;
     public const double WindowHeight = ExpandedHeight + WindowPadding * 2;
     // The mock floats the pill 24 px (bottom-xl) above the bottom of the working area.
     public const double BottomGap = 24;

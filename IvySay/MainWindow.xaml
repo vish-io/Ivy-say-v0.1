@@ -51,6 +51,8 @@
     <Grid>
     <!-- Compact face: both white eyes move as one, within the existing capsule. -->
     <local:PillEyes x:Name="IdleEyes" Width="24" Height="8" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" Visibility="Collapsed"/>
+    <!-- Hover opens Ivy herself rather than the normal status controls. -->
+    <local:PillEyes x:Name="HoverFace" Width="110" Height="30" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" Visibility="Collapsed"/>
     <!-- The open pill, in the mock's order: the tone chip, the voice wave, the timer, the stop.
          The state word and the Bud sit between the chip and the wave, and only appear when the
          state is one the wave cannot express (working, done, needs you). -->

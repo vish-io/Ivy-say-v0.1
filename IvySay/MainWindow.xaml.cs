@@ -114,15 +114,17 @@ public partial class MainWindow : Window
         // fallback is wired into it so a broken pill never strands the user.
         try { notificationArea = new NotificationArea(ShowSettingsFromMenu, () => Application.Current.Shutdown(), RecoverLast, ChangeMode, () => pendingRecovery != null, () => FormattingModes.Label(Preferences.Load().FormattingMode), ShowRecoveryMenu, ToggleNotes, ShowGarden); }
         catch { notificationArea = null; } // Do not hide the only UI if the tray icon cannot be created.
-        double startAnchor = SystemParameters.WorkArea.Left + SystemParameters.WorkArea.Width / 2;
+        var work = SystemParameters.WorkArea;
+        double startAnchor = work.Left + work.Width / 2;
+        double startBottom = work.Bottom - IslandGeometry.BottomGap;
         try
         {
             var savedPreferences = Preferences.Load();
-            // A saved anchor from a monitor that no longer exists is clamped, not honoured.
-            if (savedPreferences.PillAnchorX is double saved && !double.IsNaN(saved)) startAnchor = saved;
+            if (savedPreferences.PillAnchorX is double sx && double.IsFinite(sx)) startAnchor = sx;
+            if (savedPreferences.PillAnchorY is double sy && double.IsFinite(sy)) startBottom = sy;
         }
         catch { }
-        PinToBottomEdge(startAnchor, SystemParameters.WorkArea);
+        PositionPill(startAnchor, startBottom, remember: false);
         levelTimer.Tick += (_, _) =>
         {
             if (recorder == null || !InputMeter.IsVisible) return;
@@ -188,6 +190,7 @@ public partial class MainWindow : Window
             // Warm the microphone as soon as the app is usable, and again whenever the user
             // picks a different input, so the first press after any idle period just works.
             hoverTimer.Start();
+            EnsurePillReachable();
             var loaded = Preferences.Load();
             if (loaded.KeepMicrophoneReady) microphoneKeeper.Start(loaded.Microphone);
             keeperTimer.Start();
@@ -1372,6 +1375,7 @@ public partial class MainWindow : Window
         double left = Left + SurfaceShift.X;
         double top = Top + Canvas.GetTop(PillSurface);
         bool near = PillHoverPolicy.IsNear(x, y, left, top, barWidth, barHeight, hoverExpanded);
+        if (near && HoverFaceMode) HoverFace.LookAt((x - left - barWidth / 2) / Math.Max(1, barWidth / 2), (y - top - barHeight / 2) / Math.Max(1, barHeight / 2));
         if (suppressHoverUntilLeave)
         {
             if (near) return;
@@ -1380,6 +1384,12 @@ public partial class MainWindow : Window
         if (near == hoverExpanded) return;
         hoverExpanded = near;
         UpdateIslandShape();
+        if (near && HoverFaceMode)
+        {
+            HoverFace.Visibility = Visibility.Visible;
+            HoverFace.LookAt((x - left - barWidth / 2) / Math.Max(1, barWidth / 2), (y - top - barHeight / 2) / Math.Max(1, barHeight / 2));
+            HoverFace.Surprise();
+        }
         // Leaving re-arms the normal rest timer, so a hover session ends the same way a
         // dictation does: back to the bar, then hidden if the user asked for that.
         if (!near) ScheduleIdleHide();
@@ -1705,71 +1715,90 @@ public partial class MainWindow : Window
         }
         catch { return null; }
     }
-    // Bring the pill back from anywhere: wrong monitor, changed display layout, or a window
-    // that ended up zero-sized. Called on startup, after the shortcut is registered, from
-    // the menu, and whenever the display configuration changes.
-    private void EnsurePillReachable()
+    // Convert the selected monitor's work area into this window's WPF coordinates.
+    private System.Windows.Rect WorkAreaFor(Forms.Screen screen)
+    {
+        var r = screen.WorkingArea;
+        var transform = PresentationSource.FromVisual(this)?.CompositionTarget?.TransformFromDevice ?? Matrix.Identity;
+        var topLeft = transform.Transform(new Point(r.Left, r.Top));
+        var bottomRight = transform.Transform(new Point(r.Right, r.Bottom));
+        return new System.Windows.Rect(topLeft, bottomRight);
+    }
+    private System.Windows.Rect CurrentWorkArea()
     {
         var screen = CurrentScreen();
-        if (screen == null || !IsLoaded) return;
-        var area = screen.WorkingArea;
-        var bounds = new RecoveryAccess.Rect((int)Math.Round(Left), (int)Math.Round(Top), (int)Math.Round(Width), (int)Math.Round(Height));
-        var screens = Forms.Screen.AllScreens
-            .Select(s => new RecoveryAccess.Rect(s.WorkingArea.X, s.WorkingArea.Y, s.WorkingArea.Width, s.WorkingArea.Height))
-            .ToArray();
-        if (RecoveryAccess.IsUsablePosition(bounds, screens))
+        return screen == null ? SystemParameters.WorkArea : WorkAreaFor(screen);
+    }
+    private double islandAnchorX = double.NaN;
+    private double islandAnchorY = double.NaN;
+    private void PositionPill(double x, double bottom, bool remember = true)
+    {
+        islandAnchorX = x; islandAnchorY = bottom;
+        Left = x - Width / 2;
+        Top = bottom - (IslandGeometry.WindowHeight - IslandGeometry.WindowPadding);
+        if (remember) RememberPlacement();
+    }
+    private void PositionPillWithin(double x, double bottom, System.Windows.Rect area)
+    {
+        // Clamp the visible capsule, not the much wider transparent expanded-state window.
+        var anchor = IslandGeometry.ClampVisibleAnchor(x, bottom, area.Left, area.Top, area.Right, area.Bottom);
+        PositionPill(anchor.X, anchor.Bottom);
+    }
+    private void FitExpandedOnScreen(double visibleWidth)
+    {
+        if (!IsLoaded || !double.IsFinite(islandAnchorX) || !double.IsFinite(islandAnchorY)) return;
+        // Use the monitor containing Ivy, not whichever monitor the mouse is currently over.
+        var toDevice = PresentationSource.FromVisual(this)?.CompositionTarget?.TransformToDevice ?? Matrix.Identity;
+        var device = toDevice.Transform(new Point(islandAnchorX, islandAnchorY));
+        var screen = Forms.Screen.FromPoint(new System.Drawing.Point((int)Math.Round(device.X), (int)Math.Round(device.Y)));
+        var area = WorkAreaFor(screen);
+        double half = Math.Min(visibleWidth / 2, area.Width / 2);
+        double x = Math.Clamp(islandAnchorX, area.Left + half, area.Right - half);
+        if (Math.Abs(x - islandAnchorX) > 0.1) PositionPill(x, islandAnchorY, remember: false);
+    }
+    private void EnsurePillReachable()
+    {
+        if (!IsLoaded || !double.IsFinite(islandAnchorX) || !double.IsFinite(islandAnchorY)) return;
+        // Test the actual visible anchor across all monitors, not the large invisible window.
+        foreach (var screen in Forms.Screen.AllScreens)
         {
-            // Keep the user's horizontal position, but snap to the edge of the monitor the
-            // pointer is on, so the bar cannot be left on a display that is gone.
-            double center = Math.Clamp(Left + Width / 2, area.Left + IslandGeometry.WindowWidth / 2.0, Math.Max(area.Left + IslandGeometry.WindowWidth / 2.0, area.Right - IslandGeometry.WindowWidth / 2.0));
-            PinToBottomEdge(center, area.Left, area.Right, area.Bottom);
-            return;
+            var area = WorkAreaFor(screen);
+            if (area.Contains(new Point(islandAnchorX, islandAnchorY - IslandGeometry.CollapsedHeight / 2))) return;
         }
-        // Position is on no monitor at all: come back to the bottom of the active screen.
-        PinToBottomEdge(area.X + area.Width / 2.0, area.Left, area.Right, area.Bottom);
-        SetStatus("Centred", $"Moved back to the bottom of your screen. Press {RecoveryAccess.MenuShortcutLabel} for the menu", PillState.Done);
+        var fallback = CurrentWorkArea();
+        PositionPillWithin(fallback.Left + fallback.Width / 2, fallback.Bottom - IslandGeometry.BottomGap, fallback);
+        SetStatus("Centred", $"Moved back on screen. Press {RecoveryAccess.MenuShortcutLabel} for the menu", PillState.Done);
     }
     private void OnDisplaySettingsChanged(object? sender, EventArgs e)
     {
         if (!IsLoaded) return;
         EnsurePillReachable();
-        // A display change can leave the surface mid-morph; settle it without animating.
         ApplyIslandShape(islandExpanded, animate: false);
     }
-    // The window is a fixed box; only its horizontal position is meaningful. It floats near the
-    // bottom of the working area, 24 px above the taskbar, centred on the user's anchor.
-    private double islandAnchorX = double.NaN;
-    private void PinToBottomEdge(double anchorCenterX) => PinToBottomEdge(anchorCenterX, SystemParameters.WorkArea);
-    private void PinToBottomEdge(double anchorCenterX, System.Windows.Rect area) => PinToBottomEdge(anchorCenterX, area.Left, area.Right, area.Bottom);
-    // Takes plain numbers so both the WPF work area and a WinForms screen area can be used.
-    private void PinToBottomEdge(double anchorCenterX, double left, double right, double bottom)
-    {
-        Left = IslandGeometry.LeftForAnchor(anchorCenterX, left, right);
-        islandAnchorX = Left + IslandGeometry.WindowWidth / 2;
-        Top = IslandGeometry.TopFor(0, bottom);
-        RememberPlacement();
-    }
-    // The bar came back to the middle of the screen on every launch. Moving it is a preference —
-    // people put it where their cursor lives — so the position is remembered and restored.
-    // Only the horizontal anchor: the vertical position is always just above the taskbar by design.
     private void RememberPlacement()
     {
         try
         {
-            var preferences = Preferences.Load();
-            if (preferences.PillAnchorX is double existing && Math.Abs(existing - islandAnchorX) < 1) return;
-            preferences.PillAnchorX = islandAnchorX;
+            if (!Preferences.TryLoad(out var preferences)) return;
+            if (preferences.PillAnchorX is double x && preferences.PillAnchorY is double y && Math.Abs(x - islandAnchorX) < 1 && Math.Abs(y - islandAnchorY) < 1) return;
+            preferences.PillAnchorX = islandAnchorX; preferences.PillAnchorY = islandAnchorY;
             preferences.Save();
         }
-        catch { /* A remembered position is a convenience, never a requirement. */ }
+        catch { /* Placement is a convenience, never a requirement. */ }
     }
     private void DragPill(object sender, MouseButtonEventArgs e)
     {
         if (e.ButtonState != MouseButtonState.Pressed) return;
-        if (e.ClickCount == 2) { PinToBottomEdge(SystemParameters.WorkArea.Left + SystemParameters.WorkArea.Width / 2, SystemParameters.WorkArea); return; }
+        if (e.ClickCount == 2)
+        {
+            var area = CurrentWorkArea();
+            PositionPillWithin(area.Left + area.Width / 2, area.Bottom - IslandGeometry.BottomGap, area);
+            return;
+        }
         try { DragMove(); }
-        catch (InvalidOperationException) { return; } // Button released between press and drag.
-        PinToBottomEdge(Left + IslandGeometry.WindowWidth / 2, SystemParameters.WorkArea);
+        catch (InvalidOperationException) { return; }
+        var target = CurrentWorkArea();
+        PositionPillWithin(Left + Width / 2, Top + IslandGeometry.WindowHeight - IslandGeometry.WindowPadding, target);
     }
 
     // Dynamic Island style morph. The surface's bounds are the real animated property, so
@@ -1778,8 +1807,10 @@ public partial class MainWindow : Window
     // island has opened. Everything is skipped for reduced motion or high contrast.
     private bool islandExpanded;
     private static bool IslandMotionAllowed => SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast;
+    private bool HoverFaceMode => hoverExpanded && CurrentPillState == PillState.Idle && pillVisualState == "idle";
     private double IslandContentWidth()
     {
+        if (HoverFaceMode) return 176;
         // Measure even while collapsed, so the island opens to the right size in one motion
         // instead of opening narrow and then widening.
         PillContent.Measure(new Size(double.PositiveInfinity, IslandGeometry.ExpandedHeight));
@@ -1796,10 +1827,12 @@ public partial class MainWindow : Window
     private void ApplyIslandShape(bool expanded, bool animate)
     {
         islandExpanded = expanded;
+        if (expanded) SetContainerWidth(IslandGeometry.ContainerWidth(true));
         UpdatePillRim();
         if (animate && IslandMotionAllowed && IsVisible && PillSurface.IsLoaded)
         {
             double width = expanded ? IslandGeometry.ExpandedWidth(IslandContentWidth()) : IslandGeometry.CollapsedWidth;
+            if (expanded) FitExpandedOnScreen(width);
             StartMorph(expanded ? IslandShape.Expanded(width, PillHeight()) : IslandShape.Collapsed,
                 expanded ? IslandGeometry.ExpandDuration : IslandGeometry.CollapseDuration);
             return; // The morph owns the shape until it completes and settles.
@@ -1809,7 +1842,7 @@ public partial class MainWindow : Window
     }
     private void UpdatePillRim()
     {
-        PillSurface.BorderBrush = !islandExpanded ? Brushes.White : Palette.Brush(
+        PillSurface.BorderBrush = !islandExpanded || HoverFaceMode ? Brushes.White : Palette.Brush(
             CurrentPillState == PillState.Problem ? Palette.BudDanger :
             CurrentPillState == PillState.Listening || CurrentPillState == PillState.Done ? Palette.BudAccent : Palette.BudBorder);
     }
@@ -1867,8 +1900,8 @@ public partial class MainWindow : Window
     private IslandShape CurrentShape() => new(
         PillSurface.ActualWidth > 0 ? PillSurface.ActualWidth : PillSurface.Width,
         PillSurface.ActualHeight > 0 ? PillSurface.ActualHeight : PillSurface.Height,
-        SurfaceShift.X,
-        PillContent.Opacity,
+        SurfaceShift.X + (IslandGeometry.WindowWidth - Width) / 2,
+        Math.Max(PillContent.Opacity, HoverFace.Opacity),
         IdleEyes.Opacity);
     private void ApplyShape(IslandShape shape, bool final)
     {
@@ -1877,23 +1910,33 @@ public partial class MainWindow : Window
         PillSurface.Width = shape.Width;
         PillSurface.Height = shape.Height;
         PillSurface.CornerRadius = new CornerRadius(shape.Radius);
-        SurfaceShift.X = shape.Left;
+        SurfaceShift.X = IslandGeometry.LocalLeft(shape.Left, Width);
         // Bottom-align the surface in the fixed window as it changes height, so the resting
         // capsule and the open pill both sit on the same line above the taskbar, and the pill
         // grows upward from where the capsule was rather than drifting away from it.
         Canvas.SetTop(PillSurface, IslandGeometry.WindowHeight - IslandGeometry.WindowPadding - shape.Height);
         PillContent.Opacity = shape.TextOpacity;
+        HoverFace.Opacity = shape.TextOpacity;
         IdleEyes.Opacity = shape.DotsOpacity;
         // The resting bar only ever shows its dots; the open pill only ever its content. During
         // a morph both are visible and cross-fading, and neither is clickable until it settles.
-        PillContent.Visibility = shape.TextOpacity > 0.01 ? Visibility.Visible : Visibility.Collapsed;
+        PillContent.Visibility = shape.TextOpacity > 0.01 && !HoverFaceMode ? Visibility.Visible : Visibility.Collapsed;
+        HoverFace.Visibility = HoverFaceMode && islandExpanded ? Visibility.Visible : Visibility.Collapsed;
         IdleEyes.Visibility = shape.DotsOpacity > 0.01 ? Visibility.Visible : Visibility.Collapsed;
-        PillContent.IsHitTestVisible = final && islandExpanded;
+        PillContent.IsHitTestVisible = final && islandExpanded && !HoverFaceMode;
         // A small, subtle scale as the content arrives. It is driven from the same interpolated
         // opacity as the content itself rather than by its own animation, so it cannot outlive
         // the morph and leave the label permanently shrunk.
         double scale = 0.92 + 0.08 * Math.Clamp(shape.TextOpacity, 0, 1);
         PillScale.ScaleX = scale; PillScale.ScaleY = scale;
+    }
+    private void SetContainerWidth(double width)
+    {
+        if (Math.Abs(Width - width) < 0.1) return;
+        double centre = Left + Width / 2;
+        Width = width;
+        Left = centre - width / 2;
+        SurfaceShift.X = (width - PillSurface.Width) / 2;
     }
     // The single source of truth for the resting appearance. Safe to call at any time,
     // including in the middle of a morph, and it is what every finished morph ends with.
@@ -1902,16 +1945,13 @@ public partial class MainWindow : Window
         StopMorph();
         bool expanded = islandExpanded;
         double width = expanded ? IslandGeometry.ExpandedWidth(IslandContentWidth()) : IslandGeometry.CollapsedWidth;
+        if (expanded) { SetContainerWidth(IslandGeometry.ContainerWidth(true)); FitExpandedOnScreen(width); }
         var shape = expanded ? IslandShape.Expanded(width, PillHeight()) : IslandShape.Collapsed;
+        if (!expanded) SetContainerWidth(IslandGeometry.ContainerWidth(false));
         ApplyShape(shape, final: true);
-        PillSurface.Cursor = expanded ? AppCursors.Hand : AppCursors.Arrow;
-        PillContent.IsHitTestVisible = true;
+        PillSurface.Cursor = AppCursors.Hand;
         IdleEyes.IsHitTestVisible = false;
-        if (!expanded) { PillContent.Visibility = Visibility.Collapsed; PillContent.Opacity = 0; IdleEyes.Visibility = Visibility.Visible; IdleEyes.Opacity = 1; }
-        else { IdleEyes.Visibility = Visibility.Collapsed; IdleEyes.Opacity = 0; PillContent.Visibility = Visibility.Visible; PillContent.Opacity = 1; }
         PillScale.ScaleX = 1; PillScale.ScaleY = 1;
-        // Re-anchor so the window's edge never drifts off screen as the surface grows.
-        if (!double.IsNaN(islandAnchorX) && IsLoaded) PinToBottomEdge(islandAnchorX);
     }
     // Called after every status change. A status swap inside the open island only re-measures
     // and nudges the width; only a collapsed <-> expanded flip runs the morph.
@@ -1927,6 +1967,7 @@ public partial class MainWindow : Window
             // resting pill must still be fully consistent.
             if (shouldExpand && PillSurface.IsLoaded) RefreshIslandWidth();
             if (!animate) SettleIsland();
+            else if (morphState is not { Running: true }) ApplyShape(CurrentShape(), final: true);
             return;
         }
         ApplyIslandShape(shouldExpand, animate);
@@ -1937,6 +1978,7 @@ public partial class MainWindow : Window
     {
         if (!islandExpanded) return;
         double width = IslandGeometry.ExpandedWidth(IslandContentWidth());
+        FitExpandedOnScreen(width);
         double height = PillHeight();
         if (Math.Abs(width - PillSurface.Width) < 1 && Math.Abs(height - PillSurface.Height) < 0.5)
         {

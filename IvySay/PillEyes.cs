@@ -1,22 +1,25 @@
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Windows;
 using System.Windows.Media;
-using System.Windows.Media.Animation;
 using System.Windows.Threading;
 
 namespace IvySay;
 
-// Two eyes share one transform: they always look in the same direction.
-// The timer only chooses a new gaze occasionally; WPF performs the small transition.
+// The same little character is drawn at compact and hover sizes. Animation runs only for a
+// finite performance; no render loop survives hiding, unloading or reduced motion.
 public sealed class PillEyes : FrameworkElement
 {
-    private readonly TranslateTransform gaze = new();
-    private readonly DispatcherTimer timer = new();
+    private readonly DispatcherTimer nextAct = new();
+    private readonly Stopwatch clock = new();
+    private bool rendering, surprised;
+    private double pointerX, pointerY, lastFrame;
+    private int lastAct = -1, act = -1;
+    private double duration = 1.6;
 
     public PillEyes()
     {
-        RenderTransform = gaze;
-        timer.Tick += (_, _) => LookSomewhere();
+        nextAct.Tick += (_, _) => { nextAct.Stop(); StartAct(ChooseAct()); };
         Loaded += (_, _) => { SystemParameters.StaticPropertyChanged += MotionChanged; UpdateMotion(); };
         Unloaded += (_, _) => { SystemParameters.StaticPropertyChanged -= MotionChanged; Stop(); };
         IsVisibleChanged += (_, _) => UpdateMotion();
@@ -24,30 +27,142 @@ public sealed class PillEyes : FrameworkElement
     private void MotionChanged(object? sender, PropertyChangedEventArgs e) => UpdateMotion();
     private void UpdateMotion()
     {
-        if (!IsLoaded || !IsVisible || !SystemParameters.ClientAreaAnimation || SystemParameters.HighContrast) { Stop(); return; }
-        if (!timer.IsEnabled) { timer.Interval = TimeSpan.FromSeconds(1.5); timer.Start(); }
+        if (!IsLoaded || !IsVisible || !SystemParameters.ClientAreaAnimation || SystemParameters.HighContrast) { Stop(); InvalidateVisual(); return; }
+        if (!rendering && !nextAct.IsEnabled) Schedule();
+    }
+    private void Schedule()
+    {
+        if (!IsLoaded || !IsVisible || !SystemParameters.ClientAreaAnimation || SystemParameters.HighContrast) return;
+        nextAct.Interval = TimeSpan.FromMilliseconds(Random.Shared.Next(3500, 9000));
+        nextAct.Start();
+    }
+    private int ChooseAct()
+    {
+        if (lastAct < 0) return Random.Shared.Next(IvyExpressions.All.Count);
+        int selected = Random.Shared.Next(IvyExpressions.All.Count - 1);
+        if (selected >= lastAct) selected++;
+        return selected;
+    }
+    private void StartAct(int index)
+    {
+        if (!IsLoaded || !IsVisible || !SystemParameters.ClientAreaAnimation || SystemParameters.HighContrast) return;
+        previewProgress = null;
+        act = Math.Clamp(index, 0, IvyExpressions.All.Count - 1); lastAct = act;
+        duration = 1.5 + (act % 8) * 0.13;
+        clock.Restart(); lastFrame = -1;
+        if (!rendering) { rendering = true; CompositionTarget.Rendering += Animate; }
+        InvalidateVisual();
+    }
+    public void Surprise()
+    {
+        previewProgress = null; surprised = true; nextAct.Stop();
+        if (IsLoaded && IsVisible && SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast)
+        {
+            act = -1; duration = 1.3; clock.Restart(); lastFrame = -1;
+            if (!rendering) { rendering = true; CompositionTarget.Rendering += Animate; }
+        }
+        InvalidateVisual();
+    }
+    public void LookAt(double x, double y)
+    {
+        if (!SystemParameters.ClientAreaAnimation || SystemParameters.HighContrast) { pointerX = 0; pointerY = 0; return; }
+        pointerX = Math.Clamp(x, -1, 1); pointerY = Math.Clamp(y, -1, 1);
+        if (surprised && IsVisible) InvalidateVisual();
     }
     private void Stop()
     {
-        timer.Stop();
-        gaze.BeginAnimation(TranslateTransform.XProperty, null);
-        gaze.BeginAnimation(TranslateTransform.YProperty, null);
-        gaze.X = 0; gaze.Y = 0;
+        nextAct.Stop();
+        if (rendering) CompositionTarget.Rendering -= Animate;
+        rendering = false; clock.Stop(); act = -1; surprised = false;
     }
-    private void LookSomewhere()
+    private void Animate(object? sender, EventArgs e)
     {
-        if (!IsVisible || !SystemParameters.ClientAreaAnimation || SystemParameters.HighContrast) { Stop(); return; }
-        double duration = Random.Shared.Next(260, 900);
-        var ease = new SineEase { EasingMode = EasingMode.EaseInOut };
-        gaze.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(Random.Shared.NextDouble() * 6 - 3, TimeSpan.FromMilliseconds(duration)) { EasingFunction = ease });
-        gaze.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(Random.Shared.NextDouble() * 2.4 - 1.2, TimeSpan.FromMilliseconds(duration)) { EasingFunction = ease });
-        timer.Interval = TimeSpan.FromMilliseconds(Random.Shared.Next(1100, 3200));
+        if (!IsVisible || !SystemParameters.ClientAreaAnimation || SystemParameters.HighContrast) { Stop(); InvalidateVisual(); return; }
+        double t = clock.Elapsed.TotalSeconds;
+        if (t - lastFrame < 1d / 24) return;
+        lastFrame = t;
+        if (t >= duration)
+        {
+            CompositionTarget.Rendering -= Animate; rendering = false; clock.Stop();
+            act = -1; surprised = false; InvalidateVisual(); Schedule(); return;
+        }
+        InvalidateVisual();
     }
+    // Used by the Windows render smoke test to draw every catalogue entry deterministically.
+    internal void PreviewAct(int index, double progress)
+    {
+        Stop(); act = Math.Clamp(index, 0, IvyExpressions.All.Count - 1);
+        previewProgress = Math.Clamp(progress, 0, 1); InvalidateVisual();
+    }
+    private double? previewProgress;
     protected override void OnRender(DrawingContext dc)
     {
         base.OnRender(dc);
-        double mid = ActualWidth / 2, y = ActualHeight / 2;
-        dc.DrawEllipse(Brushes.White, null, new Point(mid - 4.8, y), 2.42, 2.42);
-        dc.DrawEllipse(Brushes.White, null, new Point(mid + 4.8, y), 2.42, 2.42);
+        if (ActualWidth <= 0 || ActualHeight <= 0) return;
+        bool large = ActualHeight > 12;
+        double scale = large ? Math.Min(ActualHeight / 24.0, 1.35) : 1;
+        double cx = ActualWidth / 2, cy = ActualHeight / 2;
+        double p = previewProgress ?? (rendering ? Math.Clamp(clock.Elapsed.TotalSeconds / duration, 0, 1) : 0);
+        double wave = Math.Sin(Math.PI * p), fast = Math.Sin(Math.PI * p * 4);
+        double gx = 0, gy = 0, ry = 2.42, radius = 2.42, angle = 0, offsetY = 0;
+        int mouth = 0, extra = 0; double variant = 0;
+        if (surprised)
+        {
+            gx = pointerX * 2.2; gy = pointerY * 0.8;
+            radius = 2.42 + (large ? 1.0 : 0.3) * (rendering ? wave : 0.5); ry = radius;
+            mouth = 3; extra = 1;
+        }
+        else if (act >= 0)
+        {
+            var expression = IvyExpressions.All[act]; variant = expression.Variation;
+            double direction = expression.Variation % 2 == 0 ? -1 : 1;
+            double energy = 0.55 + expression.Variation * 0.075;
+            switch (expression.Act)
+            {
+                case IvyAct.Curious:
+                    gx = direction * (1.1 + variant * 0.25) * wave; gy = Math.Sin(p * Math.PI * (1 + variant % 3)) * (variant % 3 - 1) * 0.8;
+                    radius += 0.18 * (variant % 3); ry = radius; mouth = 1 + (int)variant % 3; extra = (int)variant % 4 == 0 ? 1 : 0; break;
+                case IvyAct.Blink:
+                    gx = direction * (variant % 3) * 0.65; ry = Math.Max(0.28, 2.42 * (1 - Math.Abs(Math.Sin(Math.PI * p * (variant % 3 + 1))) * (0.68 + variant * 0.025)));
+                    mouth = 1 + (int)variant % 3; extra = variant >= 4 ? 2 : 0; break;
+                case IvyAct.Bounce:
+                    offsetY = -Math.Abs(Math.Sin(p * Math.PI * (2 + variant % 3))) * energy * 2; gx = direction * wave * 0.9;
+                    radius += wave * 0.3; ry = radius; mouth = 2 + (int)variant % 2; extra = variant >= 4 ? 3 : 0; break;
+                case IvyAct.Dream:
+                    gy = 0.6 * wave; ry = 2.42 * (0.28 + 0.4 * (1 - wave)); gx = direction * variant * 0.15;
+                    mouth = 1 + (int)variant % 3; extra = variant % 2 == 0 ? 4 : 0; break;
+                case IvyAct.Dance:
+                    gx = Math.Sin(p * Math.PI * (2 + variant % 3)) * 2; angle = fast * direction * (4 + variant * 2); offsetY = Math.Abs(fast) * -energy;
+                    mouth = 1 + (int)variant % 3; extra = variant % 2 == 0 ? 3 : 2; break;
+                case IvyAct.Peek:
+                    gx = direction * (2 + wave); gy = Math.Sin(p * Math.PI * (1 + variant % 2)) * 0.7;
+                    ry = 2.1 - 0.3 * (variant % 3); mouth = 1 + (int)variant % 3; extra = variant >= 5 ? 3 : 0; break;
+                case IvyAct.Celebrate:
+                    radius += wave * (0.3 + variant * 0.12); ry = radius; offsetY = -Math.Abs(fast) * energy;
+                    mouth = 2 + (int)variant % 2; extra = 1 + (int)variant % 3; break;
+            }
+        }
+        gx = Math.Clamp(gx, -3, 3); gy = Math.Clamp(gy + offsetY, large ? -3 : -1, large ? 3 : 1);
+        dc.PushClip(new RectangleGeometry(new Rect(0, 0, ActualWidth, ActualHeight)));
+        dc.PushTransform(new TranslateTransform(cx, cy));
+        dc.PushTransform(new RotateTransform(angle));
+        dc.PushTransform(new ScaleTransform(scale, scale));
+        // Compact size preserves the previous 4.84 px eye diameter and spacing.
+        dc.DrawEllipse(Brushes.White, null, new Point(-4.8 + gx, gy - (large ? 2 : 0)), radius, ry);
+        dc.DrawEllipse(Brushes.White, null, new Point(4.8 + gx, gy - (large ? 2 : 0)), radius, ry);
+        if (large && (surprised || act >= 0))
+        {
+            var pen = new Pen(Brushes.White, 0.9); pen.Freeze();
+            if (mouth == 3) dc.DrawEllipse(null, pen, new Point(gx * 0.4, 5 + gy * 0.3), 1.7, 2.1);
+            else if (mouth > 0)
+            {
+                var g = new StreamGeometry(); using (var c = g.Open()) { c.BeginFigure(new Point(-2.3, 4.5), false, false); c.QuadraticBezierTo(new Point(0, 4.5 + (mouth == 2 ? 3.5 : 1.7)), new Point(2.3, 4.5), true, false); } g.Freeze(); dc.DrawGeometry(null, pen, g);
+            }
+            if (extra == 1) { dc.DrawEllipse(Brushes.White, null, new Point(-12, -6), 1, 1); dc.DrawEllipse(Brushes.White, null, new Point(12, -5), 1, 1); }
+            if (extra == 2) { dc.DrawLine(pen, new Point(-12, 1), new Point(-10, 2)); dc.DrawLine(pen, new Point(10, 2), new Point(12, 1)); }
+            if (extra == 3) { dc.DrawLine(pen, new Point(-14, 2), new Point(-17, -1 + fast)); dc.DrawLine(pen, new Point(14, 2), new Point(17, -1 - fast)); }
+            if (extra == 4) { dc.DrawEllipse(null, pen, new Point(13, -6), 1.4, 1.4); dc.DrawEllipse(null, pen, new Point(16, -9), 0.8, 0.8); }
+        }
+        dc.Pop(); dc.Pop(); dc.Pop(); dc.Pop();
     }
 }
