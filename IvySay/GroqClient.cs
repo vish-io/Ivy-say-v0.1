@@ -35,7 +35,7 @@ internal sealed class GroqClient : IDisposable
         - Fix punctuation, capitalization, grammar, and unambiguous accent/homophone errors. If a name or word is uncertain, do not guess or invent details.
         - Remove hesitation fillers and stutters only when they add no meaning; preserve meaningful words and deliberate repetition.
         - Self-corrections: Interpret the whole transcript. If a later phrase clearly revises earlier wording, keep the final intended version and remove only superseded wording and the correction phrase, even across sentences. Retain independent facts and reasons, topic changes, repetition and disagreement. If the intended revision is unclear, preserve the wording.
-        - Retractions: when the speaker revokes what they just said ("no", "delete that", "scratch that", "forget that", "I mean", "sorry"), remove the revoked sentence and keep the corrected one. Do not keep both, do not merge them into one sentence, and do not invent wording that was not spoken.
+        - Explicit retractions such as "delete that" or "scratch that" revoke the immediately preceding statement. For "I mean", "no wait", "sorry" and "actually", revise only the words clearly superseded; do not delete an entire sentence by default. Preserve negation and unrelated facts. If unclear, retain the original wording. Do not invent wording.
         - Preserve exact meaning, language, tone, technical terms, numbers, negations and uncertainty. Never add an answer, explanation, fact or continuation.
 
         FORMATTING (Opening command only; strip the command):

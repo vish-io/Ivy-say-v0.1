@@ -580,7 +580,10 @@ public partial class MainWindow : Window
             // Layer I: explicit spoken formatting controls, only at the start or end.
             // Spoken layout words ("bullet point", "new line") used to be gated on the voice-commands
             // switch that opened YouTube and ran shell commands. That feature is gone; this is not.
-            var spokenCommand = SpeechCommands.Parse(raw, preferences.Polish);
+            // Detect local inline controls before the legacy edge-command parser can strip them.
+            // Snippets take precedence below; they are always inserted exactly as saved.
+            var inlineFormatting = SpokenFormatting.Apply(raw);
+            var spokenCommand = inlineFormatting.Applied ? null : SpeechCommands.Parse(raw, preferences.Polish);
             string commandSource = spokenCommand?.Remainder ?? raw;
             // A spoken retraction is interpreted here, not left to the model: the revoked text is
             // passed explicitly so the formatter is told what to remove, instead of being asked to
@@ -599,12 +602,20 @@ public partial class MainWindow : Window
             var snippetRules = preferences.UseSnippets ? SnippetRules.Parse(personal.Snippets) : null;
             bool isSnippet = snippetRules != null && snippetRules.TryMatch(raw, out expansion);
             var names = snippetRules?.Entries ?? Array.Empty<KeyValuePair<string, string>>();
-            bool smartEnabled = !isSnippet && preferences.Polish && preferences.SmartSnippets && names.Count > 0 && string.Join("\n", names.Select(x => x.Key)) == personal.ApprovedSnippetNames;
+            bool localFormatting = !isSnippet && inlineFormatting.Applied;
+            bool smartEnabled = !localFormatting && !isSnippet && preferences.Polish && preferences.SmartSnippets && names.Count > 0 && string.Join("\n", names.Select(x => x.Key)) == personal.ApprovedSnippetNames;
             SmartSnippets? smartSnippets = smartEnabled ? new SmartSnippets(names) : null;
             bool smartMatched = false;
             recoverableText = isSnippet ? expansion! : corrected;
+            if (localFormatting)
+            {
+                // Apply personal spelling and hesitation cleanup before local controls, so neither
+                // cleanup nor a remote model can erase the requested whitespace or punctuation.
+                var local = SpokenFormatting.Apply(corrected);
+                recoverableText = local.Text;
+            }
             bool structured = System.Text.RegularExpressions.Regex.IsMatch(raw, @"^\s*(code|bullet|bullets)\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
-            if (isSnippet || (preferences.Polish && preferences.FormattingMode == "structured")) structured = true; // Preserve the exact saved expansion.
+            if (isSnippet || localFormatting || (preferences.Polish && preferences.FormattingMode == "structured")) structured = true; // Preserve the exact saved expansion.
             string? nearby = preferences.UseNearbyText && verifiedNearby is { IsCompletedSuccessfully: true } && Native.GetForegroundWindow() == target && Native.FocusedControl(target) == targetControl ? verifiedNearby.Result : null;
             string? sharedNearby = NearbyContext.ForSharing(preferences.UseNearbyText, preferences.ShareNearbyText, nearby);
             bool guardedQuestion = DictationGuard.RequiresGuard(corrected);
@@ -614,7 +625,7 @@ public partial class MainWindow : Window
             bool usedFallback = false;
             FirstWordTimer? firstWordTimer = null;
             string? editSummary = null;
-            if (preferences.Polish && preferences.EditBasedFormatting && !isSnippet && smartSnippets == null)
+            if (preferences.Polish && preferences.EditBasedFormatting && !isSnippet && !localFormatting && smartSnippets == null)
             {
                 SetStatus("One moment…", "Tidying your words", PillState.Working);
                 try
@@ -656,10 +667,10 @@ public partial class MainWindow : Window
                     };
                 }
             }
-            if (preferences.Polish && !isSnippet && !preferences.EditBasedFormatting)
+            if (preferences.Polish && !isSnippet && !localFormatting && !preferences.EditBasedFormatting)
             {
                 SetStatus("One moment…", "Tidying your words", PillState.Working);
-                bool direct = !smartEnabled && NearbyContext.CanStreamDirect(preferences.StreamDirect, allowUnsafeCopy, guardedQuestion, sharedNearby);
+                bool direct = spokenCommand == null && !smartEnabled && NearbyContext.CanStreamDirect(preferences.StreamDirect, allowUnsafeCopy, guardedQuestion, sharedNearby);
                 bool directAttempted = false;
                 var streamed = new StringBuilder();
                 try
@@ -726,6 +737,11 @@ public partial class MainWindow : Window
                     if (direct) currentWordTimer.Complete();
                     directComplete = direct;
                     polishedText = direct ? polished : polished.Trim();
+                    if (!direct && spokenCommand != null && !isSnippet)
+                    {
+                        polishedText = SpeechCommands.ApplyShape(polishedText, spokenCommand);
+                        structured |= spokenCommand.Shape != SpeechCommands.Shape.Plain || spokenCommand.NewLine;
+                    }
                     if (!direct && !structured && nearby != null) polishedText = NearbyContext.ApplyCase(polishedText, nearby);
                     recoverableText = polishedText;
                 }
@@ -791,13 +807,17 @@ public partial class MainWindow : Window
             // process name is not a reason to withhold text somebody dictated.
             var (riskyTarget, _) = smartMatched ? (false, false) : Native.AssessTarget(target);
             string? reviewReason = InsertionGuard.ReviewReason(resultText, riskyTarget);
+            // Local formatting cannot resolve an ambiguous self-correction. Never silently insert
+            // both versions just because the speaker also asked for a line break or punctuation.
+            if ((localFormatting || formattingError != null || !preferences.Polish) && !isSnippet && RetractionGuard.HasCorrectionCue(corrected))
+                reviewReason ??= "A spoken correction needs your review because it was not resolved by the formatter. Nothing was typed automatically.";
             if (smartMatched) reviewReason ??= "A saved phrase may have matched. Check it before it's typed.";
             // The formatter is not allowed to change polarity. When the count of negations in
             // the output differs from the transcript it was given, the text is held for review
             // rather than typed: a dropped "not" silently reverses what the user said, and no
             // later stage can detect it. Applies at every security level, because this is a
             // correctness check, not a sandbox.
-            if (!isSnippet && preferences.Polish && formattingError == null)
+            if (!isSnippet && !localFormatting && preferences.Polish && formattingError == null)
             {
                 var polarity = NegationGuard.Compare(corrected, resultText);
                 if (polarity.NeedsReview) reviewReason ??= polarity.Explanation + " Nothing was typed automatically.";
@@ -816,7 +836,7 @@ public partial class MainWindow : Window
                 ShortcutBinding reviewShortcut = currentShortcut;
                 // A polarity review is safe to insert from the review window (the user has read
                 // it), but it must never be inserted automatically.
-                bool polarityReview = !isSnippet && preferences.Polish && formattingError == null &&
+                bool polarityReview = !isSnippet && !localFormatting && preferences.Polish && formattingError == null &&
                     (NegationGuard.Compare(corrected, resultText).NeedsReview || RetractionGuard.Compare(corrected, resultText).NeedsReview);
                 // Anything held for safety can be inserted once the user has read it, as long as the
                 // target is still trustworthy. A terminal or an unverifiable field never qualifies.
