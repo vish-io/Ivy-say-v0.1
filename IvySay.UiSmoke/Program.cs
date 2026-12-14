@@ -594,7 +594,7 @@ internal static class Program
         var surface = new Border { Width = 34, Height = 10, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(5) };
         var dots = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         dots.Children.Add(new System.Windows.Shapes.Ellipse { Width = 4, Height = 4, Fill = new SolidColorBrush(Color.FromRgb(0xA6, 0xA9, 0xB0)) });
-        var seed = new System.Windows.Shapes.Ellipse { Width = 2.5, Height = 2.5, Fill = new SolidColorBrush(Color.FromRgb(0xB7, 0xE2, 0x6B)), Margin = new Thickness(3, 0, 0, 0) };
+        var seed = new System.Windows.Shapes.Ellipse { Width = 2.5, Height = 2.5, Fill = new SolidColorBrush(Color.FromRgb(0xFF, 0xB4, 0x54)), Margin = new Thickness(3, 0, 0, 0) };
         dots.Children.Add(seed);
         surface.Child = dots;
         surface.Measure(new Size(34, 10));
