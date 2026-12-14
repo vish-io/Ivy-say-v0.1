@@ -327,7 +327,7 @@ public partial class GardenWindow : Window
     private void FillStyle(Preferences preferences)
     {
         string mode = FormattingModes.Normalize(preferences.FormattingMode);
-        var tones = new (Button Card, TextBlock Tick, TextBlock Preview, string Text)[]
+        var tones = new (Button Card, FrameworkElement Tick, TextBlock Preview, string Text)[]
         {
             (ToneClean, ToneCleanTick, StylePreview, "“So can we move the call to Monday?”"),
             (ToneConcise, ToneConciseTick, StylePreview, "“Can we move the call to Monday?”"),
