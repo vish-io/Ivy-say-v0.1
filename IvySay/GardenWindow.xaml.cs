@@ -461,8 +461,10 @@ public partial class GardenWindow : Window
         top.ColumnDefinitions.Add(new ColumnDefinition());
         top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var time = new TextBlock { Text = entry.CreatedUtc.ToLocalTime().ToString("HH:mm", CultureInfo.InvariantCulture), Style = (Style)FindResource("HintText"), Margin = new Thickness(0, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center };
+        // The app the words were typed into, as the mock's chips show it. Entries saved before
+        // Ivy Say recorded the app, or ones where the target was a protected field, have none.
         var app = new Border { Style = (Style)FindResource("Chip"), Margin = new Thickness(0, 0, 12, 0) };
-        app.Child = new TextBlock { Text = "Ivy Say", Style = (Style)FindResource("ChipText") };
+        app.Child = new TextBlock { Text = AppLabels.For(entry.App) ?? "Ivy Say", Style = (Style)FindResource("ChipText") };
         var text = new TextBlock { Text = entry.Result, Style = (Style)FindResource("Body"), VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
         var actions = new StackPanel { Orientation = Orientation.Horizontal };
         var copy = new Button { Content = "⧉", Style = (Style)FindResource("IconButton"), ToolTip = "Copy text" };

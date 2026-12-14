@@ -483,7 +483,9 @@ public partial class MainWindow : Window
                 string vocabulary = string.Join("\n", new[] { settingsSnapshot.UsePersonalization ? personal.Vocabulary : "", settingsSnapshot.LearnCorrections ? personal.LearnedWords : "" }.Where(x => x.Length > 0));
                 string hints = vocabulary.Length > 0 ? PersonalizationRules.BuildPrompt(vocabulary, settingsSnapshot.SpellingHints) : settingsSnapshot.SpellingHints;
                 recordingPreferences = settingsSnapshot;
-                recordingAppName = (settingsSnapshot.UseAppContext || settingsSnapshot.LearnAppStyles) && settingsSnapshot.Polish && captured.ProcessId != 0
+                // History shows which app the text went into, so resolve the name whenever any of
+                // the three features that can read it is on.
+                recordingAppName = (settingsSnapshot.UseAppContext || settingsSnapshot.LearnAppStyles || settingsSnapshot.HistoryEnabled) && (settingsSnapshot.Polish || settingsSnapshot.HistoryEnabled) && captured.ProcessId != 0
                     ? Task.Run(() => Native.ResolveProcessName(captured)) : null;
                 recordingPersonal = personal;
                 IntPtr contextControl = targetControl;
@@ -1038,12 +1040,15 @@ public partial class MainWindow : Window
     }
     private async Task SaveHistoryAsync(string raw, string result, byte[] wav, bool includeAudio, Task<HistoryFieldSafety.Target?>? captured, long generation, CancellationToken token)
     {
+        // Read once, now: the recording state that holds this task is cleared as soon as the
+        // dictation session ends, which can happen while this save is still waiting on disk.
+        string? historyApp = recordingAppName is { IsCompletedSuccessfully: true } ? recordingAppName.Result : null;
         try
         {
             if (captured is not { IsCompletedSuccessfully: true } || captured.Result == null) return;
             var target = await HistoryFieldSafety.TryAsync(() => HistoryFieldSafety.Verify(captured.Result)).WaitAsync(TimeSpan.FromSeconds(2), token);
             if (target == null || token.IsCancellationRequested) return;
-            if (!await DictationHistory.RecordAsync(raw, result, wav, includeAudio, generation) && !token.IsCancellationRequested && recorder == null && !busy)
+            if (!await DictationHistory.RecordAsync(raw, result, wav, includeAudio, generation, historyApp) && !token.IsCancellationRequested && recorder == null && !busy)
                 SetStatus("Dictation inserted", "Could not save history", PillState.Done);
         }
         catch { if (!token.IsCancellationRequested && recorder == null && !busy) SetStatus("Dictation inserted", "Could not save history", PillState.Done); }

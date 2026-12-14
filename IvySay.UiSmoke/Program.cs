@@ -428,7 +428,7 @@ internal static class Program
         prefsType.GetProperty("HistoryAudioEnabled")!.SetValue(prefs, true);
         prefsType.GetMethod("Save")!.Invoke(prefs, null);
         long generation = (long)store.GetProperty("Generation")!.GetValue(null)!;
-        var save = store.GetMethod("RecordAsync")!.Invoke(null, new object[] { "private transcript marker", "private result marker", new byte[44], true, generation })!;
+        var save = store.GetMethod("RecordAsync")!.Invoke(null, new object[] { "private transcript marker", "private result marker", new byte[44], true, generation, "whatsapp" })!;
         ((Task)save).GetAwaiter().GetResult();
         if (!(bool)save.GetType().GetProperty("Result")!.GetValue(save)!) throw new Exception("History save failed");
         string dir = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "IvySay", "history");
@@ -440,6 +440,9 @@ internal static class Program
         if (list.Count != 1) throw new Exception("History did not round-trip");
         var entry = list[0]!;
         if (!(bool)entry.GetType().GetProperty("HasAudio")!.GetValue(entry)!) throw new Exception("History audio missing");
+        // The entry remembers which app the text went into, so the History row can show the
+        // app's chip instead of naming Ivy Say for every dictation.
+        if ((string?)entry.GetType().GetProperty("App")!.GetValue(entry) != "whatsapp") throw new Exception("History lost the target app");
         ((Task)store.GetMethod("ClearAudioAsync")!.Invoke(null, null)!).GetAwaiter().GetResult();
         var read = store.GetMethod("GetAsync")!.Invoke(null, new[] { entry.GetType().GetProperty("Id")!.GetValue(entry)! })!;
         ((Task)read).GetAwaiter().GetResult();
@@ -447,7 +450,7 @@ internal static class Program
         if (withoutAudio.GetType().GetProperty("Audio")!.GetValue(withoutAudio) != null) throw new Exception("Saved audio not deleted");
         ((Task)store.GetMethod("ClearAsync")!.Invoke(null, null)!).GetAwaiter().GetResult();
         if (System.IO.Directory.GetFiles(dir, "*.dat").Length != 0) throw new Exception("History not deleted");
-        var stale = store.GetMethod("RecordAsync")!.Invoke(null, new object[] { "old", "old", new byte[44], false, generation })!;
+        var stale = store.GetMethod("RecordAsync")!.Invoke(null, new object[] { "old", "old", new byte[44], false, generation, null! })!;
         ((Task)stale).GetAwaiter().GetResult();
         if ((bool)stale.GetType().GetProperty("Result")!.GetValue(stale)!) throw new Exception("A cleared pending record reappeared");
         prefsType.GetProperty("HistoryEnabled")!.SetValue(prefs, false); prefsType.GetProperty("HistoryAudioEnabled")!.SetValue(prefs, false); prefsType.GetMethod("Save")!.Invoke(prefs, null);

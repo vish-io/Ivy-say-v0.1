@@ -340,8 +340,9 @@
                 </StackPanel>
               </Border>
 
-              <!-- Three tone cards. The chosen one has an amber edge and a tick; the preview above
-                   follows the choice, so the cards are a control and not a menu of marketing. -->
+              <!-- Three tone cards. The chosen one has an amber edge and the mock's filled amber
+                   disc with a white tick in it; the preview above follows the choice, so the cards
+                   are a control and not a menu of marketing. -->
               <Grid Margin="0,16,0,0">
                 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="12"/><ColumnDefinition Width="*"/><ColumnDefinition Width="12"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                 <Button x:Name="ToneClean" Tag="clean" Click="ChooseTone" Style="{StaticResource ToneButton}">
@@ -349,7 +350,7 @@
                     <Grid>
                       <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                       <TextBlock Text="Clean" Style="{StaticResource SectionTitle}"/>
-                      <TextBlock x:Name="ToneCleanTick" Grid.Column="1" Text="◉" FontSize="16" Foreground="{StaticResource primary}" VerticalAlignment="Top"/>
+                      <Grid x:Name="ToneCleanTick" Grid.Column="1" Width="18" Height="18" VerticalAlignment="Top"><Ellipse Width="18" Height="18" Fill="{StaticResource primary}"/><Path Data="M 5.2,9.4 L 8,12.2 L 13,6.6" Stroke="{StaticResource primaryForeground}" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/></Grid>
                     </Grid>
                     <TextBlock Text="Removes fillers, fixes punctuation, and keeps your natural voice." Style="{StaticResource HintText}" Margin="0,4,0,0"/>
                     <TextBlock Text="“So can we move the call to Monday?”" Style="{StaticResource Body}" Margin="0,12,0,0"/>
@@ -360,7 +361,7 @@
                     <Grid>
                       <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                       <TextBlock Text="Concise" Style="{StaticResource SectionTitle}"/>
-                      <TextBlock x:Name="ToneConciseTick" Grid.Column="1" Text="◉" FontSize="16" Foreground="{StaticResource primary}" VerticalAlignment="Top" Visibility="Collapsed"/>
+                      <Grid x:Name="ToneConciseTick" Grid.Column="1" Width="18" Height="18" VerticalAlignment="Top" Visibility="Collapsed"><Ellipse Width="18" Height="18" Fill="{StaticResource primary}"/><Path Data="M 5.2,9.4 L 8,12.2 L 13,6.6" Stroke="{StaticResource primaryForeground}" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/></Grid>
                     </Grid>
                     <TextBlock Text="Tightens phrasing for quick chats and status updates." Style="{StaticResource HintText}" Margin="0,4,0,0"/>
                     <TextBlock Text="“Can we move the call to Monday?”" Style="{StaticResource Body}" Margin="0,12,0,0"/>
@@ -371,7 +372,7 @@
                     <Grid>
                       <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                       <TextBlock Text="Structured" Style="{StaticResource SectionTitle}"/>
-                      <TextBlock x:Name="ToneStructuredTick" Grid.Column="1" Text="◉" FontSize="16" Foreground="{StaticResource primary}" VerticalAlignment="Top" Visibility="Collapsed"/>
+                      <Grid x:Name="ToneStructuredTick" Grid.Column="1" Width="18" Height="18" VerticalAlignment="Top" Visibility="Collapsed"><Ellipse Width="18" Height="18" Fill="{StaticResource primary}"/><Path Data="M 5.2,9.4 L 8,12.2 L 13,6.6" Stroke="{StaticResource primaryForeground}" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/></Grid>
                     </Grid>
                     <TextBlock Text="Formats tasks, requests, and notes clearly." Style="{StaticResource HintText}" Margin="0,4,0,0"/>
                     <TextBlock Text="“Request: move the call to Monday.”" Style="{StaticResource Body}" Margin="0,12,0,0"/>
