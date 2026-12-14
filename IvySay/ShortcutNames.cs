@@ -26,8 +26,8 @@ internal static class ShortcutNames
     {
         var parts = new List<string>();
         if ((modifiers & 2) != 0) parts.Add("Ctrl");
-        if ((modifiers & 8) != 0) parts.Add("Win");
         if ((modifiers & 1) != 0) parts.Add("Alt");
+        if ((modifiers & 8) != 0) parts.Add("Win");
         if ((modifiers & 4) != 0) parts.Add("Shift");
         parts.Add(KeyName(nameForVirtualKey(virtualKey)));
         return string.Join(" + ", parts);
