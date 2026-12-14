@@ -523,10 +523,10 @@ public partial class MainWindow : Window
                 // user who stops on the chime records the chime. Mark the window and let the
                 // stop path explain it instead of pretending the microphone failed.
                 listeningStartedAt = Stopwatch.StartNew();
-                StatusSounds.Play(settingsSnapshot.StatusSounds, 680);
+                StatusSounds.PlayStart(settingsSnapshot.StatusSounds);
             }
             catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
-            catch (Exception ex) { StatusSounds.Play(recordingPreferences?.StatusSounds == true, 250); recordingCancellation?.Cancel(); recordingCancellation?.Dispose(); recordingCancellation = null; chunkSession = null; recordingPreferences = null; recordingPersonal = null; recordingKey = null; recordingAppName = null; recordingNearby = null; recordingHistoryTarget = null; settingsTargetElement = null; recorder?.Dispose(); recorder = null; ShowPill(); ShowError(ex, startStage); }
+            catch (Exception ex) { recordingCancellation?.Cancel(); recordingCancellation?.Dispose(); recordingCancellation = null; chunkSession = null; recordingPreferences = null; recordingPersonal = null; recordingKey = null; recordingAppName = null; recordingNearby = null; recordingHistoryTarget = null; settingsTargetElement = null; recorder?.Dispose(); recorder = null; ShowPill(); ShowError(ex, startStage); }
             finally { session.Prepared(recorder != null); if (recorder == null) { ScheduleIdleHide(); ResumeMicrophoneKeeper(); } }
             return;
         }
@@ -556,7 +556,6 @@ public partial class MainWindow : Window
                 // "Too short" is almost never a microphone fault. Say what actually happened,
                 // using the real elapsed time and captured size.
                 var advice = ShortRecordingGuide.Explain(recordingMs, current.SnapshotPcm().Length);
-                StatusSounds.Play(recordingPreferences?.StatusSounds == true, 250);
                 SetStatus("Didn't catch that", advice.Explanation, PillState.Problem);
                 return;
             }
@@ -577,7 +576,7 @@ public partial class MainWindow : Window
             TimeSpan? formattingTime = null;
             TimeSpan? firstDeltaTime = null;
             string? polishedText = null;
-            if (raw.Length == 0) { StatusSounds.Play(preferences.StatusSounds, 250); SetStatus("Didn't catch that", "Try speaking a little louder", PillState.Problem); return; }
+            if (raw.Length == 0) { SetStatus("Didn't catch that", "Try speaking a little louder", PillState.Problem); return; }
             // Layer I: explicit spoken formatting controls, only at the start or end.
             // Spoken layout words ("bullet point", "new line") used to be gated on the voice-commands
             // switch that opened YouTube and ran shell commands. That feature is gone; this is not.
@@ -591,7 +590,6 @@ public partial class MainWindow : Window
             var cleaned = SpeechCleanup.Apply(commandSource, preferences.CleanHesitations);
             if (preferences.CleanHesitations && cleaned.RemovedHesitations > 0 && SpeechCleanup.IsEmpty(cleaned.Text))
             {
-                StatusSounds.Play(preferences.StatusSounds, 250);
                 SetStatus("Didn't catch that", "Only filler words were captured", PillState.Problem);
                 return;
             }
@@ -736,7 +734,6 @@ public partial class MainWindow : Window
                 {
                     if (directAttempted)
                     {
-                        StatusSounds.Play(preferences.StatusSounds, 250);
                         SetStatus("Cut off", "Some text may already be there", PillState.Problem);
                         SaveRecovery(streamed.ToString(), "Streaming stopped before completion. Some or all of this partial text may already be in the original app. Check it before copying; do not blindly paste it again.", allowUnsafeCopy);
                         recoverableText = null;
@@ -765,7 +762,6 @@ public partial class MainWindow : Window
                 recoverableText = null;
                 ClearReportedProblem();
                 SetCompletionStatus(firstWordTimer, formattingModel, usedFallback);
-                StatusSounds.Play(preferences.StatusSounds, 900);
                 if (noteInsertTarget != null)
                 {
                     // Direct streaming into a note is not offered: a note is a document, and
@@ -775,7 +771,6 @@ public partial class MainWindow : Window
                     recoverableText = null;
                     ClearReportedProblem();
                     SetStatus("Note updated", "Saved automatically", PillState.Done);
-                    StatusSounds.Play(preferences.StatusSounds, 900);
                     return;
                 }
                 if (preferences.ShowComparison)
@@ -787,7 +782,6 @@ public partial class MainWindow : Window
             if (recoverableText is not string resultText)
             {
                 SetStatus("Nothing to type", "There was no finished text", PillState.Problem);
-                StatusSounds.Play(preferences.StatusSounds, 250);
                 return;
             }
             // Always look up the target. This used to be skipped for "type automatically", which
@@ -870,7 +864,6 @@ public partial class MainWindow : Window
                 noteInsertTarget(insertedText);
                 noteInsertTarget = null;
                 SetStatus("Note updated", "Saved automatically", PillState.Done);
-                StatusSounds.Play(preferences.StatusSounds, 900);
                 return;
             }
             session.Insert(insertedText, target, targetControl, polishedText != null && firstWordTimer != null ? firstWordTimer.Observe : null, ValidateSettingsTarget);
@@ -889,7 +882,6 @@ public partial class MainWindow : Window
             SproutHistory.Default.Record(WordCount.Count(resultText), DateTime.Now);
             if (preferences.HistoryEnabled && !isSnippet) _ = SaveHistoryAsync(raw, resultText, wav, preferences.HistoryAudioEnabled, recordingHistoryTarget, recordingHistoryGeneration, lifetime.Token);
             recoverableText = null;
-            StatusSounds.Play(preferences.StatusSounds, 900);
             if (formattingError != null) SetStatus("Typed untidied", usedFallback ? $"{formattingError} · cleanup failed" : formattingError, PillState.Done);
             else if (isSnippet) SetStatus("Phrase typed", "AI formatting skipped", PillState.Done);
             else if (polishedText != null) SetCompletionStatus(firstWordTimer, formattingModel, usedFallback);
@@ -905,7 +897,6 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            StatusSounds.Play(recordingPreferences?.StatusSounds == true, 250);
             if (recoverableText != null)
             {
                 if (recordingPreferences?.LearnCorrections == true || recordingPreferences?.LearnAppStyles == true) LearningFeedback.Finish("Learning skipped because insertion did not complete.");
@@ -1011,7 +1002,6 @@ public partial class MainWindow : Window
             Native.SendBackspace(undo.InsertedLength, ValidateTarget);
             Native.TypeTextBatch(undo.Original, undo.Window, undo.Control);
             undoBuffer.Clear();
-            StatusSounds.Play(Preferences.Load().StatusSounds, 900);
             SetStatus("Undone", "Your original words are back", PillState.Done);
         }
         catch (Exception)

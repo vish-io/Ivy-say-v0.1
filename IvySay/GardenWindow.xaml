@@ -83,7 +83,13 @@
       </Border>
 
       <!-- ============ Pages ============ -->
-      <ScrollViewer x:Name="PageScroll" Grid.Column="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Background="{StaticResource background}" Padding="0,0,4,0">
+      <!-- The five scrolling pages live in one shared ScrollViewer. Settings is deliberately its
+           sibling, not a child: inside a ScrollViewer the height offered to a child is infinite,
+           so the per-tab scroll inside Settings could never engage and its save bar would sit at
+           the bottom of a long page instead of staying pinned. Here it gets the window's real
+           height and scrolls inside its own tab. -->
+      <Grid Grid.Column="1">
+      <ScrollViewer x:Name="PageScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Background="{StaticResource background}" Padding="0,0,4,0">
         <Grid x:Name="Column" MaxWidth="680" HorizontalAlignment="Stretch" Margin="32,28,32,32">
           <Grid x:Name="PageHome">
             <StackPanel>
@@ -454,21 +460,20 @@
             </StackPanel>
           </Grid>
 
-          <!-- ============ Settings ============ -->
-          <!-- Four groups of rows, the way the mock draws them: a heading, then one card whose rows
-               are separated by hairlines. Every control the app needs is a row here, so nothing is
-               buried under a tab inside a tab. -->
-          <!-- ============ Settings ============ -->
-          <!-- The Settings page itself is SettingsView, hosted here exactly as it was: it owns the
-               save bar, the validation and the twenty-odd controls the tests address by name. The
-               shell only decides where it sits and how you leave it. -->
-          <Grid x:Name="PageSettings" Visibility="Collapsed">
-            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-            <TextBlock Text="Settings" Style="{StaticResource Display}"/>
-            <ContentControl x:Name="SettingsSlot" Grid.Row="1" Margin="0,16,0,0"/>
-          </Grid>
         </Grid>
       </ScrollViewer>
+      <!-- ============ Settings ============ -->
+      <!-- The Settings page itself is SettingsView, hosted here exactly as it was: it owns the
+           save bar, the validation and the twenty-odd controls the tests address by name. The
+           shell only decides where it sits and how you leave it. It sits outside PageScroll so
+           the height it receives is real: the tabs scroll inside themselves and the save bar
+           stays pinned. Same 680 px reading column and gutters as the other pages. -->
+      <Grid x:Name="PageSettings" Visibility="Collapsed" MaxWidth="680" HorizontalAlignment="Stretch" Margin="32,28,32,32">
+        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+        <TextBlock Text="Settings" Style="{StaticResource Display}"/>
+        <ContentControl x:Name="SettingsSlot" Grid.Row="1" Margin="0,16,0,0"/>
+      </Grid>
+      </Grid>
     </Grid>
   </Border>
 </Window>

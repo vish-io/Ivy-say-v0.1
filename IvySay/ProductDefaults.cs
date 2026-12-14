@@ -25,8 +25,9 @@ internal static class ProductDefaults
     // Typing while words appear can leave half-written text in somebody's document. Waiting for
     // the whole result is the only answer a product can give, so there is no longer a choice.
     public const bool StreamDirect = false;
-    // Chimes that mark the start and end of listening. Always on: they are the only signal that
-    // the microphone is live when the pill is out of sight.
+    // The one cue that the microphone is live, played as listening starts. Always on: it is the
+    // only signal that the mic is open when the pill is out of sight. Nothing plays when listening
+    // stops or a result lands — an "off" tone can read as a failure when the text was typed.
     public const bool StatusSounds = true;
     // Voice commands are gone entirely, not just switched off: the shell route could open cmd.exe
     // and run a spoken command, and a product should not ship that as a setting.

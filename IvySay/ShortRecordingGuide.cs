@@ -3,7 +3,7 @@ namespace IvySay;
 // Explains a recording that ended before it carried usable speech.
 //
 // The common case is not a broken microphone: it is a tap of the shortcut that starts and
-// stops dictation immediately, or a stop pressed while the start chime is still playing.
+// stops dictation immediately, or a stop pressed while the start cue is still playing.
 // Both produce a few hundred milliseconds of beep and room tone. The old single message
 // ("Check your microphone, key, and network connection") was wrong for every one of these,
 // and because it fired on prepare/stop it appeared on every attempt.

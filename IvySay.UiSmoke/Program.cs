@@ -257,6 +257,10 @@ internal static class Program
                     navs[page].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                     garden.UpdateLayout();
                     Check(garden, "Garden page " + page);
+                    // A page with content below the fold has to be able to reach it. Settings is
+                    // the exception here: it scrolls inside its own tab (checked below), because
+                    // its save bar has to stay pinned instead of scrolling away with the page.
+                    if (page != 5) CheckScrolls((ScrollViewer)garden.FindName("PageScroll"), "Garden page " + page);
                     var shown = new[] { "PageHome", "PageWords", "PageStyle", "PageGarden", "PageHistory", "PageSettings" }
                         .Select((name, i) => (name, visible: ((FrameworkElement)garden.FindName(name)).Visibility == Visibility.Visible))
                         .Where(p => p.visible).Select(p => p.name).ToArray();
@@ -297,6 +301,9 @@ internal static class Program
                     settingsTabs.SelectedIndex = tab;
                     garden.UpdateLayout();
                     Check(settingsPage, "Settings page in the shell, tab " + tab);
+                    if (settingsTabs.Template.FindName("TabScroll", settingsTabs) is not ScrollViewer tabScroller)
+                        throw new Exception("The settings tabs have no scroll region");
+                    CheckScrolls(tabScroller, "Settings tab " + tab);
                 }
                 settingsTabs.SelectedIndex = 0;
                 garden.UpdateLayout();
@@ -309,6 +316,23 @@ internal static class Program
                 if (column.ActualWidth > 680.5) throw new Exception("The page column exceeds 680 px at the minimum size");
                 if (garden.ActualWidth >= 960) throw new Exception("The shell did not actually resize");
                 Check(garden, "Shell at minimum size");
+                // The Settings page must still fit the shell's frame at the minimum size: its
+                // tabs scroll inside themselves and the save bar stays pinned at the bottom.
+                navs[5].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                garden.UpdateLayout();
+                settingsTabs.SelectedIndex = 4;
+                garden.UpdateLayout();
+                if (settingsTabs.Template.FindName("TabScroll", settingsTabs) is not ScrollViewer minScroller)
+                    throw new Exception("The settings tabs have no scroll region at the minimum size");
+                CheckScrolls(minScroller, "Settings tab 4 at minimum size");
+                var saveBar = (FrameworkElement)settingsPage.FindName("GeneralSettingsSave");
+                double saveBottom = saveBar.TransformToAncestor(garden).Transform(new Point(0, saveBar.ActualHeight)).Y;
+                if (saveBottom > garden.ActualHeight + 1)
+                    throw new Exception($"The save bar ends {saveBottom:F0} px down a {garden.ActualHeight:F0} px window: it scrolled off the bottom");
+                settingsTabs.SelectedIndex = 0;
+                garden.UpdateLayout();
+                navs[0].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                garden.UpdateLayout();
                 garden.Width = 960; garden.Height = 680;
                 garden.UpdateLayout();
                 Check(garden, "Shell at its design size");
@@ -813,6 +837,32 @@ internal static class Program
             if (child is T match) yield return match;
             foreach (var nested in Descendants<T>(child)) yield return nested;
         }
+    }
+
+    // A scrolling region, checked where the user would meet it: if its content is taller than
+    // its viewport it must be able to reach the bottom, and a scroll must actually move it. A
+    // region whose content fits is fine and is reported as such rather than silently skipped.
+    private static void CheckScrolls(ScrollViewer scroller, string label)
+    {
+        scroller.UpdateLayout();
+        double viewport = scroller.ViewportHeight, extent = scroller.ExtentHeight;
+        if (viewport <= 0) throw new Exception($"{label}: the scroll region never laid out");
+        if (extent <= viewport + 1) { Say($"{label}: fits ({extent:F0} of {viewport:F0}), nothing to scroll"); return; }
+        scroller.ScrollToVerticalOffset(0);
+        scroller.UpdateLayout();
+        double want = Math.Min(extent - viewport, Math.Max(1, viewport / 2));
+        scroller.ScrollToVerticalOffset(want);
+        scroller.UpdateLayout();
+        if (scroller.VerticalOffset < want - 1)
+            throw new Exception($"{label}: content is {extent:F0} px in a {viewport:F0} px viewport but the scroll stopped at {scroller.VerticalOffset:F0}");
+        scroller.ScrollToVerticalOffset(extent - viewport);
+        scroller.UpdateLayout();
+        if (scroller.VerticalOffset < extent - viewport - 1)
+            throw new Exception($"{label}: could not reach the bottom ({scroller.VerticalOffset:F0} of {extent - viewport:F0})");
+        scroller.ScrollToTop();
+        scroller.UpdateLayout();
+        if (scroller.VerticalOffset > 1) throw new Exception($"{label}: could not return to the top");
+        Say($"{label}: scrolls {viewport:F0} of {extent:F0}");
     }
 
     private static void Check(FrameworkElement surface, string tab)

@@ -121,7 +121,7 @@ Three things this does carefully:
 
 1. **A device removed mid-recording still yields the audio captured so far.** The stop error is classified and kept, but audio is only discarded if less than 3200 bytes (100 ms) were captured.
 2. **"Too short" is diagnosed, not guessed.** `ShortRecordingGuide.Explain` uses the real elapsed time and the real captured size to distinguish four causes: nothing reached the app; you tapped instead of holding; you stopped almost immediately; or only the start chime was recorded. Each gets a different sentence.
-3. **The stop chime problem is acknowledged in the code**: the start chime plays through the speakers while the mic is open, so stopping on the chime records the chime. `listeningStartedAt` records when speech could plausibly start, and the guide uses it.
+3. **The start-chime problem is acknowledged in the code**: the start cue plays through the speakers just as the mic opens, so stopping on the cue records it. `listeningStartedAt` records when speech could plausibly start, and the guide uses it.
 
 `StopAsync` returns a complete WAV: `WavEncoder.Encode16KhzMono` writes the 44-byte RIFF header around the PCM. From here everything works in WAV-or-Opus bytes and never touches the device again (`current.Dispose()` in the `finally`).
 
@@ -370,7 +370,7 @@ Its ordering rule is the important one: **the buffer removes text before submitt
 
 Everything here is best-effort and can never change what was already typed.
 
-- **Status.** Title, detail, a `PillState`, one short chime, and — on success — one small outward pulse.
+- **Status.** Title, detail, a `PillState`, and — on success — one small outward pulse. The only sound is the start-of-listening cue; nothing plays at the end.
 - **Usage statistics.** Words and audio duration only, unencrypted, in `%LOCALAPPDATA%\IvySay\usage-statistics.json`. Feeds the seven-day words-per-minute estimate.
 - **History.** Opt-in. The transcript and result, plus the audio if you enabled that separately, DPAPI-encrypted per user under `history\`, with a 7/30/90-day retention, 100 entries and 64 MB cap, cleaned hourly.
 - **Learning.** Opt-in. A snapshot of the 24 characters either side of the caret is taken *before* insertion; one second later the app verifies the inserted text is exactly there; 24 seconds later it reads the field again. Only a **single small spelling edit** with reliable boundaries becomes a learned word (`CorrectionLearning.Candidate`). App-style profiles need three consistent signals about final periods or list layout. Neither ever touches password fields (`IsPasswordProperty`), and both finish with a session-only explanation of what happened.

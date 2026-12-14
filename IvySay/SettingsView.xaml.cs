@@ -398,6 +398,10 @@ public partial class SettingsView : UserControl
         GeneralSettingsSave.Visibility = wordsTab ? Visibility.Collapsed : Visibility.Visible;
         PersonalSettingsSave.Visibility = wordsTab ? Visibility.Visible : Visibility.Collapsed;
         RefreshSaveState();
+        // Every tab starts at its own top. One scroll region is shared by all five tabs, so
+        // without this, scrolling halfway down Advanced and then opening Start here would land
+        // in the middle of a page that has nothing above the fold to explain the offset.
+        if (SettingsTabs.Template?.FindName("TabScroll", SettingsTabs) is ScrollViewer tabScroll) tabScroll.ScrollToTop();
         // Arriving content fades and rises a few pixels. Short and small: a tab switch is a
         // correction of the user's own click, not an entrance, so it must never make them wait.
         if (initialized && SettingsTabs.SelectedContent is FrameworkElement view)

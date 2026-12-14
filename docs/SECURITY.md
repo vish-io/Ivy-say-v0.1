@@ -44,7 +44,7 @@ Ivy Say can dictate while Settings is open. For editable fields within its own S
 
 ## Notes and style modes
 
-Notes are plaintext Markdown in the notes folder, which is created for you and can be moved but is never demanded. Folder ACLs, backups and cloud sync may expose notes; there is no encryption. Audio and transcription are still sent to Groq. Concise and structured modes may alter wording or omit important details despite prompt instructions, so review output. Sound cues are always on and may be recorded by the microphone.
+Notes are plaintext Markdown in the notes folder, which is created for you and can be moved but is never demanded. Folder ACLs, backups and cloud sync may expose notes; there is no encryption. Audio and transcription are still sent to Groq. Concise and structured modes may alter wording or omit important details despite prompt instructions, so review output. The start-of-listening sound cue is always on and may be recorded by the microphone.
 
 Completed non-streaming output is submitted as one Unicode SendInput batch after the existing target and policy checks; this does not use the clipboard. Focus can change after the check or while Windows processes the queued events, and the target may process or reject them differently. A partial acceptance is treated as an uncertain insertion and is not retried automatically. Direct streaming remains incremental.
 
