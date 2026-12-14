@@ -34,7 +34,7 @@
              node's leaf is filled, which is the same shape language as the Bud, so "where am I"
              is answered by shape and by the bolder word, not only by colour. -->
         <StackPanel Grid.Column="0" Margin="16,18,0,18">
-          <StackPanel x:Name="Vine" Orientation="Vertical"/>
+          <local:VineNav x:Name="Vine" Height="210"/>
           <Border Background="{StaticResource card}" BorderBrush="{StaticResource border}" BorderThickness="1" CornerRadius="{StaticResource PanelCorners}" Padding="12" Margin="0,16,12,0">
             <StackPanel>
               <TextBlock x:Name="VineBudLabel" Text="Ready." Style="{StaticResource FieldLabel}"/>
@@ -191,7 +191,7 @@
             <Grid>
               <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
               <TextBlock Text="Settings" Style="{StaticResource Title}" VerticalAlignment="Center"/>
-              <Button Grid.Column="1" Content="×" Width="32" Height="32" Padding="0" Click="CloseDrawer" Style="{StaticResource QuietButton}" ToolTip="Close (Esc)" AutomationProperties.Name="Close settings drawer"/>
+              <Button Grid.Column="1" Content="×" Width="32" Height="32" Padding="0" Click="CloseDrawerClicked" Style="{StaticResource QuietButton}" ToolTip="Close (Esc)" AutomationProperties.Name="Close settings drawer"/>
             </Grid>
             <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Margin="0,16,0,0">
               <StackPanel>

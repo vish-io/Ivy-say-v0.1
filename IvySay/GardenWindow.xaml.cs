@@ -67,7 +67,7 @@ public partial class GardenWindow : Window
         index = Math.Clamp(index, 0, PageNames.Length - 1);
         var pages = new[] { PageCanopy, PageToday, PageWords, PageVoice, PagePlan };
         for (int i = 0; i < pages.Length; i++) pages[i].Visibility = i == index ? Visibility.Visible : Visibility.Collapsed;
-        if (Vine.SelectedIndex != index) Vine.Select(index, raise: false);
+        if (Vine.SelectedIndex != index) Vine.Select(index, false);
         PageScroll.ScrollToTop();
     }
 
@@ -137,9 +137,11 @@ public partial class GardenWindow : Window
         {
             var data = PersonalizationStore.Load();
             lines = (data.Corrections ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-            VoiceSample.Text = $"“{(string.IsNullOrWhiteSpace(preferences.LearnedWords) ? "um so can we move the call to Friday, I mean Monday" : preferences.LearnedWords.Split('\n')[0])}”";
         }
-        catch (Exception) { lines = Array.Empty<string>(); VoiceSample.Text = "“um so can we move the call to Friday, I mean Monday”"; }
+        catch (Exception) { lines = Array.Empty<string>(); }
+        // The sample is always the same sentence, and the tidied line is what tidy-up does to it.
+        // A made-up "before" from whatever the user once typed would be a claim about their words.
+        VoiceSample.Text = "“um so can we move the call to Friday, I mean Monday”";
         VoiceTidied.Text = "So can we move the call to Monday?";
         WordsHeadline.Text = lines.Length == 0 ? "No corrections yet." : $"{lines.Length} {(lines.Length == 1 ? "word" : "words")} you fixed.";
 
@@ -178,8 +180,9 @@ public partial class GardenWindow : Window
     {
         try
         {
-            var selection = MicrophoneSelection.Resolve(preferences.Microphone);
-            VoiceDevice.Text = "Microphone: " + (selection.DeviceName ?? "Windows default") + (selection.FellBack ? " (falling back to the Windows default)" : "");
+            var selection = MicrophoneSelection.Resolve(AudioRecorder.EnumerateDevices(), preferences.Microphone);
+            VoiceDevice.Text = "Microphone: " + (selection.DeviceName ?? "Windows default")
+                + (selection.FellBack ? " — the chosen input is not connected, so the default is being used" : "");
         }
         catch (Exception) { VoiceDevice.Text = "Microphone: following whatever Windows is using."; }
         LanguageLine.Text = "Language: " + LanguageLabel(preferences.Language);
@@ -259,7 +262,7 @@ public partial class GardenWindow : Window
 
     private void ToggleDrawer(object sender, RoutedEventArgs e)
     {
-        if (drawerOpen) CloseDrawer(sender, EventArgs.Empty); else OpenDrawer();
+        if (drawerOpen) CloseDrawer(); else OpenDrawer();
     }
 
     private void OpenDrawer()
@@ -272,7 +275,7 @@ public partial class GardenWindow : Window
         DrawerSlide.BeginAnimation(TranslateTransform.XProperty, slide);
     }
 
-    private void CloseDrawer(object sender, RoutedEventArgs e)
+    private void CloseDrawer()
     {
         if (!drawerOpen) return;
         drawerOpen = false;
@@ -281,6 +284,8 @@ public partial class GardenWindow : Window
         slide.Completed += (_, _) => { Drawer.Visibility = Visibility.Collapsed; DrawerSlide.X = 360; };
         DrawerSlide.BeginAnimation(TranslateTransform.XProperty, slide);
     }
+
+    private void CloseDrawerClicked(object sender, RoutedEventArgs e) => CloseDrawer();
 
     private void CloseGarden(object sender, RoutedEventArgs e) => Close();
 
@@ -296,7 +301,7 @@ public partial class GardenWindow : Window
         // make Escape look broken exactly when somebody wants out of a panel.
         if (e.Key == Key.Escape)
         {
-            if (drawerOpen) CloseDrawer(sender, EventArgs.Empty); else Close();
+            if (drawerOpen) CloseDrawer(); else Close();
             e.Handled = true;
             return;
         }
