@@ -94,15 +94,15 @@ internal static class Program
                 window.UpdateLayout();
                 var save = (Button)window.Page.FindName("GeneralSettingsSave");
                 save.ApplyTemplate();
-                // The primary action is the lime fill with ink text on it. Anything else means
-                // the design system's Button style was overridden locally.
+                // The primary action is the one green fill with white text on it. Anything else
+                // means the design system's Button style was overridden locally.
                 static bool IsIvyPrimary(Border? surface) =>
                     surface is { BorderThickness.Left: 1, CornerRadius.BottomLeft: 8 } &&
-                    surface.Background is SolidColorBrush { Color.R: 0xB7, Color.G: 0xE2, Color.B: 0x6B } &&
+                    surface.Background is SolidColorBrush { Color.R: 0x2F, Color.G: 0x6B, Color.B: 0x3A } &&
                     surface.BorderBrush is SolidColorBrush { Color.A: 0 };
                 if (!IsIvyPrimary(save.Template.FindName("Surface", save) as Border) ||
                     save.Template.FindName("Shine", save) != null)
-                    throw new Exception("Primary button is not the flat lime Ivy surface");
+                    throw new Exception("Primary button is not the flat green Ivy surface");
                 phase = 7; CheckNotificationArea();
                 var language = (ComboBox)window.Page.FindName("SpokenLanguage");
                 language.IsDropDownOpen = true;
@@ -187,8 +187,8 @@ internal static class Program
                 CheckHistoryStorage();
                 phase = 14; var recovery = new RecoveryWindow("sample", "Test"); recovery.Show(); recovery.UpdateLayout();
                 var recoveryText = (TextBox)recovery.FindName("ResultText"); recoveryText.ApplyTemplate();
-                if (recovery.WindowStyle != WindowStyle.None || recoveryText.Template.FindName("Surface", recoveryText) is not Border { BorderBrush: SolidColorBrush { Color: var inputRim } } || inputRim != Color.FromRgb(0x6F, 0x8F, 0x7D))
-                    throw new Exception("Recovery styling must use the Moss input hairline");
+                if (recovery.WindowStyle != WindowStyle.None || recoveryText.Template.FindName("Surface", recoveryText) is not Border { BorderBrush: SolidColorBrush { Color: var inputRim } } || inputRim != Color.FromRgb(0x71, 0x82, 0x70))
+                    throw new Exception("Recovery styling must use the Paper control hairline");
                 recovery.Close();
                 phase = 15; var review = new ReviewWindow("sample draft", "sample transcript", "Review", new byte[44], null);
                 review.Show(); review.UpdateLayout();
@@ -511,12 +511,12 @@ internal static class Program
     // shadcn cards are flat: one solid fill, one 1px border, nothing that animates.
     private static void CheckCardSurface(Border card)
     {
-        // Moss card: a raised surface, one hairline, and a leaf corner. The radius is the
+        // Paper card: a white surface, one hairline, and a leaf corner. The radius is the
         // design system's card radius, not a per-window number.
-        if (card.Background is not SolidColorBrush fill || fill.Color != Color.FromRgb(0x17, 0x2B, 0x22))
-            throw new Exception("Card must be a flat #172B22 surface");
-        if (card.BorderBrush is not SolidColorBrush { Color: var rim } || rim != Color.FromRgb(0x2C, 0x4A, 0x3B) || card.BorderThickness.Left != 1)
-            throw new Exception("Card must have a single Moss hairline border");
+        if (card.Background is not SolidColorBrush fill || fill.Color != Color.FromRgb(0xFF, 0xFF, 0xFF))
+            throw new Exception("Card must be a flat #FFFFFF surface");
+        if (card.BorderBrush is not SolidColorBrush { Color: var rim } || rim != Color.FromRgb(0xD5, 0xDE, 0xC8) || card.BorderThickness.Left != 1)
+            throw new Exception("Card must have a single Paper hairline border");
         if (card.Effect != null) throw new Exception("Card must not carry a shadow or glow effect");
         // The leaf corner: a card is rounder on the corners it grows from than on the ones it
         // reaches toward, which is what distinguishes it from a plain control panel.
