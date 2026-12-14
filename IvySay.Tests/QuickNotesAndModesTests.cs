@@ -18,7 +18,10 @@ public class QuickNotesAndModesTests
         string root = RepoRoot();
         Assert.DoesNotContain("QuickNotesEnabled.IsChecked", File.ReadAllText(Path.Combine(root, "IvySay", "SettingsWindow.xaml.cs")));
         Assert.DoesNotContain("QuickNotesEnabled", File.ReadAllText(Path.Combine(root, "IvySay", "SettingsWindow.xaml")));
-        Assert.DoesNotContain("AppendAsync", File.ReadAllText(Path.Combine(root, "IvySay", "MainWindow.xaml.cs")));
+        // Direct streaming into a note still appends as it goes; what must be gone is the
+        // separate inbox.md recording.
+        Assert.DoesNotContain("QuickNotes.AppendAsync", File.ReadAllText(Path.Combine(root, "IvySay", "MainWindow.xaml.cs")));
+        Assert.False(File.Exists(Path.Combine(root, "IvySay", "QuickNotes.cs")));
         Assert.False(new Preferences().QuickNotesEnabled);
     }
 
