@@ -62,6 +62,7 @@
     <Compile Include="../IvySay/StreamingCompletion.cs" Link="StreamingCompletion.cs" />
     <Compile Include="../IvySay/SpeechCleanup.cs" Link="SpeechCleanup.cs" />
     <Compile Include="../IvySay/SpokenFormatting.cs" Link="SpokenFormatting.cs" />
+    <Compile Include="../IvySay/CommandInstruction.cs" Link="CommandInstruction.cs" />
     <Compile Include="../IvySay/SpeechCommands.cs" Link="SpeechCommands.cs" />
     <Compile Include="../IvySay/FormatterEdits.cs" Link="FormatterEdits.cs" />
     <Compile Include="../IvySay/ProductDefaults.cs" Link="ProductDefaults.cs" />
