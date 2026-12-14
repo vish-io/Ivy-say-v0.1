@@ -263,8 +263,15 @@ internal static class Program
                 garden.StartPage = 0;
                 // The one column the mock draws: 720 px maximum, centred, with the gutter inside it.
                 var column = (Grid)garden.FindName("Column");
-                if (column.ActualWidth > 720.5) throw new Exception($"The Garden column is {column.ActualWidth:F0} px wide; the design caps it at 720");
-                if (column.ActualWidth < garden.ActualWidth * 0.6) throw new Exception("The Garden column does not fill the window; the right half is empty again");
+                var viewport = (ScrollViewer)garden.FindName("PageScroll");
+                // The rule is one column that fills the window up to a 720 px cap, and no further.
+                // Measured against the scroll viewport, so it says the same thing at any window
+                // size rather than depending on the width this machine happened to give it.
+                double allowed = Math.Min(720, viewport.ViewportWidth);
+                if (column.ActualWidth > 720.5)
+                    throw new Exception($"The Garden column is {column.ActualWidth:F0} px wide; the design caps it at 720");
+                if (column.ActualWidth < allowed - 1)
+                    throw new Exception($"The Garden column is {column.ActualWidth:F0} px in a {viewport.ViewportWidth:F0} px viewport; it must fill up to 720 and the right half is empty again");
                 // The drawer opens over the page and closes without closing the window.
                 var drawer = (Border)garden.FindName("Drawer");
                 if (drawer.Visibility != Visibility.Collapsed) throw new Exception("The settings drawer must start closed");
