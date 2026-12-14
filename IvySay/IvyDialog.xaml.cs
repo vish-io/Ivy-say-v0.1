@@ -1,4 +1,4 @@
-using System.Windows;
+﻿using System.Windows;
 
 namespace IvySay;
 
@@ -19,10 +19,13 @@ public partial class IvyDialog : Window
         OkButton.Visibility = confirm ? Visibility.Collapsed : Visibility.Visible;
         NoButton.IsDefault = NoButton.IsCancel = confirm;
         OkButton.IsDefault = OkButton.IsCancel = !confirm;
+        // Shape first: a failure is a knot even for someone who cannot tell lime from rose.
         if (image == MessageBoxImage.Warning || image == MessageBoxImage.Error)
         {
             Severity.Text = image == MessageBoxImage.Error ? "Please check" : "Important";
             Severity.Visibility = Visibility.Visible;
+            Bud.State = IvyBudView.BudState.Knot;
+            Bud.Growth = 1;
         }
         Loaded += (_, _) => { if (confirm) NoButton.Focus(); else OkButton.Focus(); };
     }

@@ -3,7 +3,9 @@
 // Injected capabilities keep the coordinator independent of a particular provider or input API.
 internal interface ITranscriber
 {
-    Task<string> TranscribeAsync(byte[] audio, bool opus, string key, string model, string language, string hints, CancellationToken token);
+    // No model argument: which Whisper model answers is the app's decision, including its own
+    // fallback from turbo to large v3.
+    Task<string> TranscribeAsync(byte[] audio, bool opus, string key, string language, string hints, CancellationToken token);
     Task WarmAsync(string key, CancellationToken token);
 }
 internal interface IFormatter

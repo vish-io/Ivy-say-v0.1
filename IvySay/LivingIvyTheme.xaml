@@ -1,0 +1,701 @@
+﻿<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:IvySay">
+  <!--
+    Ivy Say design system.
+
+    One idea, drawn twice: amber is your voice, green is growth. The window is warm paper with
+    white cards and hairlines; the burnt-amber accent is every primary action and every "you said
+    this" moment; leaf green is the vine, the leaves and the one thing that succeeded. The floating
+    pill over other applications is always the dark palette, whatever the window theme is.
+
+    Rules this file follows, so six pages stay one product:
+    * Colour comes only from the tokens below. Nothing outside this file invents a colour.
+    * Separation is tonal (bg -> surface -> raised) plus one hairline. No shadows on windows; only
+      the floating pill and menus cast one.
+    * Corners: controls 8, cards 12, pill and chips fully round. Nothing else.
+    * Type: display 28/36, title 20/28, heading 16/24, body 14/20, label 13/16, caption 12/16,
+      mono 13/20. Display, title and heading are the display face.
+    * Motion means something and never delays text. Reduced motion swaps states instantly.
+
+    Token names keep the shadcn vocabulary (background, card, muted, border, primary, ...) so the
+    pages that were written against it map without a translation table.
+  -->
+  <!-- ===== Light: warm paper, white surfaces, burnt amber, leaf green ===== -->
+  <SolidColorBrush x:Key="background" Color="#FAF8F4"/>
+  <SolidColorBrush x:Key="foreground" Color="#17181B"/>
+  <SolidColorBrush x:Key="card" Color="#FFFFFF"/>
+  <SolidColorBrush x:Key="cardForeground" Color="#17181B"/>
+  <SolidColorBrush x:Key="popover" Color="#FFFFFF"/>
+  <SolidColorBrush x:Key="popoverForeground" Color="#17181B"/>
+  <!-- The accent is amber: your voice, and the one filled action on a page. -->
+  <SolidColorBrush x:Key="primary" Color="#A25700"/>
+  <SolidColorBrush x:Key="primaryForeground" Color="#FFFFFF"/>
+  <!-- Raised: a card's inner well, a selected row, a chip track. Never a page background. -->
+  <SolidColorBrush x:Key="secondary" Color="#F2EFE9"/>
+  <SolidColorBrush x:Key="secondaryForeground" Color="#17181B"/>
+  <SolidColorBrush x:Key="muted" Color="#F2EFE9"/>
+  <SolidColorBrush x:Key="mutedForeground" Color="#5C5F66"/>
+  <SolidColorBrush x:Key="accent" Color="#F2EFE9"/>
+  <SolidColorBrush x:Key="accentForeground" Color="#17181B"/>
+  <SolidColorBrush x:Key="destructive" Color="#C62F3B"/>
+  <SolidColorBrush x:Key="destructiveForeground" Color="#FFFFFF"/>
+  <SolidColorBrush x:Key="border" Color="#E3DED5"/>
+  <!-- Controls are outlined darker than the hairline on purpose: an edge that only just separates
+       two surfaces makes a field look decorative rather than editable. -->
+  <SolidColorBrush x:Key="input" Color="#85827B"/>
+  <SolidColorBrush x:Key="ring" Color="#A25700"/>
+  <!-- Growth. Leaves, the vine, and the one thing that went right. -->
+  <SolidColorBrush x:Key="leaf" Color="#18794E"/>
+  <SolidColorBrush x:Key="leafForeground" Color="#FFFFFF"/>
+
+  <!-- ===== Dark: the floating pill, and only the pill =====
+       It floats over somebody else's application, so it is always the dark palette: findable on a
+       white document and on a black canvas, and never repainted by the window theme. -->
+  <SolidColorBrush x:Key="budSurface" Color="#1A1C20"/>
+  <SolidColorBrush x:Key="budBorder" Color="#2E3238"/>
+  <SolidColorBrush x:Key="budText" Color="#F4F2EE"/>
+  <SolidColorBrush x:Key="budAccent" Color="#FFB454"/>
+  <SolidColorBrush x:Key="budRaised" Color="#23262B"/>
+  <SolidColorBrush x:Key="budMutedForeground" Color="#A6A9B0"/>
+  <SolidColorBrush x:Key="budLeaf" Color="#5FD39A"/>
+  <SolidColorBrush x:Key="budDanger" Color="#FF6B6B"/>
+  <SolidColorBrush x:Key="budWarning" Color="#F2D35E"/>
+
+  <!-- Semantic state colours. Colour is never the only signal: every state also has a shape and a
+       word, because a red dot means nothing to somebody who cannot see red. -->
+  <SolidColorBrush x:Key="StatusSuccess" Color="#18794E"/>
+  <SolidColorBrush x:Key="StatusWarning" Color="#7A5B00"/>
+  <SolidColorBrush x:Key="StatusDanger" Color="#C62F3B"/>
+
+  <!-- One name per curve, so no page invents its own. -->
+  <CornerRadius x:Key="LeafCorners">12</CornerRadius>
+  <CornerRadius x:Key="ControlCorners">8</CornerRadius>
+  <CornerRadius x:Key="PanelCorners">12</CornerRadius>
+  <CornerRadius x:Key="ChipCorners">9999</CornerRadius>
+
+  <FontFamily x:Key="DisplayFont">Fonts/#Afacad Flux, Segoe UI, Nirmala UI</FontFamily>
+  <FontFamily x:Key="BodyFont">Fonts/#Instrument Sans, Segoe UI, Nirmala UI</FontFamily>
+  <FontFamily x:Key="MonoFont">Fonts/#Source Code Pro, Consolas, Courier New</FontFamily>
+
+  <!-- ===== Type ===== -->
+  <!-- Display: the greeting and a page's title. 28/36, semibold, tightened slightly. -->
+  <Style x:Key="Display" TargetType="TextBlock">
+    <Setter Property="FontFamily" Value="{StaticResource DisplayFont}"/>
+    <Setter Property="FontSize" Value="28"/><Setter Property="FontWeight" Value="SemiBold"/>
+    <Setter Property="LineHeight" Value="36"/><Setter Property="Foreground" Value="{StaticResource foreground}"/>
+    <Setter Property="TextWrapping" Value="Wrap"/>
+  </Style>
+  <!-- Title: a preview result, the one number that matters in a card. 20/28. -->
+  <Style x:Key="Title" TargetType="TextBlock">
+    <Setter Property="FontFamily" Value="{StaticResource DisplayFont}"/>
+    <Setter Property="FontSize" Value="20"/><Setter Property="FontWeight" Value="SemiBold"/>
+    <Setter Property="LineHeight" Value="28"/><Setter Property="Foreground" Value="{StaticResource foreground}"/>
+    <Setter Property="TextWrapping" Value="Wrap"/>
+  </Style>
+  <!-- Heading: a card's own title. 16/24. -->
+  <Style x:Key="Title2" TargetType="TextBlock" BasedOn="{StaticResource Title}">
+    <Setter Property="FontSize" Value="16"/><Setter Property="LineHeight" Value="24"/><Setter Property="FontWeight" Value="SemiBold"/>
+  </Style>
+  <Style x:Key="SectionTitle" TargetType="TextBlock">
+    <Setter Property="FontFamily" Value="{StaticResource DisplayFont}"/>
+    <Setter Property="FontSize" Value="16"/><Setter Property="FontWeight" Value="SemiBold"/>
+    <Setter Property="LineHeight" Value="24"/><Setter Property="Foreground" Value="{StaticResource foreground}"/>
+    <Setter Property="TextWrapping" Value="Wrap"/>
+  </Style>
+  <Style x:Key="Body" TargetType="TextBlock">
+    <Setter Property="FontSize" Value="14"/><Setter Property="LineHeight" Value="20"/>
+    <Setter Property="Foreground" Value="{StaticResource foreground}"/><Setter Property="TextWrapping" Value="Wrap"/>
+  </Style>
+  <Style x:Key="FieldLabel" TargetType="TextBlock">
+    <Setter Property="Foreground" Value="{StaticResource foreground}"/><Setter Property="FontSize" Value="13"/>
+    <Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Margin" Value="0,0,0,6"/>
+  </Style>
+  <!-- A row's label: 13/16 semibold, the name of the thing. -->
+  <Style x:Key="RowLabel" TargetType="TextBlock">
+    <Setter Property="Foreground" Value="{StaticResource foreground}"/><Setter Property="FontSize" Value="13"/>
+    <Setter Property="FontWeight" Value="SemiBold"/><Setter Property="TextWrapping" Value="Wrap"/>
+    <Setter Property="VerticalAlignment" Value="Center"/>
+  </Style>
+  <!-- The line under a row's label: what it does, 12/16 muted. -->
+  <Style x:Key="HintText" TargetType="TextBlock">
+    <Setter Property="Foreground" Value="{StaticResource mutedForeground}"/><Setter Property="FontSize" Value="12"/>
+    <Setter Property="TextWrapping" Value="Wrap"/><Setter Property="LineHeight" Value="16"/>
+    <Setter Property="Margin" Value="0,2,0,0"/>
+  </Style>
+  <Style x:Key="IndentedHint" TargetType="TextBlock" BasedOn="{StaticResource HintText}">
+    <Setter Property="Margin" Value="0,6,0,0"/>
+  </Style>
+  <Style x:Key="CardLead" TargetType="TextBlock" BasedOn="{StaticResource HintText}">
+    <Setter Property="Margin" Value="0,6,0,16"/><Setter Property="FontSize" Value="13"/><Setter Property="LineHeight" Value="18"/>
+  </Style>
+  <Style x:Key="Under" TargetType="TextBlock" BasedOn="{StaticResource HintText}"/>
+  <Style x:Key="Mono" TargetType="TextBlock">
+    <Setter Property="FontFamily" Value="{StaticResource MonoFont}"/><Setter Property="FontSize" Value="13"/>
+    <Setter Property="LineHeight" Value="20"/><Setter Property="Foreground" Value="{StaticResource mutedForeground}"/>
+    <Setter Property="TextWrapping" Value="Wrap"/>
+  </Style>
+  <!-- Eyebrow: the small amber label that names a step or a group. Sentence case, never shouted. -->
+  <Style x:Key="Eyebrow" TargetType="TextBlock">
+    <Setter Property="Foreground" Value="{StaticResource primary}"/><Setter Property="FontSize" Value="13"/>
+    <Setter Property="FontWeight" Value="SemiBold"/><Setter Property="TextWrapping" Value="Wrap"/>
+  </Style>
+  <!-- The page's one-sentence introduction, under its display title. -->
+  <Style x:Key="SectionLead" TargetType="TextBlock">
+    <Setter Property="Foreground" Value="{StaticResource mutedForeground}"/>
+    <Setter Property="FontSize" Value="14"/><Setter Property="LineHeight" Value="20"/>
+    <Setter Property="TextWrapping" Value="Wrap"/><Setter Property="Margin" Value="0,4,0,0"/>
+  </Style>
+  <!-- A card's own title, 16/24. -->
+  <Style x:Key="CardTitle" TargetType="TextBlock" BasedOn="{StaticResource SectionTitle}"/>
+
+  <!-- ===== Cards and surfaces ===== -->
+  <!-- A card: white, one hairline, 12 px corners. It does not move; its edge warms slightly under
+       the pointer, which is enough to say "this is a surface" without a shadow. -->
+  <Style x:Key="Card" TargetType="Border">
+    <Setter Property="Background" Value="{StaticResource card}"/>
+    <Setter Property="BorderBrush" Value="{StaticResource border}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="CornerRadius" Value="{StaticResource LeafCorners}"/>
+    <Setter Property="Padding" Value="16"/>
+  </Style>
+  <!-- A grouped card: rows divided by hairlines, one surface, no per-row boxes. -->
+  <Style x:Key="CardGroup" TargetType="Border" BasedOn="{StaticResource Card}">
+    <Setter Property="Padding" Value="0"/>
+  </Style>
+  <!-- The inner well: the sample preview, a raw/cleaned pair, a selected row. -->
+  <Style x:Key="Well" TargetType="Border">
+    <Setter Property="Background" Value="{StaticResource secondary}"/>
+    <Setter Property="BorderBrush" Value="{StaticResource border}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="CornerRadius" Value="8"/>
+    <Setter Property="Padding" Value="12"/>
+  </Style>
+  <Style x:Key="Row" TargetType="Border">
+    <Setter Property="Padding" Value="16"/>
+    <Setter Property="BorderBrush" Value="{StaticResource border}"/>
+    <Setter Property="BorderThickness" Value="0,0,0,1"/>
+    <Setter Property="Background" Value="Transparent"/>
+  </Style>
+
+  <!-- ===== Buttons =====
+       Base first, then the variants that build on it. A BasedOn that points at a style declared
+       further down the file resolves to nothing, and an unstyled button paints black text on a
+       transparent fill: that is exactly how "Change" once came out as a stray word. -->
+  <Style TargetType="Button">
+    <Setter Property="Cursor" Value="{x:Static local:AppCursors.Hand}"/>
+    <Setter Property="Background" Value="{StaticResource secondary}"/>
+    <Setter Property="Foreground" Value="{StaticResource foreground}"/>
+    <Setter Property="BorderBrush" Value="{StaticResource border}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="FontFamily" Value="{StaticResource BodyFont}"/>
+    <Setter Property="FontSize" Value="13"/>
+    <Setter Property="FontWeight" Value="SemiBold"/>
+    <Setter Property="Padding" Value="16,0"/>
+    <Setter Property="Height" Value="36"/>
+    <Setter Property="HorizontalContentAlignment" Value="Center"/>
+    <Setter Property="VerticalContentAlignment" Value="Center"/>
+    <Setter Property="SnapsToDevicePixels" Value="True"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="Button">
+          <Border x:Name="Surface" CornerRadius="{StaticResource ControlCorners}" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}">
+            <ContentPresenter Margin="{TemplateBinding Padding}" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="{TemplateBinding VerticalContentAlignment}" RecognizesAccessKey="True"/>
+          </Border>
+          <ControlTemplate.Triggers>
+            <!-- Pressed and hovered change tone, never size: a control that jumps under the
+                 pointer is a control people miss. -->
+            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Surface" Property="Opacity" Value="0.9"/></Trigger>
+            <Trigger Property="IsPressed" Value="True"><Setter TargetName="Surface" Property="Opacity" Value="0.78"/></Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True">
+              <!-- The ring is drawn on the surface so a white button on a white card still shows
+                   where the keyboard is. -->
+              <Setter TargetName="Surface" Property="BorderBrush" Value="{StaticResource ring}"/>
+            </Trigger>
+            <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Surface" Property="Opacity" Value="0.45"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+  <!-- Primary: the one filled amber action on a page. -->
+  <Style x:Key="PrimaryButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+    <Setter Property="Background" Value="{StaticResource primary}"/>
+    <Setter Property="Foreground" Value="{StaticResource primaryForeground}"/>
+    <!-- A filled button has no outline: the amber fill is the shape. -->
+    <Setter Property="BorderBrush" Value="Transparent"/>
+  </Style>
+  <!-- Secondary: white with a control-weight outline. The default button already looks like this
+       on paper, so the variant only pins the white fill. -->
+  <Style x:Key="SecondaryButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+    <Setter Property="Background" Value="{StaticResource card}"/>
+    <Setter Property="Foreground" Value="{StaticResource foreground}"/>
+    <Setter Property="BorderBrush" Value="{StaticResource input}"/>
+  </Style>
+  <!-- Quiet: text only. Used inside rows where the row is the content. -->
+  <Style x:Key="QuietButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="Foreground" Value="{StaticResource mutedForeground}"/>
+    <Setter Property="BorderBrush" Value="Transparent"/>
+  </Style>
+  <Style x:Key="DestructiveButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="Foreground" Value="{StaticResource destructive}"/>
+    <Setter Property="BorderBrush" Value="{StaticResource input}"/>
+  </Style>
+  <!-- An icon-only action: 32 px, no fill, no border until hover. Row actions, the sidebar gear. -->
+  <Style x:Key="IconButton" TargetType="Button" BasedOn="{StaticResource QuietButton}">
+    <Setter Property="Width" Value="32"/><Setter Property="Height" Value="32"/>
+    <Setter Property="Padding" Value="0"/><Setter Property="FontSize" Value="14"/>
+    <Setter Property="FontWeight" Value="Normal"/>
+  </Style>
+
+  <!-- ===== Text inputs ===== -->
+  <Style TargetType="TextBox">
+    <Setter Property="Cursor" Value="IBeam"/>
+    <Setter Property="Background" Value="{StaticResource card}"/>
+    <Setter Property="Foreground" Value="{StaticResource foreground}"/>
+    <Setter Property="CaretBrush" Value="{StaticResource primary}"/>
+    <Setter Property="SelectionBrush" Value="{StaticResource primary}"/>
+    <Setter Property="BorderBrush" Value="{StaticResource input}"/>
+    <Setter Property="FontSize" Value="14"/>
+    <Setter Property="FontFamily" Value="{StaticResource BodyFont}"/>
+    <Setter Property="Padding" Value="12,8"/>
+    <Setter Property="MinHeight" Value="36"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="TextBox">
+          <Grid>
+            <Border x:Name="Surface" CornerRadius="{StaticResource ControlCorners}" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1"/>
+            <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}"/>
+            <TextBlock x:Name="Placeholder" Text="{TemplateBinding Tag}" Foreground="{StaticResource mutedForeground}" Margin="{TemplateBinding Padding}" IsHitTestVisible="False" Visibility="Collapsed" TextTrimming="CharacterEllipsis"/>
+          </Grid>
+          <ControlTemplate.Triggers>
+            <Trigger Property="Text" Value=""><Setter TargetName="Placeholder" Property="Visibility" Value="Visible"/></Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Surface" Property="BorderBrush" Value="{StaticResource primary}"/></Trigger>
+            <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.5"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+  <Style TargetType="PasswordBox">
+    <Setter Property="Cursor" Value="IBeam"/>
+    <Setter Property="Background" Value="{StaticResource card}"/>
+    <Setter Property="Foreground" Value="{StaticResource foreground}"/>
+    <Setter Property="CaretBrush" Value="{StaticResource primary}"/>
+    <Setter Property="BorderBrush" Value="{StaticResource input}"/>
+    <Setter Property="FontSize" Value="14"/>
+    <Setter Property="Padding" Value="12,8"/>
+    <Setter Property="MinHeight" Value="36"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="PasswordBox">
+          <Grid>
+            <Border x:Name="Surface" CornerRadius="{StaticResource ControlCorners}" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1"/>
+            <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}"/>
+          </Grid>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Surface" Property="BorderBrush" Value="{StaticResource primary}"/></Trigger>
+            <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.5"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <!-- ===== Switch =====
+       Every on/off is a switch, because the sentence beside it is a state ("Save my dictations"),
+       not a tick in a list of things to do. A checked switch is amber: it is something you chose. -->
+  <Style x:Key="SwitchCheckBox" TargetType="CheckBox"><Setter Property="Template" Value="{x:Null}"/></Style>
+  <Style TargetType="CheckBox">
+    <Setter Property="Foreground" Value="{StaticResource foreground}"/>
+    <Setter Property="FontSize" Value="14"/>
+    <Setter Property="FontFamily" Value="{StaticResource BodyFont}"/>
+    <Setter Property="VerticalContentAlignment" Value="Center"/>
+    <Setter Property="Cursor" Value="{x:Static local:AppCursors.Hand}"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="CheckBox">
+          <Grid Background="Transparent">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <ContentPresenter VerticalAlignment="Center" RecognizesAccessKey="True" Margin="0,0,12,0"/>
+            <Border x:Name="Track" Grid.Column="1" Width="40" Height="20" CornerRadius="10" Background="{StaticResource border}" VerticalAlignment="Center">
+              <Border x:Name="Thumb" Width="14" Height="14" CornerRadius="7" Background="{StaticResource card}" HorizontalAlignment="Left" Margin="3,0,0,0">
+                <Border.RenderTransform><TranslateTransform x:Name="ThumbShift"/></Border.RenderTransform>
+              </Border>
+            </Border>
+          </Grid>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsChecked" Value="True">
+              <Setter TargetName="Track" Property="Background" Value="{StaticResource primary}"/>
+              <Trigger.EnterActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="ThumbShift" Storyboard.TargetProperty="X" To="20" Duration="0:0:0.16"><DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation></Storyboard></BeginStoryboard></Trigger.EnterActions>
+            </Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Track" Property="BorderBrush" Value="{StaticResource ring}"/><Setter TargetName="Track" Property="BorderThickness" Value="1"/></Trigger>
+            <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.5"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <!-- ===== Select ===== -->
+  <Style TargetType="ComboBoxItem">
+    <Setter Property="Foreground" Value="{StaticResource popoverForeground}"/>
+    <Setter Property="Padding" Value="10,8"/>
+    <Setter Property="FontSize" Value="13"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="ComboBoxItem">
+          <Border x:Name="Item" Background="Transparent" CornerRadius="6" Padding="{TemplateBinding Padding}">
+            <ContentPresenter/>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="Item" Property="Background" Value="{StaticResource accent}"/></Trigger>
+            <Trigger Property="IsSelected" Value="True"><Setter TargetName="Item" Property="Background" Value="{StaticResource secondary}"/></Trigger>
+            <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.5"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+  <Style TargetType="ComboBox">
+    <Setter Property="Cursor" Value="{x:Static local:AppCursors.Hand}"/>
+    <Setter Property="Height" Value="36"/>
+    <Setter Property="Foreground" Value="{StaticResource foreground}"/>
+    <Setter Property="FontSize" Value="13"/>
+    <Setter Property="FontFamily" Value="{StaticResource BodyFont}"/>
+    <Setter Property="MaxDropDownHeight" Value="300"/>
+    <Setter Property="ScrollViewer.CanContentScroll" Value="True"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="ComboBox">
+          <Grid>
+            <ToggleButton x:Name="Toggle" Focusable="False" ClickMode="Press" IsChecked="{Binding IsDropDownOpen, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}">
+              <ToggleButton.Template>
+                <ControlTemplate TargetType="ToggleButton">
+                  <Border x:Name="Trigger" Background="{StaticResource card}" BorderBrush="{StaticResource input}" BorderThickness="1" CornerRadius="{StaticResource ControlCorners}">
+                    <Path x:Name="Chevron" Data="M 1,1 L 5,5 L 9,1" Stroke="{StaticResource mutedForeground}" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,12,0" RenderTransformOrigin="0.5,0.5"/>
+                  </Border>
+                  <ControlTemplate.Triggers>
+                    <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Trigger" Property="BorderBrush" Value="{StaticResource foreground}"/></Trigger>
+                    <Trigger Property="IsChecked" Value="True"><Setter TargetName="Trigger" Property="BorderBrush" Value="{StaticResource primary}"/></Trigger>
+                  </ControlTemplate.Triggers>
+                </ControlTemplate>
+              </ToggleButton.Template>
+            </ToggleButton>
+            <ContentPresenter Margin="12,0,32,0" VerticalAlignment="Center" HorizontalAlignment="Left" IsHitTestVisible="False" Content="{TemplateBinding SelectionBoxItem}" ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}" ContentStringFormat="{TemplateBinding SelectionBoxItemStringFormat}"/>
+            <Popup x:Name="PART_Popup" Placement="Bottom" VerticalOffset="4" IsOpen="{TemplateBinding IsDropDownOpen}" AllowsTransparency="True" Focusable="False" PopupAnimation="Fade">
+              <Border MinWidth="{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}" MaxHeight="{TemplateBinding MaxDropDownHeight}" Background="{StaticResource popover}" BorderBrush="{StaticResource border}" BorderThickness="1" CornerRadius="8" Padding="4">
+                <ScrollViewer CanContentScroll="True"><ItemsPresenter KeyboardNavigation.DirectionalNavigation="Contained"/></ScrollViewer>
+              </Border>
+            </Popup>
+          </Grid>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.5"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <!-- ===== Chips and segmented controls ===== -->
+  <!-- A chip states a fact (a device, a language, an app name). Never a button that looks like one. -->
+  <Style x:Key="Chip" TargetType="Border">
+    <Setter Property="Background" Value="{StaticResource secondary}"/>
+    <Setter Property="BorderBrush" Value="{StaticResource border}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="CornerRadius" Value="{StaticResource ChipCorners}"/>
+    <Setter Property="Padding" Value="8,2"/>
+    <Setter Property="VerticalAlignment" Value="Center"/>
+  </Style>
+  <Style x:Key="ChipText" TargetType="TextBlock">
+    <Setter Property="FontSize" Value="12"/><Setter Property="Foreground" Value="{StaticResource mutedForeground}"/>
+    <Setter Property="VerticalAlignment" Value="Center"/>
+  </Style>
+  <Style x:Key="ChipTextOn" TargetType="TextBlock">
+    <Setter Property="FontSize" Value="12"/><Setter Property="Foreground" Value="{StaticResource primaryForeground}"/>
+    <Setter Property="FontWeight" Value="SemiBold"/><Setter Property="VerticalAlignment" Value="Center"/>
+  </Style>
+  <!-- A tiny pill choice: "Keep for 7 / 30 / 90", "Auto / English". 28 px, fully round. -->
+  <Style x:Key="PillButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+    <Setter Property="Height" Value="28"/><Setter Property="Padding" Value="12,0"/>
+    <Setter Property="FontSize" Value="12"/><Setter Property="FontWeight" Value="Normal"/>
+    <Setter Property="Background" Value="{StaticResource secondary}"/>
+    <Setter Property="Foreground" Value="{StaticResource mutedForeground}"/>
+    <Setter Property="BorderBrush" Value="{StaticResource border}"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="Button">
+          <Border x:Name="Surface" CornerRadius="14" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1">
+            <ContentPresenter Margin="{TemplateBinding Padding}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Surface" Property="Opacity" Value="0.85"/></Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Surface" Property="BorderBrush" Value="{StaticResource ring}"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+  <Style x:Key="PillButtonOn" TargetType="Button" BasedOn="{StaticResource PillButton}">
+    <Setter Property="Background" Value="{StaticResource primary}"/>
+    <Setter Property="Foreground" Value="{StaticResource primaryForeground}"/>
+    <Setter Property="BorderBrush" Value="{StaticResource primary}"/>
+    <Setter Property="FontWeight" Value="SemiBold"/>
+  </Style>
+  <Style x:Key="SegmentButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+    <Setter Property="Height" Value="32"/>
+    <Setter Property="Padding" Value="14,0"/>
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="Foreground" Value="{StaticResource mutedForeground}"/>
+    <Setter Property="BorderBrush" Value="Transparent"/>
+    <Setter Property="FontWeight" Value="Normal"/>
+  </Style>
+
+  <!-- List row: a quiet raise on hover, amber edge when selected. Used by the notes list. -->
+  <Style x:Key="NoteRowStyle" TargetType="ListBoxItem">
+    <Setter Property="Padding" Value="0"/>
+    <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+    <Setter Property="Cursor" Value="{x:Static local:AppCursors.Hand}"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="ListBoxItem">
+          <Border x:Name="Row" Background="Transparent" CornerRadius="8" Margin="0,0,0,4">
+            <ContentPresenter/>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Row" Property="Background" Value="{StaticResource muted}"/></Trigger>
+            <Trigger Property="IsSelected" Value="True"><Setter TargetName="Row" Property="Background" Value="{StaticResource secondary}"/></Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Row" Property="BorderBrush" Value="{StaticResource ring}"/><Setter TargetName="Row" Property="BorderThickness" Value="1"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <!-- ===== Sub-tabs (Your words: Words · Corrections · Saved phrases) =====
+       A row of quiet words; the one you are reading is a white chip with a hairline. -->
+  <Style x:Key="SubTabs" TargetType="TabControl">
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="TabControl">
+          <Grid>
+            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+            <Border BorderBrush="{StaticResource border}" BorderThickness="0,0,0,1">
+              <TabPanel IsItemsHost="True" HorizontalAlignment="Stretch" VerticalAlignment="Center" Margin="0,0,0,12"/>
+            </Border>
+            <!-- The page scrolls inside its tab, so a short window never runs a long page under
+                 the save bar: the bar stays pinned and the content above it scrolls instead. -->
+            <ScrollViewer Grid.Row="1" x:Name="TabScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,4,0">
+              <ContentPresenter x:Name="PART_SelectedContentHost" ContentSource="SelectedContent"/>
+            </ScrollViewer>
+          </Grid>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+  <Style x:Key="SubTabItem" TargetType="TabItem">
+    <Setter Property="Cursor" Value="{x:Static local:AppCursors.Hand}"/>
+    <Setter Property="Foreground" Value="{StaticResource mutedForeground}"/>
+    <Setter Property="FontSize" Value="14"/>
+    <Setter Property="FontFamily" Value="{StaticResource BodyFont}"/>
+    <Setter Property="Padding" Value="12,0"/>
+    <Setter Property="Height" Value="32"/>
+    <Setter Property="Margin" Value="0,0,8,0"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="TabItem">
+          <Border x:Name="Chip" CornerRadius="8" Background="Transparent" BorderBrush="Transparent" BorderThickness="1" Padding="{TemplateBinding Padding}">
+            <ContentPresenter ContentSource="Header" VerticalAlignment="Center" TextElement.Foreground="{TemplateBinding Foreground}"/>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Setter TargetName="Chip" Property="Background" Value="{StaticResource secondary}"/>
+              <Setter Property="Foreground" Value="{StaticResource foreground}"/>
+            </Trigger>
+            <Trigger Property="IsSelected" Value="True">
+              <Setter TargetName="Chip" Property="Background" Value="{StaticResource card}"/>
+              <Setter TargetName="Chip" Property="BorderBrush" Value="{StaticResource border}"/>
+              <Setter Property="Foreground" Value="{StaticResource foreground}"/>
+              <Setter Property="FontWeight" Value="SemiBold"/>
+            </Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Chip" Property="BorderBrush" Value="{StaticResource ring}"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <!-- ===== Expander =====
+       A shut card that holds the explanations. The summary is a row you can click, the body is
+       the only place a paragraph is allowed. Chevron turns in place; the transform is set on the
+       glyph because a RotateTransform inside a template cannot be targeted by name. -->
+  <Style x:Key="Faq" TargetType="Expander">
+    <Setter Property="Foreground" Value="{StaticResource foreground}"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="Expander">
+          <Border Background="{StaticResource card}" BorderBrush="{StaticResource border}" BorderThickness="1" CornerRadius="{StaticResource LeafCorners}" Padding="16,12">
+            <StackPanel>
+              <ToggleButton Cursor="{x:Static local:AppCursors.Hand}" Focusable="True" HorizontalAlignment="Stretch"
+                            IsChecked="{Binding IsExpanded, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}">
+                <ToggleButton.Template>
+                  <ControlTemplate TargetType="ToggleButton">
+                    <Grid Background="Transparent">
+                      <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                      <ContentPresenter VerticalAlignment="Center"/>
+                      <TextBlock x:Name="Chevron" Grid.Column="1" Text="⌄" FontSize="14" Foreground="{StaticResource mutedForeground}" VerticalAlignment="Center" Margin="8,0,0,0" RenderTransformOrigin="0.5,0.5">
+                        <TextBlock.RenderTransform><RotateTransform Angle="0"/></TextBlock.RenderTransform>
+                      </TextBlock>
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                      <Trigger Property="IsChecked" Value="True">
+                        <Setter TargetName="Chevron" Property="RenderTransform">
+                          <Setter.Value><RotateTransform Angle="180"/></Setter.Value>
+                        </Setter>
+                      </Trigger>
+                    </ControlTemplate.Triggers>
+                  </ControlTemplate>
+                </ToggleButton.Template>
+                <TextBlock Text="About this page" Style="{StaticResource SectionTitle}" FontSize="14"/>
+              </ToggleButton>
+              <ContentPresenter x:Name="Body" Visibility="Collapsed" Margin="0,10,0,0"/>
+            </StackPanel>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsExpanded" Value="True">
+              <Setter TargetName="Body" Property="Visibility" Value="Visible"/>
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+  <Style x:Key="FaqLine" TargetType="TextBlock">
+    <Setter Property="Foreground" Value="{StaticResource mutedForeground}"/>
+    <Setter Property="FontSize" Value="13"/><Setter Property="LineHeight" Value="19"/>
+    <Setter Property="TextWrapping" Value="Wrap"/><Setter Property="Margin" Value="0,0,0,8"/>
+  </Style>
+  <Style x:Key="FaqHead" TargetType="TextBlock">
+    <Setter Property="Foreground" Value="{StaticResource foreground}"/>
+    <Setter Property="FontSize" Value="13"/><Setter Property="FontWeight" Value="SemiBold"/>
+    <Setter Property="TextWrapping" Value="Wrap"/><Setter Property="Margin" Value="0,8,0,2"/>
+  </Style>
+
+
+  <!-- ===== Navigation rows =====
+       One row per page: 36 px tall, an 18 px glyph, a 14 px label. The selected row is raised with
+       an amber glyph and a semibold label; the others are muted and warm on hover. Nothing is
+       outlined: six outlined boxes would read as six competing buttons. -->
+  <Style x:Key="NavButton" TargetType="Button">
+    <Setter Property="Cursor" Value="{x:Static local:AppCursors.Hand}"/>
+    <Setter Property="Height" Value="36"/>
+    <Setter Property="Padding" Value="12,0"/>
+    <Setter Property="Margin" Value="0,0,0,2"/>
+    <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="Foreground" Value="{StaticResource mutedForeground}"/>
+    <Setter Property="FontFamily" Value="{StaticResource BodyFont}"/>
+    <Setter Property="FontSize" Value="14"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="Button">
+          <Border x:Name="Row" Background="{TemplateBinding Background}" CornerRadius="{StaticResource ControlCorners}" Padding="{TemplateBinding Padding}">
+            <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Stretch"/>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Row" Property="Background" Value="{StaticResource secondary}"/></Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Row" Property="BorderBrush" Value="{StaticResource ring}"/><Setter TargetName="Row" Property="BorderThickness" Value="1"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+  <Style x:Key="NavGlyph" TargetType="TextBlock">
+    <Setter Property="FontSize" Value="15"/>
+    <Setter Property="Width" Value="30"/>
+    <Setter Property="Foreground" Value="{StaticResource mutedForeground}"/>
+    <Setter Property="VerticalAlignment" Value="Center"/>
+  </Style>
+  <Style x:Key="NavLabel" TargetType="TextBlock">
+    <Setter Property="FontSize" Value="14"/>
+    <Setter Property="Foreground" Value="{StaticResource mutedForeground}"/>
+    <Setter Property="VerticalAlignment" Value="Center"/>
+    <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+  </Style>
+
+  <!-- A tone card on Style: a whole card is the control, so the tick and the edge must both say
+       which one is chosen. 12 px corners, card padding, and a 2 px amber edge when picked. -->
+  <Style x:Key="ToneButton" TargetType="Button">
+    <Setter Property="Cursor" Value="{x:Static local:AppCursors.Hand}"/>
+    <Setter Property="Background" Value="{StaticResource card}"/>
+    <Setter Property="BorderBrush" Value="{StaticResource border}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="Padding" Value="16"/>
+    <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+    <Setter Property="VerticalContentAlignment" Value="Top"/>
+    <Setter Property="TextElement.Foreground" Value="{StaticResource foreground}"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="Button">
+          <Border x:Name="Card" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{StaticResource LeafCorners}" Padding="{TemplateBinding Padding}">
+            <ContentPresenter HorizontalAlignment="Stretch" VerticalAlignment="Top"/>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Card" Property="BorderBrush" Value="{StaticResource input}"/></Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Card" Property="BorderBrush" Value="{StaticResource ring}"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <!-- ===== Menus ===== -->
+  <Style x:Key="MenuIcon" TargetType="TextBlock">
+    <Setter Property="FontSize" Value="13"/><Setter Property="Foreground" Value="{StaticResource mutedForeground}"/>
+    <Setter Property="VerticalAlignment" Value="Center"/><Setter Property="Margin" Value="0,0,8,0"/>
+  </Style>
+  <Style x:Key="MenuKey" TargetType="TextBlock">
+    <Setter Property="FontFamily" Value="{StaticResource MonoFont}"/><Setter Property="FontSize" Value="11"/>
+    <Setter Property="Foreground" Value="{StaticResource mutedForeground}"/><Setter Property="VerticalAlignment" Value="Center"/>
+  </Style>
+  <Style x:Key="KeyboardChip" TargetType="Border">
+    <Setter Property="Background" Value="{StaticResource secondary}"/>
+    <Setter Property="BorderBrush" Value="{StaticResource border}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="CornerRadius" Value="4"/>
+    <Setter Property="Padding" Value="8,0"/>
+    <Setter Property="Height" Value="24"/>
+    <Setter Property="VerticalAlignment" Value="Center"/>
+  </Style>
+
+  <!-- ===== ScrollBar: a 3 px stem, not a chrome column. ===== -->
+  <Style TargetType="ScrollBar">
+    <Setter Property="Width" Value="10"/><Setter Property="MinWidth" Value="10"/>
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="ScrollBar">
+          <Grid Background="Transparent">
+            <Track x:Name="PART_Track" IsDirectionReversed="True" Orientation="{TemplateBinding Orientation}" Value="{Binding Value, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}" Maximum="{TemplateBinding Maximum}" Minimum="{TemplateBinding Minimum}" ViewportSize="{TemplateBinding ViewportSize}">
+              <Track.DecreaseRepeatButton><RepeatButton Command="ScrollBar.PageUpCommand" Opacity="0" Focusable="False"/></Track.DecreaseRepeatButton>
+              <Track.Thumb>
+                <Thumb>
+                  <Thumb.Template>
+                    <ControlTemplate TargetType="Thumb">
+                      <Border x:Name="ThumbSurface" Margin="3,2" CornerRadius="3" Background="{StaticResource border}"/>
+                      <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="ThumbSurface" Property="Background" Value="{StaticResource input}"/></Trigger>
+                        <Trigger Property="IsDragging" Value="True"><Setter TargetName="ThumbSurface" Property="Background" Value="{StaticResource primary}"/></Trigger>
+                      </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                  </Thumb.Template>
+                </Thumb>
+              </Track.Thumb>
+              <Track.IncreaseRepeatButton><RepeatButton Command="ScrollBar.PageDownCommand" Opacity="0" Focusable="False"/></Track.IncreaseRepeatButton>
+            </Track>
+          </Grid>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+</ResourceDictionary>

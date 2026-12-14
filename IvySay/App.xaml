@@ -1,9 +1,9 @@
 ﻿<Application x:Class="IvySay.App" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:IvySay" ShutdownMode="OnMainWindowClose">
     <Application.Resources>
         <!--
-            No control styles live here on purpose: every window merges ObsidianTheme.xaml,
+            No control styles live here on purpose: every window merges LivingIvyTheme.xaml,
             which is the single source of truth for the design system. Only the shared
-            cursors/brushes that predate it are kept, pointing at obsidian tokens.
+            brushes that predate it are kept, pointing at Living Ivy tokens.
         -->
         <SolidColorBrush x:Key="Ink" Color="#000000"/>
     </Application.Resources>

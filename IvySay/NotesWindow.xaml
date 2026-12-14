@@ -1,36 +1,57 @@
-<Window Icon="/IvySay;component/IvySay.ico" x:Class="IvySay.NotesWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:IvySay" Cursor="{x:Static local:AppCursors.Arrow}" Title="Ivy Say · Notes" Width="960" Height="680" MinWidth="720" MinHeight="480" WindowStartupLocation="CenterScreen" Background="{DynamicResource background}" Foreground="{DynamicResource foreground}" FontFamily="Segoe UI Variable Text, Segoe UI">
-  <Window.Resources><ResourceDictionary><ResourceDictionary.MergedDictionaries><ResourceDictionary Source="ObsidianTheme.xaml"/></ResourceDictionary.MergedDictionaries></ResourceDictionary></Window.Resources>
+<Window Icon="/IvySay;component/IvySay.ico" x:Class="IvySay.NotesWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:IvySay" Cursor="{x:Static local:AppCursors.Arrow}" Title="Ivy Say · Notes" Width="960" Height="680" MinWidth="720" MinHeight="480" WindowStartupLocation="CenterScreen" Background="{DynamicResource background}" Foreground="{DynamicResource foreground}" FontFamily="Fonts/#Instrument Sans, Segoe UI, Nirmala UI">
+  <Window.Resources><ResourceDictionary><ResourceDictionary.MergedDictionaries><ResourceDictionary Source="LivingIvyTheme.xaml"/></ResourceDictionary.MergedDictionaries></ResourceDictionary></Window.Resources>
   <Grid Margin="20">
     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
     <Grid Grid.Row="0" Margin="0,0,0,12">
       <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
       <StackPanel>
-        <TextBlock Text="Notes" FontSize="24" FontWeight="SemiBold"/>
+        <TextBlock Text="Notes" Style="{StaticResource Display}"/>
         <TextBlock x:Name="FolderHint" Style="{StaticResource HintText}" Margin="0,3,0,0" TextWrapping="Wrap"/>
       </StackPanel>
       <WrapPanel Grid.Column="1" VerticalAlignment="Center">
         <Button Content="New note" Click="NewNote" AutomationProperties.Name="New note" ToolTip="Start a blank note (Ctrl+N)" Margin="0,0,8,0"/>
-        <Button Content="Dictate into this note" Click="DictateNote" AutomationProperties.Name="Dictate into the open note" ToolTip="Speak, and the words land where the cursor is" Background="{StaticResource secondary}" Foreground="{StaticResource foreground}" Margin="0,0,8,0"/>
-        <Button Content="Make snippets…" Click="MakeSnippets" AutomationProperties.Name="Turn notes into snippets" ToolTip="Use a note as a saved phrase you can dictate" Background="{StaticResource secondary}" Foreground="{StaticResource foreground}"/>
+        <Button Content="Speak this note" Click="DictateNote" AutomationProperties.Name="Dictate into the open note" ToolTip="Speak, and the words land where the cursor is" Background="{StaticResource secondary}" Foreground="{StaticResource foreground}" Margin="0,0,8,0"/>
+        <Button Content="Make a phrase" Click="MakeSnippets" AutomationProperties.Name="Turn notes into phrases" ToolTip="Say the title and the whole note is typed" Background="{StaticResource secondary}" Foreground="{StaticResource foreground}"/>
       </WrapPanel>
     </Grid>
     <Grid Grid.Row="1">
       <Grid.ColumnDefinitions><ColumnDefinition Width="300"/><ColumnDefinition Width="10"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
       <Grid Grid.Column="0">
         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-        <Grid Grid.Row="0">
-          <TextBox x:Name="SearchBox" Tag="Search notes (Ctrl+F)" AutomationProperties.Name="Search notes" TextChanged="SearchChanged" Margin="0,0,0,8"/>
+        <Grid Grid.Row="0" Margin="0,0,0,8">
+          <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+          <TextBox x:Name="SearchBox" Tag="Search notes (Ctrl+F)" AutomationProperties.Name="Search notes" TextChanged="SearchChanged"/>
+          <!-- Deleted notes are kept for a week. Without a way to look, "Trash" was a folder name
+               in a help sentence rather than a feature the app actually had. -->
+          <Button x:Name="TrashButton" Grid.Column="1" Content="Trash" Click="ToggleTrash" Margin="8,0,0,0" Padding="10,0" Background="{StaticResource secondary}" Foreground="{StaticResource foreground}" FontSize="12" AutomationProperties.Name="Show deleted notes" ToolTip="Deleted notes stay here for a week"/>
         </Grid>
-        <ListBox x:Name="NoteList" Grid.Row="1" SelectionChanged="NoteSelected" Background="{StaticResource card}" Foreground="{StaticResource foreground}" BorderBrush="{StaticResource border}" BorderThickness="1" HorizontalContentAlignment="Stretch" Padding="0" AutomationProperties.Name="Notes list">
+        <ListBox x:Name="NoteList" Grid.Row="1" SelectionChanged="NoteSelected" ItemContainerStyle="{StaticResource NoteRowStyle}" Background="{StaticResource card}" Foreground="{StaticResource foreground}" BorderBrush="{StaticResource border}" BorderThickness="1" HorizontalContentAlignment="Stretch" Padding="0" AutomationProperties.Name="Notes list">
           <ListBox.ItemTemplate>
             <DataTemplate>
-              <Grid Margin="10,8">
-                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-                <DockPanel>
-                  <TextBlock Text="📌" FontSize="11" Margin="0,0,6,0" Visibility="{Binding PinGlyph}"/>
-                  <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
-                </DockPanel>
-                <TextBlock Grid.Row="1" Text="{Binding Preview}" Foreground="{StaticResource mutedForeground}" FontSize="12" TextTrimming="CharacterEllipsis" Margin="0,3,0,0"/>
+              <!-- A 3px accent bar on the left says "this is the one open" without changing the
+                   row's colour, which would fight the pinned styling. -->
+              <Grid Margin="0" Background="Transparent" RenderTransformOrigin="0.5,0.5">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="3"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                <Border Background="{StaticResource primary}" CornerRadius="1.5" Margin="0,6" x:Name="OpenMark">
+                  <Border.Style>
+                    <Style TargetType="Border">
+                      <Setter Property="Opacity" Value="0"/>
+                      <Style.Triggers>
+                        <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
+                          <Setter Property="Opacity" Value="1"/>
+                        </DataTrigger>
+                      </Style.Triggers>
+                    </Style>
+                  </Border.Style>
+                </Border>
+                <Grid Grid.Column="1" Margin="10,8">
+                  <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                  <DockPanel>
+                    <TextBlock Text="📌" FontSize="11" Margin="0,0,6,0" Visibility="{Binding PinGlyph}"/>
+                    <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                  </DockPanel>
+                  <TextBlock Grid.Row="1" Text="{Binding Preview}" Foreground="{StaticResource mutedForeground}" FontSize="12" TextTrimming="CharacterEllipsis" Margin="0,3,0,0"/>
+                </Grid>
               </Grid>
             </DataTemplate>
           </ListBox.ItemTemplate>
@@ -40,23 +61,31 @@
       <Grid Grid.Column="2">
         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
         <TextBox x:Name="TitleBox" Grid.Row="0" Tag="Untitled note" AutomationProperties.Name="Note title" TextChanged="TitleChanged" FontSize="17" FontWeight="SemiBold" Margin="0,0,0,8"/>
-        <TextBox x:Name="BodyBox" Grid.Row="1" AcceptsReturn="True" AcceptsTab="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Note text" AutomationProperties.HelpText="Type, or dictate with the dictation shortcut. Markdown is saved as written." TextChanged="BodyChanged" Tag="Start typing. Press the dictation shortcut to speak this note instead."/>
+        <TextBox x:Name="BodyBox" Grid.Row="1" AcceptsReturn="True" AcceptsTab="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Note text" AutomationProperties.HelpText="Type, or press the dictation shortcut to speak." TextChanged="BodyChanged" Tag="Type here, or press the dictation shortcut and speak."/>
         <Grid Grid.Row="2" Margin="0,10,0,0">
           <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
           <TextBlock x:Name="SaveState" Style="{StaticResource HintText}" VerticalAlignment="Center" TextWrapping="Wrap"/>
-          <WrapPanel Grid.Column="1">
+          <WrapPanel x:Name="LiveActions" Grid.Column="1">
             <Button Content="Copy" Click="CopyNote" AutomationProperties.Name="Copy this note" Margin="0,0,8,0"/>
             <Button x:Name="PinButton" Content="Pin" Click="TogglePin" AutomationProperties.Name="Pin this note" Background="{StaticResource secondary}" Foreground="{StaticResource foreground}" Margin="0,0,8,0"/>
-            <Button Content="Versions…" Click="ShowVersions" AutomationProperties.Name="Note versions" Background="{StaticResource secondary}" Foreground="{StaticResource foreground}" Margin="0,0,8,0"/>
+            <Button Content="Earlier copies" Click="ShowVersions" AutomationProperties.Name="Note versions" Background="{StaticResource secondary}" Foreground="{StaticResource foreground}" Margin="0,0,8,0"/>
             <Button Content="Delete" Click="DeleteNote" AutomationProperties.Name="Delete this note" Background="{StaticResource secondary}" Foreground="{StaticResource foreground}"/>
           </WrapPanel>
+          <!-- In Trash the same corner offers the only two things that make sense there. -->
+          <WrapPanel x:Name="TrashActions" Grid.Column="1" Visibility="Collapsed">
+            <Button x:Name="RestoreButton" Content="Put back" Click="RestoreNote" AutomationProperties.Name="Restore this note" Background="{StaticResource secondary}" Foreground="{StaticResource foreground}" Margin="0,0,8,0"/>
+            <Button Content="Empty Trash" Click="EmptyTrash" AutomationProperties.Name="Empty trash" Background="{StaticResource secondary}" Foreground="{StaticResource foreground}"/>
+          </WrapPanel>
         </Grid>
-        <TextBlock x:Name="EmptyState" Grid.Row="1" Text="No note selected. Press New note, or pick one on the left." Foreground="{StaticResource mutedForeground}" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" TextWrapping="Wrap" TextAlignment="Center"/>
+        <StackPanel x:Name="EmptyState" Grid.Row="1" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False">
+          <TextBlock x:Name="EmptyTitle" Text="No note open" FontSize="14" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+          <TextBlock x:Name="EmptyHint" Text="Pick one on the left, or press New note." Foreground="{StaticResource mutedForeground}" FontSize="12" Margin="0,6,0,0" HorizontalAlignment="Center" TextWrapping="Wrap" TextAlignment="Center" MaxWidth="320"/>
+        </StackPanel>
       </Grid>
     </Grid>
     <DockPanel Grid.Row="2" Margin="0,12,0,0">
       <Button Content="Close" Click="CloseWindow" DockPanel.Dock="Right" HorizontalAlignment="Right"/>
-      <TextBlock x:Name="Discover" Style="{StaticResource HintText}" VerticalAlignment="Center" TextWrapping="Wrap" Text="Notes are saved as Markdown in your Documents folder — no setup, and readable in any editor. Turn a note into a snippet to insert it later by saying its title."/>
+      <TextBlock x:Name="Discover" Style="{StaticResource HintText}" VerticalAlignment="Center" TextWrapping="Wrap" Text="Saved in Documents. Say a title and the whole note is typed."/>
     </DockPanel>
   </Grid>
 </Window>

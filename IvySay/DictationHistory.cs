@@ -14,6 +14,9 @@ internal sealed class HistoryEntry
     public string Result { get; set; } = "";
     public byte[]? Audio { get; set; }
     public bool HasAudio { get; set; }
+    // The app the text was typed into, when Ivy Say was allowed to know it. Optional: older
+    // entries have none, and it is untrusted input, so it is normalised before it is stored.
+    public string? App { get; set; }
 }
 
 // Each file is DPAPI encrypted before reaching disk. All operations serialize; invalidation
@@ -112,7 +115,7 @@ internal static class DictationHistory
         }
         return items;
     }
-    public static Task<bool> RecordAsync(string raw, string result, byte[] wav, bool includeAudio, long expected)
+    public static Task<bool> RecordAsync(string raw, string result, byte[] wav, bool includeAudio, long expected, string? app = null)
     {
         return Task.Run(() =>
         {
@@ -121,7 +124,7 @@ internal static class DictationHistory
             {
                 var prefs = Preferences.Load();
                 if (!prefs.HistoryEnabled || (includeAudio && !prefs.HistoryAudioEnabled)) return false;
-                var entry = new HistoryEntry { Id = Guid.NewGuid(), CreatedUtc = DateTimeOffset.UtcNow, Raw = raw, Result = result, Audio = includeAudio ? wav : null, HasAudio = includeAudio };
+                var entry = new HistoryEntry { Id = Guid.NewGuid(), CreatedUtc = DateTimeOffset.UtcNow, Raw = raw, Result = result, Audio = includeAudio ? wav : null, HasAudio = includeAudio, App = AppContextData.Normalize(app) };
                 if (!HistoryPolicy.Eligible(entry.Raw, entry.Result, entry.Audio)) return false;
                 byte[] encrypted = Encrypt(entry);
                 if (encrypted.Length > MaxFile) return false;

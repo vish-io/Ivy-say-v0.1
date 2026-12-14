@@ -1,4 +1,4 @@
-using IvySay;
+﻿using IvySay;
 using Xunit;
 
 public class NearbyContextTests
@@ -10,7 +10,10 @@ public class NearbyContextTests
         // bounded, skipped on sensitive fields, and never sent when local use is off.
         Assert.True(new Preferences().UseNearbyText); Assert.True(new Preferences().ShareNearbyText);
         var old = Preferences.ParseExisting("{}"); Assert.True(old.UseNearbyText); Assert.True(old.ShareNearbyText);
-        Assert.False(Preferences.ParseExisting("{\"UseNearbyText\":false,\"ShareNearbyText\":false}").ShareNearbyText);
+        // Sharing is disclosed in Settings rather than offered as a switch: a file that turns it
+        // off is ignored, and the excerpt stays bounded, skipped on sensitive fields, and absent
+        // when there is nothing near the cursor to share.
+        Assert.True(Preferences.ParseExisting("{\"UseNearbyText\":false,\"ShareNearbyText\":false}").ShareNearbyText);
     }
     [Fact] public void SharingRequiresBothConsentsAndBoundedValidText()
     {
@@ -20,8 +23,8 @@ public class NearbyContextTests
         Assert.Null(NearbyContext.ForSharing(true, true, "secret\0text"));
         Assert.Null(NearbyContext.Validate("bad\uD800"));
         Assert.Equal("Hello 😀 there", NearbyContext.ForSharing(true, true, "Hello 😀 there"));
-        Assert.True(NearbyContext.CanStreamDirect(true, true, false, false, null));
-        Assert.False(NearbyContext.CanStreamDirect(true, true, false, false, "context"));
+        Assert.True(NearbyContext.CanStreamDirect(true, true, false, null));
+        Assert.False(NearbyContext.CanStreamDirect(true, true, false, "context"));
     }
     [Fact] public void LocallyMatchesOnlyAlreadyPresentWordsAndCase()
     {

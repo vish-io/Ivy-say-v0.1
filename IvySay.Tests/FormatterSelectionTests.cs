@@ -1,4 +1,4 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 using IvySay;
 using Xunit;
 
@@ -48,9 +48,11 @@ public class FormatterSelectionTests
     {
         var prefs = Preferences.ParseExisting("{\"Polish\":true}");
         Assert.True(prefs.SmartFormatterRouting);
-        Assert.Equal(20, prefs.FormatterWordThreshold);
-        string text = string.Join(" ", Enumerable.Repeat("word", 30));
+        Assert.Equal(33, prefs.FormatterWordThreshold);
+        string text = string.Join(" ", Enumerable.Repeat("word", 40));
         Assert.Equal(FormatterRouter.Primary, FormatterSelection.Select(text, true, -1).Model);
-        Assert.Equal(FormatterRouter.Fallback, FormatterSelection.Select(text, true, 30).Model);
+        Assert.Equal(FormatterRouter.Fallback, FormatterSelection.Select(text, true, 33).Model);
+        // The shipped switch point is a real one: 32 words stays on the fast model.
+        Assert.Equal(FormatterRouter.Primary, FormatterSelection.Select(string.Join(" ", Enumerable.Repeat("word", 32)), true, 33).Model);
     }
 }

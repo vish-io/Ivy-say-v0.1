@@ -43,18 +43,29 @@ public partial class MainWindow : Window
     private bool busy => session.Busy;
     private bool hotkeyRegistered;
     private bool startupRegistrationFailed;
-    private bool selectionHotkeyRegistered, menuHotkeyRegistered, notesHotkeyRegistered;
-    private bool quickNoteHotkeyRegistered, modeHotkeyRegistered, commandHotkeyRegistered, recordingQuickNote, recordingVoiceCommand;
-    private const int quickNoteHotkeyId = 9193, modeHotkeyId = 9194, commandHotkeyId = 9195;
-    private const int selectionHotkeyId = 9192, menuHotkeyId = 9196, notesHotkeyId = 9197;
-    private int selectionLookupActive;
+    private bool menuHotkeyRegistered, undoHotkeyRegistered, commandHotkeyRegistered;
+    private const int commandHotkeyId = 9197;
+    private ShortcutBinding commandShortcut = ShortcutBinding.None;
+    private bool commandRecording;
+    private CommandSelection.Snapshot? commandSelection;
+    private const int menuHotkeyId = 9196, undoHotkeyId = 9198;
+    // Quick undo: the last insertion this app made, so "that came out wrong" has an answer.
+    private readonly UndoBuffer undoBuffer = new();
+    private ShortcutBinding undoShortcut = ShortcutBinding.Default;
     private int learningGeneration;
     private int hotkeyId = 1;
     private ShortcutBinding currentShortcut;
     private HoldShortcut? holdShortcut;
     private bool holdSession, holdReleased;
     private bool shortcutCapture;
-    private SettingsWindow? settings;
+    private SettingsView? settings;
+    // "Settings is open" is a property of the Garden now, not of a window of its own. One place
+    // answers it, so the pill, learning and the target guard cannot disagree.
+    private bool SettingsOpen => garden is { IsShowingSettings: true };
+    private GardenWindow? garden;
+    // The pill's state, readable by any other surface. Updated only by SetStatus.
+    private PillState CurrentPillState { get; set; } = PillState.Idle;
+    private string? lastProblemText;
     private NotificationArea? notificationArea;
     private (string Text, string Explanation, bool AllowUnsafeCopy)? pendingRecovery;
     private HwndSource? source;
@@ -99,11 +110,31 @@ public partial class MainWindow : Window
         InitializeComponent();
         // The tray icon must exist before anything that can be slow or throw, and the pill
         // fallback is wired into it so a broken pill never strands the user.
-        try { notificationArea = new NotificationArea(ShowSettings, () => Application.Current.Shutdown(), RecoverLast, ChangeMode, () => pendingRecovery != null, () => FormattingModes.Label(Preferences.Load().FormattingMode), ShowRecoveryMenu, ToggleNotes); }
+        try { notificationArea = new NotificationArea(ShowSettingsFromMenu, () => Application.Current.Shutdown(), RecoverLast, ChangeMode, () => pendingRecovery != null, () => FormattingModes.Label(Preferences.Load().FormattingMode), ShowRecoveryMenu, ToggleNotes, ShowGarden); }
         catch { notificationArea = null; } // Do not hide the only UI if the tray icon cannot be created.
-        PinToTopEdge(SystemParameters.WorkArea.Left + SystemParameters.WorkArea.Width / 2);
-        levelTimer.Tick += (_, _) => { if (recorder != null && InputMeter.IsVisible) InputMeter.Level = recorder.Level; };
-        chunkTimer.Tick += (_, _) => { if (recorder != null && recordingPreferences?.EnableChunking == true) chunkSession?.Update(recorder.SnapshotPcm()); };
+        double startAnchor = SystemParameters.WorkArea.Left + SystemParameters.WorkArea.Width / 2;
+        try
+        {
+            var savedPreferences = Preferences.Load();
+            // A saved anchor from a monitor that no longer exists is clamped, not honoured.
+            if (savedPreferences.PillAnchorX is double saved && !double.IsNaN(saved)) startAnchor = saved;
+        }
+        catch { }
+        PinToBottomEdge(startAnchor, SystemParameters.WorkArea);
+        levelTimer.Tick += (_, _) =>
+        {
+            if (recorder == null || !InputMeter.IsVisible) return;
+            InputMeter.Level = recorder.Level;
+            // The vine grows with the real level, so a quiet room keeps a short stem.
+            Bud.Level = recorder.Level;
+            // The level tick is already 60 a second, so the elapsed chip rides on it instead of
+            // starting a second timer that would eventually disagree with the audio.
+            string clock = ElapsedLabel();
+            if (TimerText.Text != clock) TimerText.Text = clock;
+            // While the room is quiet the bars still move gently: a dead meter reads as a dead app.
+            if (Lively.MotionAllowed) InputMeter.Repaint();
+        };
+        chunkTimer.Tick += (_, _) => { if (recorder != null) chunkSession?.Update(recorder.SnapshotPcm()); };
         recordingTimer.Tick += async (_, _) => { recordingTimer.Stop(); if (recorder != null) await ToggleAsync(); };
         historyCleanupTimer.Tick += (_, _) => _ = CleanupHistoryAsync();
         historyCleanupTimer.Start();
@@ -122,7 +153,7 @@ public partial class MainWindow : Window
             // Resting comes first: a finished dictation shrinks back to the bar, and only a
             // user who asked for "hide when idle" never sees it happen.
             if (islandExpanded) ApplyIslandShape(false, animate: true);
-            if (PillVisibilityPolicy.ShouldHide(Preferences.Load().HidePillWhenIdle, hotkeyRegistered, recorder != null, busy, settings?.IsVisible == true, notificationArea != null)) Hide();
+            if (PillVisibilityPolicy.ShouldHide(Preferences.Load().HidePillWhenIdle, hotkeyRegistered, recorder != null, busy, SettingsOpen, notificationArea != null)) Hide();
         };
         // Whenever nothing is recording, make sure the endpoint is held open. Cheap: it only
         // reopens when the handle is gone or the user changed the saved device.
@@ -145,17 +176,20 @@ public partial class MainWindow : Window
             keeperTimer.Start();
             PillSurface.UpdateLayout();
             // Always appear expanded for a moment on every launch, so the version and build
-            // are readable even if the user hides the bar. Then rest in the natural shape.
+            // are readable. Then rest in the natural shape.
             ApplyIslandShape(true, animate: false);
             // Shortcut registration happens in OnSourceInitialized; settle the shape after it.
             Dispatcher.BeginInvoke(new Action(() => UpdateIslandShape(animate: false)), DispatcherPriority.Loaded);
             if (updater.Enabled) { updateCheckTimer.Start(); updateInstallTimer.Start(); _ = CheckForUpdatesAsync(); }
             if (!KeyStore.Exists) ShowSettings();
             else if (startupRegistrationFailed) ShowPill();
-            else if (startupLaunch && hotkeyRegistered && notificationArea != null) Hide();
+            // A sign-in launch used to hide the bar, on the theory that nobody wants a new
+            // window after logging in. Hiding it was removed as an option, so leaving it hidden
+            // here would be the same behaviour by a different door. The bar rests collapsed at
+            // the bottom of the screen instead, and StartsExpanded (above) still shows the version first.
             else ScheduleIdleHide();
         };
-        Closed += (_, _) => { updateCheckTimer.Stop(); updateInstallTimer.Stop(); if (stagedUpdate != null) AutomaticUpdates.DeleteStage(stagedUpdate.Directory); updater.Dispose(); levelTimer.Stop(); keeperTimer.Stop(); microphoneKeeper.Dispose(); notificationArea?.Dispose(); holdShortcut?.Dispose(); idleHideTimer.Stop(); StopMorph(); hoverTimer.Stop(); recordingTimer.Stop(); chunkTimer.Stop(); historyCleanupTimer.Stop(); DictationHistory.Invalidate(); lifetime.Cancel(); recordingCancellation?.Cancel(); recorder?.Dispose(); if (hotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, hotkeyId); if (selectionHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, selectionHotkeyId); if (quickNoteHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, quickNoteHotkeyId); if (modeHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, modeHotkeyId); if (commandHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, commandHotkeyId); if (menuHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, menuHotkeyId); SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged; source?.RemoveHook(Hook); provider.Dispose(); lifetime.Dispose(); };
+        Closed += (_, _) => { updateCheckTimer.Stop(); updateInstallTimer.Stop(); if (stagedUpdate != null) AutomaticUpdates.DeleteStage(stagedUpdate.Directory); updater.Dispose(); levelTimer.Stop(); keeperTimer.Stop(); microphoneKeeper.Dispose(); notificationArea?.Dispose(); holdShortcut?.Dispose(); idleHideTimer.Stop(); StopMorph(); hoverTimer.Stop(); recordingTimer.Stop(); chunkTimer.Stop(); historyCleanupTimer.Stop(); DictationHistory.Invalidate(); lifetime.Cancel(); recordingCancellation?.Cancel(); recorder?.Dispose(); if (hotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, hotkeyId); if (undoHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, undoHotkeyId); if (menuHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, menuHotkeyId); if (commandHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, commandHotkeyId); SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged; source?.RemoveHook(Hook); provider.Dispose(); lifetime.Dispose(); };
     }
     // See UpdateSchedule: the interval widens while nothing changes and retries quickly after a
     // transient failure.
@@ -275,30 +309,90 @@ public partial class MainWindow : Window
         source.AddHook(Hook);
         // Load once into the encrypted store's in-memory cache; failures are surfaced when used.
         try { PersonalizationStore.Load(); } catch { }
-        selectionHotkeyRegistered = Native.RegisterHotKey(source.Handle, selectionHotkeyId, Native.MOD_CONTROL | Native.MOD_ALT | Native.MOD_WIN | Native.MOD_NOREPEAT, 0x44);
-        quickNoteHotkeyRegistered = Native.RegisterHotKey(source.Handle, quickNoteHotkeyId, Native.MOD_CONTROL | Native.MOD_ALT | Native.MOD_WIN | Native.MOD_NOREPEAT, 0x4E);
-        modeHotkeyRegistered = Native.RegisterHotKey(source.Handle, modeHotkeyId, Native.MOD_CONTROL | Native.MOD_ALT | Native.MOD_WIN | Native.MOD_NOREPEAT, 0x4D);
-        commandHotkeyRegistered = Native.RegisterHotKey(source.Handle, commandHotkeyId, Native.MOD_CONTROL | Native.MOD_ALT | Native.MOD_WIN | Native.MOD_NOREPEAT, 0x56);
-        // The way back in when the pill is hidden, off screen or not rendering at all.
+        // Only two shortcuts are pre-assigned now: the way back in when the pill is unreachable
+        // (the very last resort, so it cannot be the user's to configure away), and quick undo.
+        // Everything else -- dictation, notes, quick notes, tone, adding a word -- is either the
+        // user's own combination or a button, because a key nobody chose is a key that may collide.
         menuHotkeyRegistered = Native.RegisterHotKey(source.Handle, menuHotkeyId, RecoveryAccess.MenuModifiers, RecoveryAccess.MenuKey);
-        // Notes get their own shortcut, so opening them never depends on the pill, the tray, or
-        // finding a menu. Ctrl+Alt+Win+W: N is already taken by the Quick Notes recording shortcut,
-        // and two registrations of the same key would silently mean only one of them ever fires.
-        notesHotkeyRegistered = Native.RegisterHotKey(source.Handle, notesHotkeyId, Native.MOD_CONTROL | Native.MOD_ALT | Native.MOD_WIN | Native.MOD_NOREPEAT, 0x57);
         bool preferencesReadable = Preferences.TryLoad(out var preferences);
-        if (preferencesReadable) { try { StartupRegistration.Set(preferences.StartOnLogin); } catch { startupRegistrationFailed = true; } }
+        // Startup is fixed behaviour now: every signed-in launch is registered, and a Windows
+        // block is reported rather than silently accepted.
+        if (preferencesReadable) { try { StartupRegistration.Set(ProductDefaults.StartOnLogin); } catch { startupRegistrationFailed = true; } }
         else startupRegistrationFailed = true;
+        undoShortcut = new ShortcutBinding(preferences.UndoShortcutKey, preferences.UndoShortcutModifiers, false);
+        undoHotkeyRegistered = undoShortcut.Valid && Native.RegisterHotKey(source.Handle, undoHotkeyId, undoShortcut.Modifiers | Native.MOD_NOREPEAT, (uint)undoShortcut.Key);
+        commandShortcut = new ShortcutBinding(preferences.CommandShortcutKey, preferences.CommandShortcutModifiers, false);
+        commandHotkeyRegistered = commandShortcut.Valid && Native.RegisterHotKey(source.Handle, commandHotkeyId, commandShortcut.Modifiers | Native.MOD_NOREPEAT, (uint)commandShortcut.Key);
         currentShortcut = ShortcutBinding.From(preferences);
         string? error = ConfigureShortcut(currentShortcut, true);
-        if (error != null) SetStatus("Shortcut unavailable", "Open Settings and choose another shortcut");
-        else if (startupRegistrationFailed) SetStatus("Startup unavailable", "Windows startup could not be configured; open Settings");
-        else SetStatus("Ready to listen", !selectionHotkeyRegistered || !quickNoteHotkeyRegistered || !modeHotkeyRegistered || !commandHotkeyRegistered ? "A secondary shortcut is unavailable; check for conflicts" : shortcutLabel);
+        if (!currentShortcut.Valid)
+            SetStatus("Set your shortcut", "Choose your dictation key in Settings", PillState.Problem);
+        else if (error != null) SetStatus($"{SettingsView.ShortcutLabel(currentShortcut)} is taken", "Choose a different key in Settings", PillState.Problem);
+        else if (startupRegistrationFailed) SetStatus("Startup blocked", "Windows blocked starting with Windows; see Settings", PillState.Problem);
+        else SetStatus("Ready", shortcutLabel, PillState.Idle);
         EnsurePillReachable();
         SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
     }
-    private string? ConfigureShortcut(ShortcutBinding next, bool force = false)
+    // The undo shortcut is registered on its own id and its own key, so the two can never
+    // shadow each other. A failure here leaves the previous one working, like the dictation key.
+    private string? ConfigureCommandShortcut(ShortcutBinding next)
+    {
+        if (source == null) return "Shortcut registration is not ready.";
+        if (next == commandShortcut && commandHotkeyRegistered) return null;
+        if (next.Valid && ((next.Key == currentShortcut.Key && next.Modifiers == currentShortcut.Modifiers) || next == undoShortcut)) return "Choose a different shortcut; this one is already in use.";
+        if (commandHotkeyRegistered) Native.UnregisterHotKey(source.Handle, commandHotkeyId);
+        if (next.Valid && !Native.RegisterHotKey(source.Handle, commandHotkeyId, next.Modifiers | Native.MOD_NOREPEAT, (uint)next.Key))
+        {
+            commandHotkeyRegistered = commandShortcut.Valid && Native.RegisterHotKey(source.Handle, commandHotkeyId, commandShortcut.Modifiers | Native.MOD_NOREPEAT, (uint)commandShortcut.Key);
+            return "Windows could not register that shortcut. Choose another.";
+        }
+        commandShortcut = next; commandHotkeyRegistered = next.Valid;
+        return null;
+    }
+
+    private string? ConfigureUndoShortcut(ShortcutBinding next)
     {
         if (source == null || !next.Valid) return "Choose a valid key along with any desired modifiers.";
+        if (next == undoShortcut && undoHotkeyRegistered) return null;
+        if (next == commandShortcut) return "This key is used by Command Mode. Choose another shortcut.";
+        // The id is fixed, so the old registration has to go before the new one can be made under
+        // it. If the new one is then refused, the old is put back rather than leaving no undo.
+        if (undoHotkeyRegistered) Native.UnregisterHotKey(source.Handle, undoHotkeyId);
+        if (!Native.RegisterHotKey(source.Handle, undoHotkeyId, next.Modifiers | Native.MOD_NOREPEAT, (uint)next.Key))
+        {
+            var previous = undoShortcut;
+            undoHotkeyRegistered = previous.Valid && Native.RegisterHotKey(source.Handle, undoHotkeyId, previous.Modifiers | Native.MOD_NOREPEAT, (uint)previous.Key);
+            return "Windows could not register the undo shortcut. It may already be in use; choose another.";
+        }
+        undoHotkeyRegistered = true;
+        undoShortcut = next;
+        return null;
+    }
+    // Why the shortcut is not working, if it is not. This used to exist only in a pill line that
+    // said "Shortcut taken" while Settings went on showing the key as bound, so the two surfaces
+    // disagreed about the same fact. It lives here, is set in exactly one place, and both the pill
+    // and Settings read it.
+    private string? shortcutProblem;
+    private string? ShortcutFailure(string message)
+    {
+        shortcutProblem = message;
+        // Both surfaces that show the key are told at the same moment, so neither can go on
+        // claiming it works while the other explains why it does not.
+        settings?.ReportShortcutProblem(message);
+        if (garden != null) garden.ShortcutProblem = message;
+        return message;
+    }
+    private void ClearShortcutProblem()
+    {
+        shortcutProblem = null;
+        settings?.ReportShortcutProblem(null);
+        if (garden != null) garden.ShortcutProblem = null;
+    }
+
+    private string? ConfigureShortcut(ShortcutBinding next, bool force = false)
+    {
+        if (source == null || !next.Valid) return ShortcutFailure("Choose a valid key along with any desired modifiers.");
+        if (commandShortcut.Valid && next.Key == commandShortcut.Key && next.Modifiers == commandShortcut.Modifiers) return ShortcutFailure("This key is used by Command Mode. Choose another shortcut.");
         if (!force && (busy || recorder != null || holdSession)) return "Finish the current dictation before changing its shortcut.";
         if (!force && next == currentShortcut && hotkeyRegistered) return null;
         HoldShortcut? newHook = null;
@@ -306,15 +400,15 @@ public partial class MainWindow : Window
         try
         {
             if (next.Hold)
-                newHook = new HoldShortcut(next, () => !busy && recorder == null && !holdSession && !shortcutCapture && !recordingQuickNote, () => { var captured = Native.CaptureForeground(); Dispatcher.BeginInvoke(new Action(() => HoldPressed(captured))); }, () => Dispatcher.BeginInvoke(new Action(HoldReleased)));
+                newHook = new HoldShortcut(next, () => !busy && recorder == null && !holdSession && !shortcutCapture, () => { var captured = Native.CaptureForeground(); Dispatcher.BeginInvoke(new Action(() => HoldPressed(captured))); }, () => Dispatcher.BeginInvoke(new Action(HoldReleased)));
             else if (!Native.RegisterHotKey(source.Handle, nextId, next.Modifiers | Native.MOD_NOREPEAT, (uint)next.Key))
-                return "Windows could not register this shortcut. It may be reserved or already in use; choose another. Your previous shortcut remains active.";
+                return ShortcutFailure("Windows will not give Ivy Say this key. It is in use by another app, so it will not start a dictation until you pick a different one.");
         }
-        catch (Exception) { newHook?.Dispose(); return "Windows could not enable hold-to-speak. Your previous shortcut remains active."; }
+        catch (Exception) { newHook?.Dispose(); return ShortcutFailure("Windows will not let Ivy Say use this key for hold-to-speak. Your previous shortcut remains active."); }
         if (hotkeyRegistered && !currentShortcut.Hold) Native.UnregisterHotKey(source.Handle, hotkeyId);
         holdShortcut?.Dispose(); holdShortcut = newHook;
         currentShortcut = next; hotkeyId = nextId; hotkeyRegistered = true;
-        shortcutLabel = SettingsWindow.ShortcutLabel(next);
+        shortcutLabel = SettingsView.ShortcutLabel(next);
         return null;
     }
     private void CaptureChanged(bool capturing)
@@ -327,79 +421,36 @@ public partial class MainWindow : Window
         }
         else if (ConfigureShortcut(currentShortcut, true) != null)
         {
-            hotkeyRegistered = false; ShowPill(); SetStatus("Shortcut unavailable", "Choose another shortcut in Settings");
+            hotkeyRegistered = false; ShowPill();
+            SetStatus($"{SettingsView.ShortcutLabel(currentShortcut)} is taken", "Choose a different key in Settings", PillState.Problem);
         }
     }
     private IntPtr Hook(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
         if (msg == 0x0021) { handled = true; return new IntPtr(3); } // WM_MOUSEACTIVATE: interact without stealing the dictation target.
+        if (msg == Native.WM_HOTKEY && wParam.ToInt32() == undoHotkeyId && undoHotkeyRegistered && !shortcutCapture)
+        {
+            handled = true;
+            UndoLastDictation();
+            return IntPtr.Zero;
+        }
         if (msg == Native.WM_HOTKEY && wParam.ToInt32() == commandHotkeyId && commandHotkeyRegistered && !shortcutCapture)
         {
             handled = true;
-            if (!busy && (recorder == null || recordingVoiceCommand)) _ = ToggleAsync(default, voiceCommand: true);
-            else if (recorder != null) SetStatus("Finish dictation first", "Voice commands use a separate recording");
+            if (!busy && (recorder == null || commandRecording))
+            {
+                bool starting = recorder == null;
+                if (starting) commandRecording = true;
+                _ = ToggleAsync(starting ? Native.CaptureForeground() : default);
+            }
             return IntPtr.Zero;
         }
-        if (msg == Native.WM_HOTKEY && wParam.ToInt32() == quickNoteHotkeyId && quickNoteHotkeyRegistered && !shortcutCapture)
-        {
-            handled = true;
-            if (!busy && (recorder == null || recordingQuickNote)) _ = ToggleAsync(default, true);
-            else if (recorder != null) SetStatus("Finish dictation first", "Quick Notes is a separate recording");
-            return IntPtr.Zero;
-        }
-        if (msg == Native.WM_HOTKEY && wParam.ToInt32() == notesHotkeyId && notesHotkeyRegistered)
-        {
-            handled = true;
-            Dispatcher.BeginInvoke(new Action(ToggleNotes));
-            return IntPtr.Zero;
-        }
-        if (msg == Native.WM_HOTKEY && wParam.ToInt32() == menuHotkeyId && menuHotkeyRegistered)
-        {
-            handled = true;
-            Dispatcher.BeginInvoke(new Action(ShowRecoveryMenu));
-            return IntPtr.Zero;
-        }
-        if (msg == Native.WM_HOTKEY && wParam.ToInt32() == modeHotkeyId && modeHotkeyRegistered && !shortcutCapture)
-        { handled = true; ChangeMode(); return IntPtr.Zero; }
-        if (msg == Native.WM_HOTKEY && wParam.ToInt32() == selectionHotkeyId && selectionHotkeyRegistered && !shortcutCapture)
-        {
-            handled = true;
-            if (!busy && recorder == null) _ = AddSelectionAsync(Native.CaptureForeground());
-            return IntPtr.Zero;
-        }
-        if (msg == Native.WM_HOTKEY && wParam.ToInt32() == hotkeyId && !currentShortcut.Hold && !shortcutCapture) { handled = true; if ((recordingQuickNote || recordingVoiceCommand) && recorder != null) { SetStatus("Finish current recording", recordingVoiceCommand ? "Press the voice-command shortcut again to finish" : "Press the Quick Note shortcut again to finish"); return IntPtr.Zero; } var captured = recorder == null && !busy ? Native.CaptureForeground() : default; _ = ToggleAsync(captured); }
+        if (msg == Native.WM_HOTKEY && wParam.ToInt32() == hotkeyId && !currentShortcut.Hold && !shortcutCapture && !commandRecording) { handled = true; var captured = recorder == null && !busy ? Native.CaptureForeground() : default; _ = ToggleAsync(captured); }
         return IntPtr.Zero;
-    }
-    private async Task AddSelectionAsync((IntPtr Window, uint ProcessId) captured)
-    {
-        if (settings?.IsVisible == true)
-        {
-            IvyDialog.Show("Close Settings before adding a selection, so unsaved edits are not overwritten.", "Ivy Say");
-            return;
-        }
-        if (Interlocked.Exchange(ref selectionLookupActive, 1) != 0) return;
-        string? value = null;
-        var lookup = Task.Run(() => { try { return SelectionReader.Read(captured); } finally { Interlocked.Exchange(ref selectionLookupActive, 0); } });
-        try { value = await lookup.WaitAsync(TimeSpan.FromSeconds(2)); }
-        catch (TimeoutException) { }
-        catch { }
-        if (settings?.IsVisible == true) { IvyDialog.Show("Close Settings before adding a selection, so unsaved edits are not overwritten.", "Ivy Say"); return; }
-        if (string.IsNullOrEmpty(value)) { IvyDialog.Show("Could not read a short text selection. Select a word or phrase in an accessible text field and try again.", "Ivy Say"); return; }
-        if (IvyDialog.Show($"Add this selection to your encrypted dictionary?\n\n{value}\n\nWhen personal words are enabled, it may be sent to Groq.", "Ivy Say", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
-        try
-        {
-            var data = PersonalizationStore.Load();
-            var terms = data.Vocabulary.Split(new[] { '\r', '\n', ',' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-            if (terms.Contains(value, StringComparer.OrdinalIgnoreCase)) { IvyDialog.Show("That word is already in your dictionary.", "Ivy Say"); return; }
-            data.Vocabulary = string.IsNullOrWhiteSpace(data.Vocabulary) ? value : data.Vocabulary.TrimEnd() + "\n" + value;
-            PersonalizationStore.Save(data);
-            IvyDialog.Show("Added. Enable personal words in Settings to use it for dictation.", "Ivy Say");
-        }
-        catch { IvyDialog.Show("Could not add the selection securely. Check that your dictionary is readable and has room.", "Ivy Say"); }
     }
     private async void HoldPressed((IntPtr Window, uint ProcessId) captured)
     {
-        if (shortcutCapture || busy || recorder != null || holdSession) return;
+        if (shortcutCapture || busy || recorder != null || holdSession || commandRecording) return;
         holdSession = true; holdReleased = false;
         await ToggleAsync(captured);
         if (holdReleased && recorder != null && !busy) { holdSession = false; await ToggleAsync(); }
@@ -413,7 +464,7 @@ public partial class MainWindow : Window
         else if (!busy) holdSession = false;
     }
 
-    private async Task ToggleAsync((IntPtr Window, uint ProcessId) captured = default, bool quickNote = false, bool voiceCommand = false)
+    private async Task ToggleAsync((IntPtr Window, uint ProcessId) captured = default)
     {
         if (busy) return;
         idleHideTimer.Stop();
@@ -421,65 +472,78 @@ public partial class MainWindow : Window
         {
             LearningFeedback.Cancel("Learning check stopped because a new dictation started.");
             learningGeneration++; // A new dictation invalidates any pending edit observation.
-            if (!KeyStore.Exists) { ShowPill(); ShowSettings(); return; }
-            if (!session.TryBegin()) return;
+            if (!KeyStore.Exists) { commandRecording = false; ShowPill(); ShowSettings(); return; }
+            if (!session.TryBegin()) { commandRecording = false; return; }
             string startStage = "Setup";
             try
             {
-                recordingQuickNote = quickNote;
-                recordingVoiceCommand = voiceCommand;
-                if (voiceCommand && (!Preferences.TryLoad(out var commandPreferences) || !commandPreferences.VoiceCommandsEnabled)) { recordingVoiceCommand = false; ShowPill(); IvyDialog.Show("Enable voice commands in Advanced settings first.", "Ivy Say · Voice commands"); return; }
                 var settingsSnapshot = Preferences.Load();
                 if (settingsSnapshot.LearnCorrections || settingsSnapshot.LearnAppStyles) LearningFeedback.Finish("No learning check has completed for the current dictation yet.");
-                // Quick Notes no longer requires a folder to have been chosen: the notes folder is
-                // created on first use, which is the friction this whole release removes.
-                if (quickNote && !settingsSnapshot.QuickNotesEnabled) { recordingQuickNote = false; ShowPill(); IvyDialog.Show("Turn on Quick Notes in Settings → Advanced first.", "Ivy Say"); return; }
-                if (quickNote && !settingsSnapshot.Polish) { recordingQuickNote = false; ShowPill(); IvyDialog.Show("Enable AI formatting before recording a Quick Note.", "Ivy Say"); return; }
                 target = captured.Window;
                 targetProcessId = captured.ProcessId;
-                if (!quickNote && !voiceCommand && (target == IntPtr.Zero || target == source?.Handle)) throw new InvalidOperationException("Focus the app where you want to type first.");
-                targetControl = quickNote || voiceCommand ? IntPtr.Zero : Native.FocusedControl(target);
+                if (target == IntPtr.Zero || target == source?.Handle) throw new InvalidOperationException("Focus the app where you want to type first.");
+                targetControl = Native.FocusedControl(target);
+                if (commandRecording)
+                {
+                    if (Native.AssessTarget(target).risky) throw new InvalidOperationException("Command Mode is not available in terminals or consoles.");
+                    commandSelection = await CorrectionReader.TryAsync(() => CommandSelection.Capture(target, targetProcessId)).WaitAsync(TimeSpan.FromSeconds(2), lifetime.Token);
+                    if (commandSelection == null) throw new InvalidOperationException("Can't read this field's selection. Use a supported non-password text field.");
+                    if (Native.GetForegroundWindow() != target || Native.FocusedControl(target) != targetControl) throw new InvalidOperationException("Focus changed before Command Mode started.");
+                }
                 // Record the user's target before showing the non-activating pill.
                 ShowPill();
                 settingsTargetElement = null;
-                if (!quickNote && !voiceCommand && settings?.IsVisible == true && new WindowInteropHelper(settings).Handle == target)
+                // Settings is a page of the Garden now, so the window to compare against is the
+                // Garden's. The rule is unchanged: inside Settings, only a real editable field
+                // takes dictation, and the API-key field never does.
+                if (garden is { IsShowingSettings: true } && settings is { } settingsPage && new WindowInteropHelper(garden).Handle == target)
                 {
                     // Win32 exposes only WPF's top-level HWND, not which WPF control has focus.
                     // Do not dictate into buttons or secret-key fields, and remember the exact editor.
-                    if (Keyboard.FocusedElement is not TextBoxBase editor || !editor.IsEnabled || editor.IsReadOnly || settings.IsSecretEditor(editor))
+                    if (Keyboard.FocusedElement is not TextBoxBase editor || !editor.IsEnabled || editor.IsReadOnly || settingsPage.IsSecretEditor(editor))
                         throw new InvalidOperationException("Click an editable text box before starting dictation. The API key field cannot be used for dictation.");
                     settingsTargetElement = editor;
                 }
-                if (noteInsertTarget != null && notesWindow is { IsVisible: true } && !quickNote && !voiceCommand)
+                if (!commandRecording && notesWindow is { IsVisible: true })
                 {
-                    // The note editor keeps focus while dictating, so this is the same in-app
-                    // insertion the Settings path uses, with the note as its destination.
-                    target = IntPtr.Zero; targetControl = IntPtr.Zero;
+                    // Notes is open, so a dictation belongs to the note even after the user looks
+                    // away: reading something in a browser with a note open and pressing the
+                    // shortcut is the single most likely thing this feature is for, and it used
+                    // to type into the browser instead. Anything focused inside Notes wins; a
+                    // different app keeps its own insertion unless the note path was started
+                    // explicitly. This is the "capture into the open note" rule, applied plainly.
+                    noteInsertTarget ??= text => notesWindow?.InsertDictation(text);
+                    if (notesWindow.IsActive)
+                    {
+                        target = IntPtr.Zero; targetControl = IntPtr.Zero;
+                    }
                 }
                 string keySnapshot = KeyStore.Load();
                 recordingKey = keySnapshot;
-                var personal = (!voiceCommand && (settingsSnapshot.UsePersonalization || settingsSnapshot.UseSnippets || settingsSnapshot.LearnCorrections || settingsSnapshot.LearnAppStyles)) ? PersonalizationStore.Load() : new PersonalizationData();
+                var personal = ((settingsSnapshot.UsePersonalization || settingsSnapshot.UseSnippets || settingsSnapshot.LearnCorrections || settingsSnapshot.LearnAppStyles)) ? PersonalizationStore.Load() : new PersonalizationData();
                 string vocabulary = string.Join("\n", new[] { settingsSnapshot.UsePersonalization ? personal.Vocabulary : "", settingsSnapshot.LearnCorrections ? personal.LearnedWords : "" }.Where(x => x.Length > 0));
-                string hints = voiceCommand ? "" : vocabulary.Length > 0 ? PersonalizationRules.BuildPrompt(vocabulary, settingsSnapshot.SpellingHints) : settingsSnapshot.SpellingHints;
+                string hints = vocabulary.Length > 0 ? PersonalizationRules.BuildPrompt(vocabulary, settingsSnapshot.SpellingHints) : settingsSnapshot.SpellingHints;
                 recordingPreferences = settingsSnapshot;
-                recordingAppName = !voiceCommand && (settingsSnapshot.UseAppContext || settingsSnapshot.LearnAppStyles) && settingsSnapshot.Polish && captured.ProcessId != 0
+                // History shows which app the text went into, so resolve the name whenever any of
+                // the three features that can read it is on.
+                recordingAppName = (settingsSnapshot.UseAppContext || settingsSnapshot.LearnAppStyles || settingsSnapshot.HistoryEnabled) && (settingsSnapshot.Polish || settingsSnapshot.HistoryEnabled) && captured.ProcessId != 0
                     ? Task.Run(() => Native.ResolveProcessName(captured)) : null;
                 recordingPersonal = personal;
                 IntPtr contextControl = targetControl;
-                recordingNearby = settingsSnapshot.UseNearbyText && settingsSnapshot.Polish && !quickNote && !voiceCommand && settingsTargetElement == null && captured.ProcessId != 0 && targetControl != IntPtr.Zero
+                recordingNearby = settingsSnapshot.UseNearbyText && settingsSnapshot.Polish && settingsTargetElement == null && captured.ProcessId != 0 && targetControl != IntPtr.Zero
                     ? CorrectionReader.TryAsync(() => NearbyContextReader.Read(captured, contextControl)) : null;
                 recordingHistoryGeneration = DictationHistory.Generation;
-                recordingHistoryTarget = settingsSnapshot.HistoryEnabled && !quickNote && !voiceCommand && settingsTargetElement == null && captured.ProcessId != 0 && contextControl != IntPtr.Zero
+                recordingHistoryTarget = settingsSnapshot.HistoryEnabled && settingsTargetElement == null && captured.ProcessId != 0 && contextControl != IntPtr.Zero
                     ? HistoryFieldSafety.TryAsync(() => HistoryFieldSafety.Capture(captured, contextControl)) : null;
                 recordingCancellation = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
-                chunkSession = new ChunkedTranscription(settingsSnapshot.ChunkThresholdSeconds, settingsSnapshot.CompressionKbps, hints,
-                    (audio, opus, prompt, token) => session.TranscribeAsync(audio, opus, keySnapshot, settingsSnapshot.TranscriptionModel, settingsSnapshot.Language, prompt, token), recordingCancellation.Token);
+                chunkSession = new ChunkedTranscription(Preferences.TranscribeAfterSeconds, settingsSnapshot.CompressionKbps, hints,
+                    (audio, opus, prompt, token) => session.TranscribeAsync(audio, opus, keySnapshot, settingsSnapshot.Language, prompt, token), recordingCancellation.Token);
                 startStage = "Microphone";
                 // Borrow the handle the keeper already holds. Opening a second handle on the
                 // same input is what made the first press fail every time: WinMM does not
                 // release a stopped device synchronously, so the new open raced the old one.
                 recorder = new AudioRecorder(settingsSnapshot.Microphone, microphoneKeeper);
-                SetStatus("Preparing microphone…", "Wait for Listening before speaking");
+                SetStatus("Getting your mic…", "Wait for Listening before speaking", PillState.Working);
                 await recorder.StartAsync(lifetime.Token);
                 recordingTimer.Start();
                 chunkTimer.Start();
@@ -491,18 +555,20 @@ public partial class MainWindow : Window
                 });
                 // A microphone that went away is reported, never silently swapped: the pill says
                 // which input is actually recording and how to change it.
-                string listeningDetail = voiceCommand ? "Press Ctrl + Alt + Win + V again to finish" : quickNote ? "Press Quick Note shortcut again to finish" : currentShortcut.Hold ? "Release your shortcut to finish" : "Press shortcut again to finish";
+                string listeningDetail = commandRecording ? "Speak a command; press the command shortcut again to finish" : currentShortcut.Hold ? "Release your shortcut to finish" : "Press shortcut again to finish";
                 if (recorder?.SelectionFellBack == true) listeningDetail = recorder.SelectionDetail;
-                SetStatus(voiceCommand ? "Command listening…" : quickNote ? "Note listening…" : "Listening…", listeningDetail);
+                SetStatus("Listening…",
+                    !commandRecording && notesWindow is { IsVisible: true } ? "Goes into your open note" : listeningDetail,
+                    PillState.Listening);
                 // The chime is played through the speakers while the microphone is open, so a
                 // user who stops on the chime records the chime. Mark the window and let the
                 // stop path explain it instead of pretending the microphone failed.
                 listeningStartedAt = Stopwatch.StartNew();
-                StatusSounds.Play(settingsSnapshot.StatusSounds, 680);
+                StatusSounds.PlayStart(settingsSnapshot.StatusSounds);
             }
             catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
-            catch (Exception ex) { StatusSounds.Play(recordingPreferences?.StatusSounds == true, 250); recordingQuickNote = false; recordingVoiceCommand = false; recordingCancellation?.Cancel(); recordingCancellation?.Dispose(); recordingCancellation = null; chunkSession = null; recordingPreferences = null; recordingPersonal = null; recordingKey = null; recordingAppName = null; recordingNearby = null; recordingHistoryTarget = null; settingsTargetElement = null; recorder?.Dispose(); recorder = null; ShowPill(); ShowError(ex, startStage); }
-            finally { session.Prepared(recorder != null); if (recorder == null) { ScheduleIdleHide(); ResumeMicrophoneKeeper(); } }
+            catch (Exception ex) { recordingCancellation?.Cancel(); recordingCancellation?.Dispose(); recordingCancellation = null; chunkSession = null; recordingPreferences = null; recordingPersonal = null; recordingKey = null; recordingAppName = null; recordingNearby = null; recordingHistoryTarget = null; settingsTargetElement = null; recorder?.Dispose(); recorder = null; ShowPill(); ShowError(ex, startStage); }
+            finally { session.Prepared(recorder != null); if (recorder == null) { commandRecording = false; commandSelection = null; ScheduleIdleHide(); ResumeMicrophoneKeeper(); } }
             return;
         }
         recordingTimer.Stop();
@@ -517,7 +583,7 @@ public partial class MainWindow : Window
         CancellationToken sessionToken = recordingCancellation!.Token;
         try
         {
-            SetStatus("Thinking…", "Transcribing your voice");
+            SetStatus("One moment…", "Transcribing your voice", PillState.Working);
             var nearbyTarget = Native.CaptureForeground();
             var nearbyControl = targetControl;
             var capturedNearby = recordingNearby is { IsCompletedSuccessfully: true } ? recordingNearby.Result : null;
@@ -531,8 +597,7 @@ public partial class MainWindow : Window
                 // "Too short" is almost never a microphone fault. Say what actually happened,
                 // using the real elapsed time and captured size.
                 var advice = ShortRecordingGuide.Explain(recordingMs, current.SnapshotPcm().Length);
-                StatusSounds.Play(recordingPreferences?.StatusSounds == true, 250);
-                SetStatus("Nothing heard", advice.Explanation);
+                SetStatus("Didn't catch that", advice.Explanation, PillState.Problem);
                 return;
             }
             // Audio is 16 kHz, mono, 16-bit PCM with a 44-byte WAV header.
@@ -541,20 +606,57 @@ public partial class MainWindow : Window
             var personal = recordingPersonal!;
             string formatterVocabulary = string.Join("\n", new[] { preferences.UsePersonalization ? personal.Vocabulary : "", preferences.LearnCorrections ? personal.LearnedWords : "" }.Where(x => x.Length > 0));
             string key = recordingKey!;
-            allowUnsafeCopy = preferences.SecurityLevel == "Unrestricted";
+            // Always false now: there is no "no checks" level left to grant this. The variable
+            // stays because it is what makes direct streaming impossible, which is the point.
             stage = "Transcription";
             var transcriptionTimer = Stopwatch.StartNew();
-            if (preferences.EnableChunking) chunkSession!.Update(wav[44..]);
+            chunkSession!.Update(wav[44..]);
             string raw = await chunkSession!.FinishAsync(wav);
-            if (chunkSession.UsedFullRecordingFallback) SetStatus("Transcribed", "Full recording retry used");
+            if (chunkSession.UsedFullRecordingFallback) SetStatus("Heard you", "Full recording retry used", PillState.Working);
             transcriptionTimer.Stop();
             TimeSpan? formattingTime = null;
             TimeSpan? firstDeltaTime = null;
             string? polishedText = null;
-            if (raw.Length == 0) { StatusSounds.Play(preferences.StatusSounds, 250); SetStatus("Nothing heard", "Try speaking a little louder"); return; }
-            if (recordingVoiceCommand) { ExecuteVoiceCommand(raw, preferences.VoiceCommandsAutoOpen); return; }
+            if (raw.Length == 0) { SetStatus("Didn't catch that", "Try speaking a little louder", PillState.Problem); return; }
+            if (commandRecording)
+            {
+                var command = CommandInstruction.Parse(raw);
+                var selection = commandSelection ?? throw new InvalidOperationException("The original selection is unavailable.");
+                string output = "";
+                if (command.Instruction.Length > 0)
+                {
+                    SetStatus("Working…", "Running your command", PillState.Working);
+                    bool search = CommandInstruction.NeedsWebSearch(command.Instruction, selection.Text.Length > 0);
+                    output = await provider.RunCommandAsync(command.Instruction, selection.Text, search, key, sessionToken);
+                    recoverableText = output;
+                }
+                await ShortcutReleaseWait.WaitAsync(() => Native.ShortcutHeld(commandShortcut, null), () => SetStatus("Let go of the keys…", "Waiting to insert", PillState.Working), TimeSpan.FromSeconds(10), sessionToken);
+                bool verified = await CorrectionReader.TryAsync(() => CommandSelection.Verify(target, targetProcessId, selection) ? new object() : null).WaitAsync(TimeSpan.FromSeconds(2), sessionToken) != null;
+                if (!verified || Native.GetForegroundWindow() != target || Native.FocusedControl(target) != targetControl || Native.AssessTarget(target).risky)
+                {
+                    if (output.Length > 0) { SaveRecovery(output, "The original target or selection changed. Nothing was inserted; review before copying.", false); recoverableText = null; }
+                    else SetStatus("Not sent", "The target or selection changed", PillState.Problem);
+                    return;
+                }
+                if (output.Length > 0) session.Insert(output, target, targetControl, validate: ValidateSettingsTarget);
+                if (command.PressEnter)
+                {
+                    if (Native.GetForegroundWindow() != target || Native.FocusedControl(target) != targetControl || Native.AssessTarget(target).risky)
+                        throw new InvalidOperationException("Focus changed before Enter; it was not sent.");
+                    ValidateSettingsTarget();
+                    Native.SendKey(0x0D);
+                }
+                recoverableText = null;
+                SetStatus("Done", "Command complete", PillState.Done);
+                return;
+            }
             // Layer I: explicit spoken formatting controls, only at the start or end.
-            var spokenCommand = SpeechCommands.Parse(raw, preferences.VoiceCommandsEnabled && preferences.Polish);
+            // Spoken layout words ("bullet point", "new line") used to be gated on the voice-commands
+            // switch that opened YouTube and ran shell commands. That feature is gone; this is not.
+            // Detect local inline controls before the legacy edge-command parser can strip them.
+            // Snippets take precedence below; they are always inserted exactly as saved.
+            var inlineFormatting = SpokenFormatting.Apply(raw);
+            var spokenCommand = inlineFormatting.Applied ? null : SpeechCommands.Parse(raw, preferences.Polish);
             string commandSource = spokenCommand?.Remainder ?? raw;
             // A spoken retraction is interpreted here, not left to the model: the revoked text is
             // passed explicitly so the formatter is told what to remove, instead of being asked to
@@ -564,8 +666,7 @@ public partial class MainWindow : Window
             var cleaned = SpeechCleanup.Apply(commandSource, preferences.CleanHesitations);
             if (preferences.CleanHesitations && cleaned.RemovedHesitations > 0 && SpeechCleanup.IsEmpty(cleaned.Text))
             {
-                StatusSounds.Play(preferences.StatusSounds, 250);
-                SetStatus("Nothing heard", "Only filler words were captured");
+                SetStatus("Didn't catch that", "Only filler words were captured", PillState.Problem);
                 return;
             }
             string cleanedText = cleaned.Text;
@@ -574,12 +675,20 @@ public partial class MainWindow : Window
             var snippetRules = preferences.UseSnippets ? SnippetRules.Parse(personal.Snippets) : null;
             bool isSnippet = snippetRules != null && snippetRules.TryMatch(raw, out expansion);
             var names = snippetRules?.Entries ?? Array.Empty<KeyValuePair<string, string>>();
-            bool smartEnabled = !isSnippet && !recordingQuickNote && preferences.Polish && preferences.SmartSnippets && names.Count > 0 && string.Join("\n", names.Select(x => x.Key)) == personal.ApprovedSnippetNames;
+            bool localFormatting = !isSnippet && inlineFormatting.Applied;
+            bool smartEnabled = !localFormatting && !isSnippet && preferences.Polish && preferences.SmartSnippets && names.Count > 0 && string.Join("\n", names.Select(x => x.Key)) == personal.ApprovedSnippetNames;
             SmartSnippets? smartSnippets = smartEnabled ? new SmartSnippets(names) : null;
             bool smartMatched = false;
             recoverableText = isSnippet ? expansion! : corrected;
+            if (localFormatting)
+            {
+                // Apply personal spelling and hesitation cleanup before local controls, so neither
+                // cleanup nor a remote model can erase the requested whitespace or punctuation.
+                var local = SpokenFormatting.Apply(corrected);
+                recoverableText = local.Text;
+            }
             bool structured = System.Text.RegularExpressions.Regex.IsMatch(raw, @"^\s*(code|bullet|bullets)\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
-            if (isSnippet || (preferences.Polish && preferences.FormattingMode == "structured")) structured = true; // Preserve the exact saved expansion.
+            if (isSnippet || localFormatting || (preferences.Polish && preferences.FormattingMode == "structured")) structured = true; // Preserve the exact saved expansion.
             string? nearby = preferences.UseNearbyText && verifiedNearby is { IsCompletedSuccessfully: true } && Native.GetForegroundWindow() == target && Native.FocusedControl(target) == targetControl ? verifiedNearby.Result : null;
             string? sharedNearby = NearbyContext.ForSharing(preferences.UseNearbyText, preferences.ShareNearbyText, nearby);
             bool guardedQuestion = DictationGuard.RequiresGuard(corrected);
@@ -589,9 +698,9 @@ public partial class MainWindow : Window
             bool usedFallback = false;
             FirstWordTimer? firstWordTimer = null;
             string? editSummary = null;
-            if (preferences.Polish && preferences.EditBasedFormatting && !isSnippet && smartSnippets == null)
+            if (preferences.Polish && preferences.EditBasedFormatting && !isSnippet && !localFormatting && smartSnippets == null)
             {
-                SetStatus("Thinking…", "Checking your words");
+                SetStatus("One moment…", "Tidying your words", PillState.Working);
                 try
                 {
                     // Never wait for context lookup; omission beats delaying dictation.
@@ -631,10 +740,10 @@ public partial class MainWindow : Window
                     };
                 }
             }
-            if (preferences.Polish && !isSnippet && !preferences.EditBasedFormatting)
+            if (preferences.Polish && !isSnippet && !localFormatting && !preferences.EditBasedFormatting)
             {
-                SetStatus("Thinking…", "Polishing your words");
-                bool direct = !smartEnabled && NearbyContext.CanStreamDirect(preferences.StreamDirect, allowUnsafeCopy, recordingQuickNote, guardedQuestion, sharedNearby);
+                SetStatus("One moment…", "Tidying your words", PillState.Working);
+                bool direct = !Native.AssessTarget(target).risky && spokenCommand == null && !smartEnabled && NearbyContext.CanStreamDirect(preferences.StreamDirect, allowUnsafeCopy, guardedQuestion, sharedNearby);
                 bool directAttempted = false;
                 var streamed = new StringBuilder();
                 try
@@ -664,7 +773,7 @@ public partial class MainWindow : Window
                         streamed.Append(fragment);
                         int start = Math.Max(0, streamed.Length - 90);
                         string preview = streamed.ToString(start, streamed.Length - start).Replace('\r', ' ').Replace('\n', ' ').Replace('\t', ' ');
-                        SetStatus(direct ? "Typing…" : "Polishing…", smartEnabled ? "Checking snippets" : guardedQuestion ? "Checking your dictation" : preview);
+                        SetStatus(direct ? "Typing…" : "Tidying…", (smartEnabled ? "Checking snippets" : guardedQuestion ? "Checking your dictation" : preview) ?? "", PillState.Working);
                         if (direct)
                         {
                             await directBuffer.AppendAsync(fragment);
@@ -675,7 +784,7 @@ public partial class MainWindow : Window
                         usedFallback = true;
                         streamed.Clear();
                         firstDeltaTime = null;
-                        SetStatus("Switching formatter…", "Trying another formatter");
+                        SetStatus("Trying again…", "Trying again", PillState.Working);
                     }, direct, sessionToken, formatterChoice.Model, model => formattingModel = model);
                     formattingTime = formattingTimer.Elapsed;
                     if (string.IsNullOrWhiteSpace(polished)) throw new InvalidOperationException("Formatting returned an empty result.");
@@ -683,10 +792,10 @@ public partial class MainWindow : Window
                     {
                         if (!smartSnippets.TryExpand(polished, out var expanded, out smartMatched))
                         {
-                            SetStatus("Check your dictation", "Snippet matching could not be verified");
-                            SaveRecovery(corrected, "Snippet matching returned an invalid result. Nothing was inserted; review the transcript before copying.", allowUnsafeCopy);
-                            recoverableText = null;
-                            return;
+                            // If matching is invalid, use the unexpanded transcript rather than
+                            // guessing a saved phrase or withholding dictation in ordinary apps.
+                            expanded = corrected;
+                            smartMatched = false;
                         }
                         polished = expanded;
                         if (smartMatched) { isSnippet = true; expansion = expanded; structured = true; }
@@ -701,6 +810,11 @@ public partial class MainWindow : Window
                     if (direct) currentWordTimer.Complete();
                     directComplete = direct;
                     polishedText = direct ? polished : polished.Trim();
+                    if (!direct && spokenCommand != null && !isSnippet)
+                    {
+                        polishedText = SpeechCommands.ApplyShape(polishedText, spokenCommand);
+                        structured |= spokenCommand.Shape != SpeechCommands.Shape.Plain || spokenCommand.NewLine;
+                    }
                     if (!direct && !structured && nearby != null) polishedText = NearbyContext.ApplyCase(polishedText, nearby);
                     recoverableText = polishedText;
                 }
@@ -709,8 +823,7 @@ public partial class MainWindow : Window
                 {
                     if (directAttempted)
                     {
-                        StatusSounds.Play(preferences.StatusSounds, 250);
-                        SetStatus("Stream interrupted", "Check text already inserted");
+                        SetStatus("Cut off", "Some text may already be there", PillState.Problem);
                         SaveRecovery(streamed.ToString(), "Streaming stopped before completion. Some or all of this partial text may already be in the original app. Check it before copying; do not blindly paste it again.", allowUnsafeCopy);
                         recoverableText = null;
                         return;
@@ -729,42 +842,15 @@ public partial class MainWindow : Window
                     };
                 }
             }
-            if (recordingQuickNote)
-            {
-                if (preferences.LearnCorrections || preferences.LearnAppStyles) LearningFeedback.Finish("Quick Notes do not use correction or app-style learning.");
-                if (formattingError != null)
-                {
-                    SetStatus("Note not saved", "Formatting failed; review your text");
-                    StatusSounds.Play(preferences.StatusSounds, 250);
-                    SaveRecovery(recoverableText!, "Quick Note formatting failed, so nothing was saved. Review and copy if needed.", allowUnsafeCopy);
-                    recoverableText = null;
-                    return;
-                }
-                try { await QuickNotes.AppendAsync(NotesStore.EnsureFolder(preferences.QuickNotesFolder), recoverableText!, DateTimeOffset.Now, lifetime.Token); }
-                catch (Exception ex) when (ex is not OperationCanceledException)
-                {
-                    SetStatus("Note save failed", "Check your notes folder");
-                    StatusSounds.Play(preferences.StatusSounds, 250);
-                    SaveRecovery(recoverableText!, "Quick Note could not be saved completely. The file may contain a partial entry; check it before copying or retrying.", allowUnsafeCopy);
-                    recoverableText = null;
-                    return;
-                }
-                _ = UsageStatistics.Default.RecordAsync(recoverableText!, recordingDuration, DateTime.Now);
-                recoverableText = null;
-                SetStatus("Note saved", "Saved to inbox.md in your notes folder");
-                notificationArea?.ShowSavedNote();
-                StatusSounds.Play(preferences.StatusSounds, 900);
-                return;
-            }
             if (directComplete)
             {
                 if (preferences.LearnCorrections || preferences.LearnAppStyles) LearningFeedback.Finish("Direct streaming skips learning; choose Wait until the text is ready to learn from edits.");
                 _ = UsageStatistics.Default.RecordAsync(polishedText!, recordingDuration, DateTime.Now);
+                SproutHistory.Default.Record(WordCount.Count(polishedText!), DateTime.Now);
                 if (preferences.HistoryEnabled && !isSnippet) _ = SaveHistoryAsync(raw, polishedText!, wav, preferences.HistoryAudioEnabled, recordingHistoryTarget, recordingHistoryGeneration, lifetime.Token);
                 recoverableText = null;
                 ClearReportedProblem();
                 SetCompletionStatus(firstWordTimer, formattingModel, usedFallback);
-                StatusSounds.Play(preferences.StatusSounds, 900);
                 if (noteInsertTarget != null)
                 {
                     // Direct streaming into a note is not offered: a note is a document, and
@@ -773,75 +859,35 @@ public partial class MainWindow : Window
                     noteInsertTarget = null;
                     recoverableText = null;
                     ClearReportedProblem();
-                    SetStatus("Note updated", "Saved automatically");
-                    StatusSounds.Play(preferences.StatusSounds, 900);
+                    SetStatus("Note updated", "Saved automatically", PillState.Done);
                     return;
                 }
                 if (preferences.ShowComparison)
-                    new ComparisonWindow(raw, corrected, polishedText, preferences.TranscriptionModel + (chunkSession!.UsedFullRecordingFallback ? " · full WAV retry" : chunkSession.ChunkCount > 0 ? " · chunked" : " · full recording"), transcriptionTimer.Elapsed, formattingTime, firstDeltaTime, formattingError, ModelLabel(formattingModel), usedFallback, preferences.Polish && !isSnippet, preferences.UsePersonalization, wav, preferences.Microphone ?? "Windows default (may change after restart)", formatterChoice.Reason, isSnippet ? expansion : null).Show();
+                    new ComparisonWindow(raw, corrected, polishedText, TranscribeLabel() + (chunkSession!.UsedFullRecordingFallback ? " · full WAV retry" : chunkSession.ChunkCount > 0 ? " · chunked" : " · full recording"), transcriptionTimer.Elapsed, formattingTime, firstDeltaTime, formattingError, ModelLabel(formattingModel), usedFallback, preferences.Polish && !isSnippet, preferences.UsePersonalization, wav, preferences.Microphone ?? "Windows default (may change after restart)", formatterChoice.Reason, isSnippet ? expansion : null).Show();
                 return;
             }
             // Never review, insert, or record a missing result. This also makes the
             // non-null invariant explicit after the early-return streaming paths.
             if (recoverableText is not string resultText)
             {
-                SetStatus("Nothing to insert", "No completed text was available");
-                StatusSounds.Play(preferences.StatusSounds, 250);
+                SetStatus("Nothing to type", "There was no finished text", PillState.Problem);
                 return;
             }
-            // In unrestricted mode, skip the extra process lookup and optional review checks.
-            var (riskyTarget, targetUnknown) = allowUnsafeCopy && !smartMatched ? (false, false) : Native.AssessTarget(target);
-            string? reviewReason = InsertionGuard.ReviewReason(resultText, riskyTarget, targetUnknown || targetControl == IntPtr.Zero, preferences.SecurityLevel);
-            if (smartMatched) reviewReason ??= "A possible snippet match was found. Check the text and approve before inserting.";
-            // The formatter is not allowed to change polarity. When the count of negations in
-            // the output differs from the transcript it was given, the text is held for review
-            // rather than typed: a dropped "not" silently reverses what the user said, and no
-            // later stage can detect it. Applies at every security level, because this is a
-            // correctness check, not a sandbox.
-            if (!isSnippet && preferences.Polish && formattingError == null)
-            {
-                var polarity = NegationGuard.Compare(corrected, resultText);
-                if (polarity.NeedsReview) reviewReason ??= polarity.Explanation + " Nothing was typed automatically.";
-                // "No, delete all that" is an instruction about the text, and the one edit whose
-                // failure returns the user's own unwanted words. If they survived, do not type.
-                var retracted = RetractionGuard.Compare(corrected, resultText);
-                if (retracted.NeedsReview) reviewReason ??= retracted.Explanation + " Nothing was typed automatically; remove the revoked sentence before inserting.";
-            }
+            // Always look up the target. This used to be skipped for "type automatically", which
+            // meant a terminal was never noticed on a default install.
+            // The second half of AssessTarget ("could not read the process") is deliberately not
+            // used any more: it only fed the old "could not be verified" hold, and an unreadable
+            // process name is not a reason to withhold text somebody dictated.
+            var (riskyTarget, _) = Native.AssessTarget(target);
+            string? reviewReason = InsertionGuard.ReviewReason(resultText, riskyTarget);
             if (reviewReason != null)
             {
-                SetStatus("Review before inserting", "Nothing typed automatically");
+                SetStatus("Check before typing", "Nothing typed automatically", PillState.Problem);
                 if (preferences.LearnCorrections || preferences.LearnAppStyles) LearningFeedback.Finish("Learning skipped because the text was held for security review.");
-                // Freeze the original target; never use mutable fields from later recordings.
-                IntPtr reviewTarget = target, reviewControl = targetControl;
-                uint reviewProcess = targetProcessId;
-                ShortcutBinding reviewShortcut = currentShortcut;
-                // A polarity review is safe to insert from the review window (the user has read
-                // it), but it must never be inserted automatically.
-                bool polarityReview = !isSnippet && preferences.Polish && formattingError == null &&
-                    (NegationGuard.Compare(corrected, resultText).NeedsReview || RetractionGuard.Compare(corrected, resultText).NeedsReview);
-                bool canInsert = (preferences.SecurityLevel == "ReviewAll" || smartMatched || polarityReview) && !riskyTarget && !targetUnknown && reviewTarget != IntPtr.Zero && reviewControl != IntPtr.Zero && reviewProcess != 0 && settingsTargetElement == null;
-                async Task<string?> InsertReviewed(string text, CancellationToken cancel)
-                {
-                    // User explicitly returns focus to the original field. Do not force focus or paste.
-                    for (int i = 0; i < 150; i++)
-                    {
-                        cancel.ThrowIfCancellationRequested();
-                        if (busy || recorder != null) return "Another dictation is active. Nothing was sent; copy the text if needed.";
-                        var currentTarget = Native.CaptureForeground();
-                        if (currentTarget.Window == reviewTarget && currentTarget.ProcessId == reviewProcess && Native.FocusedControl(reviewTarget) == reviewControl && !Native.ShortcutHeld(reviewShortcut))
-                        {
-                            if (InsertionGuard.HasUnsafeCharacters(text)) return "Unsafe control characters were found; nothing was sent.";
-                            // No retry: Windows may accept only part, or the target may render incorrectly.
-                            try { session.Insert(text + (structured ? "" : " "), reviewTarget, reviewControl); }
-                            catch { return "Insertion may be incomplete. Check the target before copying; do not blindly retry."; }
-                            return null; // Accepted by Windows, not verified in the target.
-                        }
-                        await Task.Delay(100, cancel);
-                    }
-                    return "The original field was not focused in time. Nothing was sent; copy the text if needed.";
-                }
+                // Console output is shown for manual review/copy only; never offer automatic
+                // insertion back into a shell, including for matched snippets.
                 string editNote = editSummary != null ? $" Edits applied to your words: {editSummary}." : "";
-                new ReviewWindow(resultText, raw, (usedFallback && polishedText != null ? $"{ModelLabel(formattingModel)} fallback was used. " : "") + reviewReason + editNote + " Review meaning before inserting. Windows accepting input does not prove it appeared correctly.", wav, canInsert ? InsertReviewed : null, preferences.EditBasedFormatting).Show();
+                new ReviewWindow(resultText, raw, reviewReason + editNote + " Review before copying.", wav, null, preferences.EditBasedFormatting).Show();
                 recoverableText = null;
                 return;
             }
@@ -853,7 +899,7 @@ public partial class MainWindow : Window
             var learningTarget = Native.CaptureForeground();
             string? learningApp = recordingAppName is { IsCompletedSuccessfully: true } ? recordingAppName.Result : null;
             bool learnStyle = preferences.LearnAppStyles && preferences.Polish && learningApp != null && AppStyleProfiles.Eligible(corrected, preferences.FormattingMode);
-            if ((preferences.LearnCorrections || learnStyle) && !isSnippet && formattingError == null && settingsTargetElement == null && settings?.IsVisible != true && learningTarget.Window == target && insertedText.Length <= 160)
+            if ((preferences.LearnCorrections || learnStyle) && !isSnippet && formattingError == null && settingsTargetElement == null && !SettingsOpen && learningTarget.Window == target && insertedText.Length <= 160)
             {
                 try { learningSnapshot = await CorrectionReader.TryAsync(() => CorrectionReader.Before(learningTarget.Window, learningTarget.ProcessId)).WaitAsync(TimeSpan.FromMilliseconds(150), lifetime.Token); }
                 catch (TimeoutException) { }
@@ -862,11 +908,13 @@ public partial class MainWindow : Window
             {
                 noteInsertTarget(insertedText);
                 noteInsertTarget = null;
-                SetStatus("Note updated", "Saved automatically");
-                StatusSounds.Play(preferences.StatusSounds, 900);
+                SetStatus("Note updated", "Saved automatically", PillState.Done);
                 return;
             }
             session.Insert(insertedText, target, targetControl, polishedText != null && firstWordTimer != null ? firstWordTimer.Observe : null, ValidateSettingsTarget);
+            // The text is in and the target is unchanged, so this is the one insertion quick undo
+            // may take back. Remember the raw words too: undo puts those back verbatim.
+            undoBuffer.Remember(target, targetControl, targetProcessId, insertedText, raw);
             if (learningSnapshot != null)
             {
                 LearningFeedback.Start();
@@ -876,41 +924,40 @@ public partial class MainWindow : Window
                 LearningFeedback.Finish("Learning skipped: this insertion or field was not eligible or could not be read safely.");
             if (polishedText != null) firstWordTimer?.Complete();
             _ = UsageStatistics.Default.RecordAsync(resultText, recordingDuration, DateTime.Now);
+            SproutHistory.Default.Record(WordCount.Count(resultText), DateTime.Now);
             if (preferences.HistoryEnabled && !isSnippet) _ = SaveHistoryAsync(raw, resultText, wav, preferences.HistoryAudioEnabled, recordingHistoryTarget, recordingHistoryGeneration, lifetime.Token);
             recoverableText = null;
-            StatusSounds.Play(preferences.StatusSounds, 900);
-            if (formattingError != null) SetStatus(preferences.UsePersonalization ? "Personalized text inserted" : "Raw transcript inserted", usedFallback ? $"{formattingError} · {ModelLabel(formattingModel)} failed" : $"{formattingError} · formatting failed");
-            else if (isSnippet) SetStatus("Snippet inserted", "AI formatting skipped");
+            if (formattingError != null) SetStatus("Typed untidied", usedFallback ? $"{formattingError} · cleanup failed" : formattingError, PillState.Done);
+            else if (isSnippet) SetStatus("Phrase typed", "AI formatting skipped", PillState.Done);
             else if (polishedText != null) SetCompletionStatus(firstWordTimer, formattingModel, usedFallback);
-            else SetStatus(preferences.UsePersonalization ? "Personalized text" : "Raw mode", shortcutLabel);
+            else SetStatus("Ready", shortcutLabel, PillState.Idle);
             if (preferences.ShowComparison)
-                new ComparisonWindow(raw, corrected, polishedText, preferences.TranscriptionModel + (chunkSession!.UsedFullRecordingFallback ? " · full WAV retry" : chunkSession.ChunkCount > 0 ? " · chunked" : " · full recording"), transcriptionTimer.Elapsed, formattingTime, firstDeltaTime, formattingError, ModelLabel(formattingModel), usedFallback, preferences.Polish && !isSnippet, preferences.UsePersonalization, wav, preferences.Microphone ?? "Windows default (may change after restart)", formatterChoice.Reason, isSnippet ? expansion : null).Show();
+                new ComparisonWindow(raw, corrected, polishedText, TranscribeLabel() + (chunkSession!.UsedFullRecordingFallback ? " · full WAV retry" : chunkSession.ChunkCount > 0 ? " · chunked" : " · full recording"), transcriptionTimer.Elapsed, formattingTime, firstDeltaTime, formattingError, ModelLabel(formattingModel), usedFallback, preferences.Polish && !isSnippet, preferences.UsePersonalization, wav, preferences.Microphone ?? "Windows default (may change after restart)", formatterChoice.Reason, isSnippet ? expansion : null).Show();
         }
         catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
         catch (Exception ex) when (ex is TimeoutException || (ex is OperationCanceledException && sessionToken.IsCancellationRequested))
         {
             if (recoverableText != null) { SaveRecovery(recoverableText, "Processing was cancelled or timed out. Check the target before copying; text may already have been sent.", allowUnsafeCopy); recoverableText = null; }
-            else SetStatus("Processing cancelled", "Nothing further was sent");
+            else SetStatus("Cancelled", "Stopped", PillState.Idle);
         }
         catch (Exception ex)
         {
-            StatusSounds.Play(recordingPreferences?.StatusSounds == true, 250);
             if (recoverableText != null)
             {
                 if (recordingPreferences?.LearnCorrections == true || recordingPreferences?.LearnAppStyles == true) LearningFeedback.Finish("Learning skipped because insertion did not complete.");
-                SetStatus("Review dictation", "Text was not fully inserted");
+                SetStatus("Check this over", "Some text may not have been typed", PillState.Problem);
                 SaveRecovery(recoverableText, "Text could not be fully inserted into the original window. Some text may already have been inserted.", allowUnsafeCopy);
             }
             else ShowError(ex, stage);
         }
-        finally { listeningStartedAt = null; ResumeMicrophoneKeeper(); recordingCancellation?.Cancel(); recordingCancellation?.Dispose(); recordingCancellation = null; chunkSession = null; recordingPreferences = null; recordingPersonal = null; recordingKey = null; recordingAppName = null; recordingNearby = null; recordingHistoryTarget = null; recordingQuickNote = false; recordingVoiceCommand = false; settingsTargetElement = null; current.Dispose(); session.Complete(); ScheduleIdleHide(); }
+        finally { commandRecording = false; commandSelection = null; listeningStartedAt = null; ResumeMicrophoneKeeper(); recordingCancellation?.Cancel(); recordingCancellation?.Dispose(); recordingCancellation = null; chunkSession = null; recordingPreferences = null; recordingPersonal = null; recordingKey = null; recordingAppName = null; recordingNearby = null; recordingHistoryTarget = null; settingsTargetElement = null; current.Dispose(); session.Complete(); ScheduleIdleHide(); }
     }
 
     private void SaveRecovery(string text, string explanation, bool allowUnsafeCopy)
     {
         pendingRecovery = (text, explanation, allowUnsafeCopy);
         ShowPill();
-        SetStatus("Text needs attention", "Right-click Ivy Say and choose Recover last dictation");
+        SetStatus("Needs a quick look", "Right-click the bar and choose Recover last dictation", PillState.Problem);
         notificationArea?.ShowRecoveryAvailable();
     }
     // Runs on every right-click. Anything thrown here used to propagate on the UI thread and
@@ -920,6 +967,8 @@ public partial class MainWindow : Window
     private void PillMenuClosed(object sender, RoutedEventArgs e) { updateInstallTimer.Start(); ScheduleIdleHide(); }
     private void PillMenuOpened(object sender, RoutedEventArgs e)
     {
+        // A short entrance is decorative; menu commands are immediately available.
+        Lively.FadeIn(PillMenu, 140);
         // The user is here and looking at the pill; if an update is waiting, notice it now.
         WakeUpdateCheck();
         try { CancelProcessingMenu.Visibility = session.State == SessionCoordinator.Phase.Processing ? Visibility.Visible : Visibility.Collapsed; }
@@ -934,16 +983,88 @@ public partial class MainWindow : Window
         updateInstallTimer.Stop();
     }
     private void RecoverLastClicked(object sender, RoutedEventArgs e) => RecoverLast();
+    // The first-run screen is also the clearest explanation of the app anybody has written, so it
+    // stays one click away instead of being shown once and lost.
+    private void ShowWelcome(object sender, RoutedEventArgs e) => new WelcomeWindow().Show();
     private void RecoverLast()
     {
-        if (pendingRecovery is not { } item) { ShowPill(); SetStatus("Nothing to recover", "No failed dictation is held in memory"); return; }
+        if (pendingRecovery is not { } item) { ShowPill(); SetStatus("Nothing to recover", "There's nothing waiting to recover", PillState.Idle); return; }
         new RecoveryWindow(item.Text, item.Explanation, item.AllowUnsafeCopy).Show();
+        OfferReviewModeOnce();
+    }
+
+    // Recovering text is the one moment the user has visibly needed a safety net. This used to
+    // offer "check each dictation before it types"; safety checks are now always on, so there is
+    // no mode left to offer. The recovery text itself is the safety net, and this only records
+    // that the moment happened, once, so nothing later offers the same thing twice.
+    private void OfferReviewModeOnce()
+    {
+        try
+        {
+            var preferences = Preferences.Load();
+            if (!ReviewOffer.ShouldOffer(preferences.ReviewOfferSeen, true, pendingRecovery != null)) return;
+            preferences.ReviewOfferSeen = true;
+            preferences.Save();
+        }
+        catch { /* Recovery must never break because of bookkeeping. */ }
     }
 
     private Task WaitForShortcutReleaseAsync(CancellationToken token) => ShortcutReleaseWait.WaitAsync(
         () => Native.ShortcutHeld(currentShortcut, currentShortcut.Hold ? holdShortcut?.TriggerHeld : null),
-        () => SetStatus("Release keys…", "Release your shortcut, or right-click to cancel processing"),
+        () => SetStatus("Let go of the keys…", "Let go of the shortcut, or right-click to cancel", PillState.Listening),
         TimeSpan.FromSeconds(10), token);
+    // Quick undo: replace the last thing Ivy Say typed with what was actually said.
+    //
+    // It edits the target's own text rather than inserting the raw transcript after the tidy one,
+    // because "undo" that leaves the wrong sentence in place is not an undo. The caret is assumed
+    // to be at the end of the insertion, which is where typing leaves it; the text is removed from
+    // the end backwards, one backspace at a time, so no clipboard and no selection is involved and
+    // nothing but our own characters is touched.
+    private void UndoLastDictation()
+    {
+        var entry = undoBuffer.Peek;
+        if (!UndoBuffer.CanUndo(entry, busy, recorder != null, Native.GetForegroundWindow(), Native.FocusedControl(entry?.Window ?? IntPtr.Zero), DateTimeOffset.UtcNow))
+        {
+            // Say why in the user's terms. Every branch here means "nothing was removed".
+            string reason = entry == null ? "Nothing to undo yet"
+                : busy || recorder != null ? "Finish, then undo"
+                : DateTimeOffset.UtcNow - entry.InsertedAt > UndoBuffer.Window ? "Too long ago to undo"
+                : "Click back where the text went, then undo";
+            ShowPill(); SetStatus("Nothing undone", reason, PillState.Problem); ScheduleIdleHide();
+            return;
+        }
+        var undo = entry!;
+        try
+        {
+            ShowPill(); SetStatus("Retracting…", "Removing that last dictation", PillState.Working);
+            // The caret is left where typing put it, at the end. Nothing else is sent first: a
+            // synthetic click or Escape could act on the other app, and undo must only ever touch
+            // the text Ivy Say itself typed. Every keystroke is re-checked against the window and
+            // field it is going into, exactly as insertion is.
+            void ValidateTarget()
+            {
+                if (Native.GetForegroundWindow() != undo.Window || (undo.Control != IntPtr.Zero && Native.FocusedControl(undo.Window) != undo.Control))
+                    throw new InvalidOperationException("The target or focused control changed.");
+            }
+            Native.SendBackspace(undo.InsertedLength, ValidateTarget);
+            Native.TypeTextBatch(undo.Original, undo.Window, undo.Control);
+            undoBuffer.Clear();
+            SetStatus("Undone", "Your original words are back", PillState.Done);
+        }
+        catch (Exception)
+        {
+            // Partial removal cannot be retried: sending the same backspaces again would eat text
+            // that was never ours. Hand the raw words over instead.
+            SaveRecovery(undo.Original, "Undo could not finish. Some text may have been removed; your original words are here to copy.", false);
+            undoBuffer.Clear();
+        }
+        ScheduleIdleHide();
+    }
+
+    // What the comparison view says it transcribed with. Turbo always, large v3 when turbo is
+    // refused, so saying so is accurate for every dictation.
+    private static string TranscribeLabel() => GroqClient.DefaultModel + " · falls back to large v3";
+
     private void CancelProcessing(object sender, RoutedEventArgs e)
     {
         if (session.State == SessionCoordinator.Phase.Processing) recordingCancellation?.Cancel();
@@ -956,21 +1077,24 @@ public partial class MainWindow : Window
     }
     private async Task SaveHistoryAsync(string raw, string result, byte[] wav, bool includeAudio, Task<HistoryFieldSafety.Target?>? captured, long generation, CancellationToken token)
     {
+        // Read once, now: the recording state that holds this task is cleared as soon as the
+        // dictation session ends, which can happen while this save is still waiting on disk.
+        string? historyApp = recordingAppName is { IsCompletedSuccessfully: true } ? recordingAppName.Result : null;
         try
         {
             if (captured is not { IsCompletedSuccessfully: true } || captured.Result == null) return;
             var target = await HistoryFieldSafety.TryAsync(() => HistoryFieldSafety.Verify(captured.Result)).WaitAsync(TimeSpan.FromSeconds(2), token);
             if (target == null || token.IsCancellationRequested) return;
-            if (!await DictationHistory.RecordAsync(raw, result, wav, includeAudio, generation) && !token.IsCancellationRequested && recorder == null && !busy)
-                SetStatus("Dictation inserted", "Could not save history");
+            if (!await DictationHistory.RecordAsync(raw, result, wav, includeAudio, generation, historyApp) && !token.IsCancellationRequested && recorder == null && !busy)
+                SetStatus("Dictation inserted", "Could not save history", PillState.Done);
         }
-        catch { if (!token.IsCancellationRequested && recorder == null && !busy) SetStatus("Dictation inserted", "Could not save history"); }
+        catch { if (!token.IsCancellationRequested && recorder == null && !busy) SetStatus("Dictation inserted", "Could not save history", PillState.Done); }
     }
 
     private void ValidateSettingsTarget()
     {
         if (settingsTargetElement != null)
-            SettingsTargetGuard.Validate(settingsTargetElement, Keyboard.FocusedElement, settings?.IsVisible == true, settings?.IsActive == true);
+            SettingsTargetGuard.Validate(settingsTargetElement, Keyboard.FocusedElement, SettingsOpen, garden?.IsActive == true);
     }
 
     private async Task ObserveCorrectionAsync((IntPtr Window, uint ProcessId) captured, CorrectionReader.Snapshot snapshot, string inserted, int generation, bool learnWords, string? app, CancellationToken token)
@@ -984,7 +1108,7 @@ public partial class MainWindow : Window
             if (initial != inserted) { LearningFeedback.Finish("Learning skipped: Ivy Say could not verify the inserted text in the same field after one second."); return; }
             await Task.Delay(TimeSpan.FromSeconds(24), token);
             string? edited = await CorrectionReader.TryAsync(() => CorrectionReader.After(captured.Window, captured.ProcessId, snapshot)).WaitAsync(TimeSpan.FromSeconds(1), token);
-            if (generation != learningGeneration || settings?.IsVisible == true) return;
+            if (generation != learningGeneration || SettingsOpen) return;
             if (edited == null) { LearningFeedback.Finish("Learning skipped: the same text field or insertion could not be read at the final check."); return; }
             var current = Preferences.Load();
             bool useWords = learnWords && current.LearnCorrections;
@@ -1017,19 +1141,44 @@ public partial class MainWindow : Window
 
     private void SetCompletionStatus(FirstWordTimer? timer, string model, bool usedFallback)
     {
-        string detail = (model == FormatterRouter.LastResort ? "Backup formatter" : model == FormatterRouter.Fallback ? "120B" : "20B") + (usedFallback ? " fallback" : "");
-        if (timer?.FirstWord is TimeSpan elapsed) SetStatus($"Sent · {elapsed.TotalSeconds:F1}s", $"{detail} · time from formatter request to first word accepted by Windows; target rendering is not verified");
-        else SetStatus("Sent to app", detail + " · Windows accepted input; target rendering is not verified");
+        // The user does not need to know which model answered. What they need to know is that the
+        // text went out, how quickly it started, and that the target app is worth a glance.
+        _ = model; _ = usedFallback;
+        if (timer?.FirstWord is TimeSpan elapsed)
+            SetStatus($"Sent · {elapsed.TotalSeconds:F1}s", "Typed for you. Check the app: it may not show exactly as sent.", PillState.Done);
+        else SetStatus("Sent to app", "Typed for you. Check the app: it may not show exactly as sent.", PillState.Done);
     }
-    private void SetStatus(string title, string detail)
+    // One 320 ms pulse, only on success, only when motion is allowed.
+    private void Breathe()
+    {
+        if (!Lively.MotionAllowed) return;
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        var up = new DoubleAnimationUsingKeyFrames();
+        up.KeyFrames.Add(new EasingDoubleKeyFrame(1.06, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(110))) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+        up.KeyFrames.Add(new EasingDoubleKeyFrame(1, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(320))) { EasingFunction = ease });
+        PillLayersScale.BeginAnimation(ScaleTransform.ScaleXProperty, up);
+        PillLayersScale.BeginAnimation(ScaleTransform.ScaleYProperty, up.Clone());
+    }
+    private void SetStatus(string title, string detail) => SetStatus(title, detail, PillState.Idle);
+    // The pill's appearance is decided by a state passed in, not by guessing at the words in the
+    // title. Guessing worked only while the copy happened to contain triggers like "Thinking" or
+    // "failed", so every reword to plainer language silently changed the animation. A state is
+    // explicit, and the status text is free to be written for humans. The type itself lives in
+    // PillState.cs, because the Garden reads it too.
+    private void SetStatus(string title, string detail, PillState state)
     {
         StatusTitle.Text = title; StatusTitle.Tag = detail;
-        bool listening = title.Contains("listening", StringComparison.OrdinalIgnoreCase) || title == "Quick Note recording";
-        bool processing = title.Contains("Thinking", StringComparison.OrdinalIgnoreCase) || title.Contains("Polishing", StringComparison.OrdinalIgnoreCase) || title.Contains("Typing", StringComparison.OrdinalIgnoreCase) || title.Contains("Transcribed", StringComparison.OrdinalIgnoreCase) || title.Contains("Switching formatter", StringComparison.OrdinalIgnoreCase) || title.Contains("Preparing", StringComparison.OrdinalIgnoreCase);
-        bool problem = title.Contains("issue", StringComparison.OrdinalIgnoreCase) || title.Contains("unavailable", StringComparison.OrdinalIgnoreCase) || title.Contains("failed", StringComparison.OrdinalIgnoreCase) || title.Contains("interrupted", StringComparison.OrdinalIgnoreCase) || title.Contains("attention", StringComparison.OrdinalIgnoreCase) || title.Contains("Nothing heard", StringComparison.OrdinalIgnoreCase) || title.Contains("not saved", StringComparison.OrdinalIgnoreCase);
-        bool done = title.StartsWith("Sent", StringComparison.OrdinalIgnoreCase) || title.StartsWith("Done", StringComparison.OrdinalIgnoreCase) || title.Contains("inserted", StringComparison.OrdinalIgnoreCase) || title == "AI formatted" || title == "Note saved";
+        bool listening = state == PillState.Listening;
+        bool processing = state == PillState.Working;
+        bool problem = state == PillState.Problem;
+        bool done = state == PillState.Done;
+        // The Garden reads the same state, so the two surfaces cannot disagree about what is
+        // happening now. This is the single assignment; nothing derives state from status text.
+        CurrentPillState = state;
+        lastProblemText = problem ? title + ". " + detail : null;
         string visualState = problem ? "problem" : listening ? "listening" : processing ? "processing" : done ? "done" : "idle";
-        if (visualState != pillVisualState)
+        bool stateChanged = visualState != pillVisualState;
+        if (stateChanged)
         {
             pillVisualState = visualState;
             if (SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast)
@@ -1039,26 +1188,49 @@ public partial class MainWindow : Window
                 PillScale.BeginAnimation(ScaleTransform.ScaleYProperty, motion.Clone());
             }
         }
-        StatusTitle.Text = title == "Ready to listen" ? "Ready" : title == "Listening…" ? "Listening" : processing ? "Processing…" : done && title.Contains("inserted", StringComparison.OrdinalIgnoreCase) ? "Sent to app" : title;
+        // The vine grows in, never pops. A seed that becomes a tendril over 240 ms reads as growth;
+        // one that swaps over a single frame reads as a different icon. Reduced motion swaps it.
+        double targetGrowth = listening || processing || done || problem ? 1 : 0;
+        if (SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast && Bud.IsLoaded)
+            Bud.BeginAnimation(IvyBudView.GrowthProperty, new DoubleAnimation(targetGrowth, TimeSpan.FromMilliseconds(240)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+        else Bud.Growth = targetGrowth;
+        // The Bud shows the state as a shape; the word beside it says the same thing in text.
+        // Neither is derived from the other, and neither is guessed from the status sentence.
+        Bud.State = problem ? IvyBudView.BudState.Knot
+            : done ? IvyBudView.BudState.Leaf
+            : processing ? IvyBudView.BudState.Stem
+            : listening ? IvyBudView.BudState.Grow
+            : IvyBudView.BudState.Rest;
+        // A state that is worth looking at gets a bigger vine: the shape says how much attention
+        // it wants, so a failure is not the same size as a resting seed.
+        double budScale = problem || done ? 1.0 : listening ? 0.92 : processing ? 0.7 : 0.55;
+        Bud.Width = 22 * budScale; Bud.Height = 22 * budScale;
+        StatusTitle.Text = listening ? "Listening" : processing ? "Working" : title;
         StatusTitle.ToolTip = title + " · " + detail;
-        ProcessingDots.Visibility = processing ? Visibility.Visible : Visibility.Collapsed;
-        MicContainer.Visibility = !processing && !problem && !done ? Visibility.Visible : Visibility.Collapsed;
-        StatusIcon.Visibility = !processing && (problem || done) ? Visibility.Visible : Visibility.Collapsed;
-        StateGlyph.Text = problem ? "!" : "✓";
-        // Obsidian semantic states: red for failure, green reserved for a completed dictation,
-        // white for the neutral/idle surface. No neon.
-        var statusColor = problem ? Palette.Destructive : Palette.Success;
-        StateGlyph.Foreground = Palette.Brush(statusColor);
-        StatusRing.Stroke = Palette.Brush(statusColor);
-        StatusRing.Fill = done && !problem ? Palette.Brush(statusColor) : System.Windows.Media.Brushes.Transparent;
-        if (done && !problem) StateGlyph.Foreground = Palette.Brush(Palette.Card);
-        PillSurface.BorderBrush = Palette.Brush(problem ? Palette.Destructive : listening || done ? Palette.Ring : Palette.Input);
-        StateDisc.Background = Palette.Brush(listening ? Palette.Foreground : Palette.Muted);
-        MicGlyph.Stroke = Palette.Brush(listening ? Palette.Card : Palette.Foreground);
+        // The mock's listening pill is the tone chip, the amber voice wave, the timer and the
+        // stop: it does not repeat "Listening" in words, because the moving wave and the stop
+        // button already say it. Every other state keeps the Bud and its word, which is what
+        // carries working, done and needs-you without any colour at all.
+        ProcessingDots.Visibility = Visibility.Collapsed;
         InputMeter.Visibility = listening ? Visibility.Visible : Visibility.Collapsed;
-        StopButton.Visibility = listening && (!currentShortcut.Hold || recordingQuickNote || recordingVoiceCommand) ? Visibility.Visible : Visibility.Collapsed;
+        Bud.Visibility = listening ? Visibility.Collapsed : Visibility.Visible;
+        StatusTitle.Visibility = listening ? Visibility.Collapsed : Visibility.Visible;
+        ModeChip.Visibility = listening || processing || state == PillState.Idle ? Visibility.Visible : Visibility.Collapsed;
+        ModeChipText.Text = FormattingModes.Label(Preferences.Load().FormattingMode);
+        TimerChip.Visibility = listening || processing ? Visibility.Visible : Visibility.Collapsed;
+        StopButton.Visibility = listening && !currentShortcut.Hold ? Visibility.Visible : Visibility.Collapsed;
         RecoveryButton.Visibility = problem && pendingRecovery != null ? Visibility.Visible : Visibility.Collapsed;
-        if (listening && SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast) levelTimer.Start(); else { levelTimer.Stop(); InputMeter.Level = 0; }
+        // The Bud's rim carries the state too, but only as a second cue: the shape above already
+        // differs, which is what makes this readable without colour.
+        PillSurface.BorderBrush = Palette.Brush(problem ? Palette.BudDanger : listening || done ? Palette.BudAccent : Palette.BudBorder);
+        PillSurface.Background = Palette.Brush(Palette.BudSurface);
+        // A finished dictation gets one small breath outward and back. It is the difference between
+        // "the text was typed" and "the app noticed and is pleased about it".
+        if (done && !problem) Breathe();
+        if (listening && SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast) levelTimer.Start(); else { levelTimer.Stop(); InputMeter.Level = 0; Bud.Level = 0; }
+        // The elapsed time is read from the recorder's own start, so the chip can never drift
+        // from the audio it is describing.
+        TimerText.Text = listening ? ElapsedLabel() : processing ? "…" : "";
         // A finished dictation shows its result for a moment, then rests back to the bar. A
         // failure needs longer: the user has to be able to read what went wrong.
         if (done) ScheduleIdleHide(IslandGeometry.RestAfterInsertion);
@@ -1069,6 +1241,7 @@ public partial class MainWindow : Window
         PillSurface.UpdateLayout();
         RefreshIslandWidth();
         UpdateIslandShape();
+        if (stateChanged) RefreshGardenIfOpen();
     }
     private void ShowPill()
     {
@@ -1085,10 +1258,33 @@ public partial class MainWindow : Window
         var preferences = Preferences.Load();
         if (preferences.KeepMicrophoneReady) microphoneKeeper.EnsureRunning(preferences.Microphone);
     }
-    // The resting bar is a 34 x 10 sliver. When the pointer comes near it, the full pill opens,
+    // The resting mark is a 34 x 12 capsule. When the pointer comes near it, the full pill opens,
     // so the status, stop button and menu are reachable without landing on a few pixels; when the
     // pointer leaves, it goes back to the bar. Hover can only ever open the pill, never close
     // something the user needs to read, and never runs while the pill is hidden.
+    // The Garden shows a live state, so it is refreshed from the same poll that drives the pill
+    // rather than from its own timer. A window that still says "listening" a second after the
+    // recording stopped is worse than one that says nothing.
+    private void RefreshGardenIfOpen()
+    {
+        if (garden?.IsVisible != true) return;
+        garden.CurrentState = CurrentPillState;
+        garden.LastProblem = lastProblemText;
+        garden.RecoverableText = pendingRecovery?.Text;
+        garden.RefreshStatus();
+    }
+
+    // A preference written from the Garden applies to the running app straight away: the microphone
+    // keeper is restarted with the new device, and the pill is shown again if hiding-when-idle was
+    // turned off. The same path a saved Settings page takes, so the two cannot drift.
+    private void ApplyLivePreferences()
+    {
+        var saved = Preferences.Load();
+        if (saved.KeepMicrophoneReady) { microphoneKeeper.Stop(); microphoneKeeper.Start(saved.Microphone); }
+        else microphoneKeeper.Stop();
+        if (!saved.HidePillWhenIdle) { idleHideTimer.Stop(); ShowPill(); }
+    }
+
     private void PollPillHover()
     {
         if (!IsVisible || !IsLoaded) { hoverExpanded = false; return; }
@@ -1122,7 +1318,7 @@ public partial class MainWindow : Window
         idleHideTimer.Stop();
         // Resting applies even when the bar is never hidden; "hide when not in use" only
         // decides whether the bar disappears entirely instead of shrinking.
-        if (recorder == null && !busy && settings?.IsVisible != true && notificationArea != null)
+        if (recorder == null && !busy && !SettingsOpen && notificationArea != null)
         {
             idleHideTimer.Interval = after ?? IslandGeometry.RestWhenIdle;
             idleHideTimer.Start();
@@ -1135,10 +1331,18 @@ public partial class MainWindow : Window
     private string lastReportedProblem = "";
     // When the user was told "Listening" — the moment speech (or a chime they can beat) began.
     private Stopwatch? listeningStartedAt;
+    // m:ss, capped the way the recorder is capped. The chip is monospaced so a 9 -> 10 change
+    // does not shift everything beside it.
+    private string ElapsedLabel()
+    {
+        var elapsed = listeningStartedAt?.Elapsed ?? TimeSpan.Zero;
+        if (elapsed > TimeSpan.FromMinutes(2)) elapsed = TimeSpan.FromMinutes(2);
+        return $"{(int)elapsed.TotalMinutes}:{elapsed.Seconds:00}";
+    }
     private void ShowError(Exception ex, string stage)
     {
         string message = FailureDetails.Explain(ex, stage);
-        SetStatus(stage + " issue", message);
+        SetStatus("Something went wrong", message, PillState.Problem);
         bool repeated = message == lastReportedProblem;
         lastReportedProblem = message;
         // A repeated problem only re-raises the dialog after a pause, so recovery is visible
@@ -1151,17 +1355,18 @@ public partial class MainWindow : Window
     private void CycleMode(object sender, RoutedEventArgs e) => ChangeMode();
     private void ChangeMode()
     {
-        if (busy || recorder != null) { ShowPill(); SetStatus("Finish dictation first", "Style applies to the next recording"); return; }
+        if (busy || recorder != null) { ShowPill(); SetStatus("One at a time", "Style applies to the next recording", PillState.Problem); return; }
         try
         {
             var preferences = Preferences.Load();
             preferences.FormattingMode = FormattingModes.Next(preferences.FormattingMode);
             preferences.Save();
-            ShowPill(); SetStatus("Style: " + FormattingModes.Label(preferences.FormattingMode), "Applies when AI formatting is enabled"); ScheduleIdleHide();
+            ShowPill(); SetStatus("Style: " + FormattingModes.Label(preferences.FormattingMode), "Applies when cleanup is on", PillState.Idle); ScheduleIdleHide();
         }
         catch { IvyDialog.Show("Could not save formatting style.", "Ivy Say"); }
     }
     private void OpenSettings(object sender, RoutedEventArgs e) => ShowSettings();
+    private void OpenGarden(object sender, RoutedEventArgs e) => ShowGarden();
     private void OpenNotes(object sender, RoutedEventArgs e) { PillMenu.IsOpen = false; ToggleNotes(); }
     // Notes: one window, reused, opened from anywhere.
     private NotesWindow? notesWindow;
@@ -1199,14 +1404,14 @@ public partial class MainWindow : Window
     // hook simply focuses the note editor before the normal shortcut path runs.
     private Task StartNotesDictationAsync()
     {
-        if (busy || recorder != null) { SetStatus("Finish dictation first", "One recording at a time"); return Task.CompletedTask; }
+        if (busy || recorder != null) { SetStatus("One at a time", "One recording at a time", PillState.Problem); return Task.CompletedTask; }
         if (notesWindow == null) return Task.CompletedTask;
         // The text lands in the open note, so no other app needs focus. The window stays put
         // while the pill reports listening, which is what makes "dictate this note" one action.
         noteInsertTarget = text => notesWindow?.InsertDictation(text);
         notesWindow.FocusNoteBody();
         ShowPill();
-        SetStatus("Dictating into note", "Press the shortcut again to stop");
+        SetStatus("Note listening…", "Press the shortcut again to stop", PillState.Listening);
         _ = ToggleAsync(default);
         return Task.CompletedTask;
     }
@@ -1226,7 +1431,7 @@ public partial class MainWindow : Window
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
-            IvyDialog.Show("Snippets could not be prepared from these notes. Your notes are unchanged.", "Ivy Say · Snippets");
+            IvyDialog.Show("Couldn't make snippets from those notes. Your notes are fine.", "Ivy Say · Snippets");
         }
     }
     // Save merged snippets, then turn expansion on if the user asked for it. A failure here must
@@ -1249,20 +1454,35 @@ public partial class MainWindow : Window
         }
         return (added, skipped);
     }
-    private void ShowSettings()
+    // Settings is a page of the Garden, so this opens the Garden and puts that page in it.
+    // There is no second window any more: the tray, the pill's menu and the Garden's own links all
+    // land in the same frame, which is why the palette, the vine and the Bud state cannot drift
+    // apart between "the app" and "the options".
+    private void ShowSettings(string page = "start")
     {
-        if (recorder != null || busy) { ShowPill(); SetStatus("Finish dictation first", "Press shortcut to stop recording"); return; }
+        if (recorder != null || busy) { ShowPill(); SetStatus("One at a time", "Press shortcut to stop recording", PillState.Problem); return; }
         // Recover the pill first so a broken window cannot hide the only route to Settings.
         EnsurePillReachable();
-        if (settings?.IsVisible == true) { settings.Activate(); return; }
         LearningFeedback.Cancel("Learning check stopped because Settings opened before the 25-second check.");
         learningGeneration++;
         idleHideTimer.Stop();
-        settings = new SettingsWindow();
-        settings.CanCaptureShortcut = () => !busy && recorder == null && !holdSession;
-        settings.ShortcutCaptureChanged = CaptureChanged;
-        settings.ApplyShortcut = binding => ConfigureShortcut(binding);
-        settings.PreferencesSaved += (_, _) =>
+        ShowGarden();
+        garden?.OpenSettings(page);
+    }
+
+    private void ShowSettingsFromMenu() => ShowSettings("start");
+
+    // Everything Settings cannot do by itself: shortcuts that live in the running app, the
+    // windows it opens, the microphone keeper, and quitting.
+    private void AttachSettings(SettingsView page)
+    {
+        settings = page;
+        page.CanCaptureShortcut = () => !busy && recorder == null && !holdSession;
+        page.ShortcutCaptureChanged = CaptureChanged;
+        page.ApplyShortcut = binding => ConfigureShortcut(binding);
+        page.ApplyUndoShortcut = ConfigureUndoShortcut;
+        page.ApplyCommandShortcut = ConfigureCommandShortcut;
+        page.PreferencesSaved += (_, _) =>
         {
             var saved = Preferences.Load();
             // Apply the microphone choice now: the user just changed it, and the next press
@@ -1270,64 +1490,107 @@ public partial class MainWindow : Window
             if (saved.KeepMicrophoneReady) { microphoneKeeper.Stop(); microphoneKeeper.Start(saved.Microphone); }
             else microphoneKeeper.Stop();
             if (!saved.HidePillWhenIdle) { idleHideTimer.Stop(); ShowPill(); }
+            // The key just saved is the one the app now has to register. Reporting the result here
+            // is what keeps the pill's "is taken" line and the page's line about the same fact.
+            var proposed = ShortcutBinding.From(Preferences.Load());
+            if (proposed.Valid)
+            {
+                if (ConfigureShortcut(proposed) is { } problem) ShortcutFailure(problem);
+                else ClearShortcutProblem();
+            }
+            RefreshGarden();
         };
+        page.OpenHistoryRequested = ShowHistory;
+        page.Exit = () => Application.Current.Shutdown();
+        // Settings shows the same fact the pill does: the key on the button, and one line
+        // underneath saying whether Windows actually accepted it.
+        page.ReportShortcutProblem(shortcutProblem);
         WakeUpdateCheck();
-        settings.CheckForUpdates = () => CheckForUpdatesFromSettingsAsync();
-        settings.DownloadLatestUpdate = () => DownloadUpdateFromSettingsAsync();
-        settings.LastUpdateProblem = () => LastUpdateProblem;
-        settings.LastInstallProblem = () => LastInstallProblem;
-        settings.OpenNotes = ToggleNotes;
-        settings.OpenNotesForSnippetsRequested = () =>
+        page.CheckForUpdates = () => CheckForUpdatesFromSettingsAsync();
+        page.DownloadLatestUpdate = () => DownloadUpdateFromSettingsAsync();
+        page.LastUpdateProblem = () => LastUpdateProblem;
+        page.LastInstallProblem = () => LastInstallProblem;
+        page.OpenNotes = ToggleNotes;
+        page.OpenNotesForSnippetsRequested = () =>
         {
             ToggleNotes();
-            // The window is created on the first call, so this runs after Show.
+            // The notes window is created on the first call, so this runs after Show.
             notesWindow?.PromptSnippets();
         };
-        settings.Closed += (_, _) => Dispatcher.BeginInvoke(new Action(() => ScheduleIdleHide()));
-        settings.Show();
-        settings.Activate();
     }
-    private void ExecuteVoiceCommand(string raw, bool autoOpenAtStart)
+    // Called by onboarding's hand-off and by anything outside this class that needs the page.
+    internal void ShowSettingsPage() => ShowSettings("start");
+
+    // The Garden is the app's home. It is a view over the same state the pill shows, so the two
+    // can never disagree: every refresh reads pillVisualState, pendingRecovery and the recorder,
+    // exactly as the pill does, rather than keeping its own copy.
+    private void ShowHistory()
     {
-        if (!Preferences.TryLoad(out var currentPreferences) || !currentPreferences.VoiceCommandsEnabled) { SetStatus("Command cancelled", "Voice commands are disabled"); return; }
-        var action = VoiceCommand.Parse(raw);
-        if (action == null) { SetStatus("Command not recognized", "No action was run"); IvyDialog.Show("No supported command was recognized. Nothing was run.\n\nHeard: " + raw, "Ivy Say · Voice commands"); return; }
-        bool autoOpen = autoOpenAtStart && currentPreferences.VoiceCommandsAutoOpen;
-        if (VoiceCommand.RequiresConfirmation(action, autoOpen))
-        {
-            if (action.Type == VoiceCommand.Kind.Shell)
-            {
-                var review = new CommandReviewWindow(action.ShellText!) { Topmost = true };
-                if (review.ShowDialog() != true || review.ApprovedCommand == null) { SetStatus("Command cancelled", "Nothing was run"); return; }
-                action = action with { ShellText = review.ApprovedCommand };
-            }
-            else if (IvyDialog.Show(action.Description + "?\n\nHeard: " + raw, "Ivy Say · Confirm action", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) { SetStatus("Command cancelled", "Nothing was run"); return; }
-            if (!Preferences.TryLoad(out currentPreferences) || !currentPreferences.VoiceCommandsEnabled) { SetStatus("Command cancelled", "Voice commands are disabled"); return; }
-        }
         try
         {
-            switch (action.Type)
-            {
-                case VoiceCommand.Kind.OpenSettings: Dispatcher.BeginInvoke(new Action(ShowSettings)); break;
-                case VoiceCommand.Kind.OpenYouTube: Process.Start(new ProcessStartInfo("https://www.youtube.com/") { UseShellExecute = true }); break;
-                case VoiceCommand.Kind.OpenNotepad: Process.Start(new ProcessStartInfo(System.IO.Path.Combine(Environment.SystemDirectory, "notepad.exe")) { UseShellExecute = false }); break;
-                case VoiceCommand.Kind.OpenCalculator: Process.Start(new ProcessStartInfo(System.IO.Path.Combine(Environment.SystemDirectory, "calc.exe")) { UseShellExecute = false }); break;
-                case VoiceCommand.Kind.Shell:
-                    // Spoken commands are attacker-influenceable (audio, a misheard transcript, or
-                    // a prompt-injected nearby-text excerpt), so pass them with an explicit quoting
-                    // convention instead of relying on cmd.exe's own /s handling.
-                    var start = new ProcessStartInfo(System.IO.Path.Combine(Environment.SystemDirectory, "cmd.exe")) { UseShellExecute = false, WorkingDirectory = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) };
-                    start.ArgumentList.Add("/d"); start.ArgumentList.Add("/c");
-                    start.ArgumentList.Add(ShellCommand.Wrap(action.ShellText!));
-                    Process.Start(start); break;
-            }
-            SetStatus("Action started", "A started process may still fail; check its result.");
+            var history = new HistoryWindow { Owner = garden?.IsVisible == true ? garden : this };
+            history.Show();
         }
-        catch (Exception) { SetStatus("Command failed", "Could not start the requested action"); IvyDialog.Show("Could not start the requested action.", "Ivy Say · Voice commands"); }
+        catch (Exception exception) { CrashGuard.Report(exception, "opening saved dictations"); }
+    }
+
+    private void ShowGarden()
+    {
+        try
+        {
+            EnsurePillReachable();
+            if (garden?.IsVisible == true) { RefreshGarden(); garden.Activate(); return; }
+            if (garden == null)
+            {
+                garden = new GardenWindow();
+                garden.DictationRequested += async (_, action) =>
+                {
+                    // The Garden started it, so the Bud has to be visible while it listens: a
+                    // recording with no visible state is a recording the user cannot stop.
+                    ShowPill();
+                    idleHideTimer.Stop();
+                    if (action == "stop") { if (recorder != null && !busy) await ToggleAsync(); }
+                    else if (recorder == null && !busy) await ToggleAsync();
+                    RefreshGarden();
+                };
+                garden.RecoveryRequested += (_, _) => RecoverLast();
+                // A preference written from the Garden (a tone, a language, a retention window) has
+                // to reach the running app, not just the file: the hotkey and the pill both read
+                // the same settings, so both are re-read the moment one changes.
+                garden.OptionsChanged += (_, _) => { ApplyLivePreferences(); RefreshGarden(); };
+                // The Settings page is created by the Garden when it is first opened, and asks the
+                // host for its capabilities here. Every callback below used to be attached to a
+                // SettingsWindow in ShowSettings; the page is the same page, one frame over.
+                garden.SettingsOpened += (_, page) => AttachSettings(page);
+                garden.SettingsClosed += (_, _) => settings = null;
+                garden.Closed += (_, _) =>
+                {
+                    // The Settings page died with the window, so the host must not keep pointing at
+                    // it: a stale page would answer "is Settings open?" after it has gone.
+                    garden = null;
+                    settings = null;
+                    Dispatcher.BeginInvoke(new Action(() => ScheduleIdleHide()));
+                };
+            }
+            RefreshGarden();
+            garden.Show();
+            garden.Activate();
+        }
+        catch (Exception exception) { CrashGuard.Report(exception, "opening the Garden"); }
+    }
+
+    private void RefreshGarden()
+    {
+        if (garden == null) return;
+        garden.ShortcutProblem = shortcutProblem;
+        garden.CurrentState = CurrentPillState;
+        garden.LastProblem = lastProblemText;
+        garden.RecoverableText = pendingRecovery?.Text;
+        garden.RefreshGarden();
     }
     private async void StopPillRecording(object sender, RoutedEventArgs e)
     {
-        if (recorder != null && !busy && (!currentShortcut.Hold || recordingQuickNote || recordingVoiceCommand)) await ToggleAsync();
+        if (recorder != null && !busy && !currentShortcut.Hold) await ToggleAsync();
     }
     // The pill's own context menu, opened from the keyboard shortcut or the tray icon. Works
     // whether or not the pill window is visible, on screen, or rendering correctly.
@@ -1344,13 +1607,13 @@ public partial class MainWindow : Window
             PillMenu.HorizontalOffset = 0;
             PillMenu.VerticalOffset = 0;
             PillMenu.IsOpen = true;
-            SetStatus("Menu opened", $"Settings, recovery, formatting style and quit. This menu also opens with {RecoveryAccess.MenuShortcutLabel}");
+            SetStatus("Menu", $"Settings, recovery, style and quit. Also opens with {RecoveryAccess.MenuShortcutLabel}", PillState.Idle);
         }
         catch (Exception ex) when (ex is InvalidOperationException or System.Runtime.InteropServices.COMException or System.ArgumentException)
         {
             // A context menu cannot open without a live window; Settings still must open.
             try { ShowSettings(); }
-            catch (Exception inner) when (inner is not OutOfMemoryException) { IvyDialog.Show("Ivy Say is running, but its menu and Settings could not be opened. Quit Ivy Say from the notification area and start it again.", "Ivy Say"); }
+            catch (Exception inner) when (inner is not OutOfMemoryException) { IvyDialog.Show("Ivy Say can't open its menu or Settings. Quit it from the tray icon and start again.", "Ivy Say"); }
         }
     }
     private Forms.Screen? CurrentScreen()
@@ -1378,12 +1641,12 @@ public partial class MainWindow : Window
             // Keep the user's horizontal position, but snap to the edge of the monitor the
             // pointer is on, so the bar cannot be left on a display that is gone.
             double center = Math.Clamp(Left + Width / 2, area.Left + IslandGeometry.WindowWidth / 2.0, Math.Max(area.Left + IslandGeometry.WindowWidth / 2.0, area.Right - IslandGeometry.WindowWidth / 2.0));
-            PinToTopEdge(center, area.Left, area.Top, area.Right);
+            PinToBottomEdge(center, area.Left, area.Right, area.Bottom);
             return;
         }
-        // Position is on no monitor at all: come back to the top edge of the active screen.
-        PinToTopEdge(area.X + area.Width / 2.0, area.Left, area.Top, area.Right);
-        SetStatus("Bar restored", $"Moved back to the top of your screen. Press {RecoveryAccess.MenuShortcutLabel} for the menu");
+        // Position is on no monitor at all: come back to the bottom of the active screen.
+        PinToBottomEdge(area.X + area.Width / 2.0, area.Left, area.Right, area.Bottom);
+        SetStatus("Centred", $"Moved back to the bottom of your screen. Press {RecoveryAccess.MenuShortcutLabel} for the menu", PillState.Done);
     }
     private void OnDisplaySettingsChanged(object? sender, EventArgs e)
     {
@@ -1392,25 +1655,40 @@ public partial class MainWindow : Window
         // A display change can leave the surface mid-morph; settle it without animating.
         ApplyIslandShape(islandExpanded, animate: false);
     }
-    // The window is a fixed box; only its horizontal position is meaningful. It is always
-    // flush with the top of the working area, like the system's own top-edge surfaces.
+    // The window is a fixed box; only its horizontal position is meaningful. It floats near the
+    // bottom of the working area, 24 px above the taskbar, centred on the user's anchor.
     private double islandAnchorX = double.NaN;
-    private void PinToTopEdge(double anchorCenterX) => PinToTopEdge(anchorCenterX, SystemParameters.WorkArea);
-    private void PinToTopEdge(double anchorCenterX, System.Windows.Rect area) => PinToTopEdge(anchorCenterX, area.Left, area.Top, area.Right);
+    private void PinToBottomEdge(double anchorCenterX) => PinToBottomEdge(anchorCenterX, SystemParameters.WorkArea);
+    private void PinToBottomEdge(double anchorCenterX, System.Windows.Rect area) => PinToBottomEdge(anchorCenterX, area.Left, area.Right, area.Bottom);
     // Takes plain numbers so both the WPF work area and a WinForms screen area can be used.
-    private void PinToTopEdge(double anchorCenterX, double left, double top, double right)
+    private void PinToBottomEdge(double anchorCenterX, double left, double right, double bottom)
     {
         Left = IslandGeometry.LeftForAnchor(anchorCenterX, left, right);
         islandAnchorX = Left + IslandGeometry.WindowWidth / 2;
-        Top = IslandGeometry.TopFor(top);
+        Top = IslandGeometry.TopFor(0, bottom);
+        RememberPlacement();
+    }
+    // The bar came back to the middle of the screen on every launch. Moving it is a preference —
+    // people put it where their cursor lives — so the position is remembered and restored.
+    // Only the horizontal anchor: the vertical position is always just above the taskbar by design.
+    private void RememberPlacement()
+    {
+        try
+        {
+            var preferences = Preferences.Load();
+            if (preferences.PillAnchorX is double existing && Math.Abs(existing - islandAnchorX) < 1) return;
+            preferences.PillAnchorX = islandAnchorX;
+            preferences.Save();
+        }
+        catch { /* A remembered position is a convenience, never a requirement. */ }
     }
     private void DragPill(object sender, MouseButtonEventArgs e)
     {
         if (e.ButtonState != MouseButtonState.Pressed) return;
-        if (e.ClickCount == 2) { PinToTopEdge(SystemParameters.WorkArea.Left + SystemParameters.WorkArea.Width / 2); return; }
+        if (e.ClickCount == 2) { PinToBottomEdge(SystemParameters.WorkArea.Left + SystemParameters.WorkArea.Width / 2, SystemParameters.WorkArea); return; }
         try { DragMove(); }
         catch (InvalidOperationException) { return; } // Button released between press and drag.
-        PinToTopEdge(Left + IslandGeometry.WindowWidth / 2);
+        PinToBottomEdge(Left + IslandGeometry.WindowWidth / 2, SystemParameters.WorkArea);
     }
 
     // Dynamic Island style morph. The surface's bounds are the real animated property, so
@@ -1424,9 +1702,11 @@ public partial class MainWindow : Window
         // Measure even while collapsed, so the island opens to the right size in one motion
         // instead of opening narrow and then widening.
         PillContent.Measure(new Size(double.PositiveInfinity, IslandGeometry.ExpandedHeight));
-        double width = Math.Max(PillContent.ActualWidth, PillContent.DesiredSize.Width);
-        return width > 0 ? width + 28 : 150;
+        return IslandGeometry.ContentWidth(PillContent.DesiredSize.Width);
     }
+    // The open pill's height depends on the state: the mock's working pill is 44 px, and its
+    // sent confirmation is the shorter 36 px one. Both rest on the same bottom line.
+    private double PillHeight() => pillVisualState == "done" ? IslandGeometry.SentHeight : IslandGeometry.ExpandedHeight;
     // One place decides what the surface looks like. "Settle" is the state the island must
     // converge to for the current pillVisualState; the animated path is only a transition
     // towards it, and every animation ends by re-applying it. That makes a stuck or
@@ -1438,7 +1718,7 @@ public partial class MainWindow : Window
         if (animate && IslandMotionAllowed && IsVisible && PillSurface.IsLoaded)
         {
             double width = expanded ? IslandGeometry.ExpandedWidth(IslandContentWidth()) : IslandGeometry.CollapsedWidth;
-            StartMorph(expanded ? IslandShape.Expanded(width) : IslandShape.Collapsed,
+            StartMorph(expanded ? IslandShape.Expanded(width, PillHeight()) : IslandShape.Collapsed,
                 expanded ? IslandGeometry.ExpandDuration : IslandGeometry.CollapseDuration);
             return; // The morph owns the shape until it completes and settles.
         }
@@ -1466,6 +1746,8 @@ public partial class MainWindow : Window
         // takes clicks once the morph settles.
         PillContent.IsHitTestVisible = false;
         IslandDots.IsHitTestVisible = false;
+        // Opening stops the resting pulse: two independent motions over one surface read as noise.
+        if (islandExpanded) IdleDot.BeginAnimation(UIElement.OpacityProperty, null);
         morphTicks = TimeSpan.Zero;
         CompositionTarget.Rendering -= OnMorphFrame;
         CompositionTarget.Rendering += OnMorphFrame;
@@ -1508,6 +1790,10 @@ public partial class MainWindow : Window
         PillSurface.Height = shape.Height;
         PillSurface.CornerRadius = new CornerRadius(shape.Radius);
         SurfaceShift.X = shape.Left;
+        // Bottom-align the surface in the fixed window as it changes height, so the resting
+        // capsule and the open pill both sit on the same line above the taskbar, and the pill
+        // grows upward from where the capsule was rather than drifting away from it.
+        Canvas.SetTop(PillSurface, IslandGeometry.WindowHeight - IslandGeometry.WindowPadding - shape.Height);
         PillContent.Opacity = shape.TextOpacity;
         IslandDots.Opacity = shape.DotsOpacity;
         // The resting bar only ever shows its dots; the open pill only ever its content. During
@@ -1528,16 +1814,30 @@ public partial class MainWindow : Window
         StopMorph();
         bool expanded = islandExpanded;
         double width = expanded ? IslandGeometry.ExpandedWidth(IslandContentWidth()) : IslandGeometry.CollapsedWidth;
-        var shape = expanded ? IslandShape.Expanded(width) : IslandShape.Collapsed;
+        var shape = expanded ? IslandShape.Expanded(width, PillHeight()) : IslandShape.Collapsed;
         ApplyShape(shape, final: true);
         PillSurface.Cursor = expanded ? AppCursors.Hand : AppCursors.Arrow;
         PillContent.IsHitTestVisible = true;
         IslandDots.IsHitTestVisible = false;
-        if (!expanded) { PillContent.Visibility = Visibility.Collapsed; PillContent.Opacity = 0; IslandDots.Visibility = Visibility.Visible; IslandDots.Opacity = 1; }
+        if (!expanded) { PillContent.Visibility = Visibility.Collapsed; PillContent.Opacity = 0; IslandDots.Visibility = Visibility.Visible; IslandDots.Opacity = 1; PulseIdleDot(); }
         else { IslandDots.Visibility = Visibility.Collapsed; IslandDots.Opacity = 0; PillContent.Visibility = Visibility.Visible; PillContent.Opacity = 1; }
         PillScale.ScaleX = 1; PillScale.ScaleY = 1;
         // Re-anchor so the window's edge never drifts off screen as the surface grows.
-        if (!double.IsNaN(islandAnchorX) && IsLoaded) PinToTopEdge(islandAnchorX);
+        if (!double.IsNaN(islandAnchorX) && IsLoaded) PinToBottomEdge(islandAnchorX);
+    }
+    // The resting bar's green dot breathes slowly, so the app looks awake even when nothing is
+    // happening. 2.6 s is slow enough to read as calm rather than as a notification demanding
+    // attention, and it stops the moment the pill opens so the two motions never compete.
+    private void PulseIdleDot()
+    {
+        if (!Lively.MotionAllowed) { IdleDot.Opacity = 1; return; }
+        var breathe = new DoubleAnimation(1, 0.35, TimeSpan.FromSeconds(1.3))
+        {
+            AutoReverse = true,
+            RepeatBehavior = RepeatBehavior.Forever,
+            EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut }
+        };
+        IdleDot.BeginAnimation(UIElement.OpacityProperty, breathe);
     }
     // Called after every status change. A status swap inside the open island only re-measures
     // and nudges the width; only a collapsed <-> expanded flip runs the morph.
@@ -1557,21 +1857,23 @@ public partial class MainWindow : Window
         }
         ApplyIslandShape(shouldExpand, animate);
     }
-    // A longer status text widens the open island without re-running the entrance.
+    // A longer status text widens the open island, and a state change can shorten it (the sent
+    // confirmation is 36 px), without re-running the entrance.
     private void RefreshIslandWidth()
     {
         if (!islandExpanded) return;
         double width = IslandGeometry.ExpandedWidth(IslandContentWidth());
-        if (Math.Abs(width - PillSurface.Width) < 1)
+        double height = PillHeight();
+        if (Math.Abs(width - PillSurface.Width) < 1 && Math.Abs(height - PillSurface.Height) < 0.5)
         {
-            // Same width, but the corner radius is still derived from the current height: a
+            // Same bounds, but the corner radius is still derived from the current height: a
             // status change must never be able to leave the surface boxed.
             PillSurface.CornerRadius = new CornerRadius(IslandGeometry.RadiusFor(true, PillSurface.Width, PillSurface.Height));
             return;
         }
         if (!IslandMotionAllowed || !PillSurface.IsLoaded) { SettleIsland(); return; }
-        // A status swap inside the open island only changes the width; it runs through the same
-        // interpolator as a full morph so the outline stays a capsule while it widens.
-        StartMorph(IslandShape.Expanded(width), IslandGeometry.WidenDuration);
+        // A status swap inside the open island only changes its bounds; it runs through the same
+        // interpolator as a full morph so the outline stays a capsule while it resizes.
+        StartMorph(IslandShape.Expanded(width, height), IslandGeometry.WidenDuration);
     }
 }

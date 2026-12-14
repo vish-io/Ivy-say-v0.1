@@ -15,34 +15,41 @@ internal sealed class NotificationArea : IDisposable
     private readonly Action openMenu;
     public NotificationArea(Action openSettings, Action quit, Action recover, Action cycleStyle, Func<bool> hasRecovery, Func<string> styleLabel) : this(openSettings, quit, recover, cycleStyle, hasRecovery, styleLabel, openSettings) { }
     public NotificationArea(Action openSettings, Action quit, Action recover, Action cycleStyle, Func<bool> hasRecovery, Func<string> styleLabel, Action openMenu)
-        : this(openSettings, quit, recover, cycleStyle, hasRecovery, styleLabel, openMenu, openSettings) { }
+        : this(openSettings, quit, recover, cycleStyle, hasRecovery, styleLabel, openMenu, openSettings, openSettings) { }
+    // Kept for the older call shape: a tray with no Garden falls back to Settings for both.
+    public NotificationArea(Action openSettings, Action quit, Action recover, Action cycleStyle, Func<bool> hasRecovery, Func<string> styleLabel, Action openMenu, Action openNotes)
+        : this(openSettings, quit, recover, cycleStyle, hasRecovery, styleLabel, openMenu, openNotes, openSettings) { }
     // The tray is the one entry point that survives a hidden or broken pill, so Notes belongs in it:
     // a new user must never have to know a shortcut to find the feature.
-    public NotificationArea(Action openSettings, Action quit, Action recover, Action cycleStyle, Func<bool> hasRecovery, Func<string> styleLabel, Action openMenu, Action openNotes)
+    public NotificationArea(Action openSettings, Action quit, Action recover, Action cycleStyle, Func<bool> hasRecovery, Func<string> styleLabel, Action openMenu, Action openNotes, Action openGarden)
     {
         this.openMenu = openMenu;
         var resource = System.Windows.Application.GetResourceStream(new Uri("pack://application:,,,/IvySay;component/IvySay.ico"))
             ?? throw new InvalidOperationException("Ivy Say notification icon is missing.");
         using (resource.Stream)
         using (var loaded = new Drawing.Icon(resource.Stream)) image = (Drawing.Icon)loaded.Clone();
-        menu = new Forms.ContextMenuStrip { Renderer = new MenuRenderer(), ShowImageMargin = false, ShowCheckMargin = false, Padding = new Forms.Padding(4), BackColor = Drawing.Color.FromArgb(9, 9, 11), ForeColor = Drawing.Color.FromArgb(250, 250, 250), Font = new Drawing.Font("Segoe UI", 10.5f) };
+        menu = new Forms.ContextMenuStrip { Renderer = new MenuRenderer(), ShowImageMargin = false, ShowCheckMargin = false, Padding = new Forms.Padding(4), BackColor = Drawing.Color.FromArgb(0x1A, 0x1C, 0x20), ForeColor = Drawing.Color.FromArgb(0xF4, 0xF2, 0xEE), Font = new Drawing.Font("Segoe UI", 10.5f) };
         // First item opens the same menu the pill shows, without depending on the pill.
         var openPillMenu = Item("Ivy Say menu…", "▤", openMenu);
         openPillMenu.ToolTipText = "Run everything the pill menu offers, even if the bar is hidden or off screen";
+        // The Garden is the front door now: status, words, voice and seasons. Settings is one
+        // panel inside it, and also its own row for anybody who knows what they want.
+        var garden = Item("Open Ivy Say", "❦", openGarden);
+        garden.ToolTipText = "Status, your words, your voice and your seasons";
         var settings = Item("Settings", "⚙", openSettings);
         settings.ToolTipText = "Open Ivy Say Settings";
         var notes = Item("Notes", "✎", openNotes);
-        notes.ToolTipText = "Write a note by typing or dictating · Ctrl+Alt+Win+W";
-        var recovery = Item("Session Recovery", "↶", recover);
-        var style = Item("Formatting Style", "❞", cycleStyle);
+        notes.ToolTipText = "Write a note by typing or dictating";
+        var recovery = Item("Get last text back", "↶", recover);
+        var style = Item("Tone of the tidy-up", "❞", cycleStyle);
         var exit = Item("Quit Ivy Say", "⏻", quit);
-        menu.Items.AddRange(new Forms.ToolStripItem[] { openPillMenu, settings, notes, recovery, style, new Forms.ToolStripSeparator(), exit });
+        menu.Items.AddRange(new Forms.ToolStripItem[] { openPillMenu, garden, settings, notes, recovery, style, new Forms.ToolStripSeparator(), exit });
         menu.Opening += (_, _) => { recovery.Tag = new MenuInfo("↶", hasRecovery() ? "1 available" : "", false); style.Tag = new MenuInfo("❞", styleLabel(), true); };
         // The tray icon is the fallback that does not depend on the pill window at all.
         // Its tooltip and its first menu item both say how to reach the menu from the
         // keyboard, and it is never removed while the app runs.
         icon = new Forms.NotifyIcon { Icon = image, Text = "Ivy Say — click for settings, or press Ctrl+Alt+Win+I", ContextMenuStrip = menu, Visible = true };
-        icon.MouseClick += (_, e) => { if (e.Button != Forms.MouseButtons.Left) return; try { openSettings(); } catch (Exception exception) { CrashGuard.Report(exception, "a tray click"); } };
+        icon.MouseClick += (_, e) => { if (e.Button != Forms.MouseButtons.Left) return; try { openGarden(); } catch (Exception exception) { CrashGuard.Report(exception, "a tray click"); } };
         // Explorer restarts (crash, update, sign-out of the shell) silently drop tray icons.
         // Windows raises this once the new taskbar exists, so the way back in is re-created.
         Forms.Application.AddMessageFilter(TaskbarCreatedFilter.Instance);
@@ -59,16 +66,16 @@ internal sealed class NotificationArea : IDisposable
     private sealed record MenuInfo(string Glyph, string Badge, bool Green);
     private sealed class MenuRenderer : Forms.ToolStripProfessionalRenderer
     {
-        // Obsidian tray palette. Kept in one place so the WinForms menu cannot drift from the WPF theme:
+        // Moss tray palette. Kept in one place so the WinForms menu cannot drift from the WPF theme:
         // surface #09090B, hairline #27272A, item hover #27272A, glyph #A1A1AA, badge = shadcn secondary.
-        private static readonly Drawing.Color Surface = Drawing.Color.FromArgb(9, 9, 11);
-        private static readonly Drawing.Color Hairline = Drawing.Color.FromArgb(39, 39, 42);
-        private static readonly Drawing.Color Hover = Drawing.Color.FromArgb(39, 39, 42);
-        private static readonly Drawing.Color Glyph = Drawing.Color.FromArgb(161, 161, 170);
-        private static readonly Drawing.Color BadgePrimary = Drawing.Color.FromArgb(250, 250, 250);
-        private static readonly Drawing.Color BadgePrimaryText = Drawing.Color.FromArgb(9, 9, 11);
-        private static readonly Drawing.Color BadgeMuted = Drawing.Color.FromArgb(39, 39, 42);
-        private static readonly Drawing.Color BadgeMutedText = Drawing.Color.FromArgb(250, 250, 250);
+        private static readonly Drawing.Color Surface = Drawing.Color.FromArgb(0x1A, 0x1C, 0x20);
+        private static readonly Drawing.Color Hairline = Drawing.Color.FromArgb(0x2E, 0x32, 0x38);
+        private static readonly Drawing.Color Hover = Drawing.Color.FromArgb(0x23, 0x26, 0x2B);
+        private static readonly Drawing.Color Glyph = Drawing.Color.FromArgb(0xA6, 0xA9, 0xB0);
+        private static readonly Drawing.Color BadgePrimary = Drawing.Color.FromArgb(0xFF, 0xB4, 0x54);
+        private static readonly Drawing.Color BadgePrimaryText = Drawing.Color.FromArgb(0x1A, 0x1C, 0x20);
+        private static readonly Drawing.Color BadgeMuted = Drawing.Color.FromArgb(0x23, 0x26, 0x2B);
+        private static readonly Drawing.Color BadgeMutedText = Drawing.Color.FromArgb(0xF4, 0xF2, 0xEE);
         private static GraphicsPath Rounded(Drawing.Rectangle rect, int radius)
         {
             var path = new GraphicsPath(); int d = radius * 2;
@@ -126,8 +133,7 @@ internal sealed class NotificationArea : IDisposable
         catch { }
     }
     public void ShowBalloonTip(string title, string text) { try { icon.ShowBalloonTip(5000, title, text, Forms.ToolTipIcon.Info); } catch { } }
-    public void ShowRecoveryAvailable() { try { icon.ShowBalloonTip(4000, "Ivy Say", "Text needs attention. Right-click Ivy Say and choose Session Recovery.", Forms.ToolTipIcon.Info); } catch { } }
-    public void ShowSavedNote() { try { icon.ShowBalloonTip(3000, "Ivy Say", "Saved to Quick Notes", Forms.ToolTipIcon.Info); } catch { } }
+    public void ShowRecoveryAvailable() { try { icon.ShowBalloonTip(4000, "Ivy Say", "A dictation needs a look. Right-click Ivy Say and choose Session Recovery.", Forms.ToolTipIcon.Info); } catch { } }
     public void Dispose()
     {
         TaskbarCreatedFilter.Instance.TaskbarCreated -= RestoreAfterExplorerRestart;

@@ -191,7 +191,9 @@ public class NoteSnippetsTests
         }, new[] { new KeyValuePair<string, string>("Collides", "already here") });
         Assert.Contains("empty", drafts[0].Problem);
         Assert.Contains("Too long", drafts[1].Problem);
-        Assert.Contains("already exists", drafts[2].Problem);
+
+        // Reworded for plain language; the meaning is what matters.
+        Assert.Contains("already have a snippet", drafts[2].Problem);
         // A phrase is never silently truncated: the note is reported instead, because a shortened
         // expansion would insert the wrong words later.
         Assert.All(drafts, d => Assert.True(d.Expansion.Length <= NoteSnippets.MaxExpansion + 1));

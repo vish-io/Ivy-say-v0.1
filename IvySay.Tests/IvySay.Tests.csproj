@@ -1,5 +1,10 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup><TargetFramework>net8.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable><IsPackable>false</IsPackable></PropertyGroup>
+  <PropertyGroup><TargetFramework>net8.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable><IsPackable>false</IsPackable>
+    <!-- Ten xUnit1031 hints about the notes tests' deliberate blocking reads filled GitHub's
+         ten-annotation budget, which is the only channel that survives this repo's log storage.
+         Suppress the hint here so a real failure is not crowded out of the report. -->
+    <NoWarn>$(NoWarn);xUnit1031</NoWarn>
+  </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Concentus.Oggfile" Version="1.0.7" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
@@ -16,17 +21,19 @@
     <Compile Include="../IvySay/DirectStreamBuffer.cs" Link="DirectStreamBuffer.cs" />
     <Compile Include="../IvySay/BatchInsertion.cs" Link="BatchInsertion.cs" />
     <Compile Include="../IvySay/FormattingModes.cs" Link="FormattingModes.cs" />
-    <Compile Include="../IvySay/QuickNotes.cs" Link="QuickNotes.cs" />
     <Compile Include="../IvySay/UpdatePolicy.cs" Link="UpdatePolicy.cs" />
     <Compile Include="../IvySay/SignedUpdateManifest.cs" Link="SignedUpdateManifest.cs" />
     <Compile Include="../IvySay/SmartSnippets.cs" Link="SmartSnippets.cs" />
     <Compile Include="../IvySay/SnippetRules.cs" Link="SnippetRules.cs" />
     <Compile Include="../IvySay/AppContextData.cs" Link="AppContextData.cs" />
+    <Compile Include="../IvySay/AppLabels.cs" Link="AppLabels.cs" />
     <Compile Include="../IvySay/FailureDetails.cs" Link="FailureDetails.cs" />
     <Compile Include="../IvySay/LearningFeedback.cs" Link="LearningFeedback.cs" />
     <Compile Include="../IvySay/StartupCommand.cs" Link="StartupCommand.cs" />
     <Compile Include="../IvySay/ShortcutReleasePolicy.cs" Link="ShortcutReleasePolicy.cs" />
     <Compile Include="../IvySay/ShortcutBinding.cs" Link="ShortcutBinding.cs" />
+    <Compile Include="../IvySay/ShortcutNames.cs" Link="ShortcutNames.cs" />
+    <Compile Include="../IvySay/UndoBuffer.cs" Link="UndoBuffer.cs" />
     <Compile Include="../IvySay/PillVisibilityPolicy.cs" Link="PillVisibilityPolicy.cs" />
     <Compile Include="../IvySay/IslandGeometry.cs" Link="IslandGeometry.cs" />
     <Compile Include="../IvySay/IslandMorph.cs" Link="IslandMorph.cs" />
@@ -41,7 +48,6 @@
     <Compile Include="../IvySay/MicrophoneSelection.cs" Link="MicrophoneSelection.cs" />
     <Compile Include="../IvySay/AudioCapture.cs" Link="AudioCapture.cs" />
     <Compile Include="../IvySay/MicrophoneKeepPolicy.cs" Link="MicrophoneKeepPolicy.cs" />
-    <Compile Include="../IvySay/ShellCommand.cs" Link="ShellCommand.cs" />
     <Compile Include="../IvySay/ShortRecordingGuide.cs" Link="ShortRecordingGuide.cs" />
     <Compile Include="../IvySay/RecoveryAccess.cs" Link="RecoveryAccess.cs" />
     <Compile Include="../IvySay/Native.cs" Link="Native.cs" />
@@ -50,14 +56,24 @@
     <Compile Include="../IvySay/FormatterRouter.cs" Link="FormatterRouter.cs" />
     <Compile Include="../IvySay/FirstWordTimer.cs" Link="FirstWordTimer.cs" />
     <Compile Include="../IvySay/UsageStatistics.cs" Link="UsageStatistics.cs" />
+    <!-- The one word count the Garden, Settings and the statistics file all agree on. -->
+    <Compile Include="../IvySay/WordCount.cs" Link="WordCount.cs" />
+    <Compile Include="../IvySay/SproutHistory.cs" Link="SproutHistory.cs" />
     <Compile Include="../IvySay/StreamingCompletion.cs" Link="StreamingCompletion.cs" />
-    <Compile Include="../IvySay/VoiceCommand.cs" Link="VoiceCommand.cs" />
     <Compile Include="../IvySay/SpeechCleanup.cs" Link="SpeechCleanup.cs" />
+    <Compile Include="../IvySay/SpokenFormatting.cs" Link="SpokenFormatting.cs" />
+    <Compile Include="../IvySay/CommandInstruction.cs" Link="CommandInstruction.cs" />
     <Compile Include="../IvySay/SpeechCommands.cs" Link="SpeechCommands.cs" />
     <Compile Include="../IvySay/FormatterEdits.cs" Link="FormatterEdits.cs" />
+    <Compile Include="../IvySay/ProductDefaults.cs" Link="ProductDefaults.cs" />
     <Compile Include="../IvySay/Preferences.cs" Link="Preferences.cs" />
+    <!-- Two pure first-run decisions: when to show the welcome, and when to offer review mode.
+         Logic about interrupting somebody belongs in tests, not in a window. -->
+    <Compile Include="../IvySay/FirstRun.cs" Link="FirstRun.cs" />
+    <Compile Include="../IvySay/ReviewOffer.cs" Link="ReviewOffer.cs" />
     <Compile Include="../IvySay/ReviewDifference.cs" Link="ReviewDifference.cs" />
     <Compile Include="../IvySay/InsertionGuard.cs" Link="InsertionGuard.cs" />
+    <Compile Include="../IvySay/CorrectionList.cs" Link="CorrectionList.cs" />
     <Compile Include="../IvySay/PersonalizationRules.cs" Link="PersonalizationRules.cs" />
     <Compile Include="../IvySay/ChunkedTranscription.cs" Link="ChunkedTranscription.cs" />
     <Compile Include="../IvySay/AudioSignal.cs" Link="AudioSignal.cs" />

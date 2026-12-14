@@ -16,8 +16,10 @@ internal readonly record struct IslandShape(double Width, double Height, double 
     // The pill's radius is always half its height, clamped by half its width. Derived, never set.
     public double Radius => Math.Min(Height / 2, Width / 2);
 
-    public static IslandShape Expanded(double width) =>
-        new(width, IslandGeometry.ExpandedHeight, IslandGeometry.LeftFor(width), 1, 0);
+    // The open pill, at the working height unless the state asks for another (the sent
+    // confirmation is shorter).
+    public static IslandShape Expanded(double width, double height = IslandGeometry.ExpandedHeight) =>
+        new(width, height, IslandGeometry.LeftFor(width), 1, 0);
 
     public static IslandShape Collapsed =>
         new(IslandGeometry.CollapsedWidth, IslandGeometry.CollapsedHeight, IslandGeometry.LeftFor(IslandGeometry.CollapsedWidth), 0, 1);

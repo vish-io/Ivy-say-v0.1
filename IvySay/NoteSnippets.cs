@@ -34,11 +34,11 @@ internal static class NoteSnippets
             string phrase = Normalize(note.Title.Length > 0 ? note.Title : NotesStore.AutomaticTitle(note.Body));
             string expansion = Collapse(note.Body);
             string problem = "";
-            if (expansion.Length == 0) problem = "This note is empty, so there is nothing to insert.";
-            else if (expansion.Length > MaxExpansion) problem = $"Too long for a snippet ({expansion.Length} of {MaxExpansion} characters). Shorten the note, or add it in Settings instead.";
-            else if (phrase.Length == 0) problem = "This note needs a title or some words to use as the phrase.";
-            else if (phrase.Length > MaxPhrase) problem = $"The phrase is too long ({phrase.Length} of {MaxPhrase} characters).";
-            else if (taken.Contains(phrase)) problem = "A snippet with this phrase already exists.";
+            if (expansion.Length == 0) problem = "This note is empty.";
+            else if (expansion.Length > MaxExpansion) problem = $"Too long for a snippet ({expansion.Length} of {MaxExpansion} letters). Shorten it.";
+            else if (phrase.Length == 0) problem = "Give this note a title first.";
+            else if (phrase.Length > MaxPhrase) problem = $"The phrase is too long ({phrase.Length} of {MaxPhrase} letters).";
+            else if (taken.Contains(phrase)) problem = "You already have a snippet with this phrase.";
             else if (drafts.Count(d => d.Problem.Length == 0) >= MaxSnippets) problem = $"Snippets are limited to {MaxSnippets}.";
             drafts.Add(new Draft(note, phrase, expansion, problem));
         }

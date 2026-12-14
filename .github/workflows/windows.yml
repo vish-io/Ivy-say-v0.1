@@ -1,10 +1,11 @@
-name: Windows build and tests
+﻿name: Windows build and tests
 on:
   push:
   pull_request:
   workflow_dispatch:
 permissions:
   contents: read
+  checks: write
 jobs:
   build:
     runs-on: windows-latest
@@ -45,9 +46,29 @@ jobs:
           if (-not $proc.WaitForExit(30000)) { Stop-Process -Id $proc.Id -Force; throw "Settings UI smoke test timed out" }
           Get-Content smoke-out.log
           if ($proc.ExitCode -ne 0) {
-            Get-Content smoke-err.log | ForEach-Object { Write-Output "::error::$_" }
-            throw "Settings UI smoke test failed: $($proc.ExitCode)"
+            # Annotations, not just stdout: the step's log storage is not always fetchable, and
+            # these lines are the only thing that survives that. The exit code is the check
+            # number (see the phase markers in Program.cs).
+            Write-Output "::error::Settings UI smoke test failed at check $($proc.ExitCode)"
+            Get-Content smoke-err.log | Select-Object -Last 20 | ForEach-Object { Write-Output "::error::$_" }
+            Get-Content smoke-out.log | Select-Object -Last 20 | ForEach-Object { Write-Output "::error::$_" }
+            exit 1
           }
+      # The smoke process's own output is redirected to files, and this repository's step logs
+      # are not always fetchable, so on failure the tail is published as a check run, which the
+      # API can always read back. Remove once the log storage is dependable again.
+      - name: Publish smoke diagnostics
+        if: failure()
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $err = (Get-Content smoke-err.log -ErrorAction SilentlyContinue | Select-Object -Last 15) -join "`n"
+          $out = (Get-Content smoke-out.log -ErrorAction SilentlyContinue | Select-Object -Last 30) -join "`n"
+          $summary = "**stderr**`n``````n$err`n``````n**stdout**`n``````n$out`n``````"
+          if ($summary.Length -gt 60000) { $summary = $summary.Substring(0, 60000) }
+          $body = @{ name = 'smoke diagnostics'; head_sha = '${{ github.sha }}'; status = 'completed'; conclusion = 'neutral'; output = @{ title = 'smoke diagnostics'; summary = $summary } } | ConvertTo-Json -Depth 5
+          Invoke-RestMethod -Method Post -Uri "$env:GITHUB_API_URL/repos/${{ github.repository }}/check-runs" -Headers @{ Authorization = "Bearer $env:GH_TOKEN"; Accept = 'application/vnd.github+json' } -Body $body -ContentType 'application/json'
       - run: dotnet publish IvySay/IvySay.csproj -c Release -r win-x64 --self-contained true -o publish "-p:BuildCommit=${{ github.sha }}"
       - name: Verify executable is included
         shell: pwsh

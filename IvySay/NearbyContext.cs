@@ -1,4 +1,4 @@
-using System.Text.RegularExpressions;
+﻿using System.Text.RegularExpressions;
 using System.Xml;
 
 namespace IvySay;
@@ -20,7 +20,7 @@ internal static class NearbyContext
         return text;
     }
     public static string? ForSharing(bool enabled, bool share, string? text) => enabled && share ? Validate(text) : null;
-    public static bool CanStreamDirect(bool requested, bool unsafeAllowed, bool quickNote, bool guarded, string? shared) => requested && unsafeAllowed && !quickNote && !guarded && shared == null;
+    public static bool CanStreamDirect(bool requested, bool unsafeAllowed, bool guarded, string? shared) => requested && unsafeAllowed && !guarded && shared == null;
     // Only correct casing of already-dictated lowercase words. Never add, replace, or infer words.
     public static string ApplyCase(string output, string? context)
     {

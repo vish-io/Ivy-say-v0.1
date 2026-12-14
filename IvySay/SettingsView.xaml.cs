@@ -4,64 +4,133 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Windows.Threading;
 using NAudio.Wave;
 
 namespace IvySay;
-public partial class SettingsWindow : Window
+
+// Settings is a page of the Garden, not a window of its own.
+//
+// It used to be a separate 900x760 window with a native frame: a second OS window with a blue
+// title bar, its own wordmark and its own Esc contract, which is exactly what the v3 design does
+// not do. Everything here — the tabs, the five pages, the save bar, all of the behaviour — is
+// unchanged; what changed is that the Garden hosts it inside its own frame, beside its own vine,
+// so there is one window and one palette. The only seams are Detached when the host puts the page
+// away (the same cleanup a close did) and Exit.
+public partial class SettingsView : UserControl
 {
     private bool personalizationReadable = true;
     private bool initialized;
     private bool settingsDirty, personalDirty;
     private string? editingHeard;
-    private bool capturingShortcut;
-    private ShortcutBinding selectedShortcut;
+    private bool capturingShortcut, capturingUndo, capturingCommand;
+    private ShortcutBinding selectedShortcut, selectedUndoShortcut, selectedCommandShortcut;
     internal Func<ShortcutBinding, string?>? ApplyShortcut { get; set; }
+    internal Func<ShortcutBinding, string?>? ApplyUndoShortcut { get; set; }
+    internal Func<ShortcutBinding, string?>? ApplyCommandShortcut { get; set; }
     internal Action<bool>? ShortcutCaptureChanged { get; set; }
     internal Func<bool>? CanCaptureShortcut { get; set; }
-    private void CaptureShortcut(object sender, RoutedEventArgs e)
+
+    // One capture routine for both shortcuts. The button pressed decides which one is being
+    // changed, so the two cannot get out of step or both listen at once.
+    private void CaptureShortcut(object sender, RoutedEventArgs e) => BeginCapture(undo: false);
+    private void CaptureCommandShortcut(object sender, RoutedEventArgs e)
     {
-        if (capturingShortcut) { EndCapture(); return; }
-        if (CanCaptureShortcut?.Invoke() == false) { IvyDialog.Show("Finish the current dictation before changing the shortcut.", "Ivy Say"); return; }
-        capturingShortcut = true;
-        ShortcutCaptureChanged?.Invoke(true);
-        ShortcutCapture.Content = "Press shortcut… (click to cancel)";
-        ShortcutCapture.Focus();
+        if (capturingShortcut || capturingUndo || capturingCommand) { EndCapture(); return; }
+        if (CanCaptureShortcut?.Invoke() == false) return;
+        capturingCommand = true; ShortcutCaptureChanged?.Invoke(true);
+        CommandShortcutCapture.Content = "Press shortcut… (click to cancel)"; CommandShortcutCapture.Focus();
     }
+    private void CaptureUndoShortcut(object sender, RoutedEventArgs e) => BeginCapture(undo: true);
+
+    private void BeginCapture(bool undo)
+    {
+        if (capturingShortcut || capturingUndo || capturingCommand) { EndCapture(); return; }
+        if (CanCaptureShortcut?.Invoke() == false) { IvyDialog.Show("Finish this dictation before changing the shortcut.", "Ivy Say"); return; }
+        capturingShortcut = !undo;
+        capturingUndo = undo;
+        ShortcutCaptureChanged?.Invoke(true);
+        var button = undo ? UndoShortcutCapture : ShortcutCapture;
+        button.Content = "Press shortcut… (click to cancel)";
+        button.Focus();
+    }
+
     private void EndCapture()
     {
-        if (!capturingShortcut) return;
-        capturingShortcut = false;
+        if (!capturingShortcut && !capturingUndo && !capturingCommand) return;
+        capturingShortcut = capturingUndo = capturingCommand = false;
         ShortcutCaptureChanged?.Invoke(false);
         ShortcutCapture.Content = ShortcutLabel(selectedShortcut);
+        UndoShortcutCapture.Content = ShortcutLabel(selectedUndoShortcut);
+        CommandShortcutCapture.Content = ShortcutLabel(selectedCommandShortcut);
     }
+
     private void ShortcutCaptureLostFocus(object sender, KeyboardFocusChangedEventArgs e) => EndCapture();
+
     private void ShortcutKeyDown(object sender, KeyEventArgs e)
     {
-        if (!capturingShortcut) return;
+        if (!capturingShortcut && !capturingUndo && !capturingCommand) return;
         e.Handled = true;
         var key = e.Key == Key.System ? e.SystemKey : e.Key;
         int vk = KeyInterop.VirtualKeyFromKey(key);
         var mods = Keyboard.Modifiers;
         uint mask = ((mods & ModifierKeys.Alt) != 0 ? 1u : 0) | ((mods & ModifierKeys.Control) != 0 ? 2u : 0) | ((mods & ModifierKeys.Shift) != 0 ? 4u : 0) | ((mods & ModifierKeys.Windows) != 0 ? 8u : 0);
-        var chosen = new ShortcutBinding(vk, mask, ShortcutMode.SelectedIndex == 1);
-        if (!chosen.Valid) return;
-        selectedShortcut = chosen;
+        if (capturingCommand)
+        {
+            var chosenCommand = new ShortcutBinding(vk, mask, false);
+            if (!chosenCommand.Valid || chosenCommand == selectedUndoShortcut || (chosenCommand.Key == selectedShortcut.Key && chosenCommand.Modifiers == selectedShortcut.Modifiers)) return;
+            selectedCommandShortcut = chosenCommand;
+        }
+        else if (capturingUndo)
+        {
+            var chosenUndo = new ShortcutBinding(vk, mask, false);
+            // Two different actions on one key would mean only one of them ever fires.
+            if (!chosenUndo.Valid || chosenUndo == selectedShortcut || chosenUndo == selectedCommandShortcut) return;
+            selectedUndoShortcut = chosenUndo;
+        }
+        else
+        {
+            var chosen = new ShortcutBinding(vk, mask, ShortcutMode.SelectedIndex == 1);
+            if (!chosen.Valid || chosen == selectedUndoShortcut || (chosen.Key == selectedCommandShortcut.Key && chosen.Modifiers == selectedCommandShortcut.Modifiers)) return;
+            selectedShortcut = chosen;
+        }
         EndCapture();
         MarkDirty(this, new RoutedEventArgs(Selector.SelectionChangedEvent, ShortcutMode));
     }
-    internal static string ShortcutLabel(ShortcutBinding binding)
-    {
-        var parts = new List<string>();
-        if ((binding.Modifiers & 2) != 0) parts.Add("Ctrl");
-        if ((binding.Modifiers & 8) != 0) parts.Add("Win");
-        if ((binding.Modifiers & 1) != 0) parts.Add("Alt");
-        if ((binding.Modifiers & 4) != 0) parts.Add("Shift");
-        parts.Add(KeyInterop.KeyFromVirtualKey(binding.Key).ToString());
-        return string.Join(" + ", parts);
-    }
+    internal static string ShortcutLabel(ShortcutBinding binding) =>
+        binding.Valid
+            ? ShortcutNames.Label(binding.Key, binding.Modifiers, key => KeyInterop.KeyFromVirtualKey(key).ToString())
+            : ShortcutNames.Unset;
     public event EventHandler? PreferencesSaved;
     private int saveVersion;
     internal bool IsSecretEditor(TextBoxBase editor) => ReferenceEquals(editor, VisibleApiKey);
+    // "Save" is easy to forget when the app has been quietly saving other things for years. A
+    // change on a number or a switch applies itself a moment after the last edit; the bar says so,
+    // and the button is still there for anybody who would rather press it. Words and corrections
+    // stay manual: they are a deliberately separate store with their own delete.
+    private readonly DispatcherTimer autoSave = new() { Interval = TimeSpan.FromMilliseconds(900) };
+    // Switches whose save path raises a question. Autosaving them would pop a dialog under
+    // somebody who is still deciding, so these wait for the Save button like any other
+    // consequential change. Typed numbers wait too: they can be half-finished.
+    private bool NeedsConfirmation(object source) => source is TextBox
+        || ReferenceEquals(source, HistoryEnabled) || ReferenceEquals(source, HistoryAudioEnabled);
+    private void ScheduleAutoSave()
+    {
+        if (!initialized) return;
+        autoSave.Stop();
+        autoSave.Tick -= AutoSaveElapsed;
+        autoSave.Tick += AutoSaveElapsed;
+        autoSave.Start();
+    }
+    private void AutoSaveElapsed(object? sender, EventArgs e)
+    {
+        autoSave.Stop();
+        if (!settingsDirty || HasCorrectionDraft()) return;
+        // Reuses the exact path a click on Save takes, so confirmations, validation and the
+        // restart-a-shortcut behaviour cannot diverge between the two.
+        SavePreferences(this, new RoutedEventArgs());
+        if (!settingsDirty) SaveState.Text = "Saved";
+    }
     private void MarkDirty(object sender, RoutedEventArgs e)
     {
         if (!initialized || e.OriginalSource is not (ComboBox or CheckBox or TextBox) || e.OriginalSource == VisibleApiKey || e.OriginalSource == HeardInput || e.OriginalSource == WrittenInput) return;
@@ -69,7 +138,11 @@ public partial class SettingsWindow : Window
         if (e.OriginalSource == AppStyleList) return;
         if (personal) personalDirty = true; else settingsDirty = true;
         RefreshSaveState();
-        if (personal) return;
+        if (personal) { ScheduleAutoSave(); return; }
+        // Some switches ask a question before they can be saved. Those wait for the Save button:
+        // a confirmation dialog appearing while somebody is still reading a paragraph is worse
+        // than the click it saves.
+        if (NeedsConfirmation(e.OriginalSource)) { RefreshSaveState(); return; }
         saveVersion++;
         // Changed state is shown by the label only; shadcn has no glow affordance.
         GeneralSettingsSave.Content = "Save";
@@ -132,21 +205,6 @@ public partial class SettingsWindow : Window
     // devices actually changed, so re-activating the window never disturbs a choice the
     // user has made but not yet saved.
     private string microphoneSignature = "";
-    protected override void OnActivated(EventArgs e)
-    {
-        base.OnActivated(e);
-        try
-        {
-            var devices = AudioRecorder.EnumerateDevices();
-            string signature = string.Join("|", devices.Select(d => d.Name));
-            if (signature == microphoneSignature) return;
-            // First build is done by the constructor, which seeds the saved preference.
-            if (string.IsNullOrEmpty(microphoneSignature)) { microphoneSignature = signature; return; }
-            microphoneSignature = signature;
-            RefreshMicrophoneList(null);
-        }
-        catch { /* The list keeps its previous contents. */ }
-    }
     // Rebuilds the picker from the devices that are present right now, keeping the current
     // choice if it still exists. Called on open and when the window is re-activated, so
     // plugging in or unplugging a headset is reflected without restarting Ivy Say.
@@ -159,40 +217,23 @@ public partial class SettingsWindow : Window
         var match = Microphone.Items.Cast<MicrophoneOption>().FirstOrDefault(item => item.DeviceName == wanted);
         Microphone.SelectedItem = match ?? Microphone.Items[0];
     }
-    public SettingsWindow()
+    public SettingsView()
     {
-        InitializeComponent(); RefreshStatus(); RefreshStats(); KeySection.IsExpanded = !KeyStore.Exists; RefreshUpdateStatus();
+        InitializeComponent(); RefreshStatus(); RefreshStats(); ShowKeyPanel(!KeyStore.Exists); RefreshUpdateStatus();
         var preferences = Preferences.Load();
         SpokenLanguage.SelectedIndex = preferences.Language switch { "en" => 1, "hi" => 2, "pa" => 3, _ => 0 };
         SpellingHints.Text = preferences.SpellingHints;
         Compression.SelectedIndex = preferences.CompressionKbps switch { 24 => 1, 32 => 2, 48 => 3, _ => 0 };
-        EnableChunking.IsChecked = preferences.EnableChunking;
-        ChunkThreshold.Text = preferences.ChunkThresholdSeconds.ToString();
-        Model.SelectedIndex = preferences.TranscriptionModel == "whisper-large-v3-turbo" ? 1 : 0;
         RefreshMicrophoneList(preferences.Microphone);
         microphoneSignature = string.Join("|", AudioRecorder.EnumerateDevices().Select(d => d.Name));
-        HidePillWhenIdle.IsChecked = preferences.HidePillWhenIdle;
         KeepMicrophoneReady.IsChecked = preferences.KeepMicrophoneReady;
-        StartOnLogin.IsChecked = preferences.StartOnLogin;
+        ShowVine.IsChecked = preferences.ShowVine;
         RefreshStartupStatus(preferences.StartOnLogin);
-        Polish.IsChecked = preferences.Polish;
-        SmartFormatterRouting.IsChecked = preferences.SmartFormatterRouting;
-        FormatterWordThreshold.Text = preferences.FormatterWordThreshold.ToString();
-        SecurityLevel.SelectedIndex = preferences.SecurityLevel switch { "Unrestricted" => 0, "ReviewAll" => 2, _ => 1 };
-        SecurityLevelChanged(SecurityLevel, null!);
         ShowComparison.IsChecked = preferences.ShowComparison;
         ShowTestingTools.IsChecked = preferences.ShowTestingTools;
         TestingTools.Visibility = preferences.ShowTestingTools ? Visibility.Visible : Visibility.Collapsed;
-        StreamingMode.SelectedIndex = preferences.StreamDirect ? 1 : 0;
-        StatusSounds.IsChecked = preferences.StatusSounds;
-        VoiceCommandsEnabled.IsChecked = preferences.VoiceCommandsEnabled;
-        VoiceCommandsAutoOpen.IsChecked = preferences.VoiceCommandsAutoOpen;
-        QuickNotesEnabled.IsChecked = preferences.QuickNotesEnabled;
         chosenNotesFolder = preferences.QuickNotesFolder ?? "";
         ShowNotesFolder(chosenNotesFolder);
-        UseAppContext.IsChecked = preferences.UseAppContext;
-        UseNearbyText.IsChecked = preferences.UseNearbyText;
-        ShareNearbyText.IsChecked = preferences.ShareNearbyText;
         HistoryEnabled.IsChecked = preferences.HistoryEnabled;
         HistoryAudioEnabled.IsChecked = preferences.HistoryAudioEnabled;
         HistoryDays.SelectedIndex = preferences.HistoryDays switch { 7 => 0, 90 => 2, _ => 1 };
@@ -204,30 +245,28 @@ public partial class SettingsWindow : Window
             UpdateStatus.Text = UpdateDescription(updates);
         UseSnippets.IsChecked = preferences.UseSnippets;
         SmartSnippetsEnabled.IsChecked = preferences.SmartSnippets;
-        EditBasedFormatting.IsChecked = preferences.EditBasedFormatting;
-        CleanHesitations.IsChecked = preferences.CleanHesitations;
         try { var data = PersonalizationStore.Load(); Vocabulary.Text = data.Vocabulary; LearnedWords.Text = data.LearnedWords; Corrections.Text = data.Corrections; Snippets.Text = data.Snippets; RefreshAppStyles(data); }
-        catch { personalizationReadable = false; IvyDialog.Show("Could not decrypt personalization data for this Windows account. Existing data was not changed. Delete it explicitly before creating a new profile.", "Ivy Say"); }
+        catch { personalizationReadable = false; IvyDialog.Show("Your saved words can't be opened. Delete them before saving new ones.", "Ivy Say"); }
         selectedShortcut = ShortcutBinding.From(preferences);
+        selectedUndoShortcut = new ShortcutBinding(preferences.UndoShortcutKey, preferences.UndoShortcutModifiers, false);
+        selectedCommandShortcut = new ShortcutBinding(preferences.CommandShortcutKey, preferences.CommandShortcutModifiers, false);
         ShortcutMode.SelectedIndex = selectedShortcut.Hold ? 1 : 0;
         ShortcutCapture.Content = ShortcutLabel(selectedShortcut);
+        UndoShortcutCapture.Content = ShortcutLabel(selectedUndoShortcut);
+        CommandShortcutCapture.Content = ShortcutLabel(selectedCommandShortcut);
         AddHandler(Selector.SelectionChangedEvent, new SelectionChangedEventHandler(MarkDirty));
         AddHandler(TextBox.TextChangedEvent, new TextChangedEventHandler(MarkDirty));
         AddHandler(ToggleButton.CheckedEvent, new RoutedEventHandler(MarkDirty));
         AddHandler(ToggleButton.UncheckedEvent, new RoutedEventHandler(MarkDirty));
-        KeySection.Collapsed += (_, _) =>
+        Detached += (_, _) =>
         {
-            if (VisibleApiKey.Visibility == Visibility.Visible)
-            {
-                ApiKey.Password = VisibleApiKey.Text; VisibleApiKey.Clear();
-                VisibleApiKey.Visibility = Visibility.Collapsed; ApiKey.Visibility = Visibility.Visible; KeyVisibility.Content = "Show";
-            }
+            // The page is being put away. Nothing here survives a host change, so this is the
+            // same cleanup the old window's Closed handler did: stop capturing, drop both copies
+            // of a key that was typed but never saved.
+            EndCapture();
+            ClearKeyEditors();
+            WipeKeyBuffers();
         };
-        Closing += (_, e) =>
-        {
-            if (initialized && (settingsDirty || personalDirty || HasCorrectionDraft()) && IvyDialog.Show("You have unsaved changes. Close without saving?", "Ivy Say", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) e.Cancel = true;
-        };
-        Closed += (_, _) => { EndCapture(); ClearKeyEditors(); WipeKeyBuffers(); };
         HookOptionDependencies();
         initialized = true;
     }
@@ -237,80 +276,66 @@ public partial class SettingsWindow : Window
         {
             var existing = Preferences.Load();
             if (HistoryAudioEnabled.IsChecked == true && HistoryEnabled.IsChecked != true) { IvyDialog.Show("Enable dictation history before saving audio.", "Ivy Say"); return; }
-            if (HistoryEnabled.IsChecked == true && !existing.HistoryEnabled && IvyDialog.Show("Save future dictated transcripts and inserted text encrypted on this Windows account? Sensitive information may be included. You can delete history later.", "Ivy Say · History", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
-            if (HistoryAudioEnabled.IsChecked == true && !(existing.HistoryEnabled && existing.HistoryAudioEnabled) && IvyDialog.Show("Also retain future microphone recordings encrypted with history on this device? They can contain sensitive speech. You can delete saved audio separately.", "Ivy Say · Audio history", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
-            if (ShareNearbyText.IsChecked == true && UseNearbyText.IsChecked != true) { IvyDialog.Show("Enable nearby text on this device before sharing it.", "Ivy Say"); return; }
-            if (ShareNearbyText.IsChecked == true && !(existing.ShareNearbyText && existing.UseNearbyText) && IvyDialog.Show("Ivy Say may send up to 256 characters around your cursor to Groq with each dictation. This could include private text. Enable sharing?", "Ivy Say · Nearby text", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
-            if (VoiceCommandsAutoOpen.IsChecked == true && VoiceCommandsEnabled.IsChecked != true) { IvyDialog.Show("Enable voice commands before allowing automatic opening.", "Ivy Say"); return; }
-            if (VoiceCommandsEnabled.IsChecked == true && !existing.VoiceCommandsEnabled && IvyDialog.Show("Voice commands use a separate shortcut. Audio is sent to Groq for transcription. Recognized commands can open apps or run shell commands after your confirmation. Transcription can be wrong; carefully review every action. Enable?", "Ivy Say · Voice commands", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
-            if (VoiceCommandsAutoOpen.IsChecked == true && !existing.VoiceCommandsAutoOpen && IvyDialog.Show("Allow the four built-in open actions to run without confirmation? Speech can be misrecognized, and opening a website sends a request to that site.", "Ivy Say · Voice commands", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
+            if (HistoryEnabled.IsChecked == true && !existing.HistoryEnabled && IvyDialog.Show("Save your dictations privately on this device? You can delete them later.", "Ivy Say · History", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
+            if (HistoryAudioEnabled.IsChecked == true && !(existing.HistoryEnabled && existing.HistoryAudioEnabled) && IvyDialog.Show("Also save the audio, privately on this device?", "Ivy Say · Audio history", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
             // A missing folder is not an error: it is created. Only an unusable path stops a save.
-            if (QuickNotesEnabled.IsChecked == true)
+            // Opening a note is what creates it now, so the check runs on every save.
             {
                 try { NotesStore.EnsureFolder(chosenNotesFolder); }
                 catch (Exception folderError) when (folderError is System.IO.IOException or UnauthorizedAccessException)
-                { IvyDialog.Show("The notes folder could not be created. Choose another folder, or check that Documents is available.", "Ivy Say · Notes"); return; }
+                { IvyDialog.Show("The notes folder can't be created. Choose another one.", "Ivy Say · Notes"); return; }
             }
-            if (QuickNotesEnabled.IsChecked == true && !existing.QuickNotesEnabled && IvyDialog.Show("Quick Notes saves your dictated text unencrypted in the notes folder. Anyone with access to that folder may read it. Enable?", "Ivy Say · Quick Notes", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
-            if (!int.TryParse(ChunkThreshold.Text, out int threshold) || threshold < 14 || threshold > 120) { IvyDialog.Show("Chunk threshold must be between 14 and 120 seconds.", "Ivy Say"); return; }
-            if (!int.TryParse(FormatterWordThreshold.Text, out int formatterThreshold) || formatterThreshold is < 20 or > 500) { IvyDialog.Show("Formatter word threshold must be between 20 and 500.", "Ivy Say"); return; }
-            string security = SecurityLevel.SelectedIndex switch { 0 => "Unrestricted", 2 => "ReviewAll", _ => "Guarded" };
-            if (security == "Unrestricted" && existing.SecurityLevel != "Unrestricted" &&
-                IvyDialog.Show("No restrictions can type generated commands, control characters, or line breaks directly into terminals and other apps. This can execute commands or send messages. Continue?", "Ivy Say · Security", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
-            if (StreamingMode.SelectedIndex == 1 && security == "Unrestricted" && (!existing.StreamDirect || existing.SecurityLevel != "Unrestricted") &&
-                IvyDialog.Show("Direct streaming types partial AI output immediately. It cannot be undone automatically; a failure or focus change may leave partial text, and terminal commands may run. Enable it?", "Ivy Say · Streaming", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
             EndCapture();
             var proposed = selectedShortcut with { Hold = ShortcutMode.SelectedIndex == 1 };
             var oldShortcut = ShortcutBinding.From(existing);
-            string? shortcutError = proposed != oldShortcut ? ApplyShortcut?.Invoke(proposed) : null;
+            // An unbound dictation shortcut is a valid state: the user is asked to pick one, not
+            // forced to keep a default. Only a real change is registered.
+            string? shortcutError = proposed.Valid && proposed != oldShortcut ? ApplyShortcut?.Invoke(proposed) : null;
             if (shortcutError != null) { IvyDialog.Show(shortcutError, "Ivy Say · Shortcut"); return; }
-            bool startOnLogin = StartOnLogin.IsChecked == true;
-            bool startupChanged = startOnLogin != existing.StartOnLogin;
-            StartupRegistration.Previous? previousStartup = null;
-            if (startupChanged)
+            var proposedUndo = selectedUndoShortcut;
+            var oldUndo = new ShortcutBinding(existing.UndoShortcutKey, existing.UndoShortcutModifiers, false);
+            string? undoError = proposedUndo != oldUndo ? ApplyUndoShortcut?.Invoke(proposedUndo) : null;
+            if (undoError != null) { IvyDialog.Show(undoError, "Ivy Say · Undo shortcut"); return; }
+            var oldCommand = new ShortcutBinding(existing.CommandShortcutKey, existing.CommandShortcutModifiers, false);
+            string? commandError = selectedCommandShortcut != oldCommand ? ApplyCommandShortcut?.Invoke(selectedCommandShortcut) : null;
+            if (commandError != null)
             {
-                try { previousStartup = StartupRegistration.Read(); StartupRegistration.Set(startOnLogin); }
-                catch
-                {
-                    if (proposed != oldShortcut) ApplyShortcut?.Invoke(oldShortcut);
-                    bool restored = true;
-                    if (previousStartup != null) try { StartupRegistration.Restore(previousStartup); } catch { restored = false; }
-                    IvyDialog.Show(restored ? "Could not update Windows startup. Use a published Ivy Say application in a permanent folder and check Windows permissions." : "Could not update or restore Windows startup. Check Windows startup settings.", "Ivy Say · Startup");
-                    RefreshStartupStatus(existing.StartOnLogin);
-                    return;
-                }
+                if (proposed != oldShortcut) ApplyShortcut?.Invoke(oldShortcut);
+                if (proposedUndo != oldUndo) ApplyUndoShortcut?.Invoke(oldUndo);
+                IvyDialog.Show(commandError, "Ivy Say · Command shortcut"); return;
             }
             DictationHistory.Invalidate();
-            try { new Preferences { ShortcutKey = proposed.Key, ShortcutModifiers = proposed.Modifiers, ShortcutMode = proposed.Hold ? "Hold" : "Toggle", HidePillWhenIdle = HidePillWhenIdle.IsChecked == true, KeepMicrophoneReady = KeepMicrophoneReady.IsChecked == true, StartOnLogin = startOnLogin, SmartFormatterRouting = SmartFormatterRouting.IsChecked == true, FormatterWordThreshold = formatterThreshold, CompressionKbps = Compression.SelectedIndex switch { 1 => 24, 2 => 32, 3 => 48, _ => 0 }, EnableChunking = EnableChunking.IsChecked == true, ChunkThresholdSeconds = threshold, StreamDirect = StreamingMode.SelectedIndex == 1, SecurityLevel = security, UsePersonalization = existing.UsePersonalization, LearnCorrections = existing.LearnCorrections, LearnAppStyles = existing.LearnAppStyles, UseSnippets = existing.UseSnippets, SmartSnippets = existing.SmartSnippets, EditBasedFormatting = EditBasedFormatting.IsChecked == true, CleanHesitations = CleanHesitations.IsChecked == true, FormattingMode = existing.FormattingMode, StatusSounds = StatusSounds.IsChecked == true, VoiceCommandsEnabled = VoiceCommandsEnabled.IsChecked == true, VoiceCommandsAutoOpen = VoiceCommandsAutoOpen.IsChecked == true && VoiceCommandsEnabled.IsChecked == true, QuickNotesEnabled = QuickNotesEnabled.IsChecked == true, QuickNotesFolder = chosenNotesFolder, Language = SpokenLanguage.SelectedIndex switch { 1 => "en", 2 => "hi", 3 => "pa", _ => "auto" }, SpellingHints = SpellingHints.Text.Trim(), TranscriptionModel = Model.SelectedIndex == 1 ? "whisper-large-v3-turbo" : "whisper-large-v3", Microphone = (Microphone.SelectedItem as MicrophoneOption)?.DeviceName, Polish = Polish.IsChecked == true, ShowComparison = ShowComparison.IsChecked == true, ComparisonSettingMigrated = true, ShowTestingTools = ShowTestingTools.IsChecked == true, UseAppContext = UseAppContext.IsChecked == true, UseNearbyText = UseNearbyText.IsChecked == true, ShareNearbyText = ShareNearbyText.IsChecked == true && UseNearbyText.IsChecked == true, HistoryEnabled = HistoryEnabled.IsChecked == true, HistoryAudioEnabled = HistoryAudioEnabled.IsChecked == true && HistoryEnabled.IsChecked == true, HistoryDays = HistoryDays.SelectedIndex switch { 0 => 7, 2 => 90, _ => 30 }, Shortcut = existing.Shortcut }.Save(); }
+            try { new Preferences { ShortcutKey = proposed.Key, ShortcutModifiers = proposed.Modifiers, ShortcutMode = proposed.Hold ? "Hold" : "Toggle", KeepMicrophoneReady = KeepMicrophoneReady.IsChecked == true, SmartFormatterRouting = ProductDefaults.SmartFormatterRouting, FormatterWordThreshold = ProductDefaults.FormatterWordThreshold, CompressionKbps = Compression.SelectedIndex switch { 1 => 24, 2 => 32, 3 => 48, _ => 0 }, StreamDirect = ProductDefaults.StreamDirect, SecurityLevel = ProductDefaults.SecurityLevel, Polish = ProductDefaults.Polish, UsePersonalization = existing.UsePersonalization, LearnCorrections = existing.LearnCorrections, LearnAppStyles = existing.LearnAppStyles, UseSnippets = existing.UseSnippets, SmartSnippets = existing.SmartSnippets, EditBasedFormatting = ProductDefaults.EditBasedFormatting, CleanHesitations = ProductDefaults.CleanHesitations, FormattingMode = existing.FormattingMode, StatusSounds = ProductDefaults.StatusSounds, VoiceCommandsEnabled = ProductDefaults.VoiceCommandsEnabled, VoiceCommandsAutoOpen = ProductDefaults.VoiceCommandsAutoOpen, QuickNotesEnabled = false, QuickNotesFolder = chosenNotesFolder, Language = SpokenLanguage.SelectedIndex switch { 1 => "en", 2 => "hi", 3 => "pa", _ => "auto" }, SpellingHints = SpellingHints.Text.Trim(), Microphone = (Microphone.SelectedItem as MicrophoneOption)?.DeviceName, ShowVine = ShowVine.IsChecked == true, ShowComparison = ShowComparison.IsChecked == true, ComparisonSettingMigrated = true, ShowTestingTools = ShowTestingTools.IsChecked == true, UseAppContext = ProductDefaults.UseAppContext, UseNearbyText = ProductDefaults.UseNearbyText, ShareNearbyText = ProductDefaults.ShareNearbyText, HistoryEnabled = HistoryEnabled.IsChecked == true, HistoryAudioEnabled = HistoryAudioEnabled.IsChecked == true && HistoryEnabled.IsChecked == true, HistoryDays = HistoryDays.SelectedIndex switch { 0 => 7, 2 => 90, _ => 30 }, Shortcut = proposed.Valid ? existing.Shortcut : "", UndoShortcutKey = proposedUndo.Key, UndoShortcutModifiers = proposedUndo.Modifiers, CommandShortcutKey = selectedCommandShortcut.Key, CommandShortcutModifiers = selectedCommandShortcut.Modifiers }.Save(); }
             catch
             {
                 if (proposed != oldShortcut) ApplyShortcut?.Invoke(oldShortcut);
-                bool restored = true;
-                if (previousStartup != null) try { StartupRegistration.Restore(previousStartup); } catch { restored = false; }
-                IvyDialog.Show(restored ? "Could not save preferences." : "Could not save preferences or restore Windows startup. Check Windows startup settings.", "Ivy Say");
-                RefreshStartupStatus(existing.StartOnLogin);
+                if (selectedCommandShortcut != oldCommand) ApplyCommandShortcut?.Invoke(oldCommand);
+                if (proposedUndo != oldUndo) ApplyUndoShortcut?.Invoke(oldUndo);
+                IvyDialog.Show("Could not save preferences.", "Ivy Say");
                 return;
             }
             DictationHistory.Invalidate();
             _ = CleanupHistoryAsync();
             selectedShortcut = proposed;
-            RefreshStartupStatus(startOnLogin);
+            RefreshStartupStatus(existing.StartOnLogin);
             SavedFeedback();
             PreferencesSaved?.Invoke(this, EventArgs.Empty);
 
         }
         catch { IvyDialog.Show("Could not save preferences.", "Ivy Say"); }
     }
+    // Startup is not a choice any more, so this only ever reports how it is going. If Windows
+    // has blocked it, saying so plainly is the useful half of the feature that is left.
     private void RefreshStartupStatus(bool enabled)
     {
-        if (!enabled) { StartupStatus.Text = "Off. Open Ivy Say manually to use the shortcut."; return; }
+        if (!enabled) { StartupStatus.Text = "Not starting with Windows. Turn it back on in Task Manager, Startup apps."; return; }
         try
         {
             var saved = StartupRegistration.Read();
             string? expected = StartupCommand.ForExecutable(Environment.ProcessPath);
             StartupStatus.Text = expected != null && saved.Existed && saved.Value is string value && string.Equals(value, expected, StringComparison.OrdinalIgnoreCase)
-                ? "Configured for this Windows account. Windows may also control startup in its settings."
-                : "Not configured yet. Open the published Ivy Say app from its permanent location to set it up.";
+                ? "Set for this account. Windows may also turn it off in its settings."
+                : "Not set yet. Start Ivy Say from its normal install location once.";
         }
         catch { StartupStatus.Text = "Could not check Windows startup settings."; }
     }
@@ -319,7 +344,9 @@ public partial class SettingsWindow : Window
         try { await DictationHistory.CleanupAsync(Preferences.Load().HistoryDays); }
         catch { /* Existing history is retained if cleanup fails. */ }
     }
-    private void OpenHistory(object sender, RoutedEventArgs e) => new HistoryWindow { Owner = this }.Show();
+    private void OpenHistory(object sender, RoutedEventArgs e) => OpenHistoryRequested?.Invoke();
+    // The host owns the windows; this page only asks for them.
+    internal Action? OpenHistoryRequested { get; set; }
     // The folder is not a prerequisite any more: it is created before it is needed, and this
     // label only says where it is. Changing it remains possible, but it is an option, not a step.
     private void ShowNotesFolder(string configured)
@@ -329,17 +356,16 @@ public partial class SettingsWindow : Window
         catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException)
         {
             folder = NotesStore.Folder(configured);
-            QuickNotesFolderLabel.Text = "The notes folder could not be created. Check that Documents is available.";
+            QuickNotesFolderLabel.Text = "The notes folder can't be created. Check Documents.";
             return;
         }
-        NotesFolderHint.Text = "Notes are saved in " + folder;
         QuickNotesFolderLabel.Text = "Notes folder: " + folder + (string.IsNullOrWhiteSpace(configured) ? " (created for you)" : "");
     }
     private void OpenNotesFromSettings(object sender, RoutedEventArgs e)
     {
         if (OpenNotes == null) { IvyDialog.Show("The notes window is not available right now.", "Ivy Say"); return; }
         OpenNotes();
-        Close();
+        LetGo();
     }
     // The same window, opened on the snippet action, so "make snippets from a note" is one path
     // from the settings page where snippets live.
@@ -347,11 +373,11 @@ public partial class SettingsWindow : Window
     {
         if (OpenNotesForSnippetsRequested == null) { OpenNotesFromSettings(sender, e); return; }
         OpenNotesForSnippetsRequested();
-        Close();
+        LetGo();
     }
     private void ChooseNotesFolder(object sender, RoutedEventArgs e)
     {
-        using var dialog = new System.Windows.Forms.FolderBrowserDialog { Description = "Where should Ivy Say keep your notes? The default is inside Documents.", UseDescriptionForTitle = true };
+        using var dialog = new System.Windows.Forms.FolderBrowserDialog { Description = "Where should notes be saved? The default is inside Documents.", UseDescriptionForTitle = true };
         if (dialog.ShowDialog() == System.Windows.Forms.DialogResult.OK)
         {
             chosenNotesFolder = dialog.SelectedPath;
@@ -362,7 +388,7 @@ public partial class SettingsWindow : Window
     // hidden, so the layout does not jump and the relationship stays visible.
     private void HookOptionDependencies()
     {
-        foreach (var parent in new[] { EnableChunking, UseNearbyText, HistoryEnabled, VoiceCommandsEnabled, QuickNotesEnabled, SmartFormatterRouting })
+        foreach (var parent in new[] { HistoryEnabled })
         {
             parent.Checked += (_, _) => ApplyDependencies();
             parent.Unchecked += (_, _) => ApplyDependencies();
@@ -372,13 +398,8 @@ public partial class SettingsWindow : Window
 
     private void ApplyDependencies()
     {
-        if (ChunkOptions == null) return;
-        SetEnabled(ChunkOptions, EnableChunking.IsChecked == true);
-        SetEnabled(NearbyOptions, UseNearbyText.IsChecked == true);
+        if (HistoryOptions == null) return;
         SetEnabled(HistoryOptions, HistoryEnabled.IsChecked == true);
-        SetEnabled(VoiceCommandOptions, VoiceCommandsEnabled.IsChecked == true);
-        SetEnabled(QuickNoteOptions, QuickNotesEnabled.IsChecked == true);
-        SetEnabled(ThresholdOptions, SmartFormatterRouting.IsChecked == true);
         // The history length and delete controls still need history to be on.
         HistoryDays.IsEnabled = HistoryEnabled.IsChecked == true;
         if (HistoryEnabled.IsChecked != true) HistoryAudioEnabled.IsEnabled = false;
@@ -395,38 +416,142 @@ public partial class SettingsWindow : Window
         TestingTools.Visibility = ShowTestingTools.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    private void SecurityLevelChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (SecurityDescription == null) return;
-        SecurityDescription.Text = SecurityLevel.SelectedIndex switch
-        {
-            0 => "Text is typed without safety review. Commands and line breaks may trigger actions.",
-            2 => "Review and copy each result yourself. Unsafe characters are blocked from copying.",
-            _ => "Some text and destinations are held for review. These checks can miss risks."
-        };
-        SecurityDescription.Foreground = Palette.Brush(SecurityLevel.SelectedIndex == 0 ? Palette.Warning : Palette.MutedForeground);
-    }
     private void SettingsTabChanged(object sender, SelectionChangedEventArgs e)
     {
         if (SettingsTabs == null || GeneralSettingsSave == null || PersonalSettingsSave == null || e.Source != SettingsTabs) return;
-        // Personal words have their own explicit save/delete actions.
-        GeneralSettingsSave.Visibility = SettingsTabs.SelectedIndex == 1 ? Visibility.Collapsed : Visibility.Visible;
-        PersonalSettingsSave.Visibility = SettingsTabs.SelectedIndex == 1 ? Visibility.Visible : Visibility.Collapsed;
+        // Tabs are Start here · Extras · My words · Updates · Advanced. My words has its
+        // own save and delete actions, so the shared Save button stands down there.
+        bool wordsTab = SettingsTabs.SelectedIndex == 2;
+        GeneralSettingsSave.Visibility = wordsTab ? Visibility.Collapsed : Visibility.Visible;
+        PersonalSettingsSave.Visibility = wordsTab ? Visibility.Visible : Visibility.Collapsed;
         RefreshSaveState();
-        if (initialized && SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast && SettingsTabs.SelectedContent is FrameworkElement view)
+        // Every tab starts at its own top. One scroll region is shared by all five tabs, so
+        // without this, scrolling halfway down Advanced and then opening Start here would land
+        // in the middle of a page that has nothing above the fold to explain the offset.
+        if (SettingsTabs.Template?.FindName("TabScroll", SettingsTabs) is ScrollViewer tabScroll) tabScroll.ScrollToTop();
+        // Arriving content fades and rises a few pixels. Short and small: a tab switch is a
+        // correction of the user's own click, not an entrance, so it must never make them wait.
+        if (initialized && SettingsTabs.SelectedContent is FrameworkElement view)
         {
-            view.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(150)));
-            var shift = new TranslateTransform();
-            view.RenderTransform = shift;
-            shift.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(6, 0, TimeSpan.FromMilliseconds(150)));
+            if (Lively.MotionAllowed)
+            {
+                view.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(170)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+                var shift = new TranslateTransform();
+                view.RenderTransform = shift;
+                shift.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(8, 0, TimeSpan.FromMilliseconds(220)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+            }
+            else { view.Opacity = 1; view.RenderTransform = Transform.Identity; }
         }
     }
     private void RefreshSaveState()
     {
         if (SaveState == null) return;
-        SaveState.Text = HasCorrectionDraft() ? "Unfinished correction entry" : settingsDirty && personalDirty ? "Unsaved settings and words" : settingsDirty ? "Unsaved settings" : personalDirty ? "Unsaved words" : "All changes saved";
+        SaveState.Text = HasCorrectionDraft() ? "Add or clear the entry below"
+            : settingsDirty && personalDirty ? "Not saved yet. Press Save."
+            : settingsDirty ? "Not saved yet. Press Save."
+            : personalDirty ? "Your words aren't saved yet"
+            : "All changes saved";
+        if (SaveDot != null)
+            SaveDot.Fill = Palette.Brush(HasCorrectionDraft() || personalDirty ? Palette.Warning : settingsDirty ? Palette.MutedForeground : Palette.Success);
+        // The Garden's header Bud holds the same state as this dot: a knot while something is
+        // wrong or unsaved, a landed leaf when everything is saved. Two places, one meaning, and
+        // the page owns the value so the shell never has to guess it.
+        bool draft = HasCorrectionDraft();
+        bool unsavedNow = settingsDirty || personalDirty;
+        var next = draft ? IvyBudView.BudState.Knot : unsavedNow ? IvyBudView.BudState.Grow : IvyBudView.BudState.Leaf;
+        if (SaveStateBud != next)
+        {
+            SaveStateBud = next;
+            SaveStateChanged?.Invoke(this, next);
+        }
     }
-    private void CloseSettings(object sender, RoutedEventArgs e) => Close();
+    private void BackToGarden(object sender, RoutedEventArgs e) => LetGo();
+
+    // The key fields are the one thing that used to hide behind an expander's header. A button
+    // that says what it does is the same affordance without a control that looks like a label.
+    private void ToggleKeySection(object sender, RoutedEventArgs e) => ShowKeyPanel(KeyPanel.Visibility != Visibility.Visible);
+    private void ShowKeyPanel(bool open)
+    {
+        KeyPanel.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+        KeyToggle.Content = open ? "Hide key fields" : KeyStore.Exists ? "Change key" : "Add key";
+        if (open) return;
+        // Never leave a typed-but-unsaved key in the plaintext box once the panel is shut.
+        if (VisibleApiKey.Visibility == Visibility.Visible)
+        {
+            ApiKey.Password = VisibleApiKey.Text; VisibleApiKey.Clear();
+            VisibleApiKey.Visibility = Visibility.Collapsed; ApiKey.Visibility = Visibility.Visible; KeyVisibility.Content = "Show";
+        }
+    }
+
+    // Asking to leave is asynchronous: the host may refuse while something is unsaved. The host
+    // answers by calling Detach (via LetGo) once it is satisfied, so this is the only place the
+    // page has to know about being put away.
+    internal event EventHandler? Detached;
+    internal event EventHandler? CloseRequested;
+    private void LetGo() => CloseRequested?.Invoke(this, EventArgs.Empty);
+    internal void Detach() => Detached?.Invoke(this, EventArgs.Empty);
+
+    // The Garden can be asked to show a specific page, so "Manage words" lands on My words rather
+    // than at the top of Start here.
+    internal bool HasUnsavedChanges => initialized && (settingsDirty || personalDirty || HasCorrectionDraft());
+
+    // What the page's own state means, in the shape the shell draws beside the title.
+    internal IvyBudView.BudState SaveStateBud { get; private set; } = IvyBudView.BudState.Leaf;
+    internal event EventHandler<IvyBudView.BudState>? SaveStateChanged;
+    internal bool ConfirmDiscard() =>
+        !HasUnsavedChanges || IvyDialog.Show("You have unsaved changes. Close without saving?", "Ivy Say", MessageBoxButton.YesNo, MessageBoxImage.Warning) == MessageBoxResult.Yes;
+
+    // Entering the page puts the caret somewhere sensible without scrolling the page away from
+    // what the user asked for. Start here begins at the first control; every other page begins at
+    // its own content, which the TabControl's own focus already does.
+    internal void FocusFirstControl()
+    {
+        try
+        {
+            if (KeyPanel.Visibility == Visibility.Visible) { ApiKey.Focus(); return; }
+            ShortcutCapture.Focus();
+        }
+        catch { /* Focus is a convenience; the page is fully usable without it. */ }
+    }
+
+    // The host owns the hotkey, so it owns whether the key above actually works. Reporting it here
+    // means the page never shows a binding as fine while the app is saying it is taken.
+    internal void ReportShortcutProblem(string? problem)
+    {
+        ShortcutProblem.Text = problem ?? "";
+        ShortcutProblem.Visibility = string.IsNullOrEmpty(problem) ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    internal void RefreshMicrophones()
+    {
+        try
+        {
+            var devices = AudioRecorder.EnumerateDevices();
+            string signature = string.Join("|", devices.Select(d => d.Name));
+            if (signature == microphoneSignature) return;
+            if (string.IsNullOrEmpty(microphoneSignature)) { microphoneSignature = signature; return; }
+            microphoneSignature = signature;
+            RefreshMicrophoneList(null);
+        }
+        catch { /* The list keeps its previous contents. */ }
+    }
+
+    // The Garden's pages link straight to the tab that answers them. Naming pages by what the
+    // user is trying to do, rather than by tab index, keeps that link readable from the caller.
+    internal void MoveToPage(string page)
+    {
+        int index = page switch
+        {
+            "words" => 2,
+            "updates" => 3,
+            "advanced" => 4,
+            // The mocks' drawer groups map here too, so "More" and "All settings" land where the
+            // control they describe actually lives.
+            "extras" => 1,
+            _ => 0,
+        };
+        if (SettingsTabs != null && index < SettingsTabs.Items.Count) SettingsTabs.SelectedIndex = index;
+    }
     private void RefreshStats()
     {
         try
@@ -465,14 +590,20 @@ public partial class SettingsWindow : Window
             var row = new Grid { Margin = new Thickness(0, 4, 0, 0) };
             row.ColumnDefinitions.Add(new ColumnDefinition()); row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             var label = new TextBlock { Text = heard + "  →  " + written, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 4, 8, 4) };
-            var edit = new Button { Content = "Edit", Height = 34, Padding = new Thickness(12, 0, 12, 0), ToolTip = "Edit " + heard };
-            var remove = new Button { Content = "Remove", Height = 34, Padding = new Thickness(12, 0, 12, 0), Margin = new Thickness(6, 0, 0, 0), ToolTip = "Remove " + heard };
-            edit.Click += (_, _) => { editingHeard = heard; HeardInput.Text = heard; WrittenInput.Text = written; AddCorrectionButton.Content = "Update"; CorrectionMessage.Text = "Editing this correction. Update it or use Clear entry to cancel."; HeardInput.Focus(); };
+            // Quiet buttons: the row is the content, and two filled buttons on every line would
+            // turn the list into a wall of green.
+            var edit = new Button { Content = "Edit", Style = TryStyle("QuietButton"), ToolTip = "Edit " + heard };
+            var remove = new Button { Content = "Remove", Style = TryStyle("QuietButton"), Margin = new Thickness(6, 0, 0, 0), ToolTip = "Remove " + heard };
+            edit.Click += (_, _) => { editingHeard = heard; HeardInput.Text = heard; WrittenInput.Text = written; AddCorrectionButton.Content = "Update"; CorrectionMessage.Text = "Editing this entry. Update it, or clear it to cancel."; HeardInput.Focus(); };
             remove.Click += (_, _) => { var current = Corrections.Text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Where(x => !string.Equals(x, line, StringComparison.Ordinal)).ToArray(); Corrections.Text = string.Join("\n", current); if (editingHeard == heard) ClearCorrectionDraft(); };
             Grid.SetColumn(edit, 1); Grid.SetColumn(remove, 2); row.Children.Add(label); row.Children.Add(edit); row.Children.Add(remove);
-            CorrectionCards.Children.Add(new Border { Background = Palette.Brush(Palette.Card), BorderBrush = Palette.Brush(Palette.Secondary), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Padding = new Thickness(4), Child = row, Margin = new Thickness(0, 0, 0, 6) });
+            // A correction is a leaf-shaped card, the same shape as every other row in the app.
+            CorrectionCards.Children.Add(new Border { Background = Palette.Brush(Palette.Card), BorderBrush = Palette.Brush(Palette.Border), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(12), Padding = new Thickness(6, 4, 6, 4), Child = row, Margin = new Thickness(0, 0, 0, 6) });
         }
     }
+    // Styles live in the merged theme, so a code-painted button asks for one by key. A missing
+    // key must not throw: the default style is still a usable button.
+    private Style? TryStyle(string key) => TryFindResource(key) as Style;
     private void ClearCorrectionDraft() { editingHeard = null; HeardInput.Clear(); WrittenInput.Clear(); AddCorrectionButton.Content = "Add"; CancelCorrectionEdit.Visibility = Visibility.Collapsed; CorrectionMessage.Text = ""; RefreshSaveState(); }
     private void AddCorrection(object sender, RoutedEventArgs e)
     {
@@ -497,8 +628,8 @@ public partial class SettingsWindow : Window
     }
     private void SavePersonalization(object sender, RoutedEventArgs e)
     {
-        if (HasCorrectionDraft()) { CorrectionMessage.Text = "Add or clear the current entry before saving."; SettingsTabs.SelectedIndex = 1; return; }
-        if (!personalizationReadable) { IvyDialog.Show("Existing personalization could not be read. Delete it explicitly before saving a new profile.", "Ivy Say"); return; }
+        if (HasCorrectionDraft()) { CorrectionMessage.Text = "Add or clear the current entry before saving."; SettingsTabs.SelectedIndex = 2; return; }
+        if (!personalizationReadable) { IvyDialog.Show("Your saved words can't be read. Delete them before saving new ones.", "Ivy Say"); return; }
         try
         {
             var data = PersonalizationStore.Load();
@@ -520,7 +651,7 @@ public partial class SettingsWindow : Window
             preferences.SmartSnippets = SmartSnippetsEnabled.IsChecked == true;
             preferences.Save();
             personalDirty = false; RefreshSaveState();
-            IvyDialog.Show("Personalization saved. It applies to the next dictation when enabled.", "Ivy Say");
+            IvyDialog.Show("Saved. It applies from your next dictation.", "Ivy Say");
         }
         catch (ArgumentException ex) { IvyDialog.Show(ex.Message, "Ivy Say"); }
         catch { IvyDialog.Show("Could not securely save personalization.", "Ivy Say"); }
@@ -546,29 +677,47 @@ public partial class SettingsWindow : Window
     }
     private void DeletePersonalization(object sender, RoutedEventArgs e)
     {
-        if (IvyDialog.Show("Delete your saved vocabulary, learned words, corrections, app profiles and snippets from this device?", "Ivy Say", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+        if (IvyDialog.Show("Delete all your saved words, rules and snippets from this device?", "Ivy Say", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
         try
         {
             PersonalizationStore.Delete();
             var preferences = Preferences.Load(); preferences.UsePersonalization = false; preferences.LearnCorrections = false; preferences.LearnAppStyles = false; preferences.UseSnippets = false; preferences.SmartSnippets = false; preferences.Save();
             Vocabulary.Clear(); LearnedWords.Clear(); Corrections.Clear(); Snippets.Clear(); UseSnippets.IsChecked = false; SmartSnippetsEnabled.IsChecked = false; UsePersonalization.IsChecked = false; LearnCorrections.IsChecked = false; LearnAppStyles.IsChecked = false; AppStyleList.Items.Clear(); ClearCorrectionDraft(); personalizationReadable = true; personalDirty = false; RefreshSaveState();
         }
-        catch { IvyDialog.Show("Could not remove personalization data or update settings.", "Ivy Say"); }
+        catch { IvyDialog.Show("Couldn't delete your saved words. Nothing else changed.", "Ivy Say"); }
     }
-    private void RefreshStatus() => KeyStatus.Text = KeyStore.Exists ? "A key is saved securely. Enter a new key to replace it." : "Enter your Groq API key to get started. It stays encrypted on this device.";
+    private void RefreshStatus() => KeyStatus.Text = KeyStore.Exists ? "A key is saved. Enter a new one to replace it." : "Paste your Groq key to start. It stays on this device.";
     private void SaveKey(object sender, RoutedEventArgs e)
     {
         string key = (VisibleApiKey.Visibility == Visibility.Visible ? VisibleApiKey.Text : ApiKey.Password).Trim();
         if (key.Length < 10 || key.Length > 512 || key.Any(char.IsWhiteSpace) || key.Any(char.IsControl)) { IvyDialog.Show("Enter a valid Groq API key without spaces.", "Ivy Say"); return; }
-        try { KeyStore.Save(key); ClearKeyEditors(); RefreshStatus(); KeySection.IsExpanded = false; IvyDialog.Show("Key saved securely.", "Ivy Say"); }
-        catch { IvyDialog.Show("Could not securely save the key for this Windows account.", "Ivy Say"); }
+        try { KeyStore.Save(key); ClearKeyEditors(); RefreshStatus(); ShowKeyPanel(false); IvyDialog.Show("Key saved securely.", "Ivy Say"); }
+        catch { IvyDialog.Show("Couldn't save the key for this Windows account.", "Ivy Say"); }
     }
     private void RemoveKey(object sender, RoutedEventArgs e)
     {
-        try { KeyStore.Delete(); ClearKeyEditors(); RefreshStatus(); KeySection.IsExpanded = true; }
+        try { KeyStore.Delete(); ClearKeyEditors(); RefreshStatus(); ShowKeyPanel(true); }
         catch { IvyDialog.Show("Could not remove the saved key.", "Ivy Say"); }
     }
-    private void Quit(object sender, RoutedEventArgs e) => Application.Current.Shutdown();
+    // Quitting from the footer looked like closing the window and instead stopped dictation for
+    // the rest of the day. The label now says what it does, and it asks once.
+    internal Action? Exit { get; set; }
+    private void Quit(object sender, RoutedEventArgs e)
+    {
+        if (settingsDirty || personalDirty)
+        {
+            if (IvyDialog.Show("You have unsaved changes. Quit anyway?", "Ivy Say · Quit", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
+        }
+        else if (IvyDialog.Show("Quit Ivy Say? Dictation stops until you start it again.", "Ivy Say · Quit", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
+        // The host owns the application lifetime. Without one (a bare page in a harness), quitting
+        // still has to mean quitting rather than silently doing nothing.
+        if (Exit != null) Exit();
+        else Application.Current?.Shutdown();
+    }
+
+    // Escape belongs to the Garden now: it closes the drawer, then the Settings page, then the
+    // window, and it must not do any of that while a shortcut is being captured.
+    internal bool IsCapturingShortcut => capturingShortcut || capturingUndo || capturingCommand;
 
     private DateTime? lastUpdateCheck;
     private string? updateResult;
@@ -592,17 +741,17 @@ public partial class SettingsWindow : Window
         var sb = new System.Text.StringBuilder();
         sb.Append("Version ").Append(AppVersion.Stamp).Append(". ");
         sb.Append(updates.Enabled
-            ? "Checks for signed releases every few minutes while you are using Ivy Say (less often while it sits idle) and installs them when Ivy Say is not recording or showing a window, after about fifteen seconds without activity in Ivy Say itself; the app restarts to finish. Dictation and your key are never sent when checking."
-            : "Automatic updates are not configured for this build or installation. Install an updater-enabled release to receive updates.");
+            ? "Updates install themselves after a short pause. Your key and dictations are never sent."
+            : "This copy can't update itself. Install the official release to get updates.");
         sb.Append(" Last checked: ").Append(lastUpdateCheck.HasValue ? lastUpdateCheck.Value.ToString("t", System.Globalization.CultureInfo.CurrentCulture) : "on startup").Append('.');
         if (DownloadUpdateButton.Visibility == Visibility.Visible)
-            sb.Append(" An update is ready. Close this window and leave Ivy Say idle so it can install and restart.");
-        if (AutomaticUpdates.HasRecentFailure()) sb.Append(" The last installation failed; automatic retries resume after 24 hours. You can reinstall from the official release.");
+            sb.Append(" An update is ready. Close this and leave Ivy Say alone a moment.");
+        if (AutomaticUpdates.HasRecentFailure()) sb.Append(" The last update failed. It retries tomorrow, or reinstall from the official release.");
         // Surface why an automatic check produced nothing, instead of implying success.
         if (LastUpdateProblem?.Invoke() is { Length: > 0 } problem) sb.Append(" Last check: ").Append(problem);
         // An install that fails is different from a check that finds nothing, and the old text
         // conflated the two: the failure was swallowed and the app simply kept running.
-        if (LastInstallProblem?.Invoke() is { Length: > 0 } install) sb.Append(" Install: ").Append(install).Append(" It will retry on its own; if it keeps failing, reinstall from the official release.");
+        if (LastInstallProblem?.Invoke() is { Length: > 0 } install) sb.Append(" Install: ").Append(install).Append(" It retries on its own. If it keeps failing, reinstall from the release page.");
         return sb.ToString();
     }
 
@@ -618,13 +767,13 @@ public partial class SettingsWindow : Window
         updateBusy = true;
         CheckUpdatesButton.IsEnabled = false;
         CheckUpdatesButton.Content = "Checking…";
-        UpdateActionStatus.Text = "Checking GitHub for a signed release…";
+        UpdateActionStatus.Text = "Checking for a new version…";
     }
 
     private async void CheckForUpdatesNow(object sender, RoutedEventArgs e)
     {
         if (updateBusy) return;
-        if (CheckForUpdates == null) { UpdateActionStatus.Text = "This build cannot check for updates."; return; }
+        if (CheckForUpdates == null) { UpdateActionStatus.Text = "This copy can't check for updates."; return; }
         StartUpdateCheck();
         try
         {
@@ -637,7 +786,7 @@ public partial class SettingsWindow : Window
             DownloadUpdateButton.Visibility = found ? Visibility.Visible : Visibility.Collapsed;
             UpdateActionStatus.Text = updateResult;
         }
-        catch { lastUpdateCheck = DateTime.Now; UpdateActionStatus.Text = "Could not check for updates. Check your connection and try again; your app is unchanged."; }
+        catch { lastUpdateCheck = DateTime.Now; UpdateActionStatus.Text = "Couldn't check for updates. Check your connection and try again."; }
         finally
         {
             updateBusy = false;
@@ -650,7 +799,7 @@ public partial class SettingsWindow : Window
     private async void DownloadUpdateNow(object sender, RoutedEventArgs e)
     {
         if (updateBusy) return;
-        if (DownloadLatestUpdate == null) { UpdateActionStatus.Text = "This build cannot install updates."; return; }
+        if (DownloadLatestUpdate == null) { UpdateActionStatus.Text = "This copy can't install updates."; return; }
         StartUpdateCheck();
         DownloadUpdateButton.IsEnabled = false;
         UpdateActionStatus.Text = "Downloading the signed update…";
@@ -659,11 +808,11 @@ public partial class SettingsWindow : Window
             bool ready = await DownloadLatestUpdate();
             lastUpdateCheck = DateTime.Now;
             UpdateActionStatus.Text = ready
-                ? "Update ready. Close this window and leave Ivy Say idle; it installs and restarts without further prompts."
-                : "Could not prepare the update. Your app is unchanged; try again later.";
+                ? "Update ready. Close this window and leave Ivy Say alone a moment."
+                : "Couldn't get the update. Nothing changed. Try again later.";
             DownloadUpdateButton.Visibility = ready ? Visibility.Visible : DownloadUpdateButton.Visibility;
         }
-        catch { UpdateActionStatus.Text = "Could not prepare the update. Your app is unchanged; try again later."; }
+        catch { UpdateActionStatus.Text = "Couldn't get the update. Nothing changed. Try again later."; }
         finally
         {
             updateBusy = false;

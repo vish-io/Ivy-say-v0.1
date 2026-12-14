@@ -31,6 +31,11 @@ public partial class SnippetDraftWindow : Window
         Func<IReadOnlyList<(string Phrase, string Expansion)>, (int Added, IReadOnlyList<string> Skipped)> commit)
     {
         InitializeComponent();
+
+        // Escape closes every secondary window, the same way it closes a dialog. A window that
+        // only closes from its own button is a window people try to dismiss with Escape and then
+        // assume is stuck.
+        PreviewKeyDown += EscapeCloses;
         this.commit = commit;
         var drafts = NoteSnippets.Drafts(notes, existing);
         int usable = drafts.Count(d => d.Problem.Length == 0);
@@ -95,7 +100,7 @@ public partial class SnippetDraftWindow : Window
             string text = phrase.Text.Trim();
             bool ok = text.Length is > 0 and <= NoteSnippets.MaxPhrase;
             count.Text = ok ? $"{draft.Expansion.Length} of {NoteSnippets.MaxExpansion} characters · “{draft.Note.Title}”"
-                            : "The phrase must be between 1 and 80 characters.";
+                            : "Keep the phrase under 80 characters.";
             count.Foreground = (Brush)FindResource(ok ? "mutedForeground" : "StatusWarning");
         };
         panel.Children.Add(include);
@@ -126,7 +131,7 @@ public partial class SnippetDraftWindow : Window
             .Select(r => (Phrase: NoteSnippets.Normalize(r.Phrase.Text), Expansion: r.Draft.Expansion))
             .Where(r => r.Phrase.Length > 0)
             .ToList();
-        if (chosen.Count == 0) { StatusText.Text = "Tick at least one note to add."; return; }
+        if (chosen.Count == 0) { StatusText.Text = "Tick at least one note first."; return; }
         var (added, skipped) = commit(chosen);
         if (added == 0)
         {
@@ -143,4 +148,13 @@ public partial class SnippetDraftWindow : Window
     }
 
     private void Cancel(object sender, RoutedEventArgs e) => DialogResult = false;
+
+    private void EscapeCloses(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        // Not while somebody is typing a shortcut or editing text with a real Escape meaning.
+        if (e.Key != System.Windows.Input.Key.Escape) return;
+        if (System.Windows.Input.Keyboard.FocusedElement is System.Windows.Controls.TextBox) return;
+        e.Handled = true;
+        Close();
+    }
 }

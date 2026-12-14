@@ -1,4 +1,4 @@
-using System.Net;
+﻿using System.Net;
 using System.Net.Http;
 using System.Text;
 using IvySay;
@@ -19,16 +19,16 @@ public class GroqConnectionPoolTests
             int generation = ++created;
             return new Handler((_, _) => { calls++; if (generation == 1) throw new HttpRequestException("offline"); return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{\"text\":\"back online\"}", Encoding.UTF8, "application/json") }); });
         });
-        await Assert.ThrowsAsync<HttpRequestException>(() => client.TranscribeAsync(new byte[] { 1 }, "key", "whisper-large-v3", "auto", "", CancellationToken.None));
+        await Assert.ThrowsAsync<HttpRequestException>(() => client.TranscribeAsync(new byte[] { 1 }, "key", "auto", "", CancellationToken.None));
         Assert.Equal(1, calls);
-        Assert.Equal("back online", await client.TranscribeAsync(new byte[] { 1 }, "key", "whisper-large-v3", "auto", "", CancellationToken.None));
+        Assert.Equal("back online", await client.TranscribeAsync(new byte[] { 1 }, "key", "auto", "", CancellationToken.None));
         Assert.Equal(2, created); Assert.Equal(2, calls);
     }
     [Fact] public async Task HttpErrorsDoNotRotateOrAutomaticallyRetry()
     {
         int created = 0, calls = 0;
         using var client = new GroqClient(() => { created++; return new Handler((_, _) => { calls++; return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Unauthorized)); }); });
-        for (int i = 0; i < 2; i++) await Assert.ThrowsAsync<HttpRequestException>(() => client.TranscribeAsync(new byte[] { 1 }, "key", "whisper-large-v3", "auto", "", CancellationToken.None));
+        for (int i = 0; i < 2; i++) await Assert.ThrowsAsync<HttpRequestException>(() => client.TranscribeAsync(new byte[] { 1 }, "key", "auto", "", CancellationToken.None));
         Assert.Equal(1, created); Assert.Equal(2, calls);
     }
     [Fact] public void NetworkChangeRetiresOldPoolOnlyAfterAllRequestsFinish()

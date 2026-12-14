@@ -1,9 +1,21 @@
-using IvySay;
+﻿using IvySay;
 using Xunit;
 
 public class ShortcutBindingTests
 {
+    [Fact] public void DictationStartsUnboundAndUndoDoesNot()
+    {
+        var preferences = new Preferences();
+        // No invented dictation key: a key nobody chose may already belong to something else.
+        Assert.False(ShortcutBinding.From(preferences).Valid);
+        // Undo is the one pre-assigned key besides the way back into the menu.
+        var undo = new ShortcutBinding(preferences.UndoShortcutKey, preferences.UndoShortcutModifiers, false);
+        Assert.True(undo.Valid);
+        Assert.Equal(0xC0, undo.Key);
+        Assert.Equal(0u, undo.Modifiers);
+    }
     [Theory]
+    [InlineData("AltWinSpace", 9u)]
     [InlineData("CtrlWinSpace", 10u)]
     [InlineData("CtrlShiftSpace", 6u)]
     [InlineData("AltShiftSpace", 5u)]

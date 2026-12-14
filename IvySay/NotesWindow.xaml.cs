@@ -1,6 +1,7 @@
 ﻿using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Automation;
 using System.Windows.Input;
 using System.Windows.Threading;
 
@@ -19,6 +20,9 @@ public partial class NotesWindow : Window
     private bool loading;
     private bool dirty;
     private IReadOnlyList<Note> all = Array.Empty<Note>();
+    // Trash is a view of the same window, not a second window: deleted notes are notes, and
+    // making somebody learn a new surface to get one back is how "Trash" stayed invisible.
+    private bool showingTrash;
 
     // Session hooks the pill window wires in. Null in design-time or when the app cannot record.
     internal Func<Task>? StartDictation { get; set; }
@@ -36,9 +40,20 @@ public partial class NotesWindow : Window
         try { FolderHint.Text = "Saved in " + NotesStore.DefaultFolder; } catch { FolderHint.Text = "Saved in your Documents folder"; }
     }
 
+    // Opening Notes on an empty folder used to create a note immediately, which meant a first
+    // visit started by putting the caret in a blank document with no explanation. It now opens on
+    // the empty state, which tells you what this window is for, and creating a note is one click
+    // or one keystroke away.
     private void FocusSearchOrFirst()
     {
-        if (all.Count == 0) { NewNote(this, new RoutedEventArgs()); return; }
+        if (all.Count == 0)
+        {
+            EmptyTitle.Text = "No notes yet";
+            EmptyHint.Text = "Press New note, or just start typing a title.";
+            EmptyState.Visibility = Visibility.Visible;
+            SearchBox.Focus();
+            return;
+        }
         NoteList.Focus();
         if (NoteList.SelectedItem == null) NoteList.SelectedIndex = 0;
     }
@@ -48,7 +63,7 @@ public partial class NotesWindow : Window
         loading = true;
         try
         {
-            all = NotesStore.List(null);
+            all = showingTrash ? NotesStore.Trash(null) : NotesStore.List(null);
             ApplyFilter();
             var target = select ?? current?.Id ?? all.FirstOrDefault()?.Id;
             if (target is { } id)
@@ -58,11 +73,13 @@ public partial class NotesWindow : Window
                 else Show(_blank());
             }
             else Show(_blank());
-            SaveState.Text = all.Count == 0 ? "No notes yet." : $"{all.Count} note{(all.Count == 1 ? "" : "s")}";
+            SaveState.Text = showingTrash
+                ? all.Count == 0 ? "Nothing in Trash." : $"{all.Count} deleted note{(all.Count == 1 ? "" : "s")}"
+                : all.Count == 0 ? "No notes yet." : $"{all.Count} note{(all.Count == 1 ? "" : "s")}";
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            SaveState.Text = "Could not read the notes folder. Nothing has been lost; check that Documents is available.";
+            SaveState.Text = "Can't read the notes folder. Nothing is lost; check Documents.";
         }
         finally { loading = false; }
     }
@@ -76,9 +93,15 @@ public partial class NotesWindow : Window
             n.Title.Length > 0 ? n.Title : "Untitled",
             FirstLine(n.Body),
             n.Pinned ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed)).ToList();
+        // New rows rise a few pixels as they arrive. It is 200 ms and it only runs on a real
+        // change, never on every keystroke of a search, so typing stays instant.
+        if (Lively.MotionAllowed && NoteList.Items.Count > 0)
+        {
+            NoteList.BeginAnimation(OpacityProperty, new System.Windows.Media.Animation.DoubleAnimation(0.55, 1, TimeSpan.FromMilliseconds(180)));
+        }
         ListStatus.Text = query.Length == 0
             ? matches.Count == 0 ? "No notes yet — press New note." : ""
-            : matches.Count == 0 ? $"No notes match \u201c{query}\u201d." : $"{matches.Count} matching";
+            : matches.Count == 0 ? (showingTrash ? "Nothing in Trash matches that." : $"No notes match \u201c{query}\u201d.") : $"{matches.Count} matching";
         NoteList.Visibility = matches.Count == 0 && query.Length > 0 ? Visibility.Collapsed : Visibility.Visible;
     }
 
@@ -101,6 +124,9 @@ public partial class NotesWindow : Window
         EmptyState.Visibility = Visibility.Collapsed;
         loading = false;
         dirty = false;
+        // A different note fades in for a moment rather than appearing instantly. Done here, not
+        // on every keystroke, so it never interferes with typing.
+        if (Lively.MotionAllowed) BodyBox.BeginAnimation(OpacityProperty, new System.Windows.Media.Animation.DoubleAnimation(0.6, 1, TimeSpan.FromMilliseconds(160)));
         var match = (NoteList.ItemsSource as IEnumerable<Row>)?.FirstOrDefault(r => r.Note.Id == note.Id);
         if (match != null) NoteList.SelectedItem = match;
     }
@@ -162,6 +188,8 @@ public partial class NotesWindow : Window
     private async Task SaveCurrentAsync()
     {
         autoSave.Stop();
+        // A note being read in Trash must never be written back into the live folder.
+        if (showingTrash) return;
         if (!dirty || current == null) return;
         try
         {
@@ -184,7 +212,7 @@ public partial class NotesWindow : Window
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            SaveState.Text = "Could not save. Your text is still in this window; try Copy if it keeps failing.";
+            SaveState.Text = "Couldn't save. Your text is still here; use Copy to keep it.";
         }
     }
 
@@ -200,27 +228,71 @@ public partial class NotesWindow : Window
     private void CopyNote(object sender, RoutedEventArgs e)
     {
         string text = BodyBox.Text.Trim();
-        if (text.Length == 0) { SaveState.Text = "Nothing to copy yet."; return; }
+        if (text.Length == 0) { SaveState.Text = "There's nothing to copy yet."; return; }
         try { Clipboard.SetText(text); SaveState.Text = "Copied to clipboard"; }
-        catch { SaveState.Text = "Could not copy. Select the text and press Ctrl+C."; }
+        catch { SaveState.Text = "Couldn't copy. Select the text and press Ctrl+C."; }
+    }
+
+    private async void ToggleTrash(object sender, RoutedEventArgs e)
+    {
+        showingTrash = !showingTrash;
+        if (showingTrash) await SaveCurrentAsync();
+        TrashButton.Content = showingTrash ? "Back" : "Trash";
+        AutomationProperties.SetName(TrashButton, showingTrash ? "Back to your notes" : "Show deleted notes");
+        LiveActions.Visibility = showingTrash ? Visibility.Collapsed : Visibility.Visible;
+        TrashActions.Visibility = showingTrash ? Visibility.Visible : Visibility.Collapsed;
+        BodyBox.IsReadOnly = showingTrash;
+        await ReloadAsync();
+    }
+
+    // Puts the note back where it was, keeping its id, so its pin and its earlier copies return
+    // with it. If a live note already holds that id, the restore becomes a second note rather
+    // than overwriting something the user has been reading.
+    private async void RestoreNote(object sender, RoutedEventArgs e)
+    {
+        if (NoteList.SelectedItem is not Row row) return;
+        var restored = await NotesStore.RestoreAsync(null, row.Note, CancellationToken.None);
+        if (restored == null) { SaveState.Text = "That note couldn't be put back. It may already be gone."; return; }
+        showingTrash = false;
+        TrashButton.Content = "Trash";
+        LiveActions.Visibility = Visibility.Visible;
+        TrashActions.Visibility = Visibility.Collapsed;
+        BodyBox.IsReadOnly = false;
+        await ReloadAsync(restored.Id);
+        SaveState.Text = "Put back.";
+    }
+
+    private async void EmptyTrash(object sender, RoutedEventArgs e)
+    {
+        int count = NotesStore.Trash(null).Count;
+        if (count == 0) { SaveState.Text = "Trash is empty."; return; }
+        if (IvyDialog.Show($"Delete {count} note{(count == 1 ? "" : "s")} for good? This can't be undone.", "Ivy Say · Trash", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
+        NotesStore.EmptyTrash(null);
+        await ReloadAsync();
+        SaveState.Text = "Trash is empty.";
     }
 
     private async void DeleteNote(object sender, RoutedEventArgs e)
     {
         if (current == null) return;
-        if (IvyDialog.Show("Move this note to the notes folder's Trash? You can bring it back from there.", "Ivy Say · Notes", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+        if (IvyDialog.Show("Move this note to Trash? You can bring it back.", "Ivy Say · Notes", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
         await NotesStore.DeleteAsync(null, current.Id, CancellationToken.None);
         dirty = false;
         current = null;
         await ReloadAsync();
-        if (all.Count == 0) NewNote(this, new RoutedEventArgs());
+        if (all.Count == 0)
+        {
+            EmptyTitle.Text = "No notes yet";
+            EmptyHint.Text = "That was the last one. Press New note to start again.";
+            EmptyState.Visibility = Visibility.Visible;
+        }
     }
 
     private void ShowVersions(object sender, RoutedEventArgs e)
     {
         if (current == null) return;
         var versions = NotesStore.Versions(null, current.Id);
-        if (versions.Count == 0) { IvyDialog.Show("No earlier versions yet. One is kept each time the note is saved over.", "Ivy Say · Notes"); return; }
+        if (versions.Count == 0) { IvyDialog.Show("No earlier versions yet. One is kept each time you edit it.", "Ivy Say · Notes"); return; }
         new NoteVersionsWindow(current, versions, restore: body =>
         {
             BodyBox.Text = body;
@@ -239,24 +311,24 @@ public partial class NotesWindow : Window
         var selected = NoteList.SelectedItem as Row ?? (current != null ? new Row(current, current.Title, "", Visibility.Collapsed) : null);
         var ordered = all.OrderByDescending(n => n.Id == selected?.Note.Id).ToArray();
         var notes = ordered.Length > 0 ? ordered : all.ToArray();
-        if (notes.Length == 0) { IvyDialog.Show("Write a note first — then turn it into a snippet you can dictate.", "Ivy Say · Snippets"); return; }
+        if (notes.Length == 0) { IvyDialog.Show("Write a note first, then you can turn it into a phrase.", "Ivy Say · Phrases"); return; }
         // The draft dialog is owned by the window that can save snippets; this window only asks.
         _ = OpenSnippetDialogAsync(notes);
     }
 
     private async void DictateNote(object sender, RoutedEventArgs e)
     {
-        if (StartDictation == null) { SaveState.Text = "Dictation is not available in this window."; return; }
+        if (StartDictation == null) { SaveState.Text = "Dictation isn't available here."; return; }
         BodyBox.Focus();
         try { await StartDictation(); }
-        catch { SaveState.Text = "Dictation could not start. Check Settings."; }
+        catch { SaveState.Text = "Dictation didn't start. Check Settings."; }
     }
 
     private async Task OpenSnippetDialogAsync(IReadOnlyList<Note> notes)
     {
         if (SnippetDraftRequested == null) return;
         try { await SnippetDraftRequested(notes); }
-        catch (Exception ex) when (ex is not OutOfMemoryException) { SaveState.Text = "Could not open the snippet dialog."; }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { SaveState.Text = "Couldn't open the phrase window."; }
     }
 
     private async void OnKeyDown(object sender, KeyEventArgs e)
@@ -266,7 +338,15 @@ public partial class NotesWindow : Window
         if (control && e.Key == Key.F) { SearchBox.Focus(); SearchBox.SelectAll(); e.Handled = true; return; }
         if (control && e.Key == Key.S) { dirty = true; await SaveCurrentAsync(); e.Handled = true; return; }
         if (control && e.Key == Key.W) { Close(); e.Handled = true; return; }
-        if (e.Key == Key.Escape && !SearchBox.IsKeyboardFocusWithin) { Close(); e.Handled = true; return; }
+        if (e.Key == Key.Escape)
+        {
+            e.Handled = true;
+            // Escape backs out one step at a time: out of Trash first, then out of the window.
+            if (showingTrash) { ToggleTrash(this, new RoutedEventArgs()); return; }
+            if (!SearchBox.IsKeyboardFocusWithin) Close();
+            else { SearchBox.Text = ""; BodyBox.Focus(); }
+            return;
+        }
         // The list is navigable the way Wisp's is: j/k or the arrows, Enter to open, c to create.
         if (NoteList.IsKeyboardFocusWithin)
         {
@@ -302,7 +382,9 @@ public partial class NotesWindow : Window
         BodyBox.CaretIndex = caret + prefix.Length + text.Length;
         dirty = true;
         _ = SaveCurrentAsync();
-        BodyBox.Focus();
+        // Focus is deliberately not stolen here. The text arrives while the user may be looking at
+        // whatever they were reading; pulling the window forward at that moment would interrupt
+        // them. The note is already saved, and the window is there when they return to it.
     }
 
     internal void FocusNoteBody() => BodyBox.Focus();
@@ -311,7 +393,7 @@ public partial class NotesWindow : Window
     // they asked for snippets, so open that dialog rather than making them find the button.
     internal void PromptSnippets()
     {
-        if (all.Count == 0) { NewNote(this, new RoutedEventArgs()); SaveState.Text = "Write or dictate a note, then press Make snippets."; return; }
+        if (all.Count == 0) { NewNote(this, new RoutedEventArgs()); SaveState.Text = "Write or dictate a note, then press Make a phrase."; return; }
         MakeSnippets(this, new RoutedEventArgs());
     }
 

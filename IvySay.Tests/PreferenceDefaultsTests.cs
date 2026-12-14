@@ -6,15 +6,22 @@ public class PreferenceDefaultsTests
     [Fact] public void NewInstallationHasRequestedDefaults()
     {
         var p = new Preferences(); var shortcut = ShortcutBinding.From(p);
-        Assert.Equal("whisper-large-v3-turbo", p.TranscriptionModel); Assert.Equal("en", p.Language);
-        Assert.Equal(24, p.CompressionKbps); Assert.True(p.EnableChunking); Assert.Equal(14, p.ChunkThresholdSeconds);
-        Assert.True(p.SmartFormatterRouting); Assert.Equal(20, p.FormatterWordThreshold); Assert.True(p.Polish);
-        Assert.Equal(0xC0, shortcut.Key); Assert.Equal(0u, shortcut.Modifiers); Assert.False(shortcut.Hold);
-        Assert.Equal("Unrestricted", p.SecurityLevel); Assert.True(p.UseAppContext); Assert.True(p.StatusSounds);
+        Assert.Equal("en", p.Language);
+        Assert.Equal(24, p.CompressionKbps);
+        // Speaking-length transcription is fixed on, starting at 14 seconds. The setting and its
+        // seconds box left Settings, so these are the product's values, not somebody's file.
+        Assert.True(Preferences.TranscribeWhileSpeaking); Assert.Equal(14, Preferences.TranscribeAfterSeconds);
+        Assert.True(p.SmartFormatterRouting); Assert.Equal(33, p.FormatterWordThreshold); Assert.True(p.Polish);
+        // Dictation starts unbound: the user picks the key. Undo ships on Oem3.
+        Assert.False(shortcut.Valid);
+        Assert.Equal(0xC0, p.UndoShortcutKey); Assert.Equal(0u, p.UndoShortcutModifiers);
+        Assert.Equal("Guarded", p.SecurityLevel); Assert.True(p.UseAppContext); Assert.True(p.StatusSounds);
         Assert.False(p.StreamDirect);
         Assert.False(p.HistoryEnabled); Assert.False(p.HistoryAudioEnabled); Assert.Equal(30, p.HistoryDays);
         Assert.True(p.UseNearbyText); Assert.True(p.ShareNearbyText);
-        Assert.False(p.EditBasedFormatting); Assert.False(p.CleanHesitations); Assert.False(p.ShowTestingTools);
+        // Fixed behaviour, not preferences: these used to be switches and now have one answer.
+        Assert.False(p.EditBasedFormatting); Assert.True(p.CleanHesitations); Assert.False(p.ShowTestingTools);
+        Assert.False(p.StreamDirect); Assert.True(p.StartOnLogin); Assert.False(p.HidePillWhenIdle);
         Assert.False(p.VoiceCommandsEnabled);
         // The microphone is held open by default: a sleeping endpoint was the cause of the
         // "fails after a few minutes" bug, so the fix must not be opt-in.
@@ -22,22 +29,50 @@ public class PreferenceDefaultsTests
         // The pipeline & comparison window is diagnostic, not part of dictating.
         Assert.False(p.ShowComparison);
         Assert.DoesNotContain("WarmConnection", JsonSerializer.Serialize(p));
+        // A first launch centres the bar: no remembered position, and no first-run screen for
+        // somebody who is not actually on a first run.
+        Assert.Null(p.PillAnchorX);
+        Assert.False(p.WelcomeSeen);
+        Assert.False(p.ReviewOfferSeen);
     }
-    [Fact] public void ExistingSavedChoicesArePreserved()
+    [Fact] public void ExistingSavedChoicesArePreservedExceptTheRemovedOnes()
     {
         var p = Preferences.ParseExisting("{\"TranscriptionModel\":\"whisper-large-v3\",\"Language\":\"pa\",\"Shortcut\":\"CtrlShiftSpace\",\"SecurityLevel\":\"Guarded\",\"CompressionKbps\":0,\"EnableChunking\":false,\"FormatterWordThreshold\":120,\"UseAppContext\":false,\"StatusSounds\":false,\"Polish\":false,\"WarmConnection\":false}");
-        Assert.Equal("whisper-large-v3", p.TranscriptionModel); Assert.Equal("pa", p.Language);
-        Assert.Equal(0, p.CompressionKbps); Assert.False(p.EnableChunking); Assert.Equal(120, p.FormatterWordThreshold);
-        Assert.Equal("Guarded", p.SecurityLevel); Assert.False(p.UseAppContext); Assert.False(p.StatusSounds); Assert.False(p.Polish);
+        Assert.Equal("pa", p.Language);
+        Assert.Equal(0, p.CompressionKbps);
+        // The switch point and the app-context switch both left Settings with the other tidying
+        // options, so a saved 120 or false is not a choice the product can honour any more:
+        // everybody gets the verified values.
+        Assert.Equal(33, p.FormatterWordThreshold);
+        Assert.True(p.UseAppContext);
+        Assert.Equal("Guarded", p.SecurityLevel);
+        // Sounds and the safety level are fixed behaviour now, so a saved false does not survive.
+        Assert.True(p.StatusSounds); Assert.True(p.Polish);
         Assert.Equal(new ShortcutBinding(0x20, 6, false), ShortcutBinding.From(p));
     }
+    [Fact] public void TheModelAndStreamingChoicesAreNoLongerSaved()
+    {
+        // Two questions left the product: which Whisper model, and whether to transcribe while
+        // speaking. They must not survive as settings, or a future screen could offer them again.
+        string json = JsonSerializer.Serialize(new Preferences());
+        Assert.DoesNotContain("TranscriptionModel", json);
+        Assert.DoesNotContain("EnableChunking", json);
+        Assert.DoesNotContain("ChunkThreshold", json);
+        // An old file that turned streaming off is read without complaint and ignored.
+        var p = Preferences.ParseExisting("""{"EnableChunking":false,"ChunkThresholdSeconds":120,"TranscriptionModel":"whisper-large-v3"}""");
+        Assert.True(Preferences.TranscribeWhileSpeaking);
+        Assert.Equal(14, Preferences.TranscribeAfterSeconds);
+        Assert.DoesNotContain("TranscriptionModel", JsonSerializer.Serialize(p));
+    }
+
     [Fact] public void OlderMissingValuesKeepOldDefaults()
     {
         var p = Preferences.ParseExisting("{\"AlwaysReview\":true}");
-        Assert.Equal("ReviewAll", p.SecurityLevel); Assert.Equal("auto", p.Language); Assert.Equal(0, p.CompressionKbps);
-        Assert.Equal("whisper-large-v3", p.TranscriptionModel); Assert.Equal(20, p.FormatterWordThreshold);
-        Assert.True(p.UseAppContext); Assert.False(p.StatusSounds);
-        Assert.Equal(new ShortcutBinding(0x20, 10, false), ShortcutBinding.From(p));
+        Assert.Equal("Guarded", p.SecurityLevel); Assert.Equal("auto", p.Language); Assert.Equal(0, p.CompressionKbps);
+        Assert.Equal(33, p.FormatterWordThreshold);
+        Assert.True(p.UseAppContext); Assert.True(p.StatusSounds);
+        // A file with no shortcut at all leaves dictation unbound rather than inventing a key.
+        Assert.False(ShortcutBinding.From(p).Valid);
     }
 }
 
@@ -72,5 +107,60 @@ public class ComparisonWindowPreferenceTests
 
         // And turning it off stays off.
         Assert.False(Preferences.ParseExisting("{\"ShowComparison\":false,\"ComparisonSettingMigrated\":true}").ShowComparison);
+    }
+}
+
+/// <summary>
+/// These settings left Settings because a product does not ask. The half that matters is the
+/// file: a preferences.json written while the switches existed must not be able to keep a
+/// different answer alive after the upgrade.
+/// </summary>
+public class RemovedOptionsCannotBeRestoredFromDiskTests
+{
+    [Fact]
+    public void FixedBehaviourSurvivesAnOldFileThatDisagrees()
+    {
+        var p = Preferences.ParseExisting("""
+            {"EditBasedFormatting":true,"CleanHesitations":false,"StreamDirect":true,"StartOnLogin":false,
+             "HidePillWhenIdle":true,"UseAppContext":false,"UseNearbyText":false,"ShareNearbyText":false,
+             "SmartFormatterRouting":false,"FormatterWordThreshold":120,"Polish":false,"SecurityLevel":"Unrestricted"}
+            """);
+        Assert.False(p.EditBasedFormatting);
+        Assert.True(p.CleanHesitations);
+        Assert.False(p.StreamDirect);
+        Assert.True(p.StartOnLogin);
+        Assert.False(p.HidePillWhenIdle);
+        Assert.True(p.UseAppContext);
+        Assert.True(p.UseNearbyText);
+        Assert.True(p.ShareNearbyText);
+        Assert.True(p.SmartFormatterRouting);
+        Assert.Equal(33, p.FormatterWordThreshold);
+        Assert.True(p.Polish);
+        Assert.Equal("Guarded", p.SecurityLevel);
+    }
+
+    [Fact]
+    public void AnUnusableUndoShortcutFallsBackToTheShippedOne()
+    {
+        // Key 0 is "unbound", and a modifier-only key can never be registered. Both must be
+        // repaired on load rather than left to fail silently at startup.
+        var none = Preferences.ParseExisting("""{"UndoShortcutKey":0,"UndoShortcutModifiers":0}""");
+        Assert.Equal(0xC0, none.UndoShortcutKey);
+        var modifier = Preferences.ParseExisting("""{"UndoShortcutKey":17,"UndoShortcutModifiers":2}""");
+        Assert.Equal(0xC0, modifier.UndoShortcutKey);
+        // A real choice is kept exactly.
+        var chosen = Preferences.ParseExisting("""{"UndoShortcutKey":90,"UndoShortcutModifiers":3}""");
+        Assert.Equal(90, chosen.UndoShortcutKey); Assert.Equal(3u, chosen.UndoShortcutModifiers);
+    }
+
+    [Fact]
+    public void ChoosableSettingsAreStillHonoured()
+    {
+        // The line this change must not cross: only the removed options are pinned.
+        var p = Preferences.ParseExisting("""{"HistoryDays":7,"FormattingMode":"concise","CompressionKbps":48,"KeepMicrophoneReady":false}""");
+        Assert.Equal(7, p.HistoryDays);
+        Assert.Equal("concise", p.FormattingMode);
+        Assert.Equal(48, p.CompressionKbps);
+        Assert.False(p.KeepMicrophoneReady);
     }
 }

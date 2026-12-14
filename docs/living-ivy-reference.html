@@ -1,0 +1,344 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Ivy Say · Living Ivy, as built</title>
+<style>
+  /* Self-contained on purpose: this page is opened from the repository in a viewer with no
+     network, so there are no fonts or CSS to fetch. Colours are the shipped Paper tokens --
+     the ones the v3 mocks are drawn on -- plus the Moss tokens the floating Bud uses. */
+  :root{
+    --bg:#F3F6EC; --surface:#FFFFFF; --raised:#E8EEDD; --border:#D5DEC8; --control:#718270;
+    --text:#14221B; --muted:#4D6155; --accent:#2F6B3A; --on-accent:#FFFFFF;
+    --warn:#725400; --danger:#B3261E;
+    --moss:#10201A; --moss-surface:#172B22; --moss-raised:#1F372C; --moss-border:#2C4A3B;
+    --moss-text:#EEF3E6; --moss-muted:#A9BCAE; --lime:#B7E26B;
+    --leaf:20px 6px 20px 6px;
+    --control8:8px;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--raised);color:var(--text);
+       font:14px/20px "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;padding:32px 24px 64px}
+  .sheet{max-width:1100px;margin:0 auto;background:var(--bg);border:1px solid var(--border);
+         border-radius:var(--leaf);padding:32px;box-shadow:0 8px 24px rgba(0,0,0,.08)}
+  h1{font-size:32px;line-height:40px;margin:0 0 4px;font-weight:600}
+  h2{font-size:22px;line-height:28px;margin:40px 0 4px;font-weight:600}
+  h3{font-size:16px;line-height:24px;margin:0 0 4px;font-weight:600}
+  p.lead{color:var(--muted);margin:0 0 8px;max-width:76ch}
+  .note{color:var(--muted);font-size:12px;line-height:16px;max-width:80ch}
+  .eyebrow{color:var(--accent);font-size:13px;font-weight:600;margin:0}
+  .card{background:var(--surface);border:1px solid var(--border);border-radius:var(--leaf);
+        padding:20px;margin:16px 0 0}
+  .row{display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start}
+  .col{flex:1 1 280px;min-width:240px}
+  .mono{font-family:"Cascadia Mono",Consolas,monospace;font-size:13px;line-height:20px}
+  .btn{display:inline-block;background:var(--accent);color:var(--on-accent);border:1px solid transparent;
+       border-radius:var(--control8);padding:8px 16px;font-weight:600;font-size:13px;height:36px;line-height:18px}
+  .btn.ghost{background:transparent;color:var(--text);border-color:var(--control)}
+  .btn.quiet{background:transparent;color:var(--muted);border-color:transparent}
+  .btn.danger{background:transparent;color:var(--danger);border-color:var(--danger)}
+  .btn[disabled]{opacity:.45}
+  .chip{display:inline-block;background:var(--raised);border:1px solid var(--border);border-radius:9999px;
+        padding:2px 10px;font-size:12px;color:var(--muted)}
+  .field{background:var(--surface);border:1px solid var(--control);border-radius:var(--control8);
+         padding:9px 12px;color:var(--muted);min-height:36px}
+  .divider{height:1px;background:var(--border);margin:16px 0}
+  table{border-collapse:collapse;width:100%;font-size:13px}
+  th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--border);vertical-align:top}
+  th{color:var(--muted);font-weight:600;font-size:12px}
+  code{font-family:"Cascadia Mono",Consolas,monospace;font-size:12px;color:var(--muted)}
+
+  /* ---- The Garden: 960 x 680, one centred column, the vine inside it ---- */
+  .garden{background:var(--bg);border:1px solid var(--border);border-radius:var(--leaf);
+          overflow:hidden;box-shadow:0 8px 24px rgba(0,0,0,.08);margin-top:16px}
+  .garden-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;
+              background:var(--surface);border-bottom:1px solid var(--border);padding:12px 24px}
+  .wordmark{display:flex;align-items:center;gap:8px;font-size:16px;font-weight:600}
+  .mark{width:24px;height:24px;border-radius:6px 2px 6px 2px;background:var(--moss);
+        border:1px solid var(--moss-border);display:flex;align-items:center;justify-content:center}
+  .column{max-width:720px;margin:0 auto;padding:16px 16px 24px}
+  .section{display:grid;grid-template-columns:120px 1fr;gap:16px;margin-bottom:24px;position:relative}
+  .vine{display:flex;align-items:flex-start;gap:8px;position:relative;padding-top:7px}
+  .vine:before{content:"";position:absolute;left:7px;top:23px;bottom:-24px;width:2px;background:rgba(47,107,58,.4)}
+  .section:last-of-type .vine:before{display:none}
+  .node{width:15px;height:15px;border-radius:50%;background:var(--surface);
+        border:2px solid var(--accent);flex:0 0 15px;position:relative;z-index:1}
+  .vine .name{font-size:13px;color:var(--text);line-height:18px}
+  .vine.on .name{color:var(--accent);font-weight:600}
+  .vine.on .node{background:var(--accent);border-radius:9px 2px 9px 2px;border:0;
+                 width:15px;height:15px}
+  .leaves{display:flex;gap:4px;align-items:flex-end;height:24px}
+  .leaf{width:12px;height:20px;background:var(--surface);border:1px solid var(--border);
+        border-radius:9px 2px 9px 2px}
+  .leaf.half{background:var(--control);border-color:var(--control)}
+  .leaf.full{background:var(--accent);border-color:var(--accent)}
+  .swatch{height:36px;border-radius:8px;border:1px solid var(--border);margin-bottom:6px}
+
+  /* ---- the Bud: always Moss, because it floats over other apps ---- */
+  .pill{display:inline-flex;align-items:center;gap:10px;background:var(--moss);
+        border:1px solid var(--moss-border);border-radius:23px;height:46px;padding:0 14px;min-width:132px;
+        color:var(--moss-text)}
+  .pill.live{border-color:var(--lime)}
+  .pill.bad{border-color:#FF8A80}
+  .state{font-size:13px;font-weight:600}
+  .bud-state{width:96px;text-align:center;font-size:12px;color:var(--muted);margin-top:6px}
+  .seedbar{display:inline-flex;align-items:center;gap:3px;background:var(--moss);
+           border:1px solid var(--moss-border);border-radius:6px;height:12px;width:34px;justify-content:center}
+  .dot{width:4px;height:4px;border-radius:50%;background:var(--lime)}
+  .seed{width:2.5px;height:2.5px;border-radius:50%;background:var(--lime);opacity:.45}
+  .meter{display:flex;align-items:center;gap:2px;height:16px}
+  .meter i{display:block;width:3px;background:var(--lime);border-radius:1px}
+  svg{overflow:visible}
+</style>
+</head>
+<body>
+<div class="sheet">
+
+<p class="eyebrow">Living Ivy · Paper windows, Moss Bud</p>
+<h1>What was built</h1>
+<p class="lead">A static reference for the shipped design system, written from the same tokens the WPF theme uses. Every window is the light Paper palette from the v3 mock; only the Bud and the tray keep Moss, because they float over somebody else's application. This is a reference sheet, not a screenshot: the real windows were not rendered here, and CI checks their structure, colours and controls rather than their appearance.</p>
+
+<h2>The Garden</h2>
+<p class="note">960 × 680, minimum 760 × 520. One scrolling column capped at 720 px and centred, with the vine as a 120 px gutter <em>inside</em> that column rather than a sidebar beside it. Settings is a page of this window. The drawer is the only thing that covers content, and it covers it only while it is open.</p>
+
+<div class="garden">
+  <div class="garden-bar">
+    <span class="wordmark"><span class="mark">
+      <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+        <line x1="6" y1="10.5" x2="6" y2="6" stroke="#B7E26B" stroke-width="1.4" stroke-linecap="round"/>
+        <ellipse cx="6" cy="4.4" rx="2" ry="2.6" fill="#B7E26B"/>
+      </svg></span>Ivy Say</span>
+    <span class="note">Ctrl+1–5 to jump&nbsp;&nbsp; ⚙ &nbsp; ✕</span>
+  </div>
+  <div class="column">
+
+    <div class="section">
+      <div class="vine on"><span class="node"></span><span class="name">Canopy</span></div>
+      <div>
+        <p style="font-size:32px;line-height:40px;font-weight:600;margin:0 0 12px">Good morning.</p>
+        <div class="card" style="margin:0">
+          <div class="row">
+            <div class="col">
+              <h3>Ready. Press Oem3 anywhere.</h3>
+              <p class="note" style="margin:4px 0 0">Microphone: Realtek Audio Array (Windows default)</p>
+            </div>
+            <div>
+              <span class="btn ghost">Change</span> <span class="btn">Try it</span>
+            </div>
+          </div>
+        </div>
+        <div style="background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:16px;margin-top:16px;min-height:120px">
+          <div class="field" style="min-height:64px">Put your key to work here. Nothing typed here is saved.</div>
+          <p class="note" style="margin:10px 0 0">The Bud is at the top of your screen. It never covers what you type.</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="section">
+      <div class="vine"><span class="node"></span><span class="name">Today</span></div>
+      <div class="card" style="margin:0">
+        <h3>412 words today.</h3>
+        <p class="note" style="margin:4px 0 0">3 min spoken · about 7 minutes of typing you did not do.</p>
+        <div class="row" style="align-items:center;margin-top:16px">
+          <div class="leaves">
+            <span class="leaf half"></span><span class="leaf full"></span><span class="leaf full"></span>
+            <span class="leaf"></span><span class="leaf half"></span>
+          </div>
+          <span class="note">412 words · 3 min spoken</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="section">
+      <div class="vine"><span class="node"></span><span class="name">Words</span></div>
+      <div class="card" style="margin:0">
+        <div class="row">
+          <div class="col"><h3>2 words you fixed.</h3>
+            <p class="note" style="margin:4px 0 0">Teach Ivy the names it gets wrong.</p></div>
+          <span class="btn">+ Add</span>
+        </div>
+        <div class="divider"></div>
+        <p class="mono" style="display:flex;justify-content:space-between;margin:0 0 8px">
+          <span>aayushmaan&nbsp; →&nbsp; <span style="color:var(--text)">Ayushmann</span></span><span>Edit</span></p>
+        <p class="mono" style="display:flex;justify-content:space-between;margin:0">
+          <span>zero da&nbsp; →&nbsp; <span style="color:var(--text)">Zerodha</span></span><span>Edit</span></p>
+      </div>
+    </div>
+
+    <div class="section">
+      <div class="vine"><span class="node"></span><span class="name">Voice</span></div>
+      <div class="card" style="margin:0">
+        <h3>How it hears you</h3>
+        <p class="note" style="margin:4px 0 0">Microphone: following whatever Windows is using.</p>
+        <p style="margin:12px 0 0">Language: English</p>
+        <p style="margin:2px 0 0">Shortcut: Oem3 · press to start, press again to finish</p>
+      </div>
+    </div>
+
+    <div class="section">
+      <div class="vine"><span class="node"></span><span class="name">Seasons</span></div>
+      <div class="card" style="margin:0">
+        <div class="row">
+          <div class="col"><h3>1,240 lifetime words</h3></div>
+          <span class="btn ghost">List</span>
+        </div>
+        <div class="leaves" style="margin-top:14px">
+          <span class="leaf full"></span><span class="leaf full"></span><span class="leaf full"></span>
+          <span class="leaf half"></span><span class="leaf"></span><span class="leaf"></span>
+        </div>
+        <p class="note" style="margin:10px 0 0">4-day streak. Leaves fill in as you keep going.</p>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<h2>Settings, inside the Garden</h2>
+<p class="note">Not a second window. The same frame, the same header, the same vine gutter: the page replaces the body and "Back to Ivy Say" or <code>Esc</code> returns to the section you came from. Five tabs, in the order a new user needs them. A shortcut is named on the button, and if Windows refuses it the line underneath says so — the pill and this page cannot disagree about the same key.</p>
+<div class="card">
+  <p class="eyebrow" style="margin-bottom:8px">Settings</p>
+  <p style="margin:0 0 12px;border-bottom:1px solid var(--border);padding-bottom:10px">
+    <span class="eyebrow">Start here</span>&nbsp;&nbsp; Extras&nbsp;&nbsp; My words&nbsp;&nbsp; Updates&nbsp;&nbsp; Advanced
+    <span style="float:right" class="btn ghost">Back to Ivy Say</span>
+  </p>
+  <h3 style="font-size:22px;line-height:28px">Start here</h3>
+  <p class="note" style="margin:0 0 16px">Your key, your microphone and your two shortcuts.</p>
+  <div class="card" style="margin:0">
+    <h3>Speech and input</h3>
+    <p class="note" style="margin:4px 0 14px">Pick your language, microphone and your two shortcuts.</p>
+    <div class="row">
+      <div class="col"><p class="note" style="margin:0 0 6px;color:var(--text);font-weight:600">Start dictation</p>
+        <div class="field" style="text-align:center">Oem3</div></div>
+      <div class="col"><p class="note" style="margin:0 0 6px;color:var(--text);font-weight:600">Undo the last dictation</p>
+        <div class="field" style="text-align:center">Shift + Oem3</div></div>
+    </div>
+    <p class="note" style="margin:10px 0 0;color:var(--danger)">Windows will not give Ivy Say this key. It is in use by another app.</p>
+  </div>
+  <div style="border-top:1px solid var(--border);margin-top:16px;padding-top:12px;text-align:right">
+    <span class="note" style="float:left;line-height:36px">● All changes saved</span>
+    <span class="btn">Save</span> <span class="btn ghost">Back to Ivy Say</span>
+  </div>
+</div>
+
+<h2>The drawer</h2>
+<p class="note">360 px, from the right, over the page. Three groups and a way to everything else, which is the whole reason it is a drawer and not a settings window: the five or six things worth changing without leaving the page you are reading.</p>
+<div class="card" style="padding:0;overflow:hidden;display:flex">
+  <div class="col" style="padding:20px;flex:2">
+    <h3>Canopy</h3><p class="note" style="margin:4px 0 0">The page stays where it is; the drawer slides over its right edge.</p>
+  </div>
+  <div style="flex:1;min-width:300px;max-width:360px;background:var(--surface);border-left:1px solid var(--border);padding:20px">
+    <p style="margin:0 0 12px;display:flex;justify-content:space-between;align-items:center">
+      <span style="font-size:22px;font-weight:600">Settings</span><span>✕</span></p>
+    <p class="eyebrow">Dictation</p>
+    <p style="display:flex;justify-content:space-between;margin:10px 0 0"><span>Key</span><span class="chip">Oem3</span></p>
+    <p style="display:flex;justify-content:space-between;margin:8px 0 0"><span>Language</span><span>English</span></p>
+    <p style="display:flex;justify-content:space-between;margin:8px 0 0"><span>Trigger</span><span>Press once, again to finish</span></p>
+    <div class="divider"></div>
+    <p class="eyebrow">Look</p>
+    <p style="margin:10px 0 6px">Theme</p>
+    <p style="margin:0"><span class="chip" style="background:var(--raised);color:var(--text);border-color:var(--border)">Paper</span>
+       <span class="chip">Moss</span></p>
+    <p class="note" style="margin:8px 0 0">Paper is what every window uses. Moss is the Bud, which floats over other apps.</p>
+    <div class="divider"></div>
+    <p class="eyebrow">Privacy</p>
+    <p style="margin:10px 0 0">Review</p>
+    <p class="note" style="margin:2px 0 0">Guarded: a sentence that flips a negation waits for you before it is typed.</p>
+    <div class="divider"></div>
+    <p class="eyebrow">More</p>
+    <p class="note" style="margin:8px 0 10px">Words, updates, notes, connection and the advanced options are pages of their own here.</p>
+    <span class="btn ghost">All settings</span>
+    <p class="note" style="margin:12px 0 0">Esc closes this panel</p>
+  </div>
+</div>
+
+<h2>The Bud, in its five states</h2>
+<p class="note">The Bud is the one surface that is always Moss, because it is drawn over other applications and has to be findable on a white page as well as a black one. Shape carries the meaning; the word beside it says the same thing.</p>
+<div class="row" style="margin-top:12px">
+  <div><div class="pill">
+    <svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true">
+      <line x1="11" y1="19" x2="11" y2="13" stroke="#B7E26B" stroke-width="1.6" stroke-linecap="round"/>
+      <ellipse cx="11" cy="11.5" rx="3.5" ry="4.4" fill="#B7E26B"/></svg>
+    <span class="state">Ready</span></div><p class="bud-state">Rest · a seed</p></div>
+
+  <div><div class="pill live">
+    <svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true">
+      <path d="M11 19 C10 14 12 11 13 5" fill="none" stroke="#B7E26B" stroke-width="1.6" stroke-linecap="round"/>
+      <path d="M12 12 C9 11 8 9 8.5 7.5 C10.5 8 12 9.5 12 12 Z" fill="#B7E26B"/>
+      <ellipse cx="13" cy="4.4" rx="1.7" ry="2" fill="#B7E26B"/></svg>
+    <span class="meter"><i style="height:4px"></i><i style="height:9px"></i><i style="height:14px"></i><i style="height:7px"></i></span>
+    <span class="state">Listening</span><span class="chip mono" style="background:var(--moss-raised);color:var(--lime);border-color:var(--moss-border)">0:06</span></div>
+    <p class="bud-state">Grow · a tendril</p></div>
+
+  <div><div class="pill live">
+    <svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true">
+      <line x1="11" y1="19" x2="11" y2="6" stroke="#B7E26B" stroke-width="1.6" stroke-linecap="round"/>
+      <path d="M11 13 C8.5 12.4 7.2 10.6 7.6 9 C9.8 9.6 11 11.2 11 13 Z" fill="#B7E26B"/>
+      <circle cx="11" cy="6" r="1.6" fill="#B7E26B"/></svg>
+    <span class="state">Working</span></div><p class="bud-state">Stem · straight</p></div>
+
+  <div><div class="pill live">
+    <svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true">
+      <line x1="11" y1="19" x2="11" y2="8" stroke="#B7E26B" stroke-width="1.6" stroke-linecap="round"/>
+      <path d="M11 8 C17 7 16 12 14 14" fill="none" stroke="#B7E26B" stroke-width="1.6" stroke-linecap="round"/>
+      <path d="M14.5 13.5 C17 12 18 9.5 16.8 8.2 C14.6 9 13.8 11 14.5 13.5 Z" fill="#B7E26B"/></svg>
+    <span class="state">Done</span></div><p class="bud-state">Leaf · the curl</p></div>
+
+  <div><div class="pill bad">
+    <svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true">
+      <circle cx="11" cy="11" r="5.7" fill="none" stroke="#FF8A80" stroke-width="1.6"/>
+      <line x1="7.6" y1="14.4" x2="14.4" y2="7.6" stroke="#FF8A80" stroke-width="1.6" stroke-linecap="round"/></svg>
+    <span class="state">Needs you</span></div><p class="bud-state">Knot · a failure</p></div>
+</div>
+
+<div class="card">
+  <p class="eyebrow" style="margin:0 0 8px">Resting</p>
+  <div class="seedbar"><span class="dot"></span><span class="seed"></span></div>
+  <p class="note" style="margin-top:10px">A 34 × 12 Moss capsule with the 4 px seed and its 2.5 px echo. Hovering near it opens the full pill.</p>
+</div>
+
+<h2>Type and controls</h2>
+<div class="card">
+  <p style="font-size:32px;line-height:40px;margin:0 0 4px;font-weight:600">Display 32 / 40</p>
+  <p style="font-size:22px;line-height:28px;margin:0 0 4px;font-weight:600">Title 22 / 28</p>
+  <p style="font-size:16px;line-height:24px;margin:0 0 8px;font-weight:600">Section 16 / 24</p>
+  <p style="margin:0 0 8px">Body 14 / 20 — the sentence you are reading is this size.</p>
+  <p class="note" style="margin:0 0 14px">Caption 12 / 16 · muted</p>
+  <p style="margin:0 0 6px"><span class="btn">Primary · one per page</span> <span class="btn ghost">Secondary</span>
+     <span class="btn quiet">Quiet</span> <span class="btn danger">Destructive</span> <span class="btn" disabled>Disabled</span></p>
+  <p style="margin:14px 0 6px"><span class="chip">a chip states a fact</span> <span class="chip mono">Oem3</span></p>
+  <p style="margin:14px 0 0"><span class="field" style="display:inline-block;width:280px">A field takes the darker control outline: #718270</span></p>
+</div>
+
+<h2>Colour</h2>
+<p class="note">Colour is never the only signal. The Bud's five states are five shapes; the current page is a filled leaf and a bolder word; a save state is a dot and a Bud together. Everywhere a colour changes, a word or a shape changes with it.</p>
+<div class="row" style="margin-top:12px">
+  <div class="card col">
+    <p class="eyebrow" style="margin-bottom:10px">Paper · every window</p>
+    <div class="swatch" style="background:#F3F6EC"></div><p class="mono">#F3F6EC background</p>
+    <div class="swatch" style="background:#FFFFFF"></div><p class="mono">#FFFFFF surface</p>
+    <div class="swatch" style="background:#E8EEDD"></div><p class="mono">#E8EEDD raised / muted</p>
+    <div class="swatch" style="background:#D5DEC8"></div><p class="mono">#D5DEC8 hairline</p>
+  </div>
+  <div class="card col">
+    <p class="eyebrow" style="margin-bottom:10px">Ink and accent</p>
+    <div class="swatch" style="background:#14221B"></div><p class="mono">#14221B text</p>
+    <div class="swatch" style="background:#4D6155"></div><p class="mono">#4D6155 muted text</p>
+    <div class="swatch" style="background:#2F6B3A"></div><p class="mono">#2F6B3A accent · primary, ring</p>
+    <div class="swatch" style="background:#718270"></div><p class="mono">#718270 control outline</p>
+    <p class="mono">#725400 warning · #B3261E destructive</p>
+  </div>
+  <div class="card col">
+    <p class="eyebrow" style="margin-bottom:10px">Moss · the Bud and the tray</p>
+    <div class="swatch" style="background:#10201A"></div><p class="mono">#10201A bud surface</p>
+    <div class="swatch" style="background:#1F372C"></div><p class="mono">#1F372C raised</p>
+    <div class="swatch" style="background:#2C4A3B"></div><p class="mono">#2C4A3B hairline</p>
+    <div class="swatch" style="background:#B7E26B"></div><p class="mono">#B7E26B lime · the live mark</p>
+    <p class="note">Leaf corners 20/6, controls 8, panels 12. Stems are 2 px. No gradients on any window.</p>
+  </div>
+</div>
+
+<p class="note" style="margin-top:32px">Built: all five Garden pages, the Settings page with its five tabs, the drawer, the practice box, per-day leaves, lifetime leaves and the save-state Bud. Not built, and therefore not shown as if it worked: a paid plan with a quota (the Plan page says the app is free on your own key), a floating edge tab at the caret, and a per-dictation voice sample switcher. <code>docs/UI-CARRYOVER.md</code> lists each of them with the reason.</p>
+
+</div>
+</body>
+</html>

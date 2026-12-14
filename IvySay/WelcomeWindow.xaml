@@ -1,0 +1,76 @@
+﻿<Window x:Class="IvySay.WelcomeWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:IvySay" Cursor="{x:Static local:AppCursors.Arrow}" Title="Ivy Say" Icon="/IvySay;component/IvySay.ico" Width="560" Height="492" WindowStyle="None" ResizeMode="NoResize" ShowInTaskbar="True" AllowsTransparency="True" Background="Transparent" Foreground="{DynamicResource foreground}" FontFamily="Fonts/#Instrument Sans, Segoe UI, Nirmala UI" WindowStartupLocation="CenterScreen" UseLayoutRounding="True" SnapsToDevicePixels="True" MouseLeftButtonDown="DragWindow" KeyDown="WindowKeyDown">
+  <Window.Resources><ResourceDictionary><ResourceDictionary.MergedDictionaries><ResourceDictionary Source="LivingIvyTheme.xaml"/></ResourceDictionary.MergedDictionaries></ResourceDictionary></Window.Resources>
+  <!-- First run. One task, one screen, no tabs.
+       Top: six step dots and a sprouting seed, which is the only progress chrome in the app. Middle:
+       the one thing to do, and once the key is saved, what the app actually does — the same sentence
+       before and after tidy-up, shown rather than described. Bottom: Back and Next. -->
+  <Border BorderBrush="{StaticResource border}" BorderThickness="1" CornerRadius="12" Background="{StaticResource background}">
+    <Grid Margin="32,28,32,28">
+      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+
+      <!-- Step dots: five done, the current one an amber bar, one to go. The seed in the corner is
+           the same mark the user will see sprouting in their own Garden later. -->
+      <Grid>
+        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" AutomationProperties.Name="Onboarding progress">
+          <Ellipse Width="8" Height="8" Fill="{StaticResource leaf}" Margin="0,0,8,0"/>
+          <Ellipse Width="8" Height="8" Fill="{StaticResource leaf}" Margin="0,0,8,0"/>
+          <Ellipse Width="8" Height="8" Fill="{StaticResource leaf}" Margin="0,0,8,0"/>
+          <Ellipse Width="8" Height="8" Fill="{StaticResource leaf}" Margin="0,0,8,0"/>
+          <Border Width="24" Height="8" CornerRadius="4" Background="{StaticResource primary}" Margin="0,0,8,0"/>
+          <Ellipse Width="8" Height="8" Fill="{StaticResource border}"/>
+        </StackPanel>
+        <local:IvyMark Grid.Column="1" Width="28" Height="28"/>
+      </Grid>
+
+      <!-- Scrolls inside its own band: the window is a fixed 492 px, and at 150-200% scaling the
+           key field and the before/after card are taller than that. Nothing below the fold should
+           be unreachable. -->
+      <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,4,0">
+      <StackPanel VerticalAlignment="Center" Margin="0,24,0,0">
+        <TextBlock x:Name="StepLabel" Text="Step 5 · Try it live" Style="{StaticResource Eyebrow}"/>
+        <TextBlock x:Name="Headline" Text="Say it messy." Style="{StaticResource Display}" Margin="0,4,0,0"/>
+        <TextBlock x:Name="StepLead" Text="Paste your key, then press the key above Tab and read this aloud." Style="{StaticResource SectionLead}" Margin="0,4,0,0"/>
+
+        <!-- One task. No tabs, no options, nothing else competing with the key field. -->
+        <StackPanel x:Name="KeyStep" Margin="0,20,0,0">
+          <Grid>
+            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <PasswordBox x:Name="KeyBox" ToolTip="Starts with gsk_" AutomationProperties.Name="Groq key" KeyDown="KeyBoxKeyDown" Margin="0,0,8,0"/>
+            <Button Grid.Column="1" x:Name="SaveKeyButton" Content="Save key" Click="SaveKey" IsDefault="True" Style="{StaticResource PrimaryButton}" AutomationProperties.Name="Save key"/>
+          </Grid>
+          <TextBlock x:Name="KeyNote" Style="{StaticResource HintText}" Text="Stays on this PC, encrypted. Get one free at console.groq.com." TextWrapping="Wrap"/>
+        </StackPanel>
+
+        <!-- What the app does, in one card: what you said, then what it types. This is the whole
+             product, so it is shown at the moment somebody is deciding whether to trust it. -->
+        <Border x:Name="FirstWords" Style="{StaticResource Card}" Margin="0,20,0,0">
+          <StackPanel>
+            <TextBlock Text="Spoken" Style="{StaticResource HintText}" Margin="0"/>
+            <TextBlock x:Name="SpokenSample" Text="“Um, send it Friday. No, scratch that. Send it Monday.”" Style="{StaticResource Mono}" Margin="0,4,0,0"/>
+            <Rectangle Height="1" Fill="{StaticResource border}" Margin="0,16,0,12"/>
+            <StackPanel Orientation="Horizontal">
+              <TextBlock Text="◉" FontSize="12" Foreground="{StaticResource leaf}" VerticalAlignment="Center" Margin="0,0,6,0"/>
+              <TextBlock Text="Ready to send" Style="{StaticResource RowLabel}" Foreground="{StaticResource leaf}"/>
+            </StackPanel>
+            <TextBlock x:Name="SettledSample" Text="“Send it Monday.”" Style="{StaticResource Title}" Margin="0,4,0,0"/>
+          </StackPanel>
+        </Border>
+
+        <Border x:Name="ThenPanel" Style="{StaticResource Card}" Margin="0,20,0,0" Visibility="Collapsed">
+          <StackPanel>
+            <TextBlock Text="Then press your key and talk" Style="{StaticResource RowLabel}"/>
+            <TextBlock x:Name="ShortcutLine" Style="{StaticResource HintText}" TextWrapping="Wrap"/>
+          </StackPanel>
+        </Border>
+      </StackPanel>
+      </ScrollViewer>
+
+      <Grid Grid.Row="2" Margin="0,20,0,0">
+        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+        <Button Content="See all settings" Click="OpenSettings" Style="{StaticResource QuietButton}" AutomationProperties.Name="Open settings"/>
+        <Button x:Name="DoneButton" Grid.Column="2" Content="Next" Click="Finish" Visibility="Collapsed" Style="{StaticResource PrimaryButton}" AutomationProperties.Name="Start using Ivy Say"/>
+      </Grid>
+    </Grid>
+  </Border>
+</Window>

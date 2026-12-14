@@ -15,9 +15,15 @@ internal static partial class RetractionGuard
     // Phrases that revoke what came immediately before. Deliberately narrow: "no" only counts
     // when it is used as a correction ("no, delete that"), not as an answer ("she said no"),
     // which is why most entries are explicit revocation verbs.
-    [GeneratedRegex(@"\b(?:(?:no|nope)[\s,]+(?:wait[\s,]+)?(?:delete|remove|scratch|forget|discard|ignore|strike|cancel)\b[^.!?]*|(?:delete|remove|scratch|forget|discard|strike|cancel)[\s]+(?:all[\s]+)?(?:of[\s]+)?(?:that|this|it)\b[^.!?]*|(?:scratch|forget|ignore)[\s]+(?:that|this)\b[^.!?]*|never[\s]+mind\b[^.!?]*|i[\s]+mean(?:,)?\s+)",
-        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, 100)]
+    [GeneratedRegex(@"\b(?:(?:no|nope)[\s,]+(?:wait[\s,]+)?(?:delete|remove|scratch|forget|discard|ignore|strike|cancel)(?:[\s]+(?:all|of|that|this|it)){0,3}|(?:delete|remove|scratch|forget|discard|strike|cancel|ignore)[\s]+(?:all[\s]+)?(?:of[\s]+)?(?:that|this|it)|never[\s]+mind)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, 100)]
     private static partial Regex Marker();
+
+    // These often revise only a word, not an entire sentence; use them for routing/review,
+    // never as authority to delete a guessed span.
+    [GeneratedRegex(@"\b(?:i\s+mean|or\s+rather|no[\s,]+(?:wait|sorry|actually|i\s+mean)|(?:actually|sorry|wait)[,;:]\s+|change\s+that)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, 100)]
+    private static partial Regex CorrectionCue();
+
+    internal static bool HasCorrectionCue(string? text) => !string.IsNullOrWhiteSpace(text) && (Marker().IsMatch(text) || CorrectionCue().IsMatch(text));
 
     [GeneratedRegex(@"(?<=[.!?])\s+")]
     private static partial Regex SentenceBreak();
@@ -64,6 +70,22 @@ internal static partial class RetractionGuard
     // reviewed: the text handed to the formatter (after cleanup).
     // output: what the formatter returned.
     internal static Check Compare(string? reviewed, string? output)
+    {
+        if (string.IsNullOrWhiteSpace(reviewed)) return new Check(false, 0, 0, "");
+        // Check every explicit retraction, not just the first. The prefix ends immediately
+        // after each marker so Find identifies the sentence preceding that marker.
+        int previous = 0;
+        foreach (Match marker in Marker().Matches(reviewed))
+        {
+            int end = marker.Index + marker.Length;
+            var check = CompareOne(reviewed[previous..end], output);
+            if (check.NeedsReview) return check;
+            previous = end;
+        }
+        return new Check(false, 0, 0, "");
+    }
+
+    private static Check CompareOne(string reviewed, string? output)
     {
         var retraction = Find(reviewed);
         if (!retraction.Found) return new Check(false, 0, 0, "");

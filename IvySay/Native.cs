@@ -5,6 +5,8 @@ namespace IvySay;
 internal static class Native
 {
     public const int WM_HOTKEY = 0x0312;
+    // Virtual keys used for editing the target's own text.
+    public const int VK_BACK = 0x08;
     public const uint MOD_ALT = 0x0001, MOD_CONTROL = 0x0002, MOD_SHIFT = 0x0004, MOD_WIN = 0x0008, MOD_NOREPEAT = 0x4000, VK_SPACE = 0x20;
     [DllImport("user32.dll", SetLastError = true)] public static extern bool RegisterHotKey(IntPtr hWnd, int id, uint modifiers, uint key);
     [DllImport("user32.dll")] public static extern bool UnregisterHotKey(IntPtr hWnd, int id);
@@ -92,6 +94,42 @@ internal static class Native
     }
     // Completed output: submit all Unicode key events together, without using the clipboard.
     // Focus checks are best effort; focus can still change after events are queued.
+    // ---- Quick undo's editing primitives -------------------------------------------------
+    // Undo deletes what we typed from the end, one key at a time. These deliberately use the
+    // target's own editing key rather than a selection: no clipboard, no assumption about where
+    // the text starts, and nothing is touched that we did not put there.
+
+    public static void SendKey(int virtualKey)
+    {
+        // A plain key press and release in one submission. Undo never sends a chord: modifiers
+        // held by the user would otherwise apply to the target's own editing commands.
+        var inputs = new[] { KeyInput(virtualKey, true), KeyInput(virtualKey, false) };
+        if (SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<INPUT>()) != inputs.Length)
+            throw new InvalidOperationException("Windows did not accept the keystroke. Some text may already have been removed.");
+    }
+
+    public static void SendBackspace(int count, Action? validateTarget = null)
+    {
+        // One call per press, with the target re-checked first every time. A batch of backspaces
+        // can outrun a heavy editor's own key handling, and a dropped press would leave text
+        // behind that undo then believes is gone.
+        for (int i = 0; i < count; i++)
+        {
+            validateTarget?.Invoke();
+            SendKey(VK_BACK);
+        }
+    }
+
+    private static INPUT KeyInput(int virtualKey, bool up) => new()
+    {
+        type = 1,
+        data = new InputUnion
+        {
+            // Scan 0 with no KEYEVENTF_SCANCODE flag: vk is what the key field carries here.
+            keyboard = new KEYBDINPUT { vk = (ushort)virtualKey, scan = 0, flags = up ? 2u : 0u }
+        }
+    };
+
     public static void TypeTextBatch(string text, IntPtr target, IntPtr focus, Action<char>? onAccepted = null, Action? validateTarget = null)
     {
         BatchInsertion.Send(text, () =>

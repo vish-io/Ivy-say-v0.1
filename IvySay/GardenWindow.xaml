@@ -1,0 +1,482 @@
+﻿<Window x:Class="IvySay.GardenWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:IvySay" Cursor="{x:Static local:AppCursors.Arrow}" Title="Ivy Say" Icon="/IvySay;component/IvySay.ico" Width="960" Height="640" MinWidth="760" MinHeight="520" WindowStyle="None" ResizeMode="CanResizeWithGrip" AllowsTransparency="True" Background="Transparent" Foreground="{DynamicResource foreground}" FontFamily="Fonts/#Instrument Sans, Segoe UI, Nirmala UI" WindowStartupLocation="CenterScreen" UseLayoutRounding="True" SnapsToDevicePixels="True">
+  <Window.Resources><ResourceDictionary><ResourceDictionary.MergedDictionaries><ResourceDictionary Source="LivingIvyTheme.xaml"/></ResourceDictionary.MergedDictionaries></ResourceDictionary></Window.Resources>
+  <!-- The app is one window with a 200 px sidebar and six pages.
+       Home · Your words · Style · Garden · History · Settings — the same six the design draws,
+       in the same order, so a page is one click away from anywhere.
+
+       Layout rules, straight from the mock:
+       * 960x640 default, 760x520 minimum. The sidebar is 200 px and never scrolls with the page.
+       * The page is a centred column capped at 680 px inside 32 px of padding. Everything is a
+         card: white surface, one hairline, 12 px corners. Nothing else is a box.
+       * One filled amber action per card at most. Amber means a voice did this.
+       * Nothing on the window animates on its own; motion only reports listening, working, done
+         or needs-you, and lives in the pill.
+
+       A window with no title bar of its own needs somewhere to drag from and a way out, so the
+       wordmark row doubles as the drag handle and the close cross sits at its right. -->
+  <Border x:Name="Shell" Background="{StaticResource background}" BorderBrush="{StaticResource border}" BorderThickness="1" CornerRadius="12">
+    <Grid>
+      <Grid.ColumnDefinitions><ColumnDefinition Width="200"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+
+      <!-- ============ Sidebar ============ -->
+      <Border Grid.Column="0" Background="{StaticResource card}" BorderBrush="{StaticResource border}" BorderThickness="0,0,1,0" CornerRadius="12,0,0,12">
+        <Grid Margin="16">
+          <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+
+          <!-- Wordmark. Dragging anywhere on the sidebar moves the window; a nav item's own
+               click handler wins because it is a Button, so drag and navigate never fight. -->
+          <Grid x:Name="BrandRow" MouseLeftButtonDown="DragWindow" Background="Transparent" Margin="4,0,0,24">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <local:IvyMark Width="20" Height="20" VerticalAlignment="Center"/>
+            <TextBlock Grid.Column="1" Text="Ivy Say" Style="{StaticResource SectionTitle}" VerticalAlignment="Center" Margin="8,0,0,0"/>
+            <Button x:Name="CloseButton" Grid.Column="2" Content="✕" Style="{StaticResource IconButton}" Width="24" Height="24" FontSize="11" Click="CloseGarden" ToolTip="Close (Esc)" AutomationProperties.Name="Close Ivy Say"/>
+          </Grid>
+
+          <StackPanel Grid.Row="1">
+            <!-- Six destinations. The selected one is a raised row with an amber glyph and a
+                 semibold label; nothing else on the row is coloured, so "where am I" reads by
+                 shape and weight before it reads by hue. -->
+            <Button x:Name="NavHome" Style="{StaticResource NavButton}" Click="Navigate" Tag="0" AutomationProperties.Name="Home">
+              <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                <TextBlock x:Name="NavHomeIcon" Text="⌂" Style="{StaticResource NavGlyph}"/>
+                <TextBlock x:Name="NavHomeLabel" Grid.Column="1" Text="Home" Style="{StaticResource NavLabel}"/></Grid>
+            </Button>
+            <Button x:Name="NavWords" Style="{StaticResource NavButton}" Click="Navigate" Tag="1" AutomationProperties.Name="Your words">
+              <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                <TextBlock x:Name="NavWordsIcon" Text="⌥" Style="{StaticResource NavGlyph}"/>
+                <TextBlock x:Name="NavWordsLabel" Grid.Column="1" Text="Your words" Style="{StaticResource NavLabel}"/></Grid>
+            </Button>
+            <Button x:Name="NavStyle" Style="{StaticResource NavButton}" Click="Navigate" Tag="2" AutomationProperties.Name="Style">
+              <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                <TextBlock x:Name="NavStyleIcon" Text="☰" Style="{StaticResource NavGlyph}"/>
+                <TextBlock x:Name="NavStyleLabel" Grid.Column="1" Text="Style" Style="{StaticResource NavLabel}"/></Grid>
+            </Button>
+            <Button x:Name="NavGarden" Style="{StaticResource NavButton}" Click="Navigate" Tag="3" AutomationProperties.Name="Garden">
+              <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                <TextBlock x:Name="NavGardenIcon" Text="❧" Style="{StaticResource NavGlyph}"/>
+                <TextBlock x:Name="NavGardenLabel" Grid.Column="1" Text="Garden" Style="{StaticResource NavLabel}"/></Grid>
+            </Button>
+            <Button x:Name="NavHistory" Style="{StaticResource NavButton}" Click="Navigate" Tag="4" AutomationProperties.Name="History">
+              <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                <TextBlock x:Name="NavHistoryIcon" Text="↺" Style="{StaticResource NavGlyph}"/>
+                <TextBlock x:Name="NavHistoryLabel" Grid.Column="1" Text="History" Style="{StaticResource NavLabel}"/></Grid>
+            </Button>
+            <Button x:Name="NavSettings" Style="{StaticResource NavButton}" Click="Navigate" Tag="5" AutomationProperties.Name="Settings">
+              <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                <TextBlock x:Name="NavSettingsIcon" Text="⚙" Style="{StaticResource NavGlyph}"/>
+                <TextBlock x:Name="NavSettingsLabel" Grid.Column="1" Text="Settings" Style="{StaticResource NavLabel}"/></Grid>
+            </Button>
+          </StackPanel>
+
+          <!-- Plan footer. Ivy Say is free and has no quota to sell, so this states what is true:
+               how many words you have written, not how many you have left. -->
+          <StackPanel Grid.Row="2">
+            <Rectangle Height="1" Fill="{StaticResource border}" Margin="4,12,4,12"/>
+            <Border Padding="12,8" Background="Transparent" CornerRadius="8">
+              <StackPanel>
+                <TextBlock x:Name="PlanTitle" Text="Free" Style="{StaticResource RowLabel}"/>
+                <TextBlock x:Name="PlanWords" Style="{StaticResource HintText}"/>
+              </StackPanel>
+            </Border>
+          </StackPanel>
+        </Grid>
+      </Border>
+
+      <!-- ============ Pages ============ -->
+      <!-- The five scrolling pages live in one shared ScrollViewer. Settings is deliberately its
+           sibling, not a child: inside a ScrollViewer the height offered to a child is infinite,
+           so the per-tab scroll inside Settings could never engage and its save bar would sit at
+           the bottom of a long page instead of staying pinned. Here it gets the window's real
+           height and scrolls inside its own tab. -->
+      <Grid Grid.Column="1">
+      <ScrollViewer x:Name="PageScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Background="{StaticResource background}" Padding="0,0,4,0">
+        <Grid x:Name="Column" MaxWidth="680" HorizontalAlignment="Stretch" Margin="32,28,32,32">
+          <Grid x:Name="PageHome">
+            <StackPanel>
+              <!-- Greeting and the vine sprig. The sprig is the only illustration in the app, and
+                   it is a fact: leaves are words, so it can be read as a count. -->
+              <Grid>
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <StackPanel>
+                  <TextBlock x:Name="GreetingLine" Text="Good morning." Style="{StaticResource Display}"/>
+                  <TextBlock Text="Speak the way you talk. Get text you can send without editing." Style="{StaticResource SectionLead}"/>
+                </StackPanel>
+                <Border x:Name="HomeSprigCard" Grid.Column="1" Style="{StaticResource Card}" Padding="12,8" VerticalAlignment="Top" ToolTip="Leaves grow with your words">
+                  <StackPanel Orientation="Horizontal">
+                    <local:VineSprig x:Name="HomeSprig" Width="44" Height="36" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                    <StackPanel VerticalAlignment="Center">
+                      <TextBlock x:Name="SprigLeaves" Text="0 leaves" Style="{StaticResource RowLabel}"/>
+                      <TextBlock x:Name="SprigNext" Style="{StaticResource HintText}" Margin="0,0,0,0"/>
+                    </StackPanel>
+                  </StackPanel>
+                </Border>
+              </Grid>
+
+              <!-- Ready state. The sentence carries the shortcut as a keycap, because it is the
+                   thing the user has to press and prose buries it. -->
+              <Border Style="{StaticResource Card}" Margin="0,24,0,0">
+                <Grid>
+                  <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                  <StackPanel>
+                    <StackPanel Orientation="Horizontal">
+                      <Ellipse x:Name="ReadyDot" Width="8" Height="8" Fill="{StaticResource leaf}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                      <TextBlock x:Name="StatusLine" Text="Ready. Press your key anywhere." Style="{StaticResource SectionTitle}" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                    </StackPanel>
+                    <TextBlock x:Name="StatusDetail" Style="{StaticResource Body}" Foreground="{StaticResource mutedForeground}" Margin="16,4,0,0"/>
+                  </StackPanel>
+                  <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
+                    <Button x:Name="RecoverButton" Content="Get last text back" Click="RecoverLast" Style="{StaticResource SecondaryButton}" Visibility="Collapsed" Margin="0,0,8,0"/>
+                    <Button Content="Change" Click="OpenStartSettings" Style="{StaticResource SecondaryButton}"/>
+                  </StackPanel>
+                </Grid>
+              </Border>
+
+              <!-- Try it: the one amber action on Home. The sample below is a fixed, honest
+                   before/after of what tidy-up does, not a replay of the user's own words. -->
+              <Border Style="{StaticResource Card}" Margin="0,16,0,0">
+                <StackPanel>
+                  <Grid>
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                    <StackPanel>
+                      <TextBlock Text="Say something messy…" Style="{StaticResource SectionTitle}"/>
+                      <TextBlock Text="Try a quick sentence in English, Hindi, Punjabi, or Hinglish." Style="{StaticResource SectionLead}"/>
+                    </StackPanel>
+                    <Button x:Name="StartHereButton" Grid.Column="1" Click="StartDictation" Style="{StaticResource PrimaryButton}" VerticalAlignment="Top" Margin="12,0,0,0" ToolTip="Starts the same recording as your key">
+                      <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="🎙" FontSize="13" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                        <TextBlock x:Name="TryItLabel" Text="Try it" VerticalAlignment="Center"/>
+                      </StackPanel>
+                    </Button>
+                  </Grid>
+                  <Border Style="{StaticResource Well}" Margin="0,16,0,0">
+                    <Grid>
+                      <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                      <StackPanel>
+                        <TextBlock Text="Your words" Style="{StaticResource HintText}" Margin="0"/>
+                        <TextBlock x:Name="VoiceSample" Style="{StaticResource Mono}" Margin="0,4,0,0"/>
+                      </StackPanel>
+                      <Rectangle Grid.Column="1" Width="1" Fill="{StaticResource border}" Margin="16,0"/>
+                      <StackPanel Grid.Column="2">
+                        <StackPanel Orientation="Horizontal">
+                          <TextBlock Text="◉" FontSize="12" Foreground="{StaticResource leaf}" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                          <TextBlock x:Name="ToneLabel" Text="Clean tone" Style="{StaticResource RowLabel}" Foreground="{StaticResource leaf}"/>
+                        </StackPanel>
+                        <TextBlock x:Name="VoiceTidied" Style="{StaticResource Body}" Margin="0,4,0,0"/>
+                      </StackPanel>
+                    </Grid>
+                  </Border>
+                </StackPanel>
+              </Border>
+
+              <!-- Three facts, equal height, one number each. -->
+              <Grid Margin="0,16,0,0">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="16"/><ColumnDefinition Width="*"/><ColumnDefinition Width="16"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                <Border Style="{StaticResource Card}" MinHeight="96">
+                  <StackPanel>
+                    <TextBlock Text="Words dictated" Style="{StaticResource HintText}" Margin="0"/>
+                    <TextBlock x:Name="StatWords" Text="—" Style="{StaticResource Display}" Typography.NumeralAlignment="Tabular" Margin="0,6,0,0"/>
+                  </StackPanel>
+                </Border>
+                <Border Grid.Column="2" Style="{StaticResource Card}" MinHeight="96">
+                  <StackPanel>
+                    <TextBlock Text="Time speaking" Style="{StaticResource HintText}" Margin="0"/>
+                    <TextBlock x:Name="StatSpoken" Text="—" Style="{StaticResource Display}" Typography.NumeralAlignment="Tabular" Margin="0,6,0,0"/>
+                  </StackPanel>
+                </Border>
+                <Border Grid.Column="4" Style="{StaticResource Card}" MinHeight="96">
+                  <StackPanel>
+                    <TextBlock Text="Time saved (estimate)" Style="{StaticResource HintText}" Margin="0"/>
+                    <TextBlock x:Name="StatSaved" Text="—" Style="{StaticResource Display}" Typography.NumeralAlignment="Tabular" Foreground="{StaticResource leaf}" Margin="0,6,0,0"/>
+                  </StackPanel>
+                </Border>
+              </Grid>
+            </StackPanel>
+          </Grid>
+
+          <!-- ============ Your words: Words · Corrections · Saved phrases ============ -->
+          <Grid x:Name="PageWords" Visibility="Collapsed">
+            <StackPanel>
+              <TextBlock Text="Your words" Style="{StaticResource Display}"/>
+              <TextBlock Text="Teach Ivy the names, Hinglish spellings, and phrases it should always get right." Style="{StaticResource SectionLead}" Margin="0,4,0,24"/>
+
+              <TabControl x:Name="WordsTabs" Style="{StaticResource SubTabs}" SelectionChanged="WordsTabChanged">
+                <TabItem Header="Words" Style="{StaticResource SubTabItem}">
+                  <StackPanel>
+                    <Border Style="{StaticResource Card}">
+                      <StackPanel>
+                        <TextBlock Text="Words you use" Style="{StaticResource SectionTitle}"/>
+                        <TextBlock Text="Names and words Ivy should spell your way, one per line." Style="{StaticResource HintText}"/>
+                        <CheckBox x:Name="UsePersonalization" Content="Use my words and corrections" Margin="0,14,0,0"/>
+                        <TextBox x:Name="Vocabulary" Margin="0,12,0,0" AcceptsReturn="True" Height="120" VerticalScrollBarVisibility="Auto" TextWrapping="Wrap" MaxLength="1000" Tag="Example: a name, place, or product you say often" AutomationProperties.Name="Personal names and words, one per line"/>
+                      </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource Card}" Margin="0,16,0,0">
+                      <StackPanel>
+                        <TextBlock Text="What Ivy has learned" Style="{StaticResource SectionTitle}"/>
+                        <TextBlock Text="Words taken from the edits you make after dictating." Style="{StaticResource HintText}"/>
+                        <StackPanel Margin="0,14,0,0">
+                          <CheckBox x:Name="LearnCorrections" Content="Learn words from my edits"/>
+                          <CheckBox x:Name="LearnAppStyles" Content="Learn formatting for each app" Margin="0,12,0,0"/>
+                        </StackPanel>
+                        <TextBlock x:Name="LearningStatus" Style="{StaticResource HintText}" Margin="0,12,0,0"/>
+                        <TextBox x:Name="LearnedWords" Margin="0,12,0,0" AcceptsReturn="True" Height="90" VerticalScrollBarVisibility="Auto" TextWrapping="Wrap" MaxLength="1000" Tag="Words learned from eligible edits appear here" AutomationProperties.Name="Learned words"/>
+                        <TextBlock Text="Apps Ivy Say has learned" Style="{StaticResource FieldLabel}" Margin="0,14,0,6"/>
+                        <ComboBox x:Name="AppStyleList" HorizontalAlignment="Stretch"/>
+                        <WrapPanel Margin="0,12,0,0">
+                          <Button Content="Remove selected" Click="RemoveAppStyle" Style="{StaticResource SecondaryButton}"/>
+                          <Button Content="Clear all app styles" Click="ClearAppStyles" Style="{StaticResource SecondaryButton}" Margin="8,0,0,0"/>
+                        </WrapPanel>
+                      </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource Card}" Margin="0,16,0,0">
+                      <Grid>
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <StackPanel>
+                          <TextBlock Text="Your last 7 days" Style="{StaticResource SectionTitle}"/>
+                          <TextBlock x:Name="StatsValue" Text="— WPM" Style="{StaticResource Title}" Margin="0,4,0,0"/>
+                          <TextBlock x:Name="StatsDetail" Style="{StaticResource HintText}"/>
+                        </StackPanel>
+                        <Button Grid.Column="1" Content="Clear stats" Click="ClearStats" Style="{StaticResource SecondaryButton}" VerticalAlignment="Center" Margin="12,0,0,0"/>
+                      </Grid>
+                    </Border>
+                  </StackPanel>
+                </TabItem>
+
+                <TabItem Header="Corrections" Style="{StaticResource SubTabItem}">
+                  <StackPanel>
+                    <!-- Search and add. Add opens an inline row rather than a dialog: a correction
+                         is two short fields, and a window for two fields is a window too many. -->
+                    <Grid>
+                      <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                      <Grid>
+                        <TextBox x:Name="WordsSearch" Height="36" Padding="34,8,12,8" TextChanged="WordsSearchChanged" AutomationProperties.Name="Search corrections" Tag="Search corrections…"/>
+                        <TextBlock Text="⌕" FontSize="15" Foreground="{StaticResource mutedForeground}" VerticalAlignment="Center" HorizontalAlignment="Left" Margin="12,0,0,0" IsHitTestVisible="False"/>
+                      </Grid>
+                      <Button x:Name="AddCorrectionButton" Grid.Column="1" Content="＋  Add" Click="AddCorrection" Style="{StaticResource PrimaryButton}" Margin="12,0,0,0" AutomationProperties.Name="Add a correction"/>
+                    </Grid>
+
+                    <!-- The inline editor. Amber 2 px edge: this is the one row that is open. -->
+                    <Border x:Name="CorrectionDraft" Visibility="Collapsed" Background="{StaticResource card}" BorderBrush="{StaticResource primary}" BorderThickness="2" CornerRadius="12" Padding="12" Margin="0,12,0,0">
+                      <StackPanel>
+                        <Grid>
+                          <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                          <TextBox x:Name="HeardInput" FontFamily="{StaticResource MonoFont}" MaxLength="80" TextChanged="CorrectionDraftChanged" Tag="Ivy hears" AutomationProperties.Name="Spoken phrase"/>
+                          <TextBlock Grid.Column="1" Text="→" Foreground="{StaticResource mutedForeground}" VerticalAlignment="Center" Margin="10,0"/>
+                          <TextBox x:Name="WrittenInput" Grid.Column="2" MaxLength="80" TextChanged="CorrectionDraftChanged" Tag="You mean" AutomationProperties.Name="Preferred written phrase"/>
+                        </Grid>
+                        <WrapPanel HorizontalAlignment="Right" Margin="0,10,0,0">
+                          <Button Content="Cancel" Click="CancelCorrectionDraft" Style="{StaticResource SecondaryButton}" Margin="0,0,8,0"/>
+                          <Button x:Name="SaveCorrectionButton" Content="Save" Click="SaveCorrection" Style="{StaticResource PrimaryButton}"/>
+                        </WrapPanel>
+                      </StackPanel>
+                    </Border>
+                    <TextBlock x:Name="CorrectionMessage" Foreground="{StaticResource StatusDanger}" FontSize="12" TextWrapping="Wrap" Margin="0,4,0,0"/>
+
+                    <!-- The list. A header row of two column names, a hairline, then 48 px rows.
+                         Actions stay visible so they also work with keyboard and touch. -->
+                    <Border Style="{StaticResource CardGroup}" Margin="0,16,0,0">
+                      <StackPanel>
+                        <Border Background="{StaticResource secondary}" Padding="16,8" CornerRadius="12,12,0,0">
+                          <Grid>
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="84"/></Grid.ColumnDefinitions>
+                            <TextBlock Text="Ivy hears" Style="{StaticResource HintText}" Margin="0"/>
+                            <TextBlock Grid.Column="1" Text="You mean" Style="{StaticResource HintText}" Margin="0"/>
+                          </Grid>
+                        </Border>
+                        <StackPanel x:Name="CorrectionRows"/>
+                        <TextBlock x:Name="CorrectionEmpty" Text="No corrections yet. Add the words Ivy gets wrong." Style="{StaticResource HintText}" Margin="16,16,16,16" Visibility="Collapsed"/>
+                      </StackPanel>
+                    </Border>
+
+                    <Grid Margin="0,12,0,0">
+                      <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                      <TextBlock x:Name="CorrectionCount" Style="{StaticResource HintText}" Margin="0"/>
+                      <TextBlock Grid.Column="1" Text="Max 80 characters each side" Style="{StaticResource HintText}" Margin="0"/>
+                    </Grid>
+                  </StackPanel>
+                </TabItem>
+
+                <TabItem Header="Saved phrases" Style="{StaticResource SubTabItem}">
+                  <StackPanel>
+                    <Border Style="{StaticResource Card}">
+                      <StackPanel>
+                        <TextBlock Text="Saved phrases" Style="{StaticResource SectionTitle}"/>
+                        <TextBlock Text="Say a phrase and the whole text is typed for you." Style="{StaticResource HintText}"/>
+                        <CheckBox x:Name="UseSnippets" Content="Type saved text when I say a phrase" Margin="0,14,0,0"/>
+                        <CheckBox x:Name="SmartSnippetsEnabled" Content="Match phrases even if worded differently" Margin="0,12,0,0"/>
+                        <TextBlock Text="One per line: what you say = what to type" Style="{StaticResource FieldLabel}" Margin="0,16,0,6"/>
+                        <TextBox x:Name="Snippets" AcceptsReturn="True" Height="140" VerticalScrollBarVisibility="Auto" TextWrapping="Wrap" MaxLength="10000" Tag="Example: my sign off =&gt; Best wishes, Alex" AutomationProperties.Name="Phrases and their text"/>
+                        <WrapPanel Margin="0,12,0,0">
+                          <Button Content="Make a phrase from a note" Click="OpenNotesForSnippets" Style="{StaticResource SecondaryButton}"/>
+                        </WrapPanel>
+                      </StackPanel>
+                    </Border>
+                  </StackPanel>
+                </TabItem>
+              </TabControl>
+            </StackPanel>
+          </Grid>
+
+          <!-- ============ Style ============ -->
+          <Grid x:Name="PageStyle" Visibility="Collapsed">
+            <StackPanel>
+              <Grid>
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <StackPanel>
+                  <TextBlock Text="Style" Style="{StaticResource Display}"/>
+                  <TextBlock Text="Choose how Ivy shapes your spoken words before typing them." Style="{StaticResource SectionLead}"/>
+                </StackPanel>
+                <Border Grid.Column="1" Style="{StaticResource Card}" Padding="16,8" VerticalAlignment="Top">
+                  <StackPanel Orientation="Horizontal">
+                    <TextBlock x:Name="TidyLabel" Text="Tidy up" Style="{StaticResource RowLabel}" Margin="0,0,12,0"/>
+                    <CheckBox x:Name="PolishSwitch" IsChecked="True" VerticalAlignment="Center" AutomationProperties.Name="Tidy up" ToolTip="Tidy up is always on: it removes fillers without changing your meaning."/>
+                  </StackPanel>
+                </Border>
+              </Grid>
+
+              <!-- What tidy-up does, in one before/after. -->
+              <Border Style="{StaticResource Card}" Margin="0,24,0,0">
+                <StackPanel>
+                  <TextBlock Text="Spoken" Style="{StaticResource HintText}" Margin="0"/>
+                  <TextBlock Text="“um so can we move the call to Friday, I mean Monday”" Style="{StaticResource Mono}" Margin="0,4,0,0"/>
+                  <Rectangle Height="1" Fill="{StaticResource border}" Margin="0,16,0,12"/>
+                  <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="✦" FontSize="12" Foreground="{StaticResource leaf}" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                    <TextBlock x:Name="StylePreviewTone" Text="Clean" Style="{StaticResource RowLabel}" Foreground="{StaticResource leaf}"/>
+                  </StackPanel>
+                  <TextBlock x:Name="StylePreview" Text="“So can we move the call to Monday?”" Style="{StaticResource Title}" Margin="0,4,0,0"/>
+                </StackPanel>
+              </Border>
+
+              <!-- Three tone cards. The chosen one has an amber edge and the mock's filled amber
+                   disc with a white tick in it; the preview above follows the choice, so the cards
+                   are a control and not a menu of marketing. -->
+              <Grid Margin="0,16,0,0">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="12"/><ColumnDefinition Width="*"/><ColumnDefinition Width="12"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                <Button x:Name="ToneClean" Tag="clean" Click="ChooseTone" Style="{StaticResource ToneButton}">
+                  <StackPanel>
+                    <Grid>
+                      <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                      <TextBlock Text="Clean" Style="{StaticResource SectionTitle}"/>
+                      <Grid x:Name="ToneCleanTick" Grid.Column="1" Width="18" Height="18" VerticalAlignment="Top"><Ellipse Width="18" Height="18" Fill="{StaticResource primary}"/><Path Data="M 5.2,9.4 L 8,12.2 L 13,6.6" Stroke="{StaticResource primaryForeground}" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/></Grid>
+                    </Grid>
+                    <TextBlock Text="Removes fillers, fixes punctuation, and keeps your natural voice." Style="{StaticResource HintText}" Margin="0,4,0,0"/>
+                    <TextBlock Text="“So can we move the call to Monday?”" Style="{StaticResource Body}" Margin="0,12,0,0"/>
+                  </StackPanel>
+                </Button>
+                <Button x:Name="ToneConcise" Grid.Column="2" Tag="concise" Click="ChooseTone" Style="{StaticResource ToneButton}">
+                  <StackPanel>
+                    <Grid>
+                      <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                      <TextBlock Text="Concise" Style="{StaticResource SectionTitle}"/>
+                      <Grid x:Name="ToneConciseTick" Grid.Column="1" Width="18" Height="18" VerticalAlignment="Top" Visibility="Collapsed"><Ellipse Width="18" Height="18" Fill="{StaticResource primary}"/><Path Data="M 5.2,9.4 L 8,12.2 L 13,6.6" Stroke="{StaticResource primaryForeground}" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/></Grid>
+                    </Grid>
+                    <TextBlock Text="Tightens phrasing for quick chats and status updates." Style="{StaticResource HintText}" Margin="0,4,0,0"/>
+                    <TextBlock Text="“Can we move the call to Monday?”" Style="{StaticResource Body}" Margin="0,12,0,0"/>
+                  </StackPanel>
+                </Button>
+                <Button x:Name="ToneStructured" Grid.Column="4" Tag="structured" Click="ChooseTone" Style="{StaticResource ToneButton}">
+                  <StackPanel>
+                    <Grid>
+                      <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                      <TextBlock Text="Structured" Style="{StaticResource SectionTitle}"/>
+                      <Grid x:Name="ToneStructuredTick" Grid.Column="1" Width="18" Height="18" VerticalAlignment="Top" Visibility="Collapsed"><Ellipse Width="18" Height="18" Fill="{StaticResource primary}"/><Path Data="M 5.2,9.4 L 8,12.2 L 13,6.6" Stroke="{StaticResource primaryForeground}" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/></Grid>
+                    </Grid>
+                    <TextBlock Text="Formats tasks, requests, and notes clearly." Style="{StaticResource HintText}" Margin="0,4,0,0"/>
+                    <TextBlock Text="“Request: move the call to Monday.”" Style="{StaticResource Body}" Margin="0,12,0,0"/>
+                  </StackPanel>
+                </Button>
+              </Grid>
+            </StackPanel>
+          </Grid>
+
+          <!-- ============ Garden: the vine ============ -->
+          <Grid x:Name="PageGarden" Visibility="Collapsed">
+            <StackPanel>
+              <Grid>
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <StackPanel>
+                  <TextBlock Text="Your vine" Style="{StaticResource Display}"/>
+                  <TextBlock Text="Every 100 words grows a leaf. It never wilts or loses progress." Style="{StaticResource SectionLead}"/>
+                </StackPanel>
+                <Button Grid.Column="1" Content="↓  Save as image" Click="SaveVineImage" Style="{StaticResource SecondaryButton}" VerticalAlignment="Top"/>
+              </Grid>
+
+              <Border x:Name="VineCard" Style="{StaticResource Card}" Padding="24" Margin="0,24,0,0">
+                <StackPanel>
+                  <Grid>
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                    <TextBlock x:Name="VineLeaves" Style="{StaticResource RowLabel}" Foreground="{StaticResource leaf}"/>
+                    <TextBlock x:Name="VineHint" Grid.Column="1" Text="Hover a branch to inspect that week" Style="{StaticResource HintText}" Margin="0"/>
+                  </Grid>
+                  <local:VineCanvas x:Name="Vine" Height="280" Margin="0,16,0,0" HorizontalAlignment="Center"/>
+                  <Rectangle Height="1" Fill="{StaticResource border}" Margin="0,16,0,12"/>
+                  <Grid>
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                    <TextBlock x:Name="VineLifetime" Style="{StaticResource Body}" Margin="0"/>
+                    <TextBlock x:Name="VineNext" Grid.Column="1" Style="{StaticResource HintText}" Margin="0"/>
+                  </Grid>
+                </StackPanel>
+              </Border>
+            </StackPanel>
+          </Grid>
+
+          <!-- ============ History ============ -->
+          <Grid x:Name="PageHistory" Visibility="Collapsed">
+            <StackPanel>
+              <Grid>
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <StackPanel>
+                  <TextBlock Text="History" Style="{StaticResource Display}"/>
+                  <TextBlock Text="Encrypted on this PC. Off by default, up to 100 entries." Style="{StaticResource SectionLead}"/>
+                </StackPanel>
+                <Button Grid.Column="1" Content="Delete all" Click="DeleteAllHistory" Style="{StaticResource DestructiveButton}" VerticalAlignment="Top"/>
+              </Grid>
+
+              <!-- Retention and audio, on the page the entries are on, because that is where the
+                   question "how long do you keep this" is actually asked. -->
+              <Border Style="{StaticResource Card}" Padding="12" Margin="0,24,0,0">
+                <Grid>
+                  <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                  <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="Keep for" Style="{StaticResource HintText}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                    <Button x:Name="Keep7" Tag="7" Content="7 days" Click="ChooseRetention" Style="{StaticResource PillButton}" Margin="0,0,4,0"/>
+                    <Button x:Name="Keep30" Tag="30" Content="30 days" Click="ChooseRetention" Style="{StaticResource PillButton}" Margin="0,0,4,0"/>
+                    <Button x:Name="Keep90" Tag="90" Content="90 days" Click="ChooseRetention" Style="{StaticResource PillButton}"/>
+                  </StackPanel>
+                  <StackPanel Grid.Column="1" Orientation="Horizontal">
+                    <TextBlock Text="Save audio" Style="{StaticResource HintText}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                    <CheckBox x:Name="HistoryAudio" VerticalAlignment="Center" AutomationProperties.Name="Save audio"/>
+                  </StackPanel>
+                </Grid>
+              </Border>
+
+              <Border Style="{StaticResource CardGroup}" Margin="0,16,0,0">
+                <StackPanel x:Name="HistoryRows"/>
+              </Border>
+              <TextBlock x:Name="HistoryEmpty" Style="{StaticResource HintText}" TextWrapping="Wrap" Margin="4,16,0,0"/>
+
+              <WrapPanel Margin="0,16,0,0">
+                <Button Content="Turning history on" Click="EnableHistory" Style="{StaticResource SecondaryButton}" Margin="0,0,8,0"/>
+                <Button Content="Delete all audio" Click="DeleteAllAudio" Style="{StaticResource QuietButton}"/>
+              </WrapPanel>
+            </StackPanel>
+          </Grid>
+
+        </Grid>
+      </ScrollViewer>
+      <!-- ============ Settings ============ -->
+      <!-- The Settings page itself is SettingsView, hosted here exactly as it was: it owns the
+           save bar, the validation and the twenty-odd controls the tests address by name. The
+           shell only decides where it sits and how you leave it. It sits outside PageScroll so
+           the height it receives is real: the tabs scroll inside themselves and the save bar
+           stays pinned. Same 680 px reading column and gutters as the other pages. -->
+      <Grid x:Name="PageSettings" Visibility="Collapsed" MaxWidth="680" HorizontalAlignment="Stretch" Margin="32,28,32,32">
+        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+        <TextBlock Text="Settings" Style="{StaticResource Display}"/>
+        <ContentControl x:Name="SettingsSlot" Grid.Row="1" Margin="0,16,0,0"/>
+      </Grid>
+      </Grid>
+    </Grid>
+  </Border>
+</Window>

@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.Windows;
 using System.Windows.Input;
 using NAudio.Wave;
@@ -14,7 +14,30 @@ public partial class ReviewWindow : Window
     private bool inserting;
     public ReviewWindow(string draft, string transcript, string explanation, byte[] wav, Func<string, CancellationToken, Task<string?>>? insert, bool editBased = false)
     {
-        InitializeComponent(); Draft.Text = draft; Transcript.Text = transcript; Explanation.Text = explanation;
+        InitializeComponent();
+        // Escape closes, the way it closes every other window here. Review is a decision, and
+        // dismissing a decision without acting on it is a valid choice: nothing is inserted.
+        PreviewKeyDown += (_, key) => { if (key.Key == Key.Escape && !Draft.IsKeyboardFocusWithin) { key.Handled = true; Close(); } };
+        Draft.Text = draft; Transcript.Text = transcript; Explanation.Text = explanation;
+        // Ctrl+Enter inserts, the way the design shows it: the keyboard route to the one action
+        // this window exists for, without having to tab to it.
+        PreviewKeyDown += (_, key) =>
+        {
+            if (key.Key == Key.Enter && (Keyboard.Modifiers & ModifierKeys.Control) != 0)
+            {
+                key.Handled = true;
+                Insert(this, new RoutedEventArgs());
+            }
+        };
+        // A sentence whose meaning changed is why this window exists at all; say so at the top,
+        // in words, and keep the draft readable underneath. The words come from the caller's
+        // explanation, never invented here.
+        if (!string.IsNullOrWhiteSpace(explanation) && explanation.Contains("meaning", StringComparison.OrdinalIgnoreCase))
+        {
+            RiskBanner.Visibility = Visibility.Visible;
+            RiskHeadline.Text = "A word changed meaning";
+            RiskDetail.Text = "Nothing is typed until you choose Insert.";
+        }
         audio = wav; this.insert = insert;
         InsertButton.IsEnabled = insert != null;
         if (insert == null) Explanation.Text += " Insert is unavailable for this target; review and copy instead.";
@@ -30,6 +53,26 @@ public partial class ReviewWindow : Window
         Closed += (_, _) => { closing.Cancel(); StopPlayback(); audio = null; closing.Dispose(); };
     }
     private void RefreshDiff(object sender, RoutedEventArgs e) => UpdateDiff();
+
+    // B9 in the design: when the cleanup changed what a sentence means, the two versions are the
+    // choice, and "keep mine" is a real answer — it puts the words back exactly as they were heard,
+    // so the user is never forced to accept a rewrite to escape a warning.
+    private void KeepMine(object sender, RoutedEventArgs e)
+    {
+        if (Transcript.Text.Length == 0) return;
+        Draft.Text = Transcript.Text;
+        Draft.SelectionStart = Draft.Text.Length;
+        Explanation.Text = "Your own words are in the box. Insert types them unchanged.";
+        HeardLabel.Text = "What was heard · this is what will be typed";
+        RiskBanner.Visibility = Visibility.Collapsed;
+    }
+
+    private void UseCleaned(object sender, RoutedEventArgs e)
+    {
+        RiskBanner.Visibility = Visibility.Collapsed;
+        RiskDetail.Text = "The cleaned version is in the box. Insert types it.";
+        HeardLabel.Text = "What was heard";
+    }
     private void UpdateDiff()
     {
         var (removed, added) = ReviewDifference.Compare(Transcript.Text, Draft.Text);
