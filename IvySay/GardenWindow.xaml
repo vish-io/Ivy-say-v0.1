@@ -121,7 +121,7 @@
                     <TextBlock x:Name="VoiceSample" Style="{StaticResource Mono}" TextWrapping="Wrap" Foreground="{StaticResource mutedForeground}"/>
                   </Border>
                   <TextBlock x:Name="VoiceTidied" Style="{StaticResource Body}" TextWrapping="Wrap" Margin="0,10,0,0"/>
-                  <TextBlock Text="Tidy up is always on: it removes filler and fixes punctuation without changing what you meant." Style="{StaticResource HintText}" TextWrapping="Wrap" Margin="0,10,0,0"/>
+                  <TextBlock Text="Tidy up is always on. It removes filler and fixes punctuation." Style="{StaticResource HintText}" TextWrapping="Wrap" Margin="0,10,0,0"/>
                 </StackPanel>
               </Border>
               <Border Style="{StaticResource Card}">
@@ -153,7 +153,7 @@
                 <StackPanel>
                   <TextBlock Text="Tidy up" Style="{StaticResource SectionTitle}"/>
                   <TextBlock Text="Clean removes filler. Concise shortens. Structured turns a ramble into a list." Style="{StaticResource CardLead}"/>
-                  <TextBlock Text="Pick the shape with the style control on the Bud's menu; the formatter keeps your meaning either way." Style="{StaticResource HintText}" TextWrapping="Wrap" Margin="0,8,0,0"/>
+                  <TextBlock Text="Pick the shape from the Bud's menu. Your meaning is kept either way." Style="{StaticResource HintText}" TextWrapping="Wrap" Margin="0,8,0,0"/>
                 </StackPanel>
               </Border>
             </StackPanel>
@@ -164,16 +164,16 @@
                 <StackPanel>
                   <TextBlock Text="Plan" Style="{StaticResource Eyebrow}"/>
                   <TextBlock Text="Free" Style="{StaticResource Display}" Margin="0,8,0,0"/>
-                  <TextBlock Text="Everything in this app runs on your own Groq key: no subscription, no word limit imposed by Ivy Say." Style="{StaticResource CardLead}" TextWrapping="Wrap"/>
+                  <TextBlock Text="Everything runs on your own Groq key. No subscription." Style="{StaticResource CardLead}" TextWrapping="Wrap"/>
                   <TextBlock Text="Usage you have written on this device:" Style="{StaticResource FieldLabel}" Margin="0,16,0,7"/>
                   <TextBlock x:Name="PlanUsage" Style="{StaticResource Body}" TextWrapping="Wrap"/>
-                  <TextBlock Text="Requests go to Groq with your key. Their limits, not ours, decide how much you can say." Style="{StaticResource HintText}" TextWrapping="Wrap" Margin="0,10,0,0"/>
+                  <TextBlock Text="Your key, your Groq limits. Ivy Say adds none." Style="{StaticResource HintText}" TextWrapping="Wrap" Margin="0,10,0,0"/>
                 </StackPanel>
               </Border>
               <Border Style="{StaticResource Card}">
                 <StackPanel>
                   <TextBlock Text="Privacy" Style="{StaticResource SectionTitle}"/>
-                  <TextBlock Text="Review is set in Advanced. With Guarded on, a sentence that flips a negation or reads like an instruction waits for you before it is typed." Style="{StaticResource CardLead}" TextWrapping="Wrap"/>
+                  <TextBlock Text="Guarded means a risky sentence waits for you before it is typed." Style="{StaticResource CardLead}" TextWrapping="Wrap"/>
                   <Button Content="Open privacy settings" Click="OpenAdvancedSettings" Style="{StaticResource SecondaryButton}" HorizontalAlignment="Left" Margin="0,4,0,0"/>
                 </StackPanel>
               </Border>
@@ -213,16 +213,16 @@
                   <Button x:Name="ThemeMoss" Content="Moss" Click="ThemeClicked" Style="{StaticResource SegmentButton}" Margin="6,0,0,0"/>
                   <Button x:Name="ThemePaper" Content="Paper" Click="ThemeClicked" Style="{StaticResource SegmentButton}" Margin="6,0,0,0" IsEnabled="False" ToolTip="Coming in a later update"/>
                 </StackPanel>
-                <TextBlock Text="Ivy Say is Moss for now. Paper is designed and not yet built, so it is shown disabled rather than offered and then forgotten." Style="{StaticResource HintText}" TextWrapping="Wrap" Margin="0,8,0,0"/>
+                <TextBlock Text="Moss is built. Paper is designed, not built: shown, not offered." Style="{StaticResource HintText}" TextWrapping="Wrap" Margin="0,8,0,0"/>
                 <TextBlock Text="Placement" Style="{StaticResource FieldLabel}" Margin="0,16,0,5"/>
-                <TextBlock Text="The Bud sits at the top of your screen. Drag it anywhere; double-click to centre it." Style="{StaticResource HintText}" TextWrapping="Wrap"/>
+                <TextBlock Text="The Bud sits at the top of the screen. Drag it; double-click to centre it." Style="{StaticResource HintText}" TextWrapping="Wrap"/>
 
                 <Rectangle Height="1" Fill="{StaticResource border}" Margin="0,18,0,18"/>
 
                 <TextBlock Text="Privacy" Style="{StaticResource Eyebrow}"/>
                 <TextBlock Text="Review" Style="{StaticResource FieldLabel}" Margin="0,12,0,5"/>
                 <TextBlock x:Name="DrawerReview" Style="{StaticResource Body}" TextWrapping="Wrap"/>
-                <TextBlock Text="Audio and text are sent to Groq with your key. History and learning stay on this device." Style="{StaticResource HintText}" TextWrapping="Wrap" Margin="0,8,0,0"/>
+                <TextBlock Text="Audio and text go to Groq with your key. History stays here." Style="{StaticResource HintText}" TextWrapping="Wrap" Margin="0,8,0,0"/>
                 <Button Content="Open privacy settings" Click="OpenAdvancedSettings" Style="{StaticResource SecondaryButton}" HorizontalAlignment="Left" Margin="0,12,0,0"/>
               </StackPanel>
             </ScrollViewer>

@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using System.IO;
 using System.Text.Json;
 
@@ -34,7 +34,11 @@ internal sealed class SproutHistory(string path)
         {
             try
             {
-                var totals = Read();
+                // A corrupt file must not stop the counter for good: unreadable means start from
+                // zero and write a clean file over it.
+                Totals totals;
+                try { totals = Read(); }
+                catch (Exception e) when (e is JsonException or InvalidDataException or ArgumentException) { totals = new Totals(); }
                 string today = date.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
                 totals.Words = Math.Max(0, totals.Words) + words;
                 if (totals.LastDay != today)
