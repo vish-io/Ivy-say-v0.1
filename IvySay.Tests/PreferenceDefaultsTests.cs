@@ -10,7 +10,7 @@ public class PreferenceDefaultsTests
         Assert.Equal(24, p.CompressionKbps); Assert.True(p.EnableChunking); Assert.Equal(14, p.ChunkThresholdSeconds);
         Assert.True(p.SmartFormatterRouting); Assert.Equal(33, p.FormatterWordThreshold); Assert.True(p.Polish);
         Assert.Equal(0xC0, shortcut.Key); Assert.Equal(0u, shortcut.Modifiers); Assert.False(shortcut.Hold);
-        Assert.Equal("Unrestricted", p.SecurityLevel); Assert.True(p.UseAppContext); Assert.True(p.StatusSounds);
+        Assert.Equal("Guarded", p.SecurityLevel); Assert.True(p.UseAppContext); Assert.True(p.StatusSounds);
         Assert.False(p.StreamDirect);
         Assert.False(p.HistoryEnabled); Assert.False(p.HistoryAudioEnabled); Assert.Equal(30, p.HistoryDays);
         Assert.True(p.UseNearbyText); Assert.True(p.ShareNearbyText);
@@ -40,13 +40,15 @@ public class PreferenceDefaultsTests
         // everybody gets the verified values.
         Assert.Equal(33, p.FormatterWordThreshold);
         Assert.True(p.UseAppContext);
-        Assert.Equal("Guarded", p.SecurityLevel); Assert.False(p.StatusSounds); Assert.False(p.Polish);
+        Assert.Equal("Guarded", p.SecurityLevel); Assert.False(p.StatusSounds);
+        // Tidy-up and the safety level are fixed behaviour now, so a saved false does not survive.
+        Assert.True(p.Polish);
         Assert.Equal(new ShortcutBinding(0x20, 6, false), ShortcutBinding.From(p));
     }
     [Fact] public void OlderMissingValuesKeepOldDefaults()
     {
         var p = Preferences.ParseExisting("{\"AlwaysReview\":true}");
-        Assert.Equal("ReviewAll", p.SecurityLevel); Assert.Equal("auto", p.Language); Assert.Equal(0, p.CompressionKbps);
+        Assert.Equal("Guarded", p.SecurityLevel); Assert.Equal("auto", p.Language); Assert.Equal(0, p.CompressionKbps);
         Assert.Equal("whisper-large-v3", p.TranscriptionModel); Assert.Equal(33, p.FormatterWordThreshold);
         Assert.True(p.UseAppContext); Assert.False(p.StatusSounds);
         Assert.Equal(new ShortcutBinding(0x20, 10, false), ShortcutBinding.From(p));
@@ -100,7 +102,7 @@ public class RemovedOptionsCannotBeRestoredFromDiskTests
         var p = Preferences.ParseExisting("""
             {"EditBasedFormatting":true,"CleanHesitations":false,"StreamDirect":true,"StartOnLogin":false,
              "HidePillWhenIdle":true,"UseAppContext":false,"UseNearbyText":false,"ShareNearbyText":false,
-             "SmartFormatterRouting":false,"FormatterWordThreshold":120}
+             "SmartFormatterRouting":false,"FormatterWordThreshold":120,"Polish":false,"SecurityLevel":"Unrestricted"}
             """);
         Assert.False(p.EditBasedFormatting);
         Assert.True(p.CleanHesitations);
@@ -112,16 +114,18 @@ public class RemovedOptionsCannotBeRestoredFromDiskTests
         Assert.True(p.ShareNearbyText);
         Assert.True(p.SmartFormatterRouting);
         Assert.Equal(33, p.FormatterWordThreshold);
+        Assert.True(p.Polish);
+        Assert.Equal("Guarded", p.SecurityLevel);
     }
 
     [Fact]
     public void ChoosableSettingsAreStillHonoured()
     {
         // The line this change must not cross: only the removed options are pinned.
-        var p = Preferences.ParseExisting("""{"Polish":false,"StatusSounds":false,"EnableChunking":false,"SecurityLevel":"Guarded"}""");
-        Assert.False(p.Polish);
+        var p = Preferences.ParseExisting("""{"StatusSounds":false,"EnableChunking":false,"HistoryDays":7,"FormattingMode":"concise"}""");
+        Assert.Equal(7, p.HistoryDays);
+        Assert.Equal("concise", p.FormattingMode);
         Assert.False(p.StatusSounds);
         Assert.False(p.EnableChunking);
-        Assert.Equal("Guarded", p.SecurityLevel);
     }
 }

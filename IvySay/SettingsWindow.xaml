@@ -100,16 +100,6 @@
           <TextBlock Text="Say a saved phrase and the full text is typed for you." TextWrapping="Wrap" Foreground="{StaticResource mutedForeground}" FontSize="12" Margin="0,8,0,0"/>
         </StackPanel></Border>
       </StackPanel></TabItem>
-      <TabItem Header="Writing"><StackPanel MaxWidth="760" Margin="24,24,24,12">
-        <Border Style="{StaticResource Card}"><StackPanel>
-          <TextBlock Text="How your words are written" Style="{StaticResource SectionTitle}"/>
-          <TextBlock Text="Cleanup turns your speech into tidy text. The rest changes how it's typed." Style="{StaticResource CardLead}"/>
-          <CheckBox x:Name="Polish" Content="Make my words clear and polished" VerticalContentAlignment="Center"/>
-          <TextBlock Text="How should Ivy Say insert text?" Style="{StaticResource FieldLabel}" Margin="0,18,0,7"/>
-          <ComboBox x:Name="SecurityLevel" SelectedIndex="0" SelectionChanged="SecurityLevelChanged"><ComboBoxItem Content="Type automatically · no safety checks"/><ComboBoxItem Content="Type with safety checks · recommended"/><ComboBoxItem Content="Review every dictation"/></ComboBox>
-          <TextBlock x:Name="SecurityDescription" Style="{StaticResource HintText}" Margin="0,8,0,0"/>
-        </StackPanel></Border>
-      </StackPanel></TabItem>
       <TabItem Header="Updates"><StackPanel MaxWidth="760" Margin="24,24,24,12">
         <Border Style="{StaticResource Card}"><StackPanel>
           <TextBlock Text="Version and updates" Style="{StaticResource SectionTitle}"/>

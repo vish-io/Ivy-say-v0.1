@@ -235,7 +235,7 @@ When smart matching is enabled, a *second*, softer path exists: `SmartSnippets` 
 
 ## Stage 5 — Formatting
 
-Optional, and off is a real choice: with it off you get the repaired transcript with its own punctuation, exactly as Whisper heard it.
+Always on. It used to be a switch, but switching it off also stopped the negation and retraction checks in Stage 6, so it was never the cosmetic choice the label suggested.
 
 ### Routing — `FormatterSelection`
 
@@ -270,7 +270,7 @@ The user message is assembled by `TranscriptData` with **XML character escaping*
 
 **Streaming rewrite** (`PolishStreamingAsync`, the default). Server-sent events are parsed by `StreamingCompletion`, which refuses data after `[DONE]`, refuses an error frame mid-stream, caps the total at 256 KB and any single event at 64 KB, and rejects invalid UTF-8 rather than decoding it to replacement characters. Partial output is **never** treated as complete.
 
-**Edit list** (`PolishEditsAsync`, opt-in). Instead of rewritten prose the model returns a bounded JSON list of edits, applied locally by `FormatterEdits`. This exists because a rewrite can drift; an edit list is auditable, and the review window can show *"Edits applied to your words: …"*.
+**Edit list** (`PolishEditsAsync`, not selected by the product). Instead of rewritten prose the model returns a bounded JSON list of edits, applied locally by `FormatterEdits`. This exists because a rewrite can drift; an edit list is auditable, and the review window can show *"Edits applied to your words: …"*.
 
 ### The fallback chain — `FormatterRouter`
 
@@ -310,11 +310,10 @@ If the count differs in either direction, the text is held for review. It never 
 
 ### 6.4 Target and content safety — `InsertionGuard`
 
-| level | behaviour |
-|---|---|
-| **Unrestricted** (default) | no content checks; still verifies the target window and focused control |
-| **Guarded** | holds text containing control characters, line breaks or tabs, or aimed at a detected terminal |
-| **Review all** | every dictation waits for you to press Insert |
+There are no levels. `InsertionGuard.ReviewReason` takes no security argument, so no caller can
+weaken it: it holds text containing control characters, bidi overrides, unpaired surrogates, line
+breaks or tabs, and it holds any dictation aimed at a detected terminal or an unverifiable target.
+The old three-way setting was removed with the rest of the Writing tab.
 
 `Native.AssessTarget` compares the process name against a list of consoles and terminals (`WindowsTerminal`, `conhost`, `cmd`, `powershell`, `pwsh`, `wsl`, `bash`, `mintty`, `putty`, `wezterm-gui`, `alacritty`, `kitty`, `ConEmu`, …). An unreadable process is treated as **unknown**, and unknown is held, not assumed safe.
 
@@ -342,7 +341,7 @@ There is **no automatic retry** after a reviewed insertion. Windows accepting in
 
 **Batch** (`Native.TypeTextBatch` → `BatchInsertion.Send`) — the default for completed output. All Unicode key events are submitted in **one `SendInput` call**, and the return value is compared against the expected count. A short return throws immediately: *"Windows did not accept the whole insertion. Some text may have been inserted; check the target before retrying."*
 
-**Character-by-character** (`Native.TypeText`) — used by direct streaming. Focus is re-verified before **every character**, and any change aborts.
+**Character-by-character** (`Native.TypeText`) — kept for the streaming preview path, which no longer types into the target. Focus is re-verified before **every character**, and any change aborts.
 
 Both use `KEYEVENTF_UNICODE` (flag `4`) with the scan field carrying the UTF-16 code unit, and an explicit key-up (flag `4|2`). **The clipboard is never touched** — no save, no restore, no history leakage.
 
@@ -406,6 +405,8 @@ gone. These were Advanced options and are now properties of the product:
 | sharper model for long dictations | always, at 33 words | the length where punctuation starts to matter |
 | propose edits instead of rewriting | never | experimental, and the shipped path is the rewrite |
 | type while words appear | never | half-written text in somebody's document is not a trade a product offers |
+| tidy-up (polish) | always | it also carries the negation and retraction checks, so it is not a cosmetic choice |
+| insertion safety level | always guarded | a product cannot let a preference file decide whether typed text reaches a shell |
 | start with Windows | always | the app is meant to be there when you sign in |
 | hide the bar when idle | never | hiding was a support surface, not a preference |
 | use the app name | always | makes the text better; disclosed |

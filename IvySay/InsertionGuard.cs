@@ -1,4 +1,4 @@
-namespace IvySay;
+﻿namespace IvySay;
 
 // These checks are defense in depth, not a guarantee that the target is safe.
 internal static class InsertionGuard
@@ -14,11 +14,12 @@ internal static class InsertionGuard
         }
         return false;
     }
-    public static string? ReviewReason(string text, bool riskyTarget, bool unknownTarget, string? securityLevel)
+    // There is no security level here, not even an ignored one: the level used to be the single
+    // thing that could switch the terminal check off, and a product cannot rely on a preference
+    // file to protect a shell prompt. Callers cannot pass a level, so they cannot weaken this.
+    public static string? ReviewReason(string text, bool riskyTarget, bool unknownTarget)
     {
-        if (securityLevel == "Unrestricted") return null;
         if (HasUnsafeCharacters(text)) return "The result contains unsafe control characters. Remove them before copying.";
-        if (securityLevel == "ReviewAll") return "Review-before-insert is enabled. Nothing was typed automatically.";
         if (unknownTarget) return "The target or focused control could not be verified. Nothing was typed automatically.";
         if (riskyTarget) return "A terminal or console was detected. Commands can run when pasted, so nothing was typed automatically.";
         if (text.Contains('\n') || text.Contains('\r') || text.Contains('\t')) return "The result contains line breaks or tabs, which can trigger actions in some apps. Nothing was typed automatically.";

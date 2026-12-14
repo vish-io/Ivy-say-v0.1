@@ -1,35 +1,44 @@
-using IvySay;
+﻿using IvySay;
 using Xunit;
 
 public class InsertionGuardTests
 {
-    [Fact] public void NormalTextPasses() => Assert.Null(InsertionGuard.ReviewReason("Hello, world!", false, false, "Guarded"));
+    [Fact] public void NormalTextPasses() => Assert.Null(InsertionGuard.ReviewReason("Hello, world!", false, false));
     [Theory]
     [InlineData("line one\nline two")]
     [InlineData("a\tb")]
     [InlineData("secret\u001b[31m")]
     [InlineData("hidden\u202Etext")]
-    public void RiskyCharactersRequireReview(string text) => Assert.NotNull(InsertionGuard.ReviewReason(text, false, false, "Guarded"));
+    public void RiskyCharactersRequireReview(string text) => Assert.NotNull(InsertionGuard.ReviewReason(text, false, false));
     [Fact] public void UnknownOrConsoleTargetsRequireReview()
     {
-        Assert.NotNull(InsertionGuard.ReviewReason("hello", true, false, "Guarded"));
-        Assert.NotNull(InsertionGuard.ReviewReason("hello", false, true, "Guarded"));
-        Assert.NotNull(InsertionGuard.ReviewReason("hello", false, false, "ReviewAll"));
+        Assert.NotNull(InsertionGuard.ReviewReason("hello", true, false));
+        Assert.NotNull(InsertionGuard.ReviewReason("hello", false, true));
     }
-    [Fact] public void UnrestrictedBypassesOptionalReviewChecks()
+    [Fact] public void NoLevelCanBypassTheChecksAnyMore()
     {
-        Assert.Null(InsertionGuard.ReviewReason("a\n\tb\u001b", true, true, "Unrestricted"));
+        // "Type automatically · no safety checks" was the default and skipped the terminal lookup
+        // entirely. That option is gone; a stale "Unrestricted" in a saved file must not restore it.
+        Assert.NotNull(InsertionGuard.ReviewReason("a\n\tb\u001b", true, true));
+        Assert.NotNull(InsertionGuard.ReviewReason("hello", true, false));
+        Assert.NotNull(InsertionGuard.ReviewReason("hello", false, true));
+        Assert.Null(InsertionGuard.ReviewReason("Hello, world!", false, false));
     }
-    [Fact] public void InvalidLevelFailsClosedToGuardedChecks()
+    [Fact] public void ATerminalIsHeldOnEveryInstallation()
     {
-        Assert.NotNull(InsertionGuard.ReviewReason("line\nline", false, false, "invalid"));
+        // The exact reason the terminal list exists for: a command in a shell can execute itself.
+        string? reason = InsertionGuard.ReviewReason("rm -rf build", riskyTarget: true, unknownTarget: false);
+        Assert.NotNull(reason);
+        Assert.Contains("terminal", reason);
     }
     [Fact] public void LegacySettingsMigrateSafely()
     {
-        Assert.Equal("ReviewAll", Preferences.NormalizeSecurityLevel(null, true));
-        // New installations must not open a review window; guarded stays available.
-        Assert.Equal("Unrestricted", Preferences.NormalizeSecurityLevel(null, false));
-        Assert.Equal("Unrestricted", Preferences.NormalizeSecurityLevel("Unrestricted", true));
+        // Every legacy shape lands on the shipped level. The old "no checks" and "review every
+        // dictation" answers are not preferences the product offers any more.
+        Assert.Equal("Guarded", Preferences.NormalizeSecurityLevel(null, true));
+        Assert.Equal("Guarded", Preferences.NormalizeSecurityLevel(null, false));
+        Assert.Equal("Guarded", Preferences.NormalizeSecurityLevel("Unrestricted", true));
+        Assert.Equal("Guarded", Preferences.NormalizeSecurityLevel("ReviewAll", false));
         Assert.Equal("Guarded", Preferences.NormalizeSecurityLevel("invalid", true));
     }
     [Fact] public void UnsafeCharactersBlockedFromCopyButNormalMultilineAllowed()

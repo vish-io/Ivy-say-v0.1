@@ -38,7 +38,7 @@ internal static class Program
                     throw new Exception("Removed startup switches are still on the page");
                 if (window.FindName("StartupStatus") == null) throw new Exception("Startup status is missing");
                 CheckStartupRegistration();
-                if (((ComboBox)window.FindName("SpokenLanguage")).SelectedIndex != 1 || ((ComboBox)window.FindName("SecurityLevel")).SelectedIndex != 0 || ((CheckBox)window.FindName("Polish")).IsChecked != true) throw new Exception("New installation general defaults are incorrect");
+                if (((ComboBox)window.FindName("SpokenLanguage")).SelectedIndex != 1) throw new Exception("New installation general defaults are incorrect");
                 if (AppCursors.Arrow == System.Windows.Input.Cursors.Arrow || AppCursors.Hand == System.Windows.Input.Cursors.Hand)
                     throw new Exception("Custom cursor resource failed to load");
                 if (((Border)window.FindName("ConnectionCard")).Background == null) throw new Exception("Connection surface missing");
@@ -72,7 +72,7 @@ internal static class Program
                 // The order is a design decision, not an implementation detail: the two tabs a
                 // new user can act on come first, and the walls of options come last.
                 var order = tabs.Items.Cast<TabItem>().Select(i => (string)i.Header).ToArray();
-                if (!order.SequenceEqual(new[] { "Start here", "Extras", "My words", "Writing", "Updates", "Advanced" }))
+                if (!order.SequenceEqual(new[] { "Start here", "Extras", "My words", "Updates", "Advanced" }))
                     throw new Exception("Settings tab order changed: " + string.Join(", ", order));
                 // Testing tools are opt-in, and the comparison option hides until enabled.
                 if (((CheckBox)window.FindName("ShowTestingTools")).IsChecked != false) throw new Exception("Testing tools must be off by default");
@@ -83,11 +83,11 @@ internal static class Program
                 if (comparisonSwitch.IsChecked != false) throw new Exception("The comparison window must be off by default");
                 // Asserted on the Advanced tab (below): IsVisible is false for any element in a
                 // tab that is not selected yet, so the placement check belongs there.
+                // The Writing tab is gone: tidy-up and how text is delivered are fixed behaviour.
+                // A tab, a switch or an explanation for either would be a regression.
+                if (window.FindName("SecurityLevel") != null || window.FindName("SecurityDescription") != null || window.FindName("Polish") != null)
+                    throw new Exception("Removed Writing controls are still on the page");
                 tabs.SelectedIndex = 3;
-                window.UpdateLayout();
-                Check(window, "Writing");
-                if (((TextBlock)window.FindName("SecurityDescription")).Text.Length == 0) throw new Exception("Insertion explanation missing");
-                tabs.SelectedIndex = 4;
                 window.UpdateLayout();
                 Check(window, "Updates");
                 if (((TextBlock)window.FindName("UpdateStatus")).Text.Length == 0) throw new Exception("Update status missing");
@@ -122,7 +122,7 @@ internal static class Program
                 var statsCard = (Border)window.FindName("StatsCard");
                 if (statsCard.ActualWidth < 100) throw new Exception("Stats surface did not lay out");
                 CheckCardSurface(statsCard);
-                tabs.SelectedIndex = 5;
+                tabs.SelectedIndex = 4;
                 window.UpdateLayout();
                 Check(window, "Advanced");
                 // On the tab it lives on, the comparison switch must be reachable while the
@@ -180,7 +180,6 @@ internal static class Program
                 // control for any of them would be a regression, not a convenience.
                 foreach (string removed in new[] { "EditBasedFormatting", "CleanHesitations", "SmartFormatterRouting", "FormatterWordThreshold", "StreamingMode", "UseAppContext", "UseNearbyText", "ShareNearbyText", "ThresholdOptions", "NearbyOptions" })
                     if (window.FindName(removed) != null) throw new Exception($"Removed option {removed} is still on the page");
-                if (((ComboBox)window.FindName("SecurityLevel")).SelectedIndex != 0) throw new Exception("New installations must not require review");
                 if (((CheckBox)window.FindName("EnableChunking")).IsChecked != true) throw new Exception("Chunking should be on by default");
                 if (!((StackPanel)window.FindName("ChunkOptions")).IsEnabled) throw new Exception("Chunk options must be enabled while chunking is on");
                 ((CheckBox)window.FindName("EnableChunking")).IsChecked = false;

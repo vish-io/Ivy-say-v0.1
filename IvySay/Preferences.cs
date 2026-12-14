@@ -16,7 +16,8 @@ internal sealed class Preferences
     public string? Microphone { get; set; }
     // Legacy field retained for migrating existing settings.
     public bool AlwaysReview { get; set; }
-    public string? SecurityLevel { get; set; } = "Unrestricted";
+    // Pinned by ProductDefaults: safety checks are always on, and tidy-up always runs.
+    public string? SecurityLevel { get; set; } = ProductDefaults.SecurityLevel;
     public bool LearnCorrections { get; set; }
     public bool LearnAppStyles { get; set; }
     public bool UsePersonalization { get; set; }
@@ -80,7 +81,8 @@ internal sealed class Preferences
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)
         {
-            preferences = new Preferences { SecurityLevel = "Guarded", StartOnLogin = false };
+            // An unreadable file falls back to the shipped behaviour, not to the least safe one.
+            preferences = new Preferences();
             return false;
         }
     }
@@ -127,19 +129,16 @@ internal sealed class Preferences
         value.UseAppContext = ProductDefaults.UseAppContext;
         value.UseNearbyText = ProductDefaults.UseNearbyText;
         value.ShareNearbyText = ProductDefaults.ShareNearbyText;
+        value.Polish = ProductDefaults.Polish;
+        value.SecurityLevel = ProductDefaults.SecurityLevel;
         value.SmartFormatterRouting = ProductDefaults.SmartFormatterRouting;
         value.FormatterWordThreshold = ProductDefaults.FormatterWordThreshold;
         if (value.ShortcutKey != 0 && !ShortcutBinding.From(value).Valid) { value.ShortcutKey = 0; value.ShortcutModifiers = 0; value.ShortcutMode = "Toggle"; }
         return value;
     }
-    public static string NormalizeSecurityLevel(string? level, bool legacyAlwaysReview) => level switch
-    {
-        "Unrestricted" or "Guarded" or "ReviewAll" => level,
-        // New and legacy installations start unrestricted: no popup review window. The
-        // guarded option remains available in Settings for anyone who wants it.
-        null => legacyAlwaysReview ? "ReviewAll" : "Unrestricted",
-        _ => "Guarded"
-    };
+    // Kept for the audit that reads a file's intent, but it can no longer return anything except
+    // the shipped level: the choice was removed, and a legacy "no checks" file must not survive.
+    public static string NormalizeSecurityLevel(string? level, bool legacyAlwaysReview) => ProductDefaults.SecurityLevel;
     public void Save()
     {
         Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);

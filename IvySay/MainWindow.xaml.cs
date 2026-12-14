@@ -453,7 +453,6 @@ public partial class MainWindow : Window
                 // Quick Notes no longer requires a folder to have been chosen: the notes folder is
                 // created on first use, which is the friction this whole release removes.
                 if (quickNote && !settingsSnapshot.QuickNotesEnabled) { recordingQuickNote = false; ShowPill(); IvyDialog.Show("Turn on Quick Notes in Settings → Advanced first.", "Ivy Say"); return; }
-                if (quickNote && !settingsSnapshot.Polish) { recordingQuickNote = false; ShowPill(); IvyDialog.Show("Turn on 'Make my words clear and polished' first.", "Ivy Say"); return; }
                 target = captured.Window;
                 targetProcessId = captured.ProcessId;
                 if (!quickNote && !voiceCommand && (target == IntPtr.Zero || target == source?.Handle)) throw new InvalidOperationException("Focus the app where you want to type first.");
@@ -570,7 +569,8 @@ public partial class MainWindow : Window
             var personal = recordingPersonal!;
             string formatterVocabulary = string.Join("\n", new[] { preferences.UsePersonalization ? personal.Vocabulary : "", preferences.LearnCorrections ? personal.LearnedWords : "" }.Where(x => x.Length > 0));
             string key = recordingKey!;
-            allowUnsafeCopy = preferences.SecurityLevel == "Unrestricted";
+            // Always false now: there is no "no checks" level left to grant this. The variable
+            // stays because it is what makes direct streaming impossible, which is the point.
             stage = "Transcription";
             var transcriptionTimer = Stopwatch.StartNew();
             if (preferences.EnableChunking) chunkSession!.Update(wav[44..]);
@@ -818,9 +818,10 @@ public partial class MainWindow : Window
                 StatusSounds.Play(preferences.StatusSounds, 250);
                 return;
             }
-            // In unrestricted mode, skip the extra process lookup and optional review checks.
-            var (riskyTarget, targetUnknown) = allowUnsafeCopy && !smartMatched ? (false, false) : Native.AssessTarget(target);
-            string? reviewReason = InsertionGuard.ReviewReason(resultText, riskyTarget, targetUnknown || targetControl == IntPtr.Zero, preferences.SecurityLevel);
+            // Always look up the target. This used to be skipped for "type automatically", which
+            // meant a terminal was never noticed on a default install.
+            var (riskyTarget, targetUnknown) = smartMatched ? (false, false) : Native.AssessTarget(target);
+            string? reviewReason = InsertionGuard.ReviewReason(resultText, riskyTarget, targetUnknown || targetControl == IntPtr.Zero);
             if (smartMatched) reviewReason ??= "A saved phrase may have matched. Check it before it's typed.";
             // The formatter is not allowed to change polarity. When the count of negations in
             // the output differs from the transcript it was given, the text is held for review
@@ -848,7 +849,9 @@ public partial class MainWindow : Window
                 // it), but it must never be inserted automatically.
                 bool polarityReview = !isSnippet && preferences.Polish && formattingError == null &&
                     (NegationGuard.Compare(corrected, resultText).NeedsReview || RetractionGuard.Compare(corrected, resultText).NeedsReview);
-                bool canInsert = (preferences.SecurityLevel == "ReviewAll" || smartMatched || polarityReview) && !riskyTarget && !targetUnknown && reviewTarget != IntPtr.Zero && reviewControl != IntPtr.Zero && reviewProcess != 0 && settingsTargetElement == null;
+                // Anything held for safety can be inserted once the user has read it, as long as the
+                // target is still trustworthy. A terminal or an unverifiable field never qualifies.
+                bool canInsert = !riskyTarget && !targetUnknown && reviewTarget != IntPtr.Zero && reviewControl != IntPtr.Zero && reviewProcess != 0 && settingsTargetElement == null;
                 async Task<string?> InsertReviewed(string text, CancellationToken cancel)
                 {
                     // User explicitly returns focus to the original field. Do not force focus or paste.
@@ -973,24 +976,20 @@ public partial class MainWindow : Window
         OfferReviewModeOnce();
     }
 
-    // Recovering text is the one moment the user has visibly needed a safety net. This offers the
-    // setting that would have caught it — once, in plain words, without blocking the recovery they
-    // just asked for. Declining is remembered.
+    // Recovering text is the one moment the user has visibly needed a safety net. This used to
+    // offer "check each dictation before it types"; safety checks are now always on, so there is
+    // no mode left to offer. The recovery text itself is the safety net, and this only records
+    // that the moment happened, once, so nothing later offers the same thing twice.
     private void OfferReviewModeOnce()
     {
         try
         {
             var preferences = Preferences.Load();
-            if (!ReviewOffer.ShouldOffer(preferences.ReviewOfferSeen, preferences.SecurityLevel == "ReviewAll", pendingRecovery != null)) return;
+            if (!ReviewOffer.ShouldOffer(preferences.ReviewOfferSeen, true, pendingRecovery != null)) return;
             preferences.ReviewOfferSeen = true;
             preferences.Save();
-            if (IvyDialog.Show("Want to check each dictation before it types? It adds a step, and nothing goes out unread.", "Ivy Say · A safer mode", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
-            var updated = Preferences.Load();
-            updated.SecurityLevel = "ReviewAll";
-            updated.Save();
-            SetStatus("Review mode is on", "Every dictation waits for you to press Insert", PillState.Done);
         }
-        catch { /* An offer must never break recovery. */ }
+        catch { /* Recovery must never break because of bookkeeping. */ }
     }
 
     private Task WaitForShortcutReleaseAsync(CancellationToken token) => ShortcutReleaseWait.WaitAsync(

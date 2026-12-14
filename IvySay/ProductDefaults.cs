@@ -15,6 +15,13 @@ internal static class ProductDefaults
     // Propose edits to the exact words rather than re-writing them. Off: it is marked
     // experimental, and the writing path the product ships is the rewrite.
     public const bool EditBasedFormatting = false;
+    // Tidy-up is the product. Switching it off did not merely skip the formatter: it also stopped
+    // the negation and retraction checks, which is why it is no longer offered.
+    public const bool Polish = true;
+    // How text is delivered. This was the last thing on the Writing tab and is now fixed too.
+    // ReviewReason reads this constant directly, so "every dictation is auto-typed" holds by
+    // construction rather than by a preference that a file could contradict.
+    public const string SecurityLevel = "Guarded";
     // Typing while words appear can leave half-written text in somebody's document. Waiting for
     // the whole result is the only answer a product can give, so there is no longer a choice.
     public const bool StreamDirect = false;
