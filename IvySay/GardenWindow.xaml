@@ -38,7 +38,10 @@
              responsive rule: at 960 it is a 720 px column with 120 px of margin either side, and
              at 760 it shrinks and the cards reflow because everything inside is star-sized. -->
         <ScrollViewer x:Name="PageScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,4,0">
-          <Grid x:Name="Column" MaxWidth="720" HorizontalAlignment="Center" Margin="16,16,16,24">
+          <!-- Stretch, capped: a centred Grid sizes to its content, which shrank the column to
+               about 530 px and left the right half of the window empty again. Stretch with a
+               MaxWidth fills every pixel up to 720 and centres the whole column. -->
+          <Grid x:Name="Column" MaxWidth="720" HorizontalAlignment="Stretch" Margin="16,16,16,24">
 
             <!-- ============ Canopy ============ -->
             <Grid x:Name="PageCanopy">

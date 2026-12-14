@@ -210,7 +210,9 @@ public class ThemeTests
         // with an empty right half, and Settings opening as its own OS window over the top.
         var garden = Read("IvySay/GardenWindow.xaml");
         Assert.Contains("MaxWidth=\"720\"", garden);
-        Assert.Contains("HorizontalAlignment=\"Center\"", garden);
+        // Stretch with a MaxWidth is what centres the column: a centred Grid sizes to its content
+        // instead and leaves a dead half, which the smoke run caught at 532 px in a 954 px viewport.
+        Assert.Contains("MaxWidth=\"720\" HorizontalAlignment=\"Stretch\"", garden);
         // The vine is a gutter inside the column, not a sidebar beside it.
         Assert.Contains("<ColumnDefinition Width=\"120\"/>", garden);
         Assert.DoesNotContain("<ColumnDefinition Width=\"200\"/>", garden);
