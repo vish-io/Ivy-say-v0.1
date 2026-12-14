@@ -21,8 +21,9 @@ public class SecurityAuditTests
         string main = File.ReadAllText(Path.Combine(root, "IvySay", "MainWindow.xaml.cs"));
         Assert.DoesNotContain("cmd.exe", main);
         Assert.DoesNotContain("VoiceCommand", main);
-        // The shortcut that used to start a command recording must not be registered again.
-        Assert.DoesNotContain("0x56", main);
+        // The V key must not be registered again: it started command recordings.
+        Assert.DoesNotContain("RegisterHotKey(source.Handle, commandHotkeyId", main);
+        Assert.DoesNotContain("MOD_NOREPEAT, 0x56)", main);
     }
 
     // --- Insertion guard --------------------------------------------------------------

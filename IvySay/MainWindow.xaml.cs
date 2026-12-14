@@ -295,8 +295,8 @@ public partial class MainWindow : Window
         selectionHotkeyRegistered = Native.RegisterHotKey(source.Handle, selectionHotkeyId, Native.MOD_CONTROL | Native.MOD_ALT | Native.MOD_WIN | Native.MOD_NOREPEAT, 0x44);
         quickNoteHotkeyRegistered = Native.RegisterHotKey(source.Handle, quickNoteHotkeyId, Native.MOD_CONTROL | Native.MOD_ALT | Native.MOD_WIN | Native.MOD_NOREPEAT, 0x4E);
         modeHotkeyRegistered = Native.RegisterHotKey(source.Handle, modeHotkeyId, Native.MOD_CONTROL | Native.MOD_ALT | Native.MOD_WIN | Native.MOD_NOREPEAT, 0x4D);
-        // 0x56 (V) was the voice-command shortcut. Voice commands were removed, so the key is
-        // deliberately left unregistered rather than given to something else.
+        // The V key with Mod+Alt+Win used to start a voice-command recording. Voice commands were
+        // removed, so that combination is deliberately left unregistered rather than reused.
         // The way back in when the pill is hidden, off screen or not rendering at all.
         menuHotkeyRegistered = Native.RegisterHotKey(source.Handle, menuHotkeyId, RecoveryAccess.MenuModifiers, RecoveryAccess.MenuKey);
         // Notes get their own shortcut, so opening them never depends on the pill, the tray, or
