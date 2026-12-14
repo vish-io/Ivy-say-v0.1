@@ -25,8 +25,9 @@ public sealed class VineNode : FrameworkElement
     {
         Cursor = AppCursors.Hand;
         SnapsToDevicePixels = true;
+        // Focusable is on FrameworkElement; IsTabStop is a Control property, and this is not a
+        // Control. The node is still reachable by Tab through KeyboardNavigation on the panel.
         Focusable = true;
-        IsTabStop = true;
     }
 
     public string Label
