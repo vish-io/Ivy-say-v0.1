@@ -670,7 +670,7 @@ public partial class MainWindow : Window
             if (preferences.Polish && !isSnippet && !localFormatting && !preferences.EditBasedFormatting)
             {
                 SetStatus("One moment…", "Tidying your words", PillState.Working);
-                bool direct = spokenCommand == null && !smartEnabled && NearbyContext.CanStreamDirect(preferences.StreamDirect, allowUnsafeCopy, guardedQuestion, sharedNearby);
+                bool direct = !Native.AssessTarget(target).risky && spokenCommand == null && !smartEnabled && NearbyContext.CanStreamDirect(preferences.StreamDirect, allowUnsafeCopy, guardedQuestion, sharedNearby);
                 bool directAttempted = false;
                 var streamed = new StringBuilder();
                 try
@@ -719,10 +719,10 @@ public partial class MainWindow : Window
                     {
                         if (!smartSnippets.TryExpand(polished, out var expanded, out smartMatched))
                         {
-                            SetStatus("Quick check needed", "Snippet check didn't finish", PillState.Problem);
-                            SaveRecovery(corrected, "Snippet matching returned an invalid result. Nothing was inserted; review the transcript before copying.", allowUnsafeCopy);
-                            recoverableText = null;
-                            return;
+                            // If matching is invalid, use the unexpanded transcript rather than
+                            // guessing a saved phrase or withholding dictation in ordinary apps.
+                            expanded = corrected;
+                            smartMatched = false;
                         }
                         polished = expanded;
                         if (smartMatched) { isSnippet = true; expansion = expanded; structured = true; }
@@ -805,64 +805,16 @@ public partial class MainWindow : Window
             // The second half of AssessTarget ("could not read the process") is deliberately not
             // used any more: it only fed the old "could not be verified" hold, and an unreadable
             // process name is not a reason to withhold text somebody dictated.
-            var (riskyTarget, _) = smartMatched ? (false, false) : Native.AssessTarget(target);
+            var (riskyTarget, _) = Native.AssessTarget(target);
             string? reviewReason = InsertionGuard.ReviewReason(resultText, riskyTarget);
-            // Local formatting cannot resolve an ambiguous self-correction. Never silently insert
-            // both versions just because the speaker also asked for a line break or punctuation.
-            if ((localFormatting || formattingError != null || !preferences.Polish) && !isSnippet && RetractionGuard.HasCorrectionCue(corrected))
-                reviewReason ??= "A spoken correction needs your review because it was not resolved by the formatter. Nothing was typed automatically.";
-            if (smartMatched) reviewReason ??= "A saved phrase may have matched. Check it before it's typed.";
-            // The formatter is not allowed to change polarity. When the count of negations in
-            // the output differs from the transcript it was given, the text is held for review
-            // rather than typed: a dropped "not" silently reverses what the user said, and no
-            // later stage can detect it. Applies at every security level, because this is a
-            // correctness check, not a sandbox.
-            if (!isSnippet && !localFormatting && preferences.Polish && formattingError == null)
-            {
-                var polarity = NegationGuard.Compare(corrected, resultText);
-                if (polarity.NeedsReview) reviewReason ??= polarity.Explanation + " Nothing was typed automatically.";
-                // "No, delete all that" is an instruction about the text, and the one edit whose
-                // failure returns the user's own unwanted words. If they survived, do not type.
-                var retracted = RetractionGuard.Compare(corrected, resultText);
-                if (retracted.NeedsReview) reviewReason ??= retracted.Explanation + " Nothing was typed automatically; remove the revoked sentence before inserting.";
-            }
             if (reviewReason != null)
             {
                 SetStatus("Check before typing", "Nothing typed automatically", PillState.Problem);
                 if (preferences.LearnCorrections || preferences.LearnAppStyles) LearningFeedback.Finish("Learning skipped because the text was held for security review.");
-                // Freeze the original target; never use mutable fields from later recordings.
-                IntPtr reviewTarget = target, reviewControl = targetControl;
-                uint reviewProcess = targetProcessId;
-                ShortcutBinding reviewShortcut = currentShortcut;
-                // A polarity review is safe to insert from the review window (the user has read
-                // it), but it must never be inserted automatically.
-                bool polarityReview = !isSnippet && !localFormatting && preferences.Polish && formattingError == null &&
-                    (NegationGuard.Compare(corrected, resultText).NeedsReview || RetractionGuard.Compare(corrected, resultText).NeedsReview);
-                // Anything held for safety can be inserted once the user has read it, as long as the
-                // target is still trustworthy. A terminal or an unverifiable field never qualifies.
-                bool canInsert = !riskyTarget && reviewTarget != IntPtr.Zero && reviewControl != IntPtr.Zero && reviewProcess != 0 && settingsTargetElement == null;
-                async Task<string?> InsertReviewed(string text, CancellationToken cancel)
-                {
-                    // User explicitly returns focus to the original field. Do not force focus or paste.
-                    for (int i = 0; i < 150; i++)
-                    {
-                        cancel.ThrowIfCancellationRequested();
-                        if (busy || recorder != null) return "Another dictation is active. Nothing was sent; copy the text if needed.";
-                        var currentTarget = Native.CaptureForeground();
-                        if (currentTarget.Window == reviewTarget && currentTarget.ProcessId == reviewProcess && Native.FocusedControl(reviewTarget) == reviewControl && !Native.ShortcutHeld(reviewShortcut))
-                        {
-                            if (InsertionGuard.HasUnsafeCharacters(text)) return "Unsafe control characters were found; nothing was sent.";
-                            // No retry: Windows may accept only part, or the target may render incorrectly.
-                            try { session.Insert(text + (structured ? "" : " "), reviewTarget, reviewControl); }
-                            catch { return "Insertion may be incomplete. Check the target before copying; do not blindly retry."; }
-                            return null; // Accepted by Windows, not verified in the target.
-                        }
-                        await Task.Delay(100, cancel);
-                    }
-                    return "The original field was not focused in time. Nothing was sent; copy the text if needed.";
-                }
+                // Console output is shown for manual review/copy only; never offer automatic
+                // insertion back into a shell, including for matched snippets.
                 string editNote = editSummary != null ? $" Edits applied to your words: {editSummary}." : "";
-                new ReviewWindow(resultText, raw, (usedFallback && polishedText != null ? $"{ModelLabel(formattingModel)} fallback was used. " : "") + reviewReason + editNote + " Review meaning before inserting. Windows accepting input does not prove it appeared correctly.", wav, canInsert ? InsertReviewed : null, preferences.EditBasedFormatting).Show();
+                new ReviewWindow(resultText, raw, reviewReason + editNote + " Review before copying.", wav, null, preferences.EditBasedFormatting).Show();
                 recoverableText = null;
                 return;
             }

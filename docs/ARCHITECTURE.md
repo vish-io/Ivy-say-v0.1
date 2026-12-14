@@ -209,7 +209,7 @@ So the app interprets retraction itself:
 - `Marker()` matches narrow, explicit revocation phrasing — `no, delete/remove/scratch/forget/discard/strike/cancel`, `delete all that`, `scratch that`, `never mind`, `I mean`. Deliberately not a bare "no", which is usually an answer (*"she said no"*).
 - The **revoked span** is the sentence immediately before the marker (or the last clause if there is only one sentence).
 - That span is passed to the model as `<revoked>` data — it is told exactly which wording to remove instead of being asked to infer it from a long transcript.
-- After formatting, `Compare` re-checks the output for that span's *content words* (articles, pronouns and the revocation verbs themselves are ignored). It looks for the **longest run of revoked words surviving in order**. Four in a row, or 60 % of the distinct words, counts as "still there" and the text is held for review. Scattered words in a rewritten sentence do not.
+- After formatting, `Compare` re-checks the output for that span's *content words* (articles, pronouns and the revocation verbs themselves are ignored). It looks for the **longest run of revoked words surviving in order**. Four in a row, or 60 % of the distinct words, counts as "still there" in the helper; it does not block automatic insertion. Scattered words in a rewritten sentence do not.
 
 ### 3. Hesitations — `SpeechCleanup`
 
@@ -298,43 +298,13 @@ Five independent gates. Any one of them can stop automatic insertion.
 
 `SpeechCleanup.IsEmpty` — nothing with a letter or digit means nothing to insert.
 
-### 6.2 Polarity — `NegationGuard`
+### 6.2 Insertion policy
 
-This is the one check that exists purely because of a failure that is otherwise undetectable: a formatter that flips *"do not send it"* into *"send it"*. The output is grammatical, plausible, and lands in your document.
+`InsertionGuard.ReviewReason` holds only positively identified terminals or consoles. It does not hold content for line breaks, tabs, commands, unsafe characters, polarity changes, retractions, or snippet matches. The correction guards remain available as helpers but do not block insertion. If local formatting and a correction occur together, the local path does not resolve that correction; the inserted result can need editing.
 
-`Count` counts negation tokens — `not`, `no`, `never`, `none`, `nothing`, `neither`, `nor`, `cannot`, `without`, the `cant/dont/isnt/…` family, and the `n't` suffix (including the curly apostrophe a model may emit). Boundaries are exact, so `note`, `nothing`-inside-a-word and `another` never fire. Spoken correction markers (`no wait`, `or rather`) are removed *before* counting, so a legitimate self-correction is not mistaken for a flip.
+`Native.AssessTarget` uses a process-name blocklist; unknown processes are not held. IDE terminals, remote sessions, and renamed terminals can evade detection. Terminal results appear in `ReviewWindow` for manual copy or discard, without an automatic insert option. For other targets the app checks foreground and focused control before insertion; focus can still change and Windows may reject input.
 
-If the count differs in either direction, the text is held for review. It never rewrites, never guesses which reading you meant, and any ambiguity resolves to "no problem found". It applies at **every** security level, because it is a correctness check, not a sandbox.
-
-### 6.3 Retraction survival
-
-`RetractionGuard.Compare` again on the final output, as described in Stage 4. If the revoked sentence survived, the text is held and the review window says exactly which sentence.
-
-### 6.4 Target and content safety — `InsertionGuard`
-
-There are no levels. `InsertionGuard.ReviewReason` takes no security argument, so no caller can
-weaken it: it holds text containing control characters, bidi overrides, unpaired surrogates, line
-breaks or tabs, and it holds any dictation aimed at a *positively identified* terminal.
-
-The asymmetry is deliberate. A known shell is refused because getting it wrong runs a command. An
-app that could not be identified is **typed into**, because an unreadable process name is not
-evidence of a shell, and holding on that basis stopped ordinary dictation for a reason the user
-could not see or fix. `Native.AssessTarget` therefore contributes only its `risky` half; its
-`unknown` half is no longer consulted.
-
-`Native.AssessTarget` compares the process name against a list of consoles and terminals (`WindowsTerminal`, `conhost`, `cmd`, `powershell`, `pwsh`, `wsl`, `bash`, `mintty`, `putty`, `wezterm-gui`, `alacritty`, `kitty`, `ConEmu`, …). An unreadable process is treated as **unknown**, and unknown is held, not assumed safe.
-
-`HasUnsafeCharacters` rejects control characters other than `\r\n\t`, the Unicode bidi overrides `U+202A–202E` and isolates `U+2066–2069` (which can visually disguise text), and any unpaired surrogate.
-
-### 6.5 The review window
-
-When any gate fires, `ReviewWindow` shows the editable draft, the raw transcript, the specific reason, an optional change summary, and the captured audio. Insertion from there is possible only when it is *safe* to offer:
-
-- a 15-second window in which you must return focus to the original field (`InsertReviewed` polls every 100 ms),
-- the same window, same process, same focused control, and the shortcut no longer held,
-- no other dictation running.
-
-There is **no automatic retry** after a reviewed insertion. Windows accepting input does not prove the app rendered it.
+`HasUnsafeCharacters` remains in manual review/copy paths but does not gate automatic insertion. Newlines and tabs can cause actions in non-terminal applications as well.
 
 ---
 
@@ -394,9 +364,9 @@ Everything here is best-effort and can never change what was already typed.
 | `FormatterEdits` | is this a valid edit list? | treat as formatting failure |
 | `StreamingCompletion` | did the stream end cleanly? | incomplete = failure |
 | `FormatterRouter` | may text already be in the app? | never retry after that point |
-| `NegationGuard` | did the polarity change? | hold for review, every level |
-| `RetractionGuard` | did the revoked sentence survive? | hold for review |
-| `InsertionGuard` | is the target or content risky? | review per level |
+| `NegationGuard` | did the polarity change? | helper only; no insertion hold |
+| `RetractionGuard` | did the revoked sentence survive? | helper only; no insertion hold |
+| `InsertionGuard` | is the target a known terminal? | hold for review |
 | `Native` focus checks | is it still the same window and control? | abort, keep the text |
 | `BatchInsertion` | did Windows accept all of it? | abort, no retry |
 | `DirectStreamBuffer` | is this a complete word? | buffer, never split |

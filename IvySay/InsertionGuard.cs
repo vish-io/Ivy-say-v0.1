@@ -24,9 +24,7 @@ internal static class InsertionGuard
     // when we know it is a shell, type when we do not know what it is.
     public static string? ReviewReason(string text, bool riskyTarget)
     {
-        if (HasUnsafeCharacters(text)) return "The result contains unsafe control characters. Remove them before copying.";
         if (riskyTarget) return "A terminal or console was detected. Commands can run when pasted, so nothing was typed automatically.";
-        if (text.Contains('\n') || text.Contains('\r') || text.Contains('\t')) return "The result contains line breaks or tabs, which can trigger actions in some apps. Nothing was typed automatically.";
         return null;
     }
 }
