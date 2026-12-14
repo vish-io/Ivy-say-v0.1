@@ -59,6 +59,20 @@ internal static class IslandGeometry
     public static double ExpandedWidth(double contentWidth) =>
         Math.Clamp(Math.Ceiling(contentWidth), 176, WindowWidth - WindowPadding * 2);
 
+    // The width the pill needs for its content: the measured natural width of the pill row
+    // plus its 12 px inset at each end (the row's own Margin).
+    //
+    // This must come from a fresh Measure() pass, never from ActualWidth. The row is stretched
+    // to whatever the surface was last arranged at, so a long status leaves an ActualWidth
+    // that the shorter status after it never gives back -- the pill would ratchet wider and
+    // wider and never shrink again. DesiredSize reflects only the children on screen now, so
+    // the pill settles back to its natural width.
+    public const double ContentInset = 28;
+    public const double MinContentWidth = 150;
+
+    public static double ContentWidth(double measuredWidth) =>
+        measuredWidth > 0 ? measuredWidth + ContentInset : MinContentWidth;
+
     // Every state is a capsule: the radius is always half the *current* height, clamped so it
     // can never exceed half the width. Because the morph animates height and radius with the
     // same duration and easing, the surface stays a capsule on every frame — there is no

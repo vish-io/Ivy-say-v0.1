@@ -1658,8 +1658,7 @@ public partial class MainWindow : Window
         // Measure even while collapsed, so the island opens to the right size in one motion
         // instead of opening narrow and then widening.
         PillContent.Measure(new Size(double.PositiveInfinity, IslandGeometry.ExpandedHeight));
-        double width = Math.Max(PillContent.ActualWidth, PillContent.DesiredSize.Width);
-        return width > 0 ? width + 28 : 150;
+        return IslandGeometry.ContentWidth(PillContent.DesiredSize.Width);
     }
     // The open pill's height depends on the state: the mock's working pill is 44 px, and its
     // sent confirmation is the shorter 36 px one. Both rest on the same bottom line.

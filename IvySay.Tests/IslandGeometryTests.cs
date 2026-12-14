@@ -21,6 +21,23 @@ public class IslandGeometryTests
     }
 
     [Fact]
+    public void ThePillShrinksBackWhenItsContentGetsShorter()
+    {
+        // The pill's width comes from the measured content row. It must be a pure function of
+        // the natural width on screen right now: once a long status has widened the pill, a
+        // shorter status after it has to bring the pill back, not leave it stuck at its widest.
+        Assert.Equal(300, IslandGeometry.ContentWidth(272), 3);
+        Assert.Equal(200, IslandGeometry.ContentWidth(172), 3);
+        Assert.True(IslandGeometry.ContentWidth(172) < IslandGeometry.ContentWidth(272));
+        Assert.Equal(IslandGeometry.ContentInset, IslandGeometry.ContentWidth(100) - 100, 3);
+        // A row with nothing measurable keeps the old minimum so the surface is never degenerate.
+        Assert.Equal(IslandGeometry.MinContentWidth, IslandGeometry.ContentWidth(0), 3);
+        Assert.Equal(IslandGeometry.MinContentWidth, IslandGeometry.ContentWidth(-4), 3);
+        // And the result still clamps into the window.
+        Assert.Equal(176, IslandGeometry.ExpandedWidth(IslandGeometry.ContentWidth(50)), 3);
+    }
+
+    [Fact]
     public void EveryShapeIsACapsule()
     {
         // The radius is always half the current height, so the outline is a capsule on every
