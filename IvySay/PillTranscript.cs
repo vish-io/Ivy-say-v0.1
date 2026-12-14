@@ -49,8 +49,17 @@ public sealed class PillTranscript : Grid
         if (!IsLoaded || !IsVisible || preview.Length == 0 || !SystemParameters.ClientAreaAnimation || SystemParameters.HighContrast) return;
         words.Measure(new Size(double.PositiveInfinity, Height));
         double textWidth = words.DesiredSize.Width;
-        double duration = Math.Max(1.5, (textWidth + Width) / 110.0);
-        shift.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(-textWidth, Width, TimeSpan.FromSeconds(duration))
-        { RepeatBehavior = RepeatBehavior.Forever });
+        // Show the beginning immediately, then loop from left to right. Starting the first
+        // pass at -textWidth would leave a long transcription blank for several seconds.
+        const double speed = 180;
+        var firstExit = TimeSpan.FromSeconds(Width / speed);
+        var restart = firstExit + TimeSpan.FromMilliseconds(1);
+        var finish = restart + TimeSpan.FromSeconds((textWidth + Width) / speed);
+        var motion = new DoubleAnimationUsingKeyFrames { RepeatBehavior = RepeatBehavior.Forever };
+        motion.KeyFrames.Add(new DiscreteDoubleKeyFrame(0, KeyTime.FromTimeSpan(TimeSpan.Zero)));
+        motion.KeyFrames.Add(new LinearDoubleKeyFrame(Width, KeyTime.FromTimeSpan(firstExit)));
+        motion.KeyFrames.Add(new DiscreteDoubleKeyFrame(-textWidth, KeyTime.FromTimeSpan(restart)));
+        motion.KeyFrames.Add(new LinearDoubleKeyFrame(Width, KeyTime.FromTimeSpan(finish)));
+        shift.BeginAnimation(TranslateTransform.XProperty, motion);
     }
 }
