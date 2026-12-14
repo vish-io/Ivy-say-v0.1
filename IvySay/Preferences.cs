@@ -6,7 +6,6 @@ namespace IvySay;
 // Non-sensitive preferences only. Keys never belong in this file.
 internal sealed class Preferences
 {
-    public string TranscriptionModel { get; set; } = "whisper-large-v3-turbo";
     public string Language { get; set; } = "en";
     public string SpellingHints { get; set; } = "";
     // Empty means the user has not chosen a dictation shortcut yet. Undo has its own.
@@ -70,8 +69,14 @@ internal sealed class Preferences
     // cannot become a prompt the user has to keep dismissing.
     public bool ReviewOfferSeen { get; set; }
     public int CompressionKbps { get; set; } = 24;
-    public int ChunkThresholdSeconds { get; set; } = 14;
-    public bool EnableChunking { get; set; } = true;
+    // Whether the first part of a dictation is transcribed while the user is still speaking.
+    // Not a setting any more: the switch and its "start after N seconds" box are gone from
+    // Settings. Two fixed values are kept as properties because the pipeline and the tests read
+    // them and one source of truth is better than a constant in three places.
+    // Recordings shorter than the threshold are never split; this is what makes "14 seconds"
+    // disappear from the product without disappearing from the code.
+    public const bool TranscribeWhileSpeaking = true;
+    public const int TranscribeAfterSeconds = 14;
     // Pinned by ProductDefaults: the switch point is a property of the product, not a knob.
     public bool SmartFormatterRouting { get; set; } = ProductDefaults.SmartFormatterRouting;
     public int FormatterWordThreshold { get; set; } = ProductDefaults.FormatterWordThreshold;
@@ -99,21 +104,18 @@ internal sealed class Preferences
         var root = document.RootElement;
         if (root.ValueKind != JsonValueKind.Object) throw new JsonException("Preferences must be a JSON object.");
         // Missing properties in older preference files retain the earlier defaults.
-        if (!root.TryGetProperty(nameof(TranscriptionModel), out _)) value.TranscriptionModel = "whisper-large-v3";
         if (!root.TryGetProperty(nameof(Language), out _)) value.Language = "auto";
         if (!root.TryGetProperty(nameof(Shortcut), out _)) value.Shortcut = "";
         if (!root.TryGetProperty(nameof(SecurityLevel), out _)) value.SecurityLevel = null;
         if (!root.TryGetProperty(nameof(CompressionKbps), out _)) value.CompressionKbps = 0;
         if (!root.TryGetProperty(nameof(FormatterWordThreshold), out _)) value.FormatterWordThreshold = ProductDefaults.FormatterWordThreshold;
         if (!root.TryGetProperty(nameof(UseAppContext), out _)) value.UseAppContext = true;
-        if (value.TranscriptionModel is not ("whisper-large-v3" or "whisper-large-v3-turbo")) value.TranscriptionModel = "whisper-large-v3";
         value.FormattingMode = FormattingModes.Normalize(value.FormattingMode);
         value.HistoryDays = HistoryPolicy.Days(value.HistoryDays);
         value.QuickNotesFolder ??= "";
         if (value.Language is not ("auto" or "en" or "hi" or "pa")) value.Language = "auto";
         if (value.SpellingHints is null || value.SpellingHints.Length > 160) value.SpellingHints = "";
         if (value.CompressionKbps is not (0 or 24 or 32 or 48)) value.CompressionKbps = 0;
-        if (value.ChunkThresholdSeconds < 14 || value.ChunkThresholdSeconds > 120) value.ChunkThresholdSeconds = 14;
         if (value.FormatterWordThreshold is < 20 or > 500) value.FormatterWordThreshold = ProductDefaults.FormatterWordThreshold;
         if (!value.ComparisonSettingMigrated)
         {

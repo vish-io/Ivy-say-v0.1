@@ -8,7 +8,7 @@ internal sealed class SessionCoordinator
     private readonly ITextInserter inserter;
     public SessionCoordinator(ITranscriber transcriber, IFormatter formatter, ITextInserter inserter)
     { this.transcriber = transcriber; this.formatter = formatter; this.inserter = inserter; }
-    public Task<string> TranscribeAsync(byte[] audio, bool opus, string key, string model, string language, string hints, CancellationToken token) => transcriber.TranscribeAsync(audio, opus, key, model, language, hints, token);
+    public Task<string> TranscribeAsync(byte[] audio, bool opus, string key, string language, string hints, CancellationToken token) => transcriber.TranscribeAsync(audio, opus, key, language, hints, token);
     public Task WarmAsync(string key, CancellationToken token) => transcriber.WarmAsync(key, token);
     public Task<string> FormatAsync(string text, string key, string model, Func<string, Task> onDelta, CancellationToken token, string? app, string? vocabulary, string? mode, string? style, string? nearby, string? snippetData = null, string? revoked = null) => formatter.FormatAsync(text, key, model, onDelta, token, app, vocabulary, mode, style, nearby, snippetData, revoked);
     public Task<string> FormatEditsAsync(string text, string key, string model, Func<string, Task> onDelta, CancellationToken token, string? app, string? vocabulary, string? mode, string? style, string? nearby, string? revoked = null) => formatter.FormatEditsAsync(text, key, model, onDelta, token, app, vocabulary, mode, style, nearby, revoked);

@@ -117,7 +117,7 @@ public partial class MainWindow : Window
             // While the room is quiet the bars still move gently: a dead meter reads as a dead app.
             if (Lively.MotionAllowed) InputMeter.Repaint();
         };
-        chunkTimer.Tick += (_, _) => { if (recorder != null && recordingPreferences?.EnableChunking == true) chunkSession?.Update(recorder.SnapshotPcm()); };
+        chunkTimer.Tick += (_, _) => { if (recorder != null) chunkSession?.Update(recorder.SnapshotPcm()); };
         recordingTimer.Tick += async (_, _) => { recordingTimer.Stop(); if (recorder != null) await ToggleAsync(); };
         historyCleanupTimer.Tick += (_, _) => _ = CleanupHistoryAsync();
         historyCleanupTimer.Start();
@@ -455,8 +455,8 @@ public partial class MainWindow : Window
                 recordingHistoryTarget = settingsSnapshot.HistoryEnabled && settingsTargetElement == null && captured.ProcessId != 0 && contextControl != IntPtr.Zero
                     ? HistoryFieldSafety.TryAsync(() => HistoryFieldSafety.Capture(captured, contextControl)) : null;
                 recordingCancellation = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
-                chunkSession = new ChunkedTranscription(settingsSnapshot.ChunkThresholdSeconds, settingsSnapshot.CompressionKbps, hints,
-                    (audio, opus, prompt, token) => session.TranscribeAsync(audio, opus, keySnapshot, settingsSnapshot.TranscriptionModel, settingsSnapshot.Language, prompt, token), recordingCancellation.Token);
+                chunkSession = new ChunkedTranscription(Preferences.TranscribeAfterSeconds, settingsSnapshot.CompressionKbps, hints,
+                    (audio, opus, prompt, token) => session.TranscribeAsync(audio, opus, keySnapshot, settingsSnapshot.Language, prompt, token), recordingCancellation.Token);
                 startStage = "Microphone";
                 // Borrow the handle the keeper already holds. Opening a second handle on the
                 // same input is what made the first press fail every time: WinMM does not
@@ -530,7 +530,7 @@ public partial class MainWindow : Window
             // stays because it is what makes direct streaming impossible, which is the point.
             stage = "Transcription";
             var transcriptionTimer = Stopwatch.StartNew();
-            if (preferences.EnableChunking) chunkSession!.Update(wav[44..]);
+            chunkSession!.Update(wav[44..]);
             string raw = await chunkSession!.FinishAsync(wav);
             if (chunkSession.UsedFullRecordingFallback) SetStatus("Heard you", "Full recording retry used", PillState.Working);
             transcriptionTimer.Stop();
@@ -738,7 +738,7 @@ public partial class MainWindow : Window
                     return;
                 }
                 if (preferences.ShowComparison)
-                    new ComparisonWindow(raw, corrected, polishedText, preferences.TranscriptionModel + (chunkSession!.UsedFullRecordingFallback ? " · full WAV retry" : chunkSession.ChunkCount > 0 ? " · chunked" : " · full recording"), transcriptionTimer.Elapsed, formattingTime, firstDeltaTime, formattingError, ModelLabel(formattingModel), usedFallback, preferences.Polish && !isSnippet, preferences.UsePersonalization, wav, preferences.Microphone ?? "Windows default (may change after restart)", formatterChoice.Reason, isSnippet ? expansion : null).Show();
+                    new ComparisonWindow(raw, corrected, polishedText, TranscribeLabel() + (chunkSession!.UsedFullRecordingFallback ? " · full WAV retry" : chunkSession.ChunkCount > 0 ? " · chunked" : " · full recording"), transcriptionTimer.Elapsed, formattingTime, firstDeltaTime, formattingError, ModelLabel(formattingModel), usedFallback, preferences.Polish && !isSnippet, preferences.UsePersonalization, wav, preferences.Microphone ?? "Windows default (may change after restart)", formatterChoice.Reason, isSnippet ? expansion : null).Show();
                 return;
             }
             // Never review, insert, or record a missing result. This also makes the
@@ -853,7 +853,7 @@ public partial class MainWindow : Window
             else if (polishedText != null) SetCompletionStatus(firstWordTimer, formattingModel, usedFallback);
             else SetStatus("Ready", shortcutLabel, PillState.Idle);
             if (preferences.ShowComparison)
-                new ComparisonWindow(raw, corrected, polishedText, preferences.TranscriptionModel + (chunkSession!.UsedFullRecordingFallback ? " · full WAV retry" : chunkSession.ChunkCount > 0 ? " · chunked" : " · full recording"), transcriptionTimer.Elapsed, formattingTime, firstDeltaTime, formattingError, ModelLabel(formattingModel), usedFallback, preferences.Polish && !isSnippet, preferences.UsePersonalization, wav, preferences.Microphone ?? "Windows default (may change after restart)", formatterChoice.Reason, isSnippet ? expansion : null).Show();
+                new ComparisonWindow(raw, corrected, polishedText, TranscribeLabel() + (chunkSession!.UsedFullRecordingFallback ? " · full WAV retry" : chunkSession.ChunkCount > 0 ? " · chunked" : " · full recording"), transcriptionTimer.Elapsed, formattingTime, firstDeltaTime, formattingError, ModelLabel(formattingModel), usedFallback, preferences.Polish && !isSnippet, preferences.UsePersonalization, wav, preferences.Microphone ?? "Windows default (may change after restart)", formatterChoice.Reason, isSnippet ? expansion : null).Show();
         }
         catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
         catch (Exception ex) when (ex is TimeoutException || (ex is OperationCanceledException && sessionToken.IsCancellationRequested))
@@ -981,6 +981,10 @@ public partial class MainWindow : Window
         }
         ScheduleIdleHide();
     }
+
+    // What the comparison view says it transcribed with. Turbo always, large v3 when turbo is
+    // refused, so saying so is accurate for every dictation.
+    private static string TranscribeLabel() => GroqClient.DefaultModel + " · falls back to large v3";
 
     private void CancelProcessing(object sender, RoutedEventArgs e)
     {

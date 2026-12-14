@@ -50,7 +50,7 @@ public class GroqClientTests
             Assert.Contains("Grindelwald", body);
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{\"text\":\" hello \"}", Encoding.UTF8, "application/json") };
         }));
-        Assert.Equal("hello", await client.TranscribeAsync(new byte[] { 1, 2 }, "test-key", "whisper-large-v3-turbo", "en", "Grindelwald", CancellationToken.None));
+        Assert.Equal("hello", await client.TranscribeAsync(new byte[] { 1, 2 }, "test-key", "en", "Grindelwald", CancellationToken.None));
     }
     [Fact]
     public async Task AutoLanguageAndEmptyHintsAreNotSent()
@@ -62,8 +62,72 @@ public class GroqClientTests
             Assert.DoesNotContain("name=prompt", body);
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{\"text\":\"hello\"}") };
         }));
-        Assert.Equal("hello", await client.TranscribeAsync(new byte[] { 1, 2 }, "test-key", "whisper-large-v3", "auto", "", CancellationToken.None));
+        Assert.Equal("hello", await client.TranscribeAsync(new byte[] { 1, 2 }, "test-key", "auto", "", CancellationToken.None));
     }
+    [Fact]
+    public async Task TurboAnswersFirstAndLargeTakesOverWhenTurboIsRefused()
+    {
+        var models = new List<string>();
+        using var client = new GroqClient(new StubHandler(async (request, token) =>
+        {
+            string body = await request.Content!.ReadAsStringAsync(token);
+            models.Add(body.Contains("whisper-large-v3-turbo") ? "turbo" : "large");
+            // The first request is refused the way Groq refuses a busy model; the second answers.
+            return models.Count == 1
+                ? new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)
+                : new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{\"text\":\"second time\"}") };
+        }));
+        Assert.Equal("second time", await client.TranscribeAsync(new byte[] { 1, 2 }, "test-key", "en", "", CancellationToken.None));
+        // Order matters: turbo is the default and large v3 is only ever the stand-in.
+        Assert.Equal(new[] { "turbo", "large" }, models);
+        Assert.Equal("whisper-large-v3-turbo", GroqClient.DefaultModel);
+        Assert.Equal("whisper-large-v3", GroqClient.FallbackModel);
+        Assert.Equal(new[] { GroqClient.DefaultModel, GroqClient.FallbackModel }, GroqClient.ModelOrder(null));
+    }
+
+    [Fact]
+    public async Task AWrongKeyFailsOnceInsteadOfBeingTriedTwice()
+    {
+        int calls = 0;
+        using var client = new GroqClient(new StubHandler((_, _) =>
+        {
+            calls++;
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Unauthorized));
+        }));
+        // Neither model can succeed without a valid key, so a second upload would only cost time
+        // and send the same audio again for the same refusal.
+        await Assert.ThrowsAsync<HttpRequestException>(() => client.TranscribeAsync(new byte[] { 1 }, "bad-key", "auto", "", CancellationToken.None));
+        Assert.Equal(1, calls);
+    }
+
+    [Fact]
+    public async Task ACancelledDictationIsNeverRetriedOnTheOtherModel()
+    {
+        int calls = 0;
+        using var cancelled = new CancellationTokenSource();
+        cancelled.Cancel();
+        using var client = new GroqClient(new StubHandler((_, token) =>
+        {
+            calls++;
+            throw new OperationCanceledException(token);
+        }));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => client.TranscribeAsync(new byte[] { 1 }, "test-key", "auto", "", cancelled.Token));
+        Assert.Equal(1, calls);
+    }
+
+    [Fact]
+    public async Task IfBothModelsFailTheCallerSeesOneFailure()
+    {
+        int calls = 0;
+        using var client = new GroqClient(new StubHandler((_, _) =>
+        {
+            calls++;
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
+        }));
+        await Assert.ThrowsAsync<HttpRequestException>(() => client.TranscribeAsync(new byte[] { 1 }, "test-key", "auto", "", CancellationToken.None));
+        Assert.Equal(2, calls);
+    }
+
     [Fact]
     public async Task TheRevokedSentenceIsSentAsDataAndNeverAsInstruction()
     {
@@ -126,7 +190,7 @@ public class GroqClientTests
     public async Task ErrorMessageDoesNotExposeProviderBody()
     {
         using var client = new GroqClient(new StubHandler((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.Unauthorized) { Content = new StringContent("secret provider body") })));
-        var error = await Assert.ThrowsAsync<HttpRequestException>(() => client.TranscribeAsync(new byte[] { 1, 2 }, "test-key", "whisper-large-v3", "auto", "", CancellationToken.None));
+        var error = await Assert.ThrowsAsync<HttpRequestException>(() => client.TranscribeAsync(new byte[] { 1, 2 }, "test-key", "auto", "", CancellationToken.None));
         Assert.Equal(HttpStatusCode.Unauthorized, error.StatusCode);
         Assert.DoesNotContain("secret provider body", error.Message);
         Assert.DoesNotContain("test-key", error.Message);
@@ -135,7 +199,7 @@ public class GroqClientTests
     public async Task OversizedProviderResponseIsRejected()
     {
         using var client = new GroqClient(new StubHandler((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(new string('x', 300_000)) })));
-        await Assert.ThrowsAsync<InvalidOperationException>(() => client.TranscribeAsync(new byte[] { 1, 2 }, "test-key", "whisper-large-v3", "auto", "", CancellationToken.None));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => client.TranscribeAsync(new byte[] { 1, 2 }, "test-key", "auto", "", CancellationToken.None));
     }
     [Fact]
     public async Task UnexpectedFormatterFinishIsRejected()
@@ -162,7 +226,7 @@ public class GroqClientTests
             Assert.Equal(wav, await file.ReadAsByteArrayAsync(token));
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{\"text\":\"test\"}") };
         }));
-        Assert.Equal("test", await client.TranscribeAsync(wav, "test-key", "whisper-large-v3", "en", "", CancellationToken.None));
+        Assert.Equal("test", await client.TranscribeAsync(wav, "test-key", "en", "", CancellationToken.None));
     }
 
     [Theory]

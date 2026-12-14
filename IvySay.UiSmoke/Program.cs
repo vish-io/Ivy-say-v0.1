@@ -184,16 +184,16 @@ internal static class Program
                 if (((Button)welcome.FindName("DoneButton")).Visibility != Visibility.Collapsed) throw new Exception("The finish button appeared before a key was saved");
                 welcome.Close();
 
-                if (((ComboBox)window.FindName("Model")).SelectedIndex != 1 || ((ComboBox)window.FindName("Compression")).SelectedIndex != 1 || window.FindName("StatusSounds") != null || window.FindName("VoiceCommandsEnabled") != null || window.FindName("VoiceCommandsAutoOpen") != null || window.FindName("VoiceCommandOptions") != null || window.FindName("WarmConnection") != null) throw new Exception("New installation advanced defaults are incorrect");
+                if (((ComboBox)window.FindName("Compression")).SelectedIndex != 1 || window.FindName("StatusSounds") != null || window.FindName("VoiceCommandsEnabled") != null || window.FindName("VoiceCommandsAutoOpen") != null || window.FindName("VoiceCommandOptions") != null || window.FindName("WarmConnection") != null) throw new Exception("New installation advanced defaults are incorrect");
                 // Six options left the page. A product does not ask these questions, so a
                 // control for any of them would be a regression, not a convenience.
                 foreach (string removed in new[] { "EditBasedFormatting", "CleanHesitations", "SmartFormatterRouting", "FormatterWordThreshold", "StreamingMode", "UseAppContext", "UseNearbyText", "ShareNearbyText", "ThresholdOptions", "NearbyOptions" })
                     if (window.FindName(removed) != null) throw new Exception($"Removed option {removed} is still on the page");
-                if (((CheckBox)window.FindName("EnableChunking")).IsChecked != true) throw new Exception("Chunking should be on by default");
-                if (!((StackPanel)window.FindName("ChunkOptions")).IsEnabled) throw new Exception("Chunk options must be enabled while chunking is on");
-                ((CheckBox)window.FindName("EnableChunking")).IsChecked = false;
-                window.UpdateLayout();
-                if (((StackPanel)window.FindName("ChunkOptions")).IsEnabled) throw new Exception("Chunk options must disable with chunking");
+                // The accuracy picker and the streaming-transcription switch are fixed behaviour.
+                // A control for either, or for its seconds box, would ask a question the product
+                // has already answered.
+                foreach (string fixedChoice in new[] { "Model", "Accuracy", "EnableChunking", "ChunkOptions", "ChunkThreshold" })
+                    if (window.FindName(fixedChoice) != null) throw new Exception($"Retired option {fixedChoice} is still on the page");
                 ((CheckBox)window.FindName("HistoryEnabled")).IsChecked = false;
                 window.UpdateLayout();
                 if (((StackPanel)window.FindName("HistoryOptions")).IsEnabled) throw new Exception("History options must be disabled while history is off");

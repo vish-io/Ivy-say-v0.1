@@ -139,14 +139,9 @@
         <Border Style="{StaticResource Card}"><StackPanel>
           <TextBlock Text="How Ivy listens" Style="{StaticResource SectionTitle}"/>
           <TextBlock Text="How Ivy Say listens, and how much audio it sends." Style="{StaticResource CardLead}"/>
-          <TextBlock Text="Accuracy" Style="{StaticResource FieldLabel}"/>
-          <ComboBox x:Name="Model" SelectedIndex="1"><ComboBoxItem Content="Most accurate · slower"/><ComboBoxItem Content="Fast and accurate (default)"/></ComboBox>
-          <CheckBox x:Name="EnableChunking" Content="Transcribe long recordings while I am still speaking" Margin="0,18,0,0"/>
-          <TextBlock Text="Sends audio while you speak, so long notes feel faster." Style="{StaticResource IndentedHint}"/>
-          <StackPanel x:Name="ChunkOptions" Margin="20,12,0,0">
-            <TextBlock Text="Split long recordings after (seconds)" Style="{StaticResource FieldLabel}"/>
-            <TextBox x:Name="ChunkThreshold" MaxLength="3" Width="120" HorizontalAlignment="Left" AutomationProperties.Name="Chunk start threshold"/>
-          </StackPanel>
+          <!-- Accuracy and the streaming-transcription switch are fixed behaviour now. The
+               model is turbo with large v3 behind it, and long recordings are transcribed as they
+               are spoken from 14 seconds. No screen offers either one. -->
           <TextBlock Text="Audio size for longer recordings" Style="{StaticResource FieldLabel}" Margin="0,18,0,7"/>
           <ComboBox x:Name="Compression" SelectedIndex="1"><ComboBoxItem Content="Off · original audio"/><ComboBoxItem Content="Smaller upload (default)"/><ComboBoxItem Content="Medium upload"/><ComboBoxItem Content="Large upload"/></ComboBox>
           <TextBlock Text="Bigger audio costs a little more and sounds no better for speech." Style="{StaticResource IndentedHint}"/>

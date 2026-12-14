@@ -6,8 +6,11 @@ public class PreferenceDefaultsTests
     [Fact] public void NewInstallationHasRequestedDefaults()
     {
         var p = new Preferences(); var shortcut = ShortcutBinding.From(p);
-        Assert.Equal("whisper-large-v3-turbo", p.TranscriptionModel); Assert.Equal("en", p.Language);
-        Assert.Equal(24, p.CompressionKbps); Assert.True(p.EnableChunking); Assert.Equal(14, p.ChunkThresholdSeconds);
+        Assert.Equal("en", p.Language);
+        Assert.Equal(24, p.CompressionKbps);
+        // Speaking-length transcription is fixed on, starting at 14 seconds. The setting and its
+        // seconds box left Settings, so these are the product's values, not somebody's file.
+        Assert.True(Preferences.TranscribeWhileSpeaking); Assert.Equal(14, Preferences.TranscribeAfterSeconds);
         Assert.True(p.SmartFormatterRouting); Assert.Equal(33, p.FormatterWordThreshold); Assert.True(p.Polish);
         // Dictation starts unbound: the user picks the key. Undo ships on Oem3.
         Assert.False(shortcut.Valid);
@@ -35,8 +38,8 @@ public class PreferenceDefaultsTests
     [Fact] public void ExistingSavedChoicesArePreservedExceptTheRemovedOnes()
     {
         var p = Preferences.ParseExisting("{\"TranscriptionModel\":\"whisper-large-v3\",\"Language\":\"pa\",\"Shortcut\":\"CtrlShiftSpace\",\"SecurityLevel\":\"Guarded\",\"CompressionKbps\":0,\"EnableChunking\":false,\"FormatterWordThreshold\":120,\"UseAppContext\":false,\"StatusSounds\":false,\"Polish\":false,\"WarmConnection\":false}");
-        Assert.Equal("whisper-large-v3", p.TranscriptionModel); Assert.Equal("pa", p.Language);
-        Assert.Equal(0, p.CompressionKbps); Assert.False(p.EnableChunking);
+        Assert.Equal("pa", p.Language);
+        Assert.Equal(0, p.CompressionKbps);
         // The switch point and the app-context switch both left Settings with the other tidying
         // options, so a saved 120 or false is not a choice the product can honour any more:
         // everybody gets the verified values.
@@ -47,11 +50,26 @@ public class PreferenceDefaultsTests
         Assert.True(p.StatusSounds); Assert.True(p.Polish);
         Assert.Equal(new ShortcutBinding(0x20, 6, false), ShortcutBinding.From(p));
     }
+    [Fact] public void TheModelAndStreamingChoicesAreNoLongerSaved()
+    {
+        // Two questions left the product: which Whisper model, and whether to transcribe while
+        // speaking. They must not survive as settings, or a future screen could offer them again.
+        string json = JsonSerializer.Serialize(new Preferences());
+        Assert.DoesNotContain("TranscriptionModel", json);
+        Assert.DoesNotContain("EnableChunking", json);
+        Assert.DoesNotContain("ChunkThreshold", json);
+        // An old file that turned streaming off is read without complaint and ignored.
+        var p = Preferences.ParseExisting("""{"EnableChunking":false,"ChunkThresholdSeconds":120,"TranscriptionModel":"whisper-large-v3"}""");
+        Assert.True(Preferences.TranscribeWhileSpeaking);
+        Assert.Equal(14, Preferences.TranscribeAfterSeconds);
+        Assert.DoesNotContain("TranscriptionModel", JsonSerializer.Serialize(p));
+    }
+
     [Fact] public void OlderMissingValuesKeepOldDefaults()
     {
         var p = Preferences.ParseExisting("{\"AlwaysReview\":true}");
         Assert.Equal("Guarded", p.SecurityLevel); Assert.Equal("auto", p.Language); Assert.Equal(0, p.CompressionKbps);
-        Assert.Equal("whisper-large-v3", p.TranscriptionModel); Assert.Equal(33, p.FormatterWordThreshold);
+        Assert.Equal(33, p.FormatterWordThreshold);
         Assert.True(p.UseAppContext); Assert.True(p.StatusSounds);
         // A file with no shortcut at all leaves dictation unbound rather than inventing a key.
         Assert.False(ShortcutBinding.From(p).Valid);
@@ -139,10 +157,10 @@ public class RemovedOptionsCannotBeRestoredFromDiskTests
     public void ChoosableSettingsAreStillHonoured()
     {
         // The line this change must not cross: only the removed options are pinned.
-        var p = Preferences.ParseExisting("""{"HistoryDays":7,"FormattingMode":"concise","EnableChunking":false,"KeepMicrophoneReady":false}""");
+        var p = Preferences.ParseExisting("""{"HistoryDays":7,"FormattingMode":"concise","CompressionKbps":48,"KeepMicrophoneReady":false}""");
         Assert.Equal(7, p.HistoryDays);
         Assert.Equal("concise", p.FormattingMode);
-        Assert.False(p.EnableChunking);
+        Assert.Equal(48, p.CompressionKbps);
         Assert.False(p.KeepMicrophoneReady);
     }
 }

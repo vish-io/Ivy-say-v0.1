@@ -102,9 +102,56 @@ internal sealed class GroqClient : IDisposable
         catch (ObjectDisposedException) { }
         catch (InvalidOperationException) { }
     }
-    public Task<string> TranscribeAsync(byte[] wav, string key, string model, string language, string spellingHints, CancellationToken cancellationToken)
-        => TranscribeAudioAsync(wav, false, key, model, language, spellingHints, cancellationToken);
-    public async Task<string> TranscribeAudioAsync(byte[] wav, bool opus, string key, string model, string language, string spellingHints, CancellationToken cancellationToken)
+    // Transcription models, in the order they are tried. Turbo is the default because it is the
+    // fast one and speed is the point of dictation. Large v3 is the fallback: it is slower and more
+    // accurate, so it is what you want when turbo fails rather than what you want every time.
+    // Both are Whisper on the same endpoint with the same form, so the retry is a model swap only.
+    public const string DefaultModel = "whisper-large-v3-turbo";
+    public const string FallbackModel = "whisper-large-v3";
+    public static IReadOnlyList<string> ModelOrder(string? preferred) => preferred == FallbackModel
+        ? new[] { FallbackModel, DefaultModel }
+        : new[] { DefaultModel, FallbackModel };
+
+    // WAV convenience wrapper, used by tests and any caller that already has raw WAV.
+    public Task<string> TranscribeAsync(byte[] wav, string key, string language, string spellingHints, CancellationToken cancellationToken)
+        => TranscribeAudioAsync(wav, false, key, language, spellingHints, cancellationToken);
+
+    // No model argument: the order is the product's, not a setting, and nothing above this line
+    // needs to know which model answered.
+    public async Task<string> TranscribeAudioAsync(byte[] audio, bool opus, string key, string language, string spellingHints, CancellationToken cancellationToken)
+    {
+        var order = ModelOrder(null);
+        for (int attempt = 0; ; attempt++)
+        {
+            try { return await TranscribeOnceAsync(audio, opus, order[attempt], key, language, spellingHints, cancellationToken); }
+            catch (Exception ex) when (attempt == 0 && RetryOnAnotherModel(ex, cancellationToken))
+            {
+                // Fall through to large v3. The audio is only re-sent when the other model could
+                // plausibly answer, never on a cancelled dictation, and never for a rejected key.
+            }
+        }
+    }
+
+    // Retry only where a different model could plausibly succeed. A bad key, a rate limit or a
+    // cancellation is the same answer from either model, so it fails once and says so.
+    private static bool RetryOnAnotherModel(Exception ex, CancellationToken cancellationToken)
+    {
+        if (cancellationToken.IsCancellationRequested) return false;
+        return ex switch
+        {
+            HttpRequestException { StatusCode: null } => true,
+            // Only failures another model could plausibly survive: a refusal, a timeout, a dropped
+            // connection, an unreadable body. A rejected key or a rate limit is the same answer
+            // from either model, so it is not worth sending the same audio twice for it.
+            HttpRequestException { StatusCode: var status } => status == System.Net.HttpStatusCode.RequestTimeout || (int?)status >= 500,
+            OperationCanceledException => true,
+            JsonException or KeyNotFoundException or InvalidOperationException => true,
+            IOException => true,
+            _ => false
+        };
+    }
+
+    private async Task<string> TranscribeOnceAsync(byte[] wav, bool opus, string model, string key, string language, string spellingHints, CancellationToken cancellationToken)
     {
         using var lease = pool.Acquire();
         try
@@ -131,6 +178,7 @@ internal sealed class GroqClient : IDisposable
         catch (IOException) { pool.Failed(lease); throw; }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) { pool.Failed(lease); throw; }
     }
+
     public async Task<string> PolishAsync(string raw, string key, CancellationToken cancellationToken, string? appName = null, string? vocabulary = null, string? mode = null, string? appStyle = null, string? nearby = null)
     {
         using var lease = pool.Acquire();
