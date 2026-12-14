@@ -29,7 +29,19 @@
         <TextBlock x:Name="KeyNote" Style="{StaticResource HintText}" Text="Stays on this PC, encrypted. Get one free at console.groq.com." TextWrapping="Wrap"/>
       </StackPanel>
 
-      <StackPanel Grid.Row="3" VerticalAlignment="Bottom" Margin="0,18,0,0">
+      <!-- The last step is the point of the app, shown rather than described: the same sentence
+           before and after tidy-up. It appears once the key is saved, so the first thing a new
+           user reads after finishing setup is what they get. -->
+      <Border x:Name="FirstWords" Grid.Row="3" Style="{StaticResource Card}" Padding="16" VerticalAlignment="Top" Margin="0,18,0,0" Visibility="Collapsed">
+        <StackPanel>
+          <TextBlock Text="First words" Style="{StaticResource Eyebrow}"/>
+          <TextBlock Text="Say it messy. Ivy Say settles it." Style="{StaticResource Body}" Margin="0,8,0,0" TextWrapping="Wrap"/>
+          <TextBlock x:Name="SpokenSample" Text="Spoken: “Um, send it Friday. No, scratch that. Send it Monday.”" Style="{StaticResource Mono}" Foreground="{StaticResource mutedForeground}" TextWrapping="Wrap" Margin="0,10,0,0"/>
+          <TextBlock x:Name="SettledSample" Text="Settled: “Send it Monday.”" Style="{StaticResource Body}" Foreground="{StaticResource primary}" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,6,0,0"/>
+        </StackPanel>
+      </Border>
+
+      <StackPanel x:Name="ThenPanel" Grid.Row="3" VerticalAlignment="Bottom" Margin="0,18,0,0">
         <Border Style="{StaticResource Card}" Padding="14" Margin="0,0,0,0">
           <StackPanel>
             <TextBlock Text="Then press your key and talk" Style="{StaticResource FieldLabel}"/>

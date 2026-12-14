@@ -95,6 +95,11 @@ public partial class WelcomeWindow : Window
         KeyBox.IsEnabled = false;
         SaveKeyButton.Visibility = Visibility.Collapsed;
         Headline.Text = "That's everything.";
+        // Show the promise with the user's own eyes: the same sentence, messy and settled. This is
+        // the last step of onboarding, so the first thing after setup is what they get out of it.
+        ThenPanel.Visibility = Visibility.Collapsed;
+        FirstWords.Visibility = Visibility.Visible;
+        if (Bud != null) { Bud.State = IvyBudView.BudState.Leaf; Bud.Growth = 1; }
         DoneButton.Visibility = Visibility.Visible;
         DoneButton.Focus();
         Lively.RiseIn(DoneButton);
