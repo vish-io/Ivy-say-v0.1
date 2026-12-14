@@ -49,8 +49,8 @@ public sealed class VineCanvas : FrameworkElement
     {
         for (int i = 0; i < weeks.Length; i++)
         {
-            var (branch, _) = BranchGeometry(i);
-            foreach (var leaf in branch) if (Distance(point, leaf) < 26) return i;
+            var (_, leaves) = BranchGeometry(i);
+            foreach (var leaf in leaves) if (Distance(point, leaf) < 26) return i;
         }
         return -1;
     }

@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.IO;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -143,13 +144,14 @@ public partial class GardenWindow : Window
         var (words, _) = SproutHistory.Default.Read(now);
         PlanTitle.Text = "Free";
         PlanWords.Text = words == 0 ? "No words yet" : $"{WordCount.Number(words)} words written";
-        int leaves = leaves(words);
-        SprigLeaves.Text = $"{leaves} {(leaves == 1 ? "leaf" : "leaves")}";
-        HomeSprig.LeafCount = leaves;
+        int leafCount = Leaves(words);
+        SprigLeaves.Text = $"{leafCount} {(leafCount == 1 ? "leaf" : "leaves")}";
+        HomeSprig.LeafCount = leafCount;
         SprigNext.Text = words % 100 == 0 && words > 0 ? "New leaf now" : $"{100 - words % 100} words to next";
     }
 
-    private static int leaves(int words) => Math.Max(0, words / 100);
+    // One leaf per hundred words, counted on the lifetime total so it never wilts.
+    private static int Leaves(long words) => (int)Math.Max(0, words / 100);
 
     // ---------- Your words ----------
 
@@ -202,8 +204,10 @@ public partial class GardenWindow : Window
         right.Children.Add(new TextBlock { Text = "→", Foreground = (Brush)FindResource("mutedForeground"), Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center });
         right.Children.Add(new TextBlock { Text = written, Style = (Style)FindResource("Body"), TextTrimming = TextTrimming.CharacterEllipsis });
         var actions = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Opacity = 0 };
-        var edit = new Button { Content = "✎", Style = (Style)FindResource("IconButton"), ToolTip = "Edit " + written, AutomationProperties_Name = "Edit " + written };
-        var remove = new Button { Content = "✕", Style = (Style)FindResource("IconButton"), ToolTip = "Remove " + written, AutomationProperties_Name = "Remove " + written };
+        var edit = new Button { Content = "✎", Style = (Style)FindResource("IconButton"), ToolTip = "Edit " + written };
+        var remove = new Button { Content = "✕", Style = (Style)FindResource("IconButton"), ToolTip = "Remove " + written };
+        AutomationProperties.SetName(edit, "Edit " + written);
+        AutomationProperties.SetName(remove, "Remove " + written);
         edit.Click += (_, _) => BeginCorrectionEdit(heard, written);
         remove.Click += async (_, _) => await RemoveCorrection(removeHeard, replaceWritten);
         actions.Children.Add(edit); actions.Children.Add(remove);
@@ -356,8 +360,8 @@ public partial class GardenWindow : Window
     private void FillVine(Preferences preferences, DateTime now)
     {
         var (words, streak) = SproutHistory.Default.Read(now);
-        int leafCount = leaves(words);
-        int flowers = words / 1000;
+        int leafCount = Leaves(words);
+        int flowers = (int)(words / 1000);
         VineLeaves.Text = $"{leafCount} {(leafCount == 1 ? "leaf" : "leaves")} · {flowers} {(flowers == 1 ? "flower" : "flowers")}";
         VineLifetime.Text = $"{WordCount.Number(words)} lifetime {(words == 1 ? "word" : "words")}";
         VineNext.Text = VineCanvas.NextLeafLabel(words);
@@ -370,7 +374,7 @@ public partial class GardenWindow : Window
             string caption = i == 0 ? "This week" : i == 1 ? "Last week" : "Two weeks ago";
             labels.Add((caption, index < week.Count ? week[index] : 0));
         }
-        Vine.SetData(words, labels.ToArray());
+        Vine.SetData((int)Math.Min(words, int.MaxValue), labels.ToArray());
     }
 
     // Save as image: the drawing is already vector, so this renders the same canvas to a PNG the
@@ -386,7 +390,7 @@ public partial class GardenWindow : Window
             var encoder = new PngBitmapEncoder();
             encoder.Frames.Add(BitmapFrame.Create(bitmap));
             var (words, _) = SproutHistory.Default.Read(DateTime.Now);
-            string path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), $"Ivy Say vine · {leaves(words)} leaves.png");
+            string path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), $"Ivy Say vine · {Leaves(words)} leaves.png");
             using (var stream = File.Create(path)) encoder.Save(stream);
             IvyDialog.Show("Saved to your desktop as “" + Path.GetFileName(path) + "”.", "Ivy Say");
         }
@@ -455,9 +459,9 @@ public partial class GardenWindow : Window
         app.Child = new TextBlock { Text = "Ivy Say", Style = (Style)FindResource("ChipText") };
         var text = new TextBlock { Text = entry.Result, Style = (Style)FindResource("Body"), VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
         var actions = new StackPanel { Orientation = Orientation.Horizontal };
-        var copy = new Button { Content = "⧉", Style = (Style)FindResource("IconButton"), ToolTip = "Copy text", AutomationProperties_Name = "Copy text" };
+        var copy = new Button { Content = "⧉", Style = (Style)FindResource("IconButton"), ToolTip = "Copy text" };
         copy.Click += (_, _) => { try { Clipboard.SetText(entry.Result); } catch (Exception) { } };
-        var delete = new Button { Content = "🗑", Style = (Style)FindResource("IconButton"), ToolTip = "Delete this entry", AutomationProperties_Name = "Delete entry" };
+        var delete = new Button { Content = "🗑", Style = (Style)FindResource("IconButton"), ToolTip = "Delete this entry" };
         delete.Click += async (_, _) => await DeleteHistoryEntry(entry.Id);
         actions.Children.Add(copy); actions.Children.Add(delete);
         Grid.SetColumn(app, 1); Grid.SetColumn(text, 2); Grid.SetColumn(actions, 3);
