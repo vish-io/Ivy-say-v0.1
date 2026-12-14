@@ -607,11 +607,11 @@ internal static class Program
         if (dots.DesiredSize.Width > 34 - 2 * 1)
             throw new Exception("Resting mark is wider than the bar");
 
-        // The seed is lime and the dot is muted, so the two marks differ by more than position.
+        // The seed is amber and the dot is muted, so the two marks differ by more than position.
         // Assert that rather than only the pixel count, because an all-muted pair would pass a
         // count and still lose the accent that says "Ivy is here".
-        if (dots.Children.OfType<System.Windows.Shapes.Ellipse>().Last().Fill is not SolidColorBrush { Color.R: 0xB7, Color.G: 0xE2 })
-            throw new Exception("The seed mark lost its lime accent");
+        if (dots.Children.OfType<System.Windows.Shapes.Ellipse>().Last().Fill is not SolidColorBrush { Color.R: 0xFF, Color.G: 0xB4 })
+            throw new Exception("The seed mark lost its amber accent");
 
         dots.Measure(new Size(34, 10));
         dots.Arrange(new Rect(0, 0, dots.DesiredSize.Width, dots.DesiredSize.Height));
@@ -626,13 +626,13 @@ internal static class Program
         {
             if (pixels[i + 3] <= 40) continue;
             visible++;
-            // Pbgra32, so the byte order is B, G, R, A. Lime is #B7E26B: strong green, mid blue.
-            if (pixels[i + 2] > 150 && pixels[i + 1] > 180) lime++;
+            // Pbgra32, so the byte order is B, G, R, A. The accent is #FFB454: a full red channel.
+            if (pixels[i + 2] > 200 && pixels[i + 1] > 120) lime++;
         }
         if (visible < 12)
             throw new Exception($"Resting mark rendered {visible} visible pixels in {w}x{h}");
         if (lime < 3)
-            throw new Exception("The lime seed did not render");
+            throw new Exception("The amber seed did not render");
         if (h > inner)
             throw new Exception($"Resting mark is {h} px tall in {inner} px of space");
     }
@@ -692,9 +692,9 @@ internal static class Program
         // Notes must be reachable from the tray: it is the fallback when the pill is hidden.
         if (!menu.Items.OfType<System.Windows.Forms.ToolStripItem>().Any(i => i.Text == "Notes"))
             throw new Exception("The tray menu has no Notes entry");
-        // The tray is WinForms, so the Moss palette has to be asserted here rather than in the theme tests.
-        if (menu.BackColor != System.Drawing.Color.FromArgb(0x17, 0x2B, 0x22) || menu.ForeColor != System.Drawing.Color.FromArgb(0xEE, 0xF3, 0xE6))
-            throw new Exception("Tray menu is not using the Moss surface colours");
+        // The tray is WinForms, so the dark palette has to be asserted here rather than in the theme tests.
+        if (menu.BackColor != System.Drawing.Color.FromArgb(0x1A, 0x1C, 0x20) || menu.ForeColor != System.Drawing.Color.FromArgb(0xF4, 0xF2, 0xEE))
+            throw new Exception("Tray menu is not using the dark surface colours");
         if (menu.Renderer.GetType().Name != "MenuRenderer") throw new Exception("Tray menu lost its custom renderer");
         if (!menuOpened || !opened || !quit) throw new Exception("Notification area actions did not fire");
     }
