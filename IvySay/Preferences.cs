@@ -58,6 +58,10 @@ internal sealed class Preferences
     // On by default: the microphone sleeping between dictations was the cause of the
     // "fails after a few minutes" bug, and holding it open is what prevents it.
     public bool KeepMicrophoneReady { get; set; } = true;
+    // The growing plant on Home and Garden. On, because it is the app's one picture of progress,
+    // and hideable because somebody who finds a plant in their settings strange should not have
+    // to keep it.
+    public bool ShowVine { get; set; } = true;
     public bool StartOnLogin { get; set; } = ProductDefaults.StartOnLogin;
     // Written the first time the welcome screen is answered. Its only job is to stop the app
     // from re-teaching a first run it has already taught.

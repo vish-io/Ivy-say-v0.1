@@ -95,7 +95,7 @@
                   <TextBlock x:Name="GreetingLine" Text="Good morning." Style="{StaticResource Display}"/>
                   <TextBlock Text="Speak the way you talk. Get text you can send without editing." Style="{StaticResource SectionLead}"/>
                 </StackPanel>
-                <Border Grid.Column="1" Style="{StaticResource Card}" Padding="12,8" VerticalAlignment="Top" ToolTip="Leaves grow with your words">
+                <Border x:Name="HomeSprigCard" Grid.Column="1" Style="{StaticResource Card}" Padding="12,8" VerticalAlignment="Top" ToolTip="Leaves grow with your words">
                   <StackPanel Orientation="Horizontal">
                     <local:VineSprig x:Name="HomeSprig" Width="44" Height="36" Margin="0,0,8,0" VerticalAlignment="Center"/>
                     <StackPanel VerticalAlignment="Center">
@@ -392,7 +392,7 @@
                 <Button Grid.Column="1" Content="↓  Save as image" Click="SaveVineImage" Style="{StaticResource SecondaryButton}" VerticalAlignment="Top"/>
               </Grid>
 
-              <Border Style="{StaticResource Card}" Padding="24" Margin="0,24,0,0">
+              <Border x:Name="VineCard" Style="{StaticResource Card}" Padding="24" Margin="0,24,0,0">
                 <StackPanel>
                   <Grid>
                     <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>

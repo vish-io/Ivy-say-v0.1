@@ -23,7 +23,7 @@ public partial class GardenWindow : Window
 {
     // Home · Your words · Style · Garden · History · Settings
     private static readonly string[] PageNames = { "Home", "Your words", "Style", "Garden", "History", "Settings" };
-    private const int SettingsPage = 5;
+    private const int SettingsIndex = 5;
     private int currentPage;
 
     public GardenWindow()
@@ -61,13 +61,13 @@ public partial class GardenWindow : Window
     private void ShowPage(int index)
     {
         index = Math.Clamp(index, 0, PageNames.Length - 1);
-        bool leavingSettings = currentPage == SettingsPage && index != SettingsPage;
+        bool leavingSettings = currentPage == SettingsIndex && index != SettingsIndex;
         if (leavingSettings && settingsPage is { } open)
         {
             if (!open.ConfirmDiscard()) return;
             open.Detach();
         }
-        if (index == SettingsPage) EnsureSettingsPage();
+        if (index == SettingsIndex) EnsureSettingsPage();
         else if (leavingSettings) ReleaseSettingsPage();
 
         currentPage = index;
@@ -92,6 +92,10 @@ public partial class GardenWindow : Window
         var preferences = SafeLoadPreferences();
         var now = DateTime.Now;
         GreetingLine.Text = Greeting(now);
+        // A person who turned the vine off should not be shown a vine anywhere.
+        var vine = preferences.ShowVine ? Visibility.Visible : Visibility.Collapsed;
+        HomeSprigCard.Visibility = vine;
+        VineCard.Visibility = vine;
         FillHome(preferences, now);
         FillWords(preferences);
         FillStyle(preferences);
@@ -520,7 +524,7 @@ public partial class GardenWindow : Window
     // shell only decides where it sits.
     private SettingsView? settingsPage;
     internal SettingsView? SettingsPage => settingsPage;
-    internal bool IsShowingSettings => currentPage == SettingsPage;
+    internal bool IsShowingSettings => currentPage == SettingsIndex;
     internal event EventHandler<SettingsView>? SettingsOpened;
     internal event EventHandler? SettingsClosed;
 
@@ -528,7 +532,7 @@ public partial class GardenWindow : Window
     {
         EnsureSettingsPage();
         if (settingsPage is { } view) view.MoveToPage(page);
-        ShowPage(SettingsPage);
+        ShowPage(SettingsIndex);
     }
 
     private void EnsureSettingsPage()
