@@ -50,7 +50,7 @@ public partial class GardenWindow : Window
     {
         var preferences = SafeLoadPreferences();
         var now = DateTime.Now;
-        Greeting.Text = Greeting(now);
+        GreetingText.Text = Greeting(now);
         ShowBudState();
         FillCanopy(preferences);
         FillToday(now);

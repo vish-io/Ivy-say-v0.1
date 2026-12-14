@@ -1093,8 +1093,8 @@ public partial class MainWindow : Window
     // The pill's appearance is decided by a state passed in, not by guessing at the words in the
     // title. Guessing worked only while the copy happened to contain triggers like "Thinking" or
     // "failed", so every reword to plainer language silently changed the animation. A state is
-    // explicit, and the status text is free to be written for humans.
-    internal enum PillState { Idle, Listening, Working, Done, Problem }
+    // explicit, and the status text is free to be written for humans. The type itself lives in
+    // PillState.cs, because the Garden reads it too.
     private void SetStatus(string title, string detail, PillState state)
     {
         StatusTitle.Text = title; StatusTitle.Tag = detail;
