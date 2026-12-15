@@ -427,7 +427,8 @@
                   <Border Style="{StaticResource Card}" Padding="12" Margin="4,8,4,8">
                     <StackPanel>
                       <TextBlock Text="Ivy Actions" Style="{StaticResource SectionTitle}"/>
-                      <TextBlock Text="Say: open Settings, open Calculator, or turn on dark mode. You can join supported steps with then." TextWrapping="Wrap" Style="{StaticResource HintText}"/>
+                      <TextBlock Text="Say: open Settings, open Calculator, or turn on dark mode." TextWrapping="Wrap" Style="{StaticResource HintText}"/>
+                      <TextBlock Text="Join supported steps with then." TextWrapping="Wrap" Style="{StaticResource HintText}"/>
                       <TextBlock Text="Your spoken request, confirmations, and between-step controls go to Groq." TextWrapping="Wrap" Style="{StaticResource HintText}"/>
                       <TextBlock Text="Choose a window, then say: check if dark mode is enabled." Style="{StaticResource HintText}"/>
                       <WrapPanel><ComboBox x:Name="ScreenWindow" Width="300" AutomationProperties.Name="Window for screen question"/><Button Content="Refresh windows" Click="RefreshScreenWindows" Style="{StaticResource SecondaryButton}" Margin="8,0,0,0"/></WrapPanel>
