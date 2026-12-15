@@ -65,6 +65,7 @@ internal sealed class Preferences
     // to keep it.
     public bool ShowVine { get; set; } = true;
     public bool IvyActionsEnabled { get; set; }
+    public bool IvyWakeEnabled { get; set; }
     public int ActionsShortcutKey { get; set; }
     public uint ActionsShortcutModifiers { get; set; }
     public bool IvyScreenEnabled { get; set; }

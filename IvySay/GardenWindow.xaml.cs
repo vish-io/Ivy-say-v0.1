@@ -119,6 +119,7 @@ public partial class GardenWindow : Window
         var preferences = SafeLoadPreferences();
         loadingCreatures = true;
         ActionsCreature.IsChecked = preferences.IvyActionsEnabled;
+        WakeCreature.IsChecked = preferences.IvyWakeEnabled;
         ScreenCreature.IsChecked = preferences.IvyScreenEnabled;
         GoogleCreature.IsChecked = preferences.IvyGoogleEnabled;
         ActionsListen.IsEnabled = preferences.IvyActionsEnabled;
@@ -149,8 +150,9 @@ public partial class GardenWindow : Window
         if (loadingCreatures || sender is not System.Windows.Controls.Primitives.ToggleButton creature || creature.Tag is not string tag) return;
         if (!Preferences.TryLoad(out var p)) { RefreshGarden(); return; }
         bool on = creature.IsChecked == true;
-        switch (tag) { case "screen": p.IvyScreenEnabled = on; break; case "google": p.IvyGoogleEnabled = on; break; case "actions": p.IvyActionsEnabled = on; break; case "voice": p.IvyVoiceEnabled = on; break; case "interaction": p.IvyVoiceInteractions = on; break; case "hover": p.IvyVoiceHover = on; break; case "idle": p.IvyVoiceIdle = on; break; case "quiet": p.IvyVoiceQuiet = on; break; case "vine": p.ShowVine = on; break; }
-        try { p.Save(); if (tag != "vine") IvyVoice.Stop(); if ((tag == "actions" || tag == "screen" || tag == "google") && !on) ActionStopRequested?.Invoke(this, EventArgs.Empty); RefreshGarden(); }
+        if (tag == "wake" && on && IvyDialog.Show("Allow Ivy to keep the Windows default microphone open and listen locally for Hey Ivy? Other voices may trigger it. Your action and confirmation audio go to Groq. Windows may show a microphone privacy indicator while listening.", "Ivy Actions · Wake listening", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) { creature.IsChecked = false; return; }
+        switch (tag) { case "wake": p.IvyWakeEnabled = on; break; case "screen": p.IvyScreenEnabled = on; break; case "google": p.IvyGoogleEnabled = on; break; case "actions": p.IvyActionsEnabled = on; break; case "voice": p.IvyVoiceEnabled = on; break; case "interaction": p.IvyVoiceInteractions = on; break; case "hover": p.IvyVoiceHover = on; break; case "idle": p.IvyVoiceIdle = on; break; case "quiet": p.IvyVoiceQuiet = on; break; case "vine": p.ShowVine = on; break; }
+        try { p.Save(); if (tag != "vine") IvyVoice.Stop(); if ((tag == "actions" || tag == "screen" || tag == "google") && !on) ActionStopRequested?.Invoke(this, EventArgs.Empty); if (tag == "wake" || tag == "actions") WakeSettingsChanged?.Invoke(this, EventArgs.Empty); RefreshGarden(); }
         catch { RefreshGarden(); IvyDialog.Show("Could not save your Garden choice.", "Ivy Say"); }
     }
     private void VoiceVolumeChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
@@ -163,6 +165,11 @@ public partial class GardenWindow : Window
     {
         ScreenWindow.ItemsSource = ActionScreen.Choices();
         ScreenWindow.SelectedIndex = -1;
+    }
+    internal void SelectForegroundWindow(ActionScreen.WindowChoice? choice)
+    {
+        ScreenWindow.ItemsSource = choice == null ? Array.Empty<ActionScreen.WindowChoice>() : new[] { choice };
+        ScreenWindow.SelectedIndex = choice == null ? -1 : 0;
     }
     internal ActionScreen.WindowChoice? SelectedScreenWindow => ScreenWindow.SelectedItem as ActionScreen.WindowChoice;
     internal void ShowScreenPreview(byte[]? png)
@@ -188,6 +195,8 @@ public partial class GardenWindow : Window
     }
     private void ApproveAction(object sender, RoutedEventArgs e) => actionApproval?.TrySetResult(true);
     private void DenyAction(object sender, RoutedEventArgs e) => actionApproval?.TrySetResult(false);
+    internal void SetWakeStatus(string status) => WakeStatus.Text = status;
+    internal event EventHandler? WakeSettingsChanged;
     private void StartAction(object sender, RoutedEventArgs e) => ActionRequested?.Invoke(this, EventArgs.Empty);
     private void StopAction(object sender, RoutedEventArgs e) => ActionStopRequested?.Invoke(this, EventArgs.Empty);
     internal void SetActionStatus(string status, bool listening = false)

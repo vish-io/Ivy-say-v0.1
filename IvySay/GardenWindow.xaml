@@ -415,6 +415,7 @@
                   <WrapPanel>
                     <ToggleButton x:Name="ScreenCreature" Style="{StaticResource GardenCreature}" Background="#F2D35E" Click="CreatureChanged" Tag="screen" ToolTip="Allow requested window captures" AutomationProperties.Name="Allow requested window captures"/>
                     <ToggleButton x:Name="GoogleCreature" Style="{StaticResource GardenCreature}" Background="#5FD39A" Click="CreatureChanged" Tag="google" ToolTip="Allow approved images to be sent to Google" AutomationProperties.Name="Allow approved images to be sent to Google"/>
+                    <ToggleButton x:Name="WakeCreature" Style="{StaticResource GardenCreature}" Background="#FFB454" Click="CreatureChanged" Tag="wake" ToolTip="Hands-free wake listening: say Hey Ivy" AutomationProperties.Name="Hands-free wake listening"/>
                     <ToggleButton x:Name="ActionsCreature" Style="{StaticResource GardenCreature}" Background="#F2D35E" Click="CreatureChanged" Tag="actions" ToolTip="Enable Ivy Actions: spoken, confirmed app opening" AutomationProperties.Name="Enable Ivy Actions"/>
                     <ToggleButton x:Name="VoiceCreature" Style="{StaticResource GardenCreature}" Background="#FFB454" Click="CreatureChanged" Tag="voice" ToolTip="Ivy voice on or off" AutomationProperties.Name="Ivy voice" AutomationProperties.HelpText="Turn Ivy's companion voice on or off"/>
                     <ToggleButton x:Name="InteractionCreature" Style="{StaticResource GardenCreature}" Background="#F2D35E" Click="CreatureChanged" Tag="interaction" ToolTip="Ivy interaction sounds" AutomationProperties.Name="Ivy interaction sounds"/>
@@ -431,6 +432,7 @@
                       <TextBlock Text="Choose a window, then say: check if dark mode is enabled." Style="{StaticResource HintText}"/>
                       <WrapPanel><ComboBox x:Name="ScreenWindow" Width="300" AutomationProperties.Name="Window for screen question"/><Button Content="Refresh windows" Click="RefreshScreenWindows" Style="{StaticResource SecondaryButton}" Margin="8,0,0,0"/></WrapPanel>
                       <Image x:Name="ScreenPreview" MaxHeight="220" Stretch="Uniform" Visibility="Collapsed" AutomationProperties.Name="Captured window preview"/>
+                      <TextBlock x:Name="WakeStatus" Text="Wake listening is off." TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" Style="{StaticResource HintText}"/>
                       <TextBlock x:Name="ActionsStatus" Text="Enable Ivy Actions with its creature to begin." TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" Style="{StaticResource Body}"/>
                       <WrapPanel x:Name="ActionApproval" Visibility="Collapsed" Margin="0,4,0,4">
                         <Button Content="Yes, allow" Click="ApproveAction" Style="{StaticResource SecondaryButton}" Margin="0,0,6,0" AutomationProperties.Name="Approve this action"/>

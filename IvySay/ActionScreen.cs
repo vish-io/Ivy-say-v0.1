@@ -10,6 +10,7 @@ namespace IvySay;
 internal static class ActionScreen
 {
     internal sealed record WindowChoice(IntPtr Handle, uint ProcessId, string Title) { public override string ToString() => Title; }
+    [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
     private delegate bool EnumProc(IntPtr hwnd, IntPtr lParam);
     [DllImport("user32.dll")] private static extern bool EnumWindows(EnumProc callback, IntPtr lParam);
     [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr hwnd);
@@ -31,9 +32,21 @@ internal static class ActionScreen
         }, IntPtr.Zero);
         return result;
     }
+    // Called exactly when the user invokes Actions, before Ivy's Garden takes focus.
+    // No pixels are captured here, and Ivy's own windows are never targets.
+    internal static WindowChoice? ForegroundTarget()
+    {
+        IntPtr foreground = GetForegroundWindow();
+        if (foreground == IntPtr.Zero) return null;
+        var verdict = Native.AssessTarget(foreground);
+        if (verdict.risky || verdict.unknown) return null;
+        return Choices().FirstOrDefault(candidate => candidate.Handle == foreground);
+    }
     internal static byte[] Capture(WindowChoice selected)
     {
         if (!IsWindowVisible(selected.Handle) || IsIconic(selected.Handle) || GetWindowThreadProcessId(selected.Handle, out uint pid) == 0 || pid != selected.ProcessId || pid == (uint)Environment.ProcessId) throw new InvalidOperationException("The selected window changed or closed.");
+        var title = new StringBuilder(256); GetWindowText(selected.Handle, title, title.Capacity);
+        if (!string.Equals(title.ToString(), selected.Title, StringComparison.Ordinal)) throw new InvalidOperationException("The selected window changed; choose it again.");
         if (!GetWindowDisplayAffinity(selected.Handle, out uint affinity) || affinity != 0) throw new InvalidOperationException("The selected window cannot be captured.");
         if (!GetWindowRect(selected.Handle, out RECT r)) throw new InvalidOperationException("Cannot read window bounds.");
         int width = r.Right - r.Left, height = r.Bottom - r.Top;
@@ -45,7 +58,8 @@ internal static class ActionScreen
             try { if (!PrintWindow(selected.Handle, hdc, 2)) throw new InvalidOperationException("Windows did not capture the selected window."); }
             finally { graphics.ReleaseHdc(hdc); }
         }
-        if (GetWindowThreadProcessId(selected.Handle, out uint after) == 0 || after != pid) throw new InvalidOperationException("The selected window changed during capture.");
+        title.Clear(); GetWindowText(selected.Handle, title, title.Capacity);
+        if (GetWindowThreadProcessId(selected.Handle, out uint after) == 0 || after != pid || !string.Equals(title.ToString(), selected.Title, StringComparison.Ordinal)) throw new InvalidOperationException("The selected window changed during capture.");
         using var memory = new MemoryStream(); bitmap.Save(memory, ImageFormat.Png);
         if (memory.Length > 12_000_000) throw new InvalidOperationException("The image is too large.");
         return memory.ToArray();

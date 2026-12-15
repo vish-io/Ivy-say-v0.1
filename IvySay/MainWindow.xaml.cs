@@ -49,6 +49,11 @@ public partial class MainWindow : Window
     private const int commandHotkeyId = 9197;
     private ShortcutBinding commandShortcut = ShortcutBinding.None;
     private bool commandRecording, actionsRecording, actionsCancelled;
+    private ActionWakeListener? wakeListener;
+    private Task? wakeStartup;
+    private int wakeGeneration;
+    private bool wakeLocked, waking;
+    private string wakeStatus = "Wake listening is off.";
     private CommandSelection.Snapshot? commandSelection;
     private const int menuHotkeyId = 9196, undoHotkeyId = 9198;
     // Quick undo: the last insertion this app made, so "that came out wrong" has an answer.
@@ -195,7 +200,7 @@ public partial class MainWindow : Window
         // reopens when the handle is gone or the user changed the saved device.
         keeperTimer.Tick += (_, _) =>
         {
-            if (recorder != null || busy) return;
+            if (recorder != null || busy || wakeListener != null || wakeStartup != null) return;
             var preferences = Preferences.Load();
             if (!preferences.KeepMicrophoneReady) { microphoneKeeper.Stop(); return; }
             microphoneKeeper.EnsureRunning(preferences.Microphone);
@@ -211,6 +216,7 @@ public partial class MainWindow : Window
             EnsurePillReachable();
             var loaded = Preferences.Load();
             if (loaded.KeepMicrophoneReady) microphoneKeeper.Start(loaded.Microphone);
+            _ = StartWakeAsync();
             keeperTimer.Start();
             PillSurface.UpdateLayout();
             // Always appear expanded for a moment on every launch, so the version and build
@@ -227,7 +233,7 @@ public partial class MainWindow : Window
             // the bottom of the screen instead, and StartsExpanded (above) still shows the version first.
             else ScheduleIdleHide();
         };
-        Closed += (_, _) => { IvyVoice.Stop(); IvyVoice.IsBlocked = null; updateCheckTimer.Stop(); updateInstallTimer.Stop(); if (stagedUpdate != null) AutomaticUpdates.DeleteStage(stagedUpdate.Directory); updater.Dispose(); levelTimer.Stop(); keeperTimer.Stop(); microphoneKeeper.Dispose(); notificationArea?.Dispose(); holdShortcut?.Dispose(); idleHideTimer.Stop(); StopMorph(); hoverTimer.Stop(); lifeTimer.Stop(); actionSilenceTimer.Stop(); recordingTimer.Stop(); chunkTimer.Stop(); historyCleanupTimer.Stop(); DictationHistory.Invalidate(); lifetime.Cancel(); recordingCancellation?.Cancel(); recorder?.Dispose(); if (hotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, hotkeyId); if (undoHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, undoHotkeyId); if (menuHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, menuHotkeyId); if (commandHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, commandHotkeyId); if (actionsHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, actionsHotkeyId); SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged; source?.RemoveHook(Hook); provider.Dispose(); lifetime.Dispose(); };
+        Closed += (_, _) => { IvyVoice.Stop(); IvyVoice.IsBlocked = null; updateCheckTimer.Stop(); updateInstallTimer.Stop(); if (stagedUpdate != null) AutomaticUpdates.DeleteStage(stagedUpdate.Directory); updater.Dispose(); levelTimer.Stop(); keeperTimer.Stop(); microphoneKeeper.Dispose(); notificationArea?.Dispose(); holdShortcut?.Dispose(); idleHideTimer.Stop(); StopMorph(); hoverTimer.Stop(); lifeTimer.Stop(); actionSilenceTimer.Stop(); recordingTimer.Stop(); chunkTimer.Stop(); historyCleanupTimer.Stop(); DictationHistory.Invalidate(); lifetime.Cancel(); recordingCancellation?.Cancel(); recorder?.Dispose(); if (hotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, hotkeyId); if (undoHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, undoHotkeyId); if (menuHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, menuHotkeyId); if (commandHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, commandHotkeyId); if (actionsHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, actionsHotkeyId); SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged; SystemEvents.SessionSwitch -= OnSessionSwitch; _ = StopWakeAsync(); source?.RemoveHook(Hook); provider.Dispose(); lifetime.Dispose(); };
     }
     // See UpdateSchedule: the interval widens while nothing changes and retries quickly after a
     // transient failure.
@@ -372,6 +378,7 @@ public partial class MainWindow : Window
         else SetStatus("Ready", shortcutLabel, PillState.Idle);
         EnsurePillReachable();
         SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
+        SystemEvents.SessionSwitch += OnSessionSwitch;
     }
     // The undo shortcut is registered on its own id and its own key, so the two can never
     // shadow each other. A failure here leaves the previous one working, like the dictation key.
@@ -487,10 +494,21 @@ public partial class MainWindow : Window
         if (msg == Native.WM_HOTKEY && wParam.ToInt32() == actionsHotkeyId && actionsHotkeyRegistered && !shortcutCapture)
         {
             handled = true;
-            if (!busy && (recorder == null || actionsRecording) && Preferences.Load().IvyActionsEnabled)
+            if (actionsRecording && busy)
             {
+                _ = StopIvyActionAsync(); // Emergency stop also works during transcription and confirmation.
+            }
+            else if (!busy && (recorder == null || actionsRecording) && Preferences.Load().IvyActionsEnabled)
+            {
+                // Bind the task to the window active at the user's explicit shortcut, before
+                // showing Ivy. This reads only the window identity, not its contents.
+                var foreground = recorder == null ? ActionScreen.ForegroundTarget() : null;
                 if (garden?.IsVisible != true) ShowGarden();
-                if (garden != null) garden.StartPage = 3;
+                if (garden != null)
+                {
+                    if (recorder == null) garden.SelectForegroundWindow(foreground);
+                    garden.StartPage = 3;
+                }
                 _ = ToggleIvyActionAsync();
             }
             return IntPtr.Zero;
@@ -547,6 +565,7 @@ public partial class MainWindow : Window
             string startStage = "Setup";
             try
             {
+                await StopWakeAsync().WaitAsync(TimeSpan.FromSeconds(6), lifetime.Token);
                 var settingsSnapshot = Preferences.Load();
                 if (settingsSnapshot.LearnCorrections || settingsSnapshot.LearnAppStyles) LearningFeedback.Finish("No learning check has completed for the current dictation yet.");
                 target = captured.Window;
@@ -643,7 +662,7 @@ public partial class MainWindow : Window
             }
             catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
             catch (Exception ex) { recordingCancellation?.Cancel(); recordingCancellation?.Dispose(); recordingCancellation = null; chunkSession = null; recordingPreferences = null; recordingPersonal = null; recordingKey = null; recordingAppName = null; recordingNearby = null; recordingHistoryTarget = null; settingsTargetElement = null; recorder?.Dispose(); recorder = null; ShowPill(); ShowError(ex, startStage); }
-            finally { session.Prepared(recorder != null); if (recorder == null) { if (actionsRecording) garden?.SetActionStatus("Couldn't start listening. Check your microphone and try again."); commandRecording = false; actionsRecording = false; commandSelection = null; ScheduleIdleHide(); ResumeMicrophoneKeeper(); } }
+            finally { session.Prepared(recorder != null); if (recorder == null) { if (actionsRecording) garden?.SetActionStatus("Couldn't start listening. Check your microphone and try again."); commandRecording = false; actionsRecording = false; commandSelection = null; ScheduleIdleHide(); ResumeMicrophoneKeeper(); _ = StartWakeAsync(); } }
             if (actionsRecording && actionsCancelled && recorder != null) { recordingCancellation?.Cancel(); await ToggleAsync(); }
             return;
         }
@@ -1082,7 +1101,7 @@ public partial class MainWindow : Window
             }
             else ShowError(ex, stage);
         }
-        finally { transcriptAvailable = false; TranscriptPreview.Visibility = Visibility.Collapsed; TranscriptPreview.SetPreview(""); commandRecording = false; actionsRecording = false; actionsCancelled = false; commandSelection = null; listeningStartedAt = null; ResumeMicrophoneKeeper(); recordingCancellation?.Cancel(); recordingCancellation?.Dispose(); recordingCancellation = null; chunkSession = null; recordingPreferences = null; recordingPersonal = null; recordingKey = null; recordingAppName = null; recordingNearby = null; recordingHistoryTarget = null; settingsTargetElement = null; if (!currentDisposed) current.Dispose(); session.Complete(); ScheduleIdleHide(); }
+        finally { transcriptAvailable = false; TranscriptPreview.Visibility = Visibility.Collapsed; TranscriptPreview.SetPreview(""); commandRecording = false; actionsRecording = false; actionsCancelled = false; commandSelection = null; listeningStartedAt = null; ResumeMicrophoneKeeper(); recordingCancellation?.Cancel(); recordingCancellation?.Dispose(); recordingCancellation = null; chunkSession = null; recordingPreferences = null; recordingPersonal = null; recordingKey = null; recordingAppName = null; recordingNearby = null; recordingHistoryTarget = null; settingsTargetElement = null; if (!currentDisposed) current.Dispose(); session.Complete(); ScheduleIdleHide(); _ = StartWakeAsync(); }
     }
 
     private void SaveRecovery(string text, string explanation, bool allowUnsafeCopy)
@@ -1592,6 +1611,68 @@ public partial class MainWindow : Window
         catch { panel.SetActionStatus("Voice confirmation unavailable. Use the buttons, or stop."); return null; }
     }
 
+    private void SetWakeStatus(string message, bool listening)
+    {
+        wakeStatus = message;
+        WakeIndicator.Visibility = listening ? Visibility.Visible : Visibility.Collapsed;
+        garden?.SetWakeStatus(message);
+    }
+    private async Task StartWakeAsync()
+    {
+        if (!IsLoaded || wakeLocked || wakeListener != null || wakeStartup != null || busy || recorder != null || actionsRecording || !KeyStore.Exists) return;
+        if (!Preferences.TryLoad(out var p) || !p.IvyActionsEnabled || !p.IvyWakeEnabled) return;
+        int generation = ++wakeGeneration;
+        microphoneKeeper.Stop();
+        SetWakeStatus("Starting local wake listening…", false);
+        async Task StartCore()
+        {
+            try
+            {
+                var listener = await Task.Run(() => new ActionWakeListener(() => Dispatcher.BeginInvoke(new Action(() => _ = OnWakeAsync()))));
+                if (generation != wakeGeneration || wakeLocked || !IsLoaded || busy || recorder != null || !Preferences.TryLoad(out var saved) || !saved.IvyWakeEnabled || !saved.IvyActionsEnabled)
+                { await Task.Run(listener.Dispose); return; }
+                wakeListener = listener;
+                SetWakeStatus("Wake listening is active on the Windows default microphone. Say Hey Ivy.", true);
+            }
+            catch
+            {
+                if (generation == wakeGeneration) { SetWakeStatus("Wake listening unavailable. Check Windows speech recognition and microphone permissions.", false); ResumeMicrophoneKeeper(); }
+            }
+        }
+        Task starting = StartCore(); wakeStartup = starting;
+        try { await starting; } finally { if (ReferenceEquals(wakeStartup, starting)) wakeStartup = null; }
+    }
+    private async Task StopWakeAsync()
+    {
+        wakeGeneration++;
+        var starting = wakeStartup;
+        if (starting != null) await starting;
+        var listener = wakeListener; wakeListener = null;
+        SetWakeStatus("Wake listening is off or paused during an action.", false);
+        if (listener != null) await Task.Run(listener.Dispose);
+    }
+    private async Task OnWakeAsync()
+    {
+        if (waking || wakeListener == null || wakeLocked || busy || recorder != null || actionsRecording) return;
+        waking = true;
+        try
+        {
+            var selected = ActionScreen.ForegroundTarget();
+            await StopWakeAsync().WaitAsync(TimeSpan.FromSeconds(6), lifetime.Token);
+            if (!Preferences.TryLoad(out var p) || !p.IvyWakeEnabled || !p.IvyActionsEnabled || busy || recorder != null) return;
+            if (garden?.IsVisible != true) ShowGarden();
+            if (garden != null) { garden.SelectForegroundWindow(selected); garden.StartPage = 3; }
+            await ToggleIvyActionAsync();
+        }
+        catch { SetWakeStatus("Wake listening stopped. Use the Actions shortcut and check microphone permissions.", false); }
+        finally { waking = false; }
+    }
+    private void OnSessionSwitch(object sender, SessionSwitchEventArgs e)
+    {
+        if (e.Reason == SessionSwitchReason.SessionLock) { wakeLocked = true; _ = StopWakeAsync(); }
+        else if (e.Reason == SessionSwitchReason.SessionUnlock) { wakeLocked = false; _ = StartWakeAsync(); }
+    }
+
     private async Task ToggleIvyActionAsync()
     {
         if (!Preferences.Load().IvyActionsEnabled) { garden?.SetActionStatus("Enable Ivy Actions with its Garden creature first."); return; }
@@ -1795,8 +1876,11 @@ public partial class MainWindow : Window
             var saved = Preferences.Load();
             // Apply the microphone choice now: the user just changed it, and the next press
             // should use it without a restart.
-            if (saved.KeepMicrophoneReady) { microphoneKeeper.Stop(); microphoneKeeper.Start(saved.Microphone); }
-            else microphoneKeeper.Stop();
+            if (wakeListener == null && wakeStartup == null)
+            {
+                if (saved.KeepMicrophoneReady) { microphoneKeeper.Stop(); microphoneKeeper.Start(saved.Microphone); }
+                else microphoneKeeper.Stop();
+            }
             if (!saved.HidePillWhenIdle) { idleHideTimer.Stop(); ShowPill(); }
             // The key just saved is the one the app now has to register. Reporting the result here
             // is what keeps the pill's "is taken" line and the page's line about the same fact.
@@ -1851,6 +1935,7 @@ public partial class MainWindow : Window
             if (garden == null)
             {
                 garden = new GardenWindow();
+                garden.WakeSettingsChanged += async (_, _) => { await StopWakeAsync(); await StartWakeAsync(); };
                 garden.ActionRequested += async (_, _) => await ToggleIvyActionAsync();
                 garden.ActionStopRequested += async (_, _) => await StopIvyActionAsync();
                 garden.DictationRequested += async (_, action) =>
@@ -1884,6 +1969,7 @@ public partial class MainWindow : Window
                 };
             }
             RefreshGarden();
+            garden.SetWakeStatus(wakeStatus);
             garden.Show();
             garden.Activate();
         }
