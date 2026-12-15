@@ -56,7 +56,7 @@ public partial class GardenWindow : Window
         };
         foreach (var button in NavButtons) Lively.MakeTactile(button);
         PreviewKeyDown += OnPreviewKey;
-        Closed += (_, _) => { LearningFeedback.Changed -= UpdateLearningStatus; settingsPage = null; };
+        Closed += (_, _) => { HideActionApproval(); LearningFeedback.Changed -= UpdateLearningStatus; settingsPage = null; };
     }
 
     private Button[] NavButtons => new[] { NavHome, NavWords, NavStyle, NavGarden, NavHistory, NavSettings };
@@ -157,6 +157,22 @@ public partial class GardenWindow : Window
         p.IvyVoiceVolume = (int)Math.Round(e.NewValue);
         try { p.Save(); } catch { /* The previous setting remains in place. */ }
     }
+    private TaskCompletionSource<bool>? actionApproval;
+    internal Task<bool> ShowActionApproval()
+    {
+        actionApproval?.TrySetResult(false);
+        actionApproval = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        ActionApproval.Visibility = Visibility.Visible;
+        return actionApproval.Task;
+    }
+    internal void HideActionApproval()
+    {
+        ActionApproval.Visibility = Visibility.Collapsed;
+        actionApproval?.TrySetResult(false);
+        actionApproval = null;
+    }
+    private void ApproveAction(object sender, RoutedEventArgs e) => actionApproval?.TrySetResult(true);
+    private void DenyAction(object sender, RoutedEventArgs e) => actionApproval?.TrySetResult(false);
     private void StartAction(object sender, RoutedEventArgs e) => ActionRequested?.Invoke(this, EventArgs.Empty);
     private void StopAction(object sender, RoutedEventArgs e) => ActionStopRequested?.Invoke(this, EventArgs.Empty);
     internal void SetActionStatus(string status, bool listening = false)

@@ -276,6 +276,8 @@ internal static class Program
                     if (creature.ActualWidth < 40 || string.IsNullOrWhiteSpace(System.Windows.Automation.AutomationProperties.GetName(creature)) || creature.Content != null)
                         throw new Exception(name + " must be an accessible, unlabeled creature control");
                 }
+                if (garden.FindName("ActionApproval") is not FrameworkElement approval || approval.Visibility != Visibility.Collapsed)
+                    throw new Exception("Action approval must be hidden until a request is awaiting consent");
                 var actionsCreature = (System.Windows.Controls.Primitives.ToggleButton)garden.FindName("ActionsCreature");
                 if (actionsCreature.IsChecked != false || ((Button)garden.FindName("ActionsListen")).IsEnabled) throw new Exception("Actions must start disabled");
                 actionsCreature.IsChecked = true; actionsCreature.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

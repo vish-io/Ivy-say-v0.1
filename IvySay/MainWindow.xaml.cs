@@ -608,6 +608,7 @@ public partial class MainWindow : Window
         chunkTimer.Stop();
         session.BeginProcessing();
         var current = recorder;
+        bool currentDisposed = false;
         recorder = null;
         string? recoverableText = null;
         string? formattingError = null;
@@ -624,7 +625,7 @@ public partial class MainWindow : Window
                 ? CorrectionReader.TryAsync(() => NearbyContextReader.Verify(nearbyTarget, nearbyControl, capturedNearby)) : null;
             byte[] wav;
             double recordingMs = listeningStartedAt?.Elapsed.TotalMilliseconds ?? 0;
-            try { wav = await current.StopAsync(); }
+            try { wav = await current.StopAsync(); if (actionsRecording) { current.Dispose(); currentDisposed = true; } }
             catch (InvalidOperationException ex) when (ex.Message == "Recording was too short. Please try again.")
             {
                 // "Too short" is almost never a microphone fault. Say what actually happened,
@@ -661,15 +662,18 @@ public partial class MainWindow : Window
                 var action = IvyActionPolicy.Parse(raw);
                 if (action is null) { garden?.SetActionStatus("Unsupported request. Try: open Windows Settings, or open Calculator. Nothing was done."); SetStatus("Not supported", "No action was performed", PillState.Problem); return; }
                 string label = IvyActionPolicy.Label(action.Value);
-                garden?.SetActionStatus("Heard: " + raw + " — awaiting confirmation to " + label + ".");
-                if (IvyDialog.Show("You said: " + raw + "\n\nAllow Ivy to " + label + "?", "Ivy Actions · Confirm", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
-                { garden?.SetActionStatus("Cancelled. No action was performed."); SetStatus("Stopped", "No action was performed", PillState.Idle); return; }
+                bool approved = await ConfirmIvyActionAsync(label, raw, preferences.Microphone, preferences.Language, key, sessionToken);
+                if (!approved)
+                { garden?.SetActionStatus("Not confirmed. No action was performed."); SetStatus("Stopped", "No action was performed", PillState.Idle); return; }
                 sessionToken.ThrowIfCancellationRequested();
                 if (actionsCancelled || !Preferences.Load().IvyActionsEnabled) { garden?.SetActionStatus("Stopped. No action was performed."); return; }
                 garden?.SetActionStatus("Opening " + label + "…");
                 bool verified = await IvyActionExecutor.ExecuteAsync(action.Value, sessionToken);
                 garden?.SetActionStatus(verified ? label + " completed; the target window is in front." : "Open requested, but Ivy could not verify the target window. Check manually.");
                 SetStatus(verified ? "Opened" : "Check the app", verified ? label : "Could not verify the target window", verified ? PillState.Done : PillState.Problem);
+                try { await WindowsSpeech.SpeakAsync(verified ? "Opened." : "I asked Windows to open it, but could not verify it.", sessionToken); }
+                catch (OperationCanceledException) when (sessionToken.IsCancellationRequested) { throw; }
+                catch { /* The visible result remains available if speech is unavailable. */ }
                 return;
             }
             if (commandRecording)
@@ -1027,7 +1031,7 @@ public partial class MainWindow : Window
             }
             else ShowError(ex, stage);
         }
-        finally { transcriptAvailable = false; TranscriptPreview.Visibility = Visibility.Collapsed; TranscriptPreview.SetPreview(""); commandRecording = false; actionsRecording = false; actionsCancelled = false; commandSelection = null; listeningStartedAt = null; ResumeMicrophoneKeeper(); recordingCancellation?.Cancel(); recordingCancellation?.Dispose(); recordingCancellation = null; chunkSession = null; recordingPreferences = null; recordingPersonal = null; recordingKey = null; recordingAppName = null; recordingNearby = null; recordingHistoryTarget = null; settingsTargetElement = null; current.Dispose(); session.Complete(); ScheduleIdleHide(); }
+        finally { transcriptAvailable = false; TranscriptPreview.Visibility = Visibility.Collapsed; TranscriptPreview.SetPreview(""); commandRecording = false; actionsRecording = false; actionsCancelled = false; commandSelection = null; listeningStartedAt = null; ResumeMicrophoneKeeper(); recordingCancellation?.Cancel(); recordingCancellation?.Dispose(); recordingCancellation = null; chunkSession = null; recordingPreferences = null; recordingPersonal = null; recordingKey = null; recordingAppName = null; recordingNearby = null; recordingHistoryTarget = null; settingsTargetElement = null; if (!currentDisposed) current.Dispose(); session.Complete(); ScheduleIdleHide(); }
     }
 
     private void SaveRecovery(string text, string explanation, bool allowUnsafeCopy)
@@ -1437,6 +1441,72 @@ public partial class MainWindow : Window
         if (spec.Expression is int expression) IdleEyes.React(expression);
         IvyVoice.Play(spec.Mood, idle: true);
     }
+    // The visual choice remains available throughout. The speech path is cancelled and its
+    // recorder fully stopped before any accepted action is executed.
+    private async Task<bool> ConfirmIvyActionAsync(string label, string heard, string? microphone, string language, string key, CancellationToken token)
+    {
+        if (garden is not { IsVisible: true } panel) return false;
+        panel.SetActionStatus("Heard: " + heard + " — confirm " + label + ".");
+        Task<bool> manual = panel.ShowActionApproval();
+        using var speechCancel = CancellationTokenSource.CreateLinkedTokenSource(token);
+        using var expiry = CancellationTokenSource.CreateLinkedTokenSource(token);
+        expiry.CancelAfter(TimeSpan.FromSeconds(35));
+        Task<bool?> spoken = ListenForIvyApprovalAsync(label, microphone, language, key, panel, speechCancel.Token);
+        try
+        {
+            Task timeout = Task.Delay(Timeout.Infinite, expiry.Token);
+            Task first = await Task.WhenAny(manual, spoken, timeout);
+            token.ThrowIfCancellationRequested();
+            bool approved = false;
+            if (first == manual) approved = await manual;
+            else if (first == spoken)
+            {
+                bool? response = await spoken;
+                if (response.HasValue) approved = response.Value;
+                else if (await Task.WhenAny(manual, timeout) == manual) approved = await manual;
+            }
+            token.ThrowIfCancellationRequested();
+            return approved && !expiry.IsCancellationRequested && !actionsCancelled;
+        }
+        finally
+        {
+            speechCancel.Cancel();
+            try { await spoken; } catch (OperationCanceledException) { } catch { }
+            panel.HideActionApproval();
+        }
+    }
+    private async Task<bool?> ListenForIvyApprovalAsync(string label, string? microphone, string language, string key, GardenWindow panel, CancellationToken token)
+    {
+        try
+        {
+            panel.SetActionStatus("Ivy is asking: " + label + "? Wait until she finishes speaking.");
+            // The prompt deliberately does not contain the affirmative phrase, reducing echo risk.
+            await WindowsSpeech.SpeakAsync("May I " + label + "? Please respond after I finish speaking.", token);
+            await Task.Delay(800, token); // playback tail before capture begins
+            panel.SetActionStatus("Getting the microphone ready for confirmation…");
+            using var input = new AudioRecorder(microphone, microphoneKeeper);
+            byte[]? recorded = null;
+            try
+            {
+                await input.StartAsync(token);
+                panel.SetActionStatus("Listening for confirmation: say yes, yes do it, or no. Your reply goes to Groq.");
+                await Task.Delay(TimeSpan.FromSeconds(5), token);
+            }
+            finally
+            {
+                try { recorded = await input.StopAsync(); } catch { /* Silence or an unavailable device is not approval. */ }
+            }
+            token.ThrowIfCancellationRequested();
+            if (recorded == null || !ActionVoiceConfirmation.HasUsableSignal(recorded)) return false;
+            panel.SetActionStatus("Checking your spoken confirmation…");
+            string reply = await session.TranscribeAsync(recorded, false, key, language, "", token).WaitAsync(TimeSpan.FromSeconds(12), token);
+            token.ThrowIfCancellationRequested();
+            return ActionVoiceConfirmation.Approves(reply);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+        catch { panel.SetActionStatus("Voice confirmation unavailable. Use the buttons, or stop."); return null; }
+    }
+
     private async Task ToggleIvyActionAsync()
     {
         if (!Preferences.Load().IvyActionsEnabled) { garden?.SetActionStatus("Enable Ivy Actions with its Garden creature first."); return; }

@@ -24,3 +24,19 @@ public class IvyActionsTests
         Assert.True(Preferences.ParseExisting(System.Text.Json.JsonSerializer.Serialize(p)).IvyActionsEnabled);
     }
 }
+
+public class VoiceApprovalTests
+{
+    [Theory]
+    [InlineData("yes")][InlineData("Yes, do it.")][InlineData("yes do it")][InlineData("confirm")]
+    public void OnlyExplicitAffirmationsApprove(string text) => Assert.True(ActionVoiceConfirmation.Approves(text));
+    [Theory]
+    [InlineData("")][InlineData("no")][InlineData("cancel")][InlineData("not yes")]
+    [InlineData("yes no")][InlineData("maybe")][InlineData("yes but not now")][InlineData("no confirm")]
+    public void AmbiguousOrNegativeNeverApprove(string text) => Assert.False(ActionVoiceConfirmation.Approves(text));
+    [Fact] public void SilenceCannotApprove()
+    {
+        Assert.False(ActionVoiceConfirmation.HasUsableSignal(new byte[44 + 32000]));
+        Assert.False(ActionVoiceConfirmation.HasUsableSignal(Array.Empty<byte>()));
+    }
+}
