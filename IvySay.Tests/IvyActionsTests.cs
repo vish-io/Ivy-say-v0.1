@@ -215,3 +215,52 @@ public class ActionVoiceControlTests
     public void VoiceFinishNeedsMatchingTranscriptSuffix(string raw, string? expected) => Assert.Equal(expected, ActionVoiceControl.RemoveFinish(raw));
     [Fact] public void AutomaticRecordingIsBounded() { Assert.Equal(20, ActionVoiceControl.MaximumActionSeconds); Assert.Equal(10, ActionVoiceControl.NoSpeechSeconds); Assert.Equal(60, ActionVoiceControl.WakeCooldownSeconds); }
 }
+
+public class ExtendedVisualActionTests
+{
+    private static string Call(string name, string arguments) => "{\"steps\":[{\"type\":\"function_call\",\"name\":\"" + name + "\",\"arguments\":" + arguments + "}]}";
+    [Theory]
+    [InlineData("double_click")] [InlineData("right_click")] [InlineData("middle_click")]
+    public void PointerActionsNeedNewConsent(string name)
+    {
+        string json = Call(name, "{\"x\":200,\"y\":300}");
+        Assert.Null(VisualActionPolicy.Parse(json));
+        Assert.Equal(name, VisualActionPolicy.Parse(json, "open the menu", true)!.Kind);
+    }
+    [Fact] public void DragAndScrollRequireValidArguments()
+    {
+        Assert.Equal("drag_and_drop", VisualActionPolicy.Parse(Call("drag_and_drop", "{\"start_x\":4,\"start_y\":5,\"end_x\":999,\"end_y\":0}"), "move it", true)!.Kind);
+        Assert.Null(VisualActionPolicy.Parse(Call("drag_and_drop", "{\"start_x\":4,\"start_y\":5,\"end_x\":1000,\"end_y\":0}"), "move it", true));
+        Assert.Equal("down", VisualActionPolicy.Parse(Call("scroll", "{\"x\":4,\"y\":5,\"direction\":\"down\"}"), "scroll", true)!.Direction);
+        Assert.Null(VisualActionPolicy.Parse(Call("scroll", "{\"x\":4,\"y\":5,\"direction\":\"away\"}"), "scroll", true));
+    }
+    [Fact] public void TypeMustComeFromTheUserAndCannotSendEnter()
+    {
+        string json = Call("type", "{\"text\":\"hello world\"}");
+        Assert.Equal("hello world", VisualActionPolicy.Parse(json, "type hello world in the field", true)!.Text);
+        Assert.Null(VisualActionPolicy.Parse(json, "find the search box", true));
+        Assert.Null(VisualActionPolicy.Parse(Call("type", "{\"text\":\"hello world\",\"press_enter\":true}"), "type hello world", true));
+        Assert.Null(VisualActionPolicy.Parse(Call("type", "{\"text\":\"yes\"}"), "type yes", true));
+        Assert.Null(VisualActionPolicy.Parse(Call("type", "{\"text\":\"hello\",\"x\":1,\"y\":2}"), "type hello", true));
+    }
+    [Fact] public void EnterRequiresExplicitSpeechAndOtherKeysAreConstrained()
+    {
+        string enter = Call("press_key", "{\"key\":\"Enter\"}");
+        Assert.Null(VisualActionPolicy.Parse(enter, "search for cats", true));
+        Assert.Equal("enter", VisualActionPolicy.Parse(enter, "press enter", true)!.Key);
+        Assert.Null(VisualActionPolicy.Parse(Call("press_key", "{\"key\":\"F4\"}"), "press F4", true));
+    }
+    [Fact] public void ShortcutsRequireAnExplicitMatchingGoal()
+    {
+        string save = Call("hotkey", "{\"keys\":[\"CONTROL\",\"S\"]}");
+        Assert.Equal("ctrl+s", VisualActionPolicy.Parse(save, "save the file", true)!.Key);
+        Assert.Null(VisualActionPolicy.Parse(save, "open the file", true));
+        Assert.Null(VisualActionPolicy.Parse(Call("hotkey", "{\"keys\":[\"ALT\",\"F4\"]}"), "close the app", true));
+        Assert.Null(VisualActionPolicy.Parse(Call("hotkey", "{\"keys\":[\"CONTROL\",\"V\"]}"), "search the web", true));
+    }
+    [Fact] public void PriorVisualConsentDoesNotGrantExpandedInput()
+    {
+        var preferences = Preferences.ParseExisting("{\"IvyVisualControlConsent\":true,\"IvyVisualSequenceConsent\":true}");
+        Assert.False(preferences.IvyVisualInputConsent);
+    }
+}

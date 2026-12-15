@@ -11,6 +11,7 @@ internal static class ActionScreen
     // no redaction or filtering of other visible windows is promised.
     internal static byte[] MarkClick(byte[] png, VisualClick click)
     {
+        if (!click.HasPoint) return png;
         using var input = new MemoryStream(png);
         using var image = new Bitmap(input);
         var (x, y) = VisualActionPolicy.Point(click, 0, 0, image.Width, image.Height);
@@ -21,6 +22,12 @@ internal static class ActionScreen
             graphics.DrawEllipse(pen, x - radius, y - radius, radius * 2, radius * 2);
             graphics.DrawLine(pen, x - radius * 2, y, x + radius * 2, y);
             graphics.DrawLine(pen, x, y - radius * 2, x, y + radius * 2);
+            if (click.Kind == "drag_and_drop")
+            {
+                var end = VisualActionPolicy.Point(click with { X = click.EndX, Y = click.EndY }, 0, 0, image.Width, image.Height);
+                graphics.DrawLine(pen, x, y, end.X, end.Y);
+                graphics.DrawEllipse(pen, end.X - radius, end.Y - radius, radius * 2, radius * 2);
+            }
         }
         using var output = new MemoryStream(); image.Save(output, ImageFormat.Png); return output.ToArray();
     }

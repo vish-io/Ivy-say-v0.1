@@ -1614,18 +1614,34 @@ public partial class MainWindow : Window
                 if (previousBefore != null && !VisualActionPolicy.ScreenChanged(previousBefore, screenshot))
                 { panel.SetActionStatus("The screen did not visibly change. Stopped; the outcome is unverified."); return; }
                 panel.SetActionStatus($"Asking Google for suggestion {step + 1}…");
-                var click = await GoogleVisualPlanner.ProposeAsync(goal, screenshot, GoogleKeyStore.Load(), token);
+                if (!Preferences.TryLoad(out var visualInputPreferences)) return;
+                bool allowExtended = visualInputPreferences.IvyVisualInputConsent;
+                IntPtr originalFocus = Native.FocusedControl(window.Handle);
+                var click = await GoogleVisualPlanner.ProposeAsync(goal, screenshot, GoogleKeyStore.Load(), token, extended: allowExtended);
                 token.ThrowIfCancellationRequested();
                 if (click == null) { panel.SetActionStatus("No further supported suggestion. Task completion is not verified."); return; }
                 byte[] preview = await Task.Run(() => ActionScreen.MarkClick(screenshot, click), token);
                 panel.ShowVisualPreview(preview);
-                var point = VisualActionPolicy.Point(click, bounds.Left, bounds.Top, bounds.Width, bounds.Height);
-                string label = $"click at screen position {point.X}, {point.Y} in the original app. This may submit or change data";
+                var point = click.HasPoint ? VisualActionPolicy.Point(click, bounds.Left, bounds.Top, bounds.Width, bounds.Height) : default;
+                var destination = click.Kind == "drag_and_drop" ? VisualActionPolicy.Point(click with { X = click.EndX, Y = click.EndY }, bounds.Left, bounds.Top, bounds.Width, bounds.Height) : default;
+                string label = click.Kind switch {
+                    "click" => $"click at screen position {point.X}, {point.Y}",
+                    "double_click" => $"double click at screen position {point.X}, {point.Y}",
+                    "right_click" => $"right click at screen position {point.X}, {point.Y}",
+                    "middle_click" => $"middle click at screen position {point.X}, {point.Y}",
+                    "drag_and_drop" => $"drag from screen position {point.X}, {point.Y} to {destination.X}, {destination.Y}",
+                    "scroll" => $"scroll {click.Direction} at screen position {point.X}, {point.Y}",
+                    "type" => $"type {click.Text} into the focused field",
+                    "press_key" => $"press the {click.Key} key",
+                    "hotkey" => $"press {click.Key!.Replace("+", " plus ")}",
+                    _ => throw new InvalidOperationException("Unsupported visual action.")
+                };
+                label += " in the original app. This may submit or change data";
                 string description = string.IsNullOrWhiteSpace(click.Intent) ? goal : goal + " — Google's suggestion: " + click.Intent;
                 if (!await ConfirmIvyActionAsync(label, description, microphone, language, key, token))
-                { panel.SetActionStatus("Not confirmed. This click was not sent; earlier steps may have completed."); return; }
+                { panel.SetActionStatus("Not confirmed. This input was not sent; earlier steps may have completed."); return; }
                 token.ThrowIfCancellationRequested();
-                if (actionsCancelled || !VisualPermissionAvailable() || wakeLocked || !window.CanInteract()) return;
+                if (actionsCancelled || !VisualPermissionAvailable() || wakeLocked || !window.CanInteract() || (click.Kind != "click" && (!Preferences.TryLoad(out var inputPermissions) || !inputPermissions.IvyVisualInputConsent))) return;
                 panel.ShowVisualPreview(null);
                 panel.Hide();
                 try
@@ -1635,22 +1651,24 @@ public partial class MainWindow : Window
                     if (!VisualPermissionAvailable() || wakeLocked || Native.GetForegroundWindow() != window.Handle) return;
                     byte[] current = await Task.Run(ActionScreen.CaptureDesktop, token).WaitAsync(TimeSpan.FromSeconds(5), token);
                     token.ThrowIfCancellationRequested();
-                    if (actionsCancelled || !VisualPermissionAvailable() || wakeLocked) return;
-                    VisualClickExecutor.Click(window, click, bounds, screenshot, current, token);
+                    if (actionsCancelled || !VisualPermissionAvailable() || wakeLocked || (click.Kind != "click" && (!Preferences.TryLoad(out var latestInputPermissions) || !latestInputPermissions.IvyVisualInputConsent))) return;
+                    using var inputTimeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+                    inputTimeout.CancelAfter(TimeSpan.FromSeconds(8));
+                    await Task.Run(() => VisualClickExecutor.Execute(window, click, bounds, screenshot, current, originalFocus, inputTimeout.Token), inputTimeout.Token).WaitAsync(inputTimeout.Token);
                 }
                 finally { if (panel.IsLoaded) { panel.Show(); panel.Activate(); } }
                 previousBefore = screenshot;
-                panel.SetActionStatus("Click sent. The outcome is not verified.");
-                SetStatus("Check the app", "Visual click sent; outcome not verified", PillState.Problem);
+                panel.SetActionStatus("Input sent. The outcome is not verified.");
+                SetStatus("Check the app", "Visual input sent; outcome not verified", PillState.Problem);
                 if (step == maxSteps - 1) { panel.SetActionStatus("Step limit reached. Task completion is not verified."); return; }
-                try { await WindowsSpeech.SpeakAsync("The click was sent, but I cannot verify its outcome.", token); }
+                try { await WindowsSpeech.SpeakAsync("The input was sent, but I cannot verify its outcome.", token); }
                 catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; } catch { }
                 if (!await WaitForActionStepAsync(microphone, language, key, token))
                 { panel.SetActionStatus("Stopped. Earlier clicks may have changed the app."); return; }
             }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
-        catch { panel.SetActionStatus("Visual assistance stopped. Check the app; a click already sent may have finished."); }
+        catch { panel.SetActionStatus("Visual assistance stopped. Check the app; input already sent may have finished."); }
         finally { panel.ShowVisualPreview(null); }
     }
 
