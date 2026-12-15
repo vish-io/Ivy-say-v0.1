@@ -747,62 +747,7 @@ public partial class MainWindow : Window
                     raw = request;
                 }
                 if (actionsCancelled || !Preferences.Load().IvyActionsEnabled) { garden?.SetActionStatus("Stopped. No action was performed."); return; }
-                if (IvyActionPolicy.ScreenQuestion(raw) is { } screenQuestion)
-                {
-                    await InspectDesktopAsync(screenQuestion, sessionToken);
-                    return;
-                }
-                if (IvyUiCommands.Parse(raw) is { } uiRequest)
-                {
-                    await RunAccessibleControlAsync(uiRequest, raw, preferences.Microphone, preferences.Language, key, sessionToken);
-                    return;
-                }
-                if (VisualActionPolicy.Goal(raw) is { } visualGoal)
-                {
-                    await RunVisualAssistanceAsync(visualGoal, preferences.Microphone, preferences.Language, key, sessionToken);
-                    return;
-                }
-                var plan = IvyActionPolicy.Plan(raw);
-                if (plan is null) { garden?.SetActionStatus("Unsupported request. Nothing was done."); SetStatus("Not supported", "No action was performed", PillState.Problem); return; }
-                for (int step = 0; step < plan.Count; step++)
-                {
-                    var action = plan[step];
-                    bool windowAction = IvyActionPolicy.IsWindowAction(action);
-                    var window = windowAction ? actionWindowTarget : null;
-                    if (windowAction && (window == null || !window.CanExecute(action)))
-                    {
-                        garden?.SetActionStatus("No eligible original window. Focus the app, then use Hey Ivy or the Actions shortcut.");
-                        SetStatus("Window unavailable", "No window was changed", PillState.Problem); return;
-                    }
-                    string label = IvyActionPolicy.Label(action);
-                    if (step > 0 && !await WaitForActionStepAsync(preferences.Microphone, preferences.Language, key, sessionToken))
-                    { garden?.SetActionStatus("Stopped between steps. Earlier steps may have changed your computer."); return; }
-                    garden?.SetActionStatus($"Step {step + 1} of {plan.Count}: {label}");
-                    bool approved = await ConfirmIvyActionAsync(label, raw, preferences.Microphone, preferences.Language, key, sessionToken);
-                    if (!approved)
-                    { garden?.SetActionStatus("Not confirmed. This step was not performed; earlier steps may have completed."); SetStatus("Stopped", "This step was not performed", PillState.Idle); return; }
-                    sessionToken.ThrowIfCancellationRequested();
-                    if (actionsCancelled || !Preferences.Load().IvyActionsEnabled) { garden?.SetActionStatus("Stopped. Earlier steps may have completed."); return; }
-                    garden?.SetActionStatus("Running " + label + "…");
-                    bool verified = windowAction ? await window!.ExecuteAsync(action, sessionToken) : await IvyActionExecutor.ExecuteAsync(action, sessionToken);
-                    if (windowAction)
-                    {
-                        string windowResult = verified ? "Window state verified." : "Windows received the request, but Ivy couldn't verify it.";
-                        garden?.SetActionStatus(windowResult);
-                        SetStatus(verified ? "Done" : "Check the window", windowResult, verified ? PillState.Done : PillState.Problem);
-                        try { await WindowsSpeech.SpeakAsync(verified ? "Done." : "I could not verify the window change.", sessionToken); }
-                        catch (OperationCanceledException) when (sessionToken.IsCancellationRequested) { throw; } catch { }
-                        return;
-                    }
-                    bool colourAction = action is IvyActionKind.DarkMode or IvyActionKind.OpenSettingsAndDark or IvyActionKind.LightMode;
-                    string result = colourAction && verified ? "Colour preferences saved. Apps or Windows policy may ignore them; check the appearance." : verified ? label + " completed; the Settings window is in front." : "Open requested, but Ivy could not verify the target window. Check manually.";
-                    garden?.SetActionStatus(result);
-                    SetStatus(verified ? "Check result" : "Check the app", result, verified ? PillState.Done : PillState.Problem);
-                    try { await WindowsSpeech.SpeakAsync(colourAction && verified ? "Colour preferences saved. Please check the appearance." : verified ? "Settings opened." : "I asked Windows to open it, but could not verify it. I will stop here.", sessionToken); }
-                    catch (OperationCanceledException) when (sessionToken.IsCancellationRequested) { throw; }
-                    catch { }
-                    if (!verified) return; // Never proceed on an unverified prior step.
-                }
+                await RunAiActionAsync(raw, preferences.Microphone, preferences.Language, key, sessionToken);
                 return;
             }
             if (commandRecording)
@@ -1570,6 +1515,71 @@ public partial class MainWindow : Window
         if (spec.Expression is int expression) IdleEyes.React(expression);
         IvyVoice.Play(spec.Mood, idle: true);
     }
+    // Speech is already sent to Groq for transcription. Planning sends the resulting request
+    // to Groq as text; no screen or accessibility metadata is included in that request.
+    private async Task RunAiActionAsync(string raw, string? microphone, string language, string key, CancellationToken token)
+    {
+        if (garden is not { IsVisible: true } panel) return;
+        panel.ShowActionRoadmap(null);
+        if (!Preferences.TryLoad(out var permissions) || !permissions.IvyActionsEnabled || !permissions.IvyControlConsent) return;
+        string request = raw.Trim();
+        if (request.Length is < 1 or > 300 || request.Any(char.IsControl))
+        { panel.SetActionStatus("The request is too long or invalid. Nothing was done."); return; }
+        panel.SetActionStatus("Planning your request…");
+        ActionPlan? plan;
+        try { plan = await ActionPlanner.PlanAsync(request, key, token); }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+        catch { panel.SetActionStatus("AI planning is unavailable. Nothing was done."); return; }
+        token.ThrowIfCancellationRequested();
+        if (actionsCancelled || wakeLocked || !Preferences.TryLoad(out permissions) || !permissions.IvyActionsEnabled || !permissions.IvyControlConsent) return;
+        if (plan == null) { panel.SetActionStatus("I couldn't make a safe plan. Nothing was done."); return; }
+        if (plan.Kind == "question")
+        {
+            if (request.Length > 200) { panel.SetActionStatus("The screen question is too long."); return; }
+            await InspectDesktopAsync(request, token); return;
+        }
+        if (plan.Kind == "window")
+        {
+            var action = plan.Action switch { "minimize" => IvyActionKind.MinimizeWindow, "maximize" => IvyActionKind.MaximizeWindow, "restore" => IvyActionKind.RestoreWindow, _ => throw new InvalidOperationException("Unsupported window action.") };
+            var window = actionWindowTarget;
+            if (window == null || !window.CanExecute(action)) { panel.SetActionStatus("Focus an eligible app, then try again."); return; }
+            string label = IvyActionPolicy.Label(action);
+            if (!await ConfirmIvyActionAsync(label, request, microphone, language, key, token)) { panel.SetActionStatus("Not confirmed. Nothing was changed."); return; }
+            token.ThrowIfCancellationRequested();
+            if (actionsCancelled || wakeLocked || !Preferences.TryLoad(out permissions) || !permissions.IvyActionsEnabled || !permissions.IvyControlConsent) return;
+            bool verified = await window.ExecuteAsync(action, token);
+            string message = verified ? "Window state verified." : "Windows received the request, but Ivy could not verify the result.";
+            panel.SetActionStatus(message);
+            SetStatus(verified ? "Done" : "Check the window", message, verified ? PillState.Done : PillState.Problem);
+            return;
+        }
+        if (plan.Kind == "control")
+        {
+            var kind = plan.Action switch { "press" => UiActionKind.Press, "select" => UiActionKind.Select, "check" => UiActionKind.Check, "uncheck" => UiActionKind.Uncheck, "type" => UiActionKind.Type, _ => throw new InvalidOperationException("Unsupported control action.") };
+            var control = new UiActionRequest(kind, plan.Name!, plan.Text);
+            var window = actionWindowTarget;
+            bool found = false;
+            if (window != null && window.CanInteract())
+            {
+                try
+                {
+                    using var observe = CancellationTokenSource.CreateLinkedTokenSource(token);
+                    observe.CancelAfter(TimeSpan.FromSeconds(8));
+                    await Task.Run(() => AccessibleControlActions.Observe(window, control, observe.Token), observe.Token).WaitAsync(observe.Token);
+                    found = true;
+                }
+                catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+                catch { /* An unavailable direct target can be attempted visually, with consent. */ }
+            }
+            if (found) { await RunAccessibleControlAsync(control, request, microphone, language, key, token); return; }
+            panel.ShowActionRoadmap(new[] { "Find the requested control on screen", "Review and perform the suggested action" });
+            await RunVisualAssistanceAsync(request, microphone, language, key, token); return;
+        }
+        panel.ShowActionRoadmap(plan.Roadmap);
+        string goal = VisualActionPolicy.Goal(request) ?? request;
+        await RunVisualAssistanceAsync(goal, microphone, language, key, token);
+    }
+
     private static bool VisualPermissionAvailable() => Preferences.TryLoad(out var p) && p.IvyActionsEnabled && p.IvyControlConsent && p.IvyDesktopCaptureConsent && p.IvyDesktopGoogleConsent && p.IvyVisualControlConsent;
 
     // Hide Ivy before capture so the proposal and recheck see the same desktop. Never activate

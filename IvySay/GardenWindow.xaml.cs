@@ -199,6 +199,11 @@ public partial class GardenWindow : Window
         p.IvyVoiceVolume = (int)Math.Round(e.NewValue);
         try { p.Save(); } catch { /* The previous setting remains in place. */ }
     }
+    internal void ShowActionRoadmap(IReadOnlyList<string>? steps)
+    {
+        ActionsRoadmap.Text = steps is { Count: > 0 } ? "Tentative roadmap (steps may change):\n" + string.Join("\n", steps.Select((step, index) => $"{index + 1}. {step}")) : "";
+        ActionsRoadmap.Visibility = steps is { Count: > 0 } ? Visibility.Visible : Visibility.Collapsed;
+    }
     internal void ShowVisualPreview(byte[]? png)
     {
         if (png == null) { VisualPreview.Source = null; VisualPreview.Visibility = Visibility.Collapsed; return; }

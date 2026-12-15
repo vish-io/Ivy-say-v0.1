@@ -45,6 +45,7 @@
     <Compile Include="../IvySay/ActionVoiceControl.cs" Link="ActionVoiceControl.cs" />
     <Compile Include="../IvySay/IvyActions.cs" Link="IvyActions.cs" />
     <Compile Include="../IvySay/IvyUiCommands.cs" Link="IvyUiCommands.cs" />
+    <Compile Include="../IvySay/ActionPlanner.cs" Link="ActionPlanner.cs" />
     <Compile Include="../IvySay/HybridTargetIdentity.cs" Link="HybridTargetIdentity.cs" />
     <Compile Include="../IvySay/VisualActionPolicy.cs" Link="VisualActionPolicy.cs" />
     <Compile Include="../IvySay/GoogleVisualPlanner.cs" Link="GoogleVisualPlanner.cs" />

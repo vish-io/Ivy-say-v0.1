@@ -286,3 +286,52 @@ public class HybridTargetIdentityTests
         Assert.False(HybridTargetIdentity.Matches(new HybridTargetIdentity.Snapshot(a, b), new HybridTargetIdentity.Snapshot(a, a)));
     }
 }
+
+public class AiActionPlannerTests
+{
+    [Fact] public void OnlyStructuredSupportedDirectActionsAreAccepted()
+    {
+        Assert.Equal("minimize", ActionPlanner.Parse("{\"kind\":\"window\",\"action\":\"minimize\"}", "minimize this window")!.Action);
+        Assert.Null(ActionPlanner.Parse("{\"kind\":\"shell\",\"command\":\"whoami\"}", "run whoami"));
+        Assert.Null(ActionPlanner.Parse("{\"kind\":\"window\",\"action\":\"close\"}", "close this window"));
+        Assert.Null(ActionPlanner.Parse("{\"kind\":\"window\",\"action\":\"minimize\"}", "minimize this window then open calculator"));
+        Assert.Null(ActionPlanner.Parse("{\"kind\":\"control\",\"action\":\"press\",\"name\":\"Save\"}", "click Save and open settings"));
+        Assert.Null(ActionPlanner.Parse("not json", "open calculator"));
+    }
+    [Fact] public void ControlsNeedLabelsAndTextFromTheSpokenRequest()
+    {
+        string json = "{\"kind\":\"control\",\"action\":\"type\",\"name\":\"Search\",\"text\":\"hello\"}";
+        Assert.Equal("hello", ActionPlanner.Parse(json, "type hello into Search")!.Text);
+        Assert.Null(ActionPlanner.Parse(json, "type goodbye into Search"));
+        Assert.Null(ActionPlanner.Parse(json, "type hello into Notes"));
+        Assert.Null(ActionPlanner.Parse("{\"kind\":\"control\",\"action\":\"press\",\"name\":\"Save\",\"text\":\"extra\"}", "click Save"));
+    }
+    [Fact] public void RoadmapIsBoundedAndDoesNotExecuteModelCode()
+    {
+        var plan = ActionPlanner.Parse("{\"kind\":\"visual\",\"roadmap\":[\"find the setting\",\"change it\"]}", "change a setting");
+        Assert.Equal(2, plan!.Roadmap.Length);
+        Assert.Null(ActionPlanner.Parse("{\"kind\":\"visual\",\"roadmap\":[]}", "change a setting"));
+        Assert.Null(ActionPlanner.Parse("{\"kind\":\"visual\",\"roadmap\":[\"a\",\"b\",\"c\",\"d\",\"e\",\"f\"]}", "change a setting"));
+        Assert.Null(ActionPlanner.Parse("{\"kind\":\"visual\",\"roadmap\":[\"line\\nline\"]}", "change a setting"));
+    }
+    private sealed class Handler : System.Net.Http.HttpMessageHandler
+    {
+        internal string? Body;
+        protected override async Task<System.Net.Http.HttpResponseMessage> SendAsync(System.Net.Http.HttpRequestMessage request, CancellationToken token)
+        {
+            Assert.Equal("https://api.groq.com/openai/v1/chat/completions", request.RequestUri!.ToString());
+            Assert.Equal("Bearer", request.Headers.Authorization!.Scheme);
+            Body = await request.Content!.ReadAsStringAsync(token);
+            return new(System.Net.HttpStatusCode.OK) { Content = new System.Net.Http.StringContent("{\"choices\":[{\"message\":{\"content\":\"{\\\"kind\\\":\\\"visual\\\",\\\"roadmap\\\":[\\\"Find the button\\\"]}\"}}]}") };
+        }
+    }
+    [Fact] public async Task PlannerSendsTextAndParsesUntrustedResponse()
+    {
+        var handler = new Handler(); using var client = new System.Net.Http.HttpClient(handler);
+        var result = await ActionPlanner.PlanAsync("open an app", "test-key", CancellationToken.None, client);
+        Assert.Equal("visual", result!.Kind);
+        using var body = System.Text.Json.JsonDocument.Parse(handler.Body!);
+        Assert.Equal("open an app", body.RootElement.GetProperty("messages")[1].GetProperty("content").GetString());
+        Assert.DoesNotContain("image", handler.Body!, StringComparison.OrdinalIgnoreCase);
+    }
+}
