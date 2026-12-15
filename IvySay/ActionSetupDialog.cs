@@ -8,10 +8,9 @@ internal sealed class ActionSetupDialog : Window
 {
     private readonly CheckBox capture;
     private readonly CheckBox share;
-    private readonly CheckBox control;
     internal bool CaptureConsent => capture.IsChecked == true;
     internal bool ShareConsent => share.IsChecked == true;
-    internal bool ControlConsent => control.IsChecked == true;
+    internal bool ControlConsent => true; // Granted explicitly by Turn on Actions after the disclosure below.
 
     internal ActionSetupDialog(Window owner)
     {
@@ -24,9 +23,8 @@ internal sealed class ActionSetupDialog : Window
         content.Children.Add(new TextBlock { Margin = new Thickness(0, 4, 0, 8), TextWrapping = TextWrapping.Wrap, Text = "Optional screen questions: when you ask Ivy to check something, the entire visible desktop, including all monitors and sensitive information, may be captured without another prompt. It is not automatically redacted. Protected or secure content may be missing. Turn off Actions to revoke these permissions." });
         capture = new CheckBox { Content = "Allow capture of the entire visible desktop", Margin = new Thickness(0, 4, 0, 6) };
         share = new CheckBox { Content = "Allow sending the desktop image and my question to Google", Margin = new Thickness(0, 4, 0, 10) };
-        control = new CheckBox { Content = "Allow confirmed controls in the active app", Margin = new Thickness(0, 4, 0, 10) };
-        content.Children.Add(capture); content.Children.Add(share); content.Children.Add(control);
-        content.Children.Add(new TextBlock { TextWrapping = TextWrapping.Wrap, Text = "App controls may submit or change data. Ivy cannot determine every consequence. Confirm only actions you understand." });
+        content.Children.Add(capture); content.Children.Add(share);
+        content.Children.Add(new TextBlock { TextWrapping = TextWrapping.Wrap, Text = "Actions can press accessible controls in the active app after your confirmation. This may submit or change data. Ivy cannot determine every consequence; confirm only actions you understand." });
         content.Children.Add(new TextBlock { TextWrapping = TextWrapping.Wrap, Text = "Both screen choices are needed for screen questions, along with a Google key. Existing window-only permissions do not grant desktop access. Other actions still ask for confirmation." });
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 16, 0, 0) };
         var cancel = new Button { Content = "Cancel", MinWidth = 85, Margin = new Thickness(0, 0, 8, 0), IsCancel = true };
