@@ -5,6 +5,10 @@ namespace IvySay;
 internal sealed record VisualClick(int X, int Y, string Intent);
 internal static class VisualActionPolicy
 {
+    internal const int MaximumSteps = 5;
+    internal static int StepLimit(bool sequenceConsent) => sequenceConsent ? MaximumSteps : 1;
+    // A changed screenshot is only a reason to continue, not proof of task success.
+    internal static bool ScreenChanged(byte[] previous, byte[] current) => !System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(System.Security.Cryptography.SHA256.HashData(previous), System.Security.Cryptography.SHA256.HashData(current));
     // Reject unknown actions, multiple simultaneous calls and unknown safety states. Screen text
     // and model output are untrusted; this method never executes a model response.
     internal static VisualClick? Parse(string json)

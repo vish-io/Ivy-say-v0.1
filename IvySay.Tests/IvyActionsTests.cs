@@ -129,7 +129,7 @@ public class AccessibleControlPolicyTests
     [Fact] public void ControlConsentIsNotMigratedFromLegacyPermissions()
     {
         var p = Preferences.ParseExisting("{\"IvyActionsEnabled\":true,\"IvyScreenEnabled\":true,\"IvyGoogleEnabled\":true}");
-        Assert.False(p.IvyControlConsent); Assert.False(p.IvyTypingConsent); Assert.False(p.IvyVisualControlConsent);
+        Assert.False(p.IvyControlConsent); Assert.False(p.IvyTypingConsent); Assert.False(p.IvyVisualControlConsent); Assert.False(p.IvyVisualSequenceConsent);
     }
 }
 
@@ -153,6 +153,12 @@ public class VisualActionPolicyTests
     {
         Assert.Equal("open settings", VisualActionPolicy.Goal("help me open settings"));
         Assert.Null(VisualActionPolicy.Goal("open settings"));
+    }
+    [Fact] public void VisualStepsAreBoundedAndNeedAChangedScreenBeforeContinuing()
+    {
+        Assert.Equal(5, VisualActionPolicy.MaximumSteps); Assert.Equal(1, VisualActionPolicy.StepLimit(false)); Assert.Equal(5, VisualActionPolicy.StepLimit(true));
+        Assert.False(VisualActionPolicy.ScreenChanged(new byte[] { 1, 2 }, new byte[] { 1, 2 }));
+        Assert.True(VisualActionPolicy.ScreenChanged(new byte[] { 1, 2 }, new byte[] { 1, 3 }));
     }
     [Fact] public void OneClickUsesVirtualDesktopCoordinates()
     {
@@ -192,4 +198,20 @@ public class GoogleVisualPlannerTests
         Assert.Equal("desktop", tool.GetProperty("environment").GetString());
         Assert.True(tool.GetProperty("enable_prompt_injection_detection").GetBoolean());
     }
+}
+
+public class ActionVoiceControlTests
+{
+    [Theory]
+    [InlineData("Ivy stop", 1)] [InlineData("cancel ivy!", 1)] [InlineData("ivy done", 2)] [InlineData("ivy finish", 2)] [InlineData("ivy go quiet", 3)]
+    [InlineData("stop", 0)] [InlineData("Ivy stop later", 0)] [InlineData("", 0)]
+    public void OnlyExactControlPhrasesAreAccepted(string phrase, int result) => Assert.Equal((ActionVoiceControl.Command)result, ActionVoiceControl.Parse(phrase));
+    [Theory]
+    [InlineData("open settings Ivy done.", "open settings")]
+    [InlineData("open settings, Ivy finish", "open settings")]
+    [InlineData("open settings", null)]
+    [InlineData("Ivy done", null)]
+    [InlineData("open settings ivy done now", null)]
+    public void VoiceFinishNeedsMatchingTranscriptSuffix(string raw, string? expected) => Assert.Equal(expected, ActionVoiceControl.RemoveFinish(raw));
+    [Fact] public void AutomaticRecordingIsBounded() { Assert.Equal(20, ActionVoiceControl.MaximumActionSeconds); Assert.Equal(10, ActionVoiceControl.NoSpeechSeconds); Assert.Equal(60, ActionVoiceControl.WakeCooldownSeconds); }
 }
