@@ -69,6 +69,7 @@ internal sealed class Preferences
     // New desktop-wide, ongoing permissions; never inferred from legacy window-only choices.
     public bool IvyDesktopCaptureConsent { get; set; }
     public bool IvyDesktopGoogleConsent { get; set; }
+    public bool IvyControlConsent { get; set; }
     public int ActionsShortcutKey { get; set; }
     public uint ActionsShortcutModifiers { get; set; }
     public bool IvyScreenEnabled { get; set; }

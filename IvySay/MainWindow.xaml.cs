@@ -722,6 +722,11 @@ public partial class MainWindow : Window
                     await InspectDesktopAsync(screenQuestion, sessionToken);
                     return;
                 }
+                if (IvyUiCommands.Parse(raw) is { } uiRequest)
+                {
+                    await RunAccessibleControlAsync(uiRequest, raw, preferences.Microphone, preferences.Language, key, sessionToken);
+                    return;
+                }
                 var plan = IvyActionPolicy.Plan(raw);
                 if (plan is null) { garden?.SetActionStatus("Unsupported request. Nothing was done."); SetStatus("Not supported", "No action was performed", PillState.Problem); return; }
                 for (int step = 0; step < plan.Count; step++)
@@ -1530,6 +1535,50 @@ public partial class MainWindow : Window
         if (spec.Expression is int expression) IdleEyes.React(expression);
         IvyVoice.Play(spec.Mood, idle: true);
     }
+    private async Task RunAccessibleControlAsync(UiActionRequest request, string heard, string? microphone, string language, string key, CancellationToken token)
+    {
+        if (garden is not { IsVisible: true } panel) return;
+        if (!Preferences.TryLoad(out var permission) || !permission.IvyActionsEnabled || !permission.IvyControlConsent)
+        { panel.SetActionStatus("Turn Actions off and on to allow confirmed app controls."); return; }
+        var window = actionWindowTarget;
+        if (window == null || !window.CanInteract())
+        { panel.SetActionStatus("Focus the app first, then use Hey Ivy or the Actions shortcut."); return; }
+        AccessibleControlActions.Candidate candidate;
+        try
+        {
+            panel.SetActionStatus("Finding the requested control in the original app…");
+            using var observe = CancellationTokenSource.CreateLinkedTokenSource(token);
+            observe.CancelAfter(TimeSpan.FromSeconds(8));
+            candidate = await Task.Run(() => AccessibleControlActions.Observe(window, request, observe.Token), observe.Token).WaitAsync(observe.Token);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+        catch { panel.SetActionStatus("Couldn't find one available matching control. Nothing was changed."); return; }
+        token.ThrowIfCancellationRequested();
+        if (!Preferences.TryLoad(out permission) || !permission.IvyActionsEnabled || !permission.IvyControlConsent || !window.CanInteract()) return;
+        string verb = request.Kind switch { UiActionKind.Press => "press", UiActionKind.Select => "select", UiActionKind.Check => "check", _ => "uncheck" };
+        string type = request.Kind switch { UiActionKind.Press => "button", UiActionKind.Select => "tab", _ => "checkbox" };
+        string label = $"{verb} the {candidate.Name} {type} in the original app. This may submit or change data";
+        if (!await ConfirmIvyActionAsync(label, heard, microphone, language, key, token))
+        { panel.SetActionStatus("Not confirmed. Nothing was changed."); return; }
+        token.ThrowIfCancellationRequested();
+        if (actionsCancelled || !Preferences.TryLoad(out permission) || !permission.IvyActionsEnabled || !permission.IvyControlConsent || !window.CanInteract())
+        { panel.SetActionStatus("The app or permission changed. Nothing was sent."); return; }
+        panel.SetActionStatus("Sending the confirmed control action…");
+        try
+        {
+            using var execute = CancellationTokenSource.CreateLinkedTokenSource(token);
+            execute.CancelAfter(TimeSpan.FromSeconds(8));
+            var result = await Task.Run(() => AccessibleControlActions.Execute(window, candidate, execute.Token), execute.Token).WaitAsync(execute.Token);
+            string message = result switch { AccessibleControlActions.Outcome.Verified => "The control state was verified.", AccessibleControlActions.Outcome.AlreadyDone => "The control was already in that state.", _ => "The app received the press, but Ivy cannot verify its outcome." };
+            panel.SetActionStatus(message);
+            SetStatus(result == AccessibleControlActions.Outcome.Unverified ? "Check the app" : "Done", message, result == AccessibleControlActions.Outcome.Unverified ? PillState.Problem : PillState.Done);
+            try { await WindowsSpeech.SpeakAsync(message, token); }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; } catch { }
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+        catch { panel.SetActionStatus("Could not verify the action. A request already sent to the app may still finish."); }
+    }
+
     private async Task InspectDesktopAsync(string question, CancellationToken token)
     {
         if (garden is not { IsVisible: true } panel) return;

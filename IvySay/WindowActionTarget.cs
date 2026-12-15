@@ -49,6 +49,11 @@ internal sealed record WindowActionTarget(IntPtr Handle, uint ProcessId, long Pr
         }
         catch { return false; }
     }
+    internal bool CanInteract()
+    {
+        var foreground = Native.CaptureForeground();
+        return Valid() && !IsIconic(Handle) && (foreground.Window == Handle || foreground.ProcessId == (uint)Environment.ProcessId);
+    }
     internal bool CanExecute(IvyActionKind action)
     {
         if (!Valid()) return false;

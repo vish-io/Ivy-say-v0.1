@@ -104,3 +104,31 @@ public class WindowActionPolicyTests
     [InlineData("minimize every window")]
     public void UnsupportedOrMixedPlansAreRejected(string text) => Assert.Null(IvyActionPolicy.Plan(text));
 }
+
+public class AccessibleControlPolicyTests
+{
+    [Theory]
+    [InlineData("click Save button", 0, "Save")]
+    [InlineData("press Search", 0, "Search")]
+    [InlineData("select General", 1, "General")]
+    [InlineData("check Remember me", 2, "Remember me")]
+    [InlineData("uncheck Remember me", 3, "Remember me")]
+    public void ExplicitNamesBecomeBoundedRequests(string text, int kind, string name)
+    {
+        var request = IvyUiCommands.Parse(text);
+        Assert.NotNull(request); Assert.Equal((UiActionKind)kind, request!.Kind); Assert.Equal(name, request.Name);
+    }
+    [Theory]
+    [InlineData("click")]
+    [InlineData("click Save then delete")]
+    [InlineData("press Yes button")]
+    [InlineData("click Confirm")]
+    [InlineData("type my password")]
+    [InlineData("send an email")]
+    public void UnsupportedOrUnsafePromptPhrasesAreRejected(string text) => Assert.Null(IvyUiCommands.Parse(text));
+    [Fact] public void ControlConsentIsNotMigratedFromLegacyPermissions()
+    {
+        var p = Preferences.ParseExisting("{\"IvyActionsEnabled\":true,\"IvyScreenEnabled\":true,\"IvyGoogleEnabled\":true}");
+        Assert.False(p.IvyControlConsent);
+    }
+}

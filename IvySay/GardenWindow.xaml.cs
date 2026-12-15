@@ -163,11 +163,12 @@ public partial class GardenWindow : Window
                 p.IvyActionsEnabled = true; p.IvyWakeEnabled = true;
                 p.IvyDesktopCaptureConsent = setup.CaptureConsent;
                 p.IvyDesktopGoogleConsent = setup.ShareConsent;
+                p.IvyControlConsent = setup.ControlConsent;
             }
             else
             {
                 p.IvyActionsEnabled = false; p.IvyWakeEnabled = false;
-                p.IvyDesktopCaptureConsent = false; p.IvyDesktopGoogleConsent = false;
+                p.IvyDesktopCaptureConsent = false; p.IvyDesktopGoogleConsent = false; p.IvyControlConsent = false;
             }
         }
         else switch (tag) { case "voice": p.IvyVoiceEnabled = on; break; case "interaction": p.IvyVoiceInteractions = on; break; case "hover": p.IvyVoiceHover = on; break; case "idle": p.IvyVoiceIdle = on; break; case "quiet": p.IvyVoiceQuiet = on; break; case "vine": p.ShowVine = on; break; }
