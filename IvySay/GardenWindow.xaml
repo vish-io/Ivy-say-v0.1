@@ -424,17 +424,18 @@
                   <Border Style="{StaticResource Card}" Padding="12" Margin="4,8,4,8">
                     <StackPanel>
                       <TextBlock Text="Ivy Actions" Style="{StaticResource SectionTitle}"/>
-                      <TextBlock Text="Say: open Settings, open Calculator, or turn on dark mode." TextWrapping="Wrap" Style="{StaticResource HintText}"/>
-                      <TextBlock Text="Join supported steps with then." TextWrapping="Wrap" Style="{StaticResource HintText}"/>
-                      <TextBlock Text="Your spoken request, confirmations, and between-step controls go to Groq." TextWrapping="Wrap" Style="{StaticResource HintText}"/>
-                      <TextBlock Text="For screen questions, say: check if dark mode is enabled." Style="{StaticResource HintText}"/>
-                      <TextBlock x:Name="WakeStatus" Text="Wake listening is off." TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" Style="{StaticResource HintText}"/>
-                      <TextBlock x:Name="ActionsStatus" Text="Enable Ivy Actions with its creature to begin." TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" Style="{StaticResource Body}"/>
+                      <TextBlock x:Name="ActionsStatus" Text="Turn on Actions to get started." TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" Style="{StaticResource Body}" Margin="0,4,0,0"/>
+                      <TextBlock x:Name="WakeStatus" Text="Wake listening is off." TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" Style="{StaticResource HintText}" Visibility="Collapsed"/>
                       <WrapPanel x:Name="ActionApproval" Visibility="Collapsed" Margin="0,4,0,4">
                         <Button Content="Yes, allow" Click="ApproveAction" Style="{StaticResource SecondaryButton}" Margin="0,0,6,0" AutomationProperties.Name="Approve this action"/>
                         <Button Content="No, cancel" Click="DenyAction" Style="{StaticResource SecondaryButton}" AutomationProperties.Name="Deny this action"/>
                       </WrapPanel>
-                      <WrapPanel><Button x:Name="ActionsListen" Content="Speak an action" Click="StartAction" Style="{StaticResource SecondaryButton}" Margin="0,4,6,0" AutomationProperties.Name="Start or finish spoken action"/><Button Content="Stop" Click="StopAction" Style="{StaticResource SecondaryButton}" Margin="0,4,0,0" AutomationProperties.Name="Stop Ivy Actions"/></WrapPanel>
+                      <WrapPanel Margin="0,8,0,0">
+                        <Button x:Name="ActionsSetup" Content="Set up Actions" Click="SetupActions" Style="{StaticResource PrimaryButton}" Margin="0,0,6,0"/>
+                        <Button x:Name="ActionsListen" Content="Speak an action" Click="StartAction" Style="{StaticResource PrimaryButton}" Margin="0,0,6,0" Visibility="Collapsed" AutomationProperties.Name="Start or finish spoken action"/>
+                        <Button x:Name="ActionsStop" Content="Stop" Click="StopAction" Style="{StaticResource SecondaryButton}" Margin="0,0,6,0" Visibility="Collapsed" AutomationProperties.Name="Stop Ivy Actions"/>
+                        <Button x:Name="ActionsOff" Content="Turn off Actions" Click="DisableActions" Style="{StaticResource QuietButton}" Visibility="Collapsed"/>
+                      </WrapPanel>
                     </StackPanel>
                   </Border>
                   <Slider x:Name="VoiceVolume" Minimum="0" Maximum="100" Width="180" HorizontalAlignment="Left" Margin="10,10,0,0" ValueChanged="VoiceVolumeChanged" ToolTip="Ivy voice volume" AutomationProperties.Name="Ivy voice volume"/>

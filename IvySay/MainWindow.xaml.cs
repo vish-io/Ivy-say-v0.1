@@ -1105,7 +1105,7 @@ public partial class MainWindow : Window
             }
             else ShowError(ex, stage);
         }
-        finally { transcriptAvailable = false; TranscriptPreview.Visibility = Visibility.Collapsed; TranscriptPreview.SetPreview(""); commandRecording = false; actionsRecording = false; actionsCancelled = false; commandSelection = null; listeningStartedAt = null; ResumeMicrophoneKeeper(); recordingCancellation?.Cancel(); recordingCancellation?.Dispose(); recordingCancellation = null; chunkSession = null; recordingPreferences = null; recordingPersonal = null; recordingKey = null; recordingAppName = null; recordingNearby = null; recordingHistoryTarget = null; settingsTargetElement = null; if (!currentDisposed) current.Dispose(); session.Complete(); ScheduleIdleHide(); _ = StartWakeAsync(); }
+        finally { if (actionsRecording) garden?.SetActionBusy(false); transcriptAvailable = false; TranscriptPreview.Visibility = Visibility.Collapsed; TranscriptPreview.SetPreview(""); commandRecording = false; actionsRecording = false; actionsCancelled = false; commandSelection = null; listeningStartedAt = null; ResumeMicrophoneKeeper(); recordingCancellation?.Cancel(); recordingCancellation?.Dispose(); recordingCancellation = null; chunkSession = null; recordingPreferences = null; recordingPersonal = null; recordingKey = null; recordingAppName = null; recordingNearby = null; recordingHistoryTarget = null; settingsTargetElement = null; if (!currentDisposed) current.Dispose(); session.Complete(); ScheduleIdleHide(); _ = StartWakeAsync(); }
     }
 
     private void SaveRecovery(string text, string explanation, bool allowUnsafeCopy)
@@ -1716,8 +1716,10 @@ public partial class MainWindow : Window
         if (actionsRecording && recorder != null && !busy) { garden?.SetActionStatus("Transcribing…"); await ToggleAsync(); return; }
         if (recorder != null || busy || actionsRecording) { garden?.SetActionStatus("Finish the current recording or task first."); return; }
         actionsRecording = true; actionsCancelled = false;
+        garden?.SetActionBusy(true);
         garden?.SetActionStatus("Listening. Say your request; Ivy finishes after a pause.", listening: true);
         await ToggleAsync();
+        if (!actionsRecording) garden?.SetActionBusy(false);
         if (!actionsRecording && recorder == null && !busy && garden != null && !KeyStore.Exists) garden.SetActionStatus("Add a Groq key in Settings before using spoken Actions.");
     }
     private async Task StopIvyActionAsync()
@@ -2008,6 +2010,7 @@ public partial class MainWindow : Window
             }
             RefreshGarden();
             garden.SetWakeStatus(wakeStatus);
+            garden.SetActionBusy(actionsRecording);
             garden.Show();
             garden.Activate();
         }

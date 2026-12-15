@@ -279,7 +279,12 @@ internal static class Program
                 if (garden.FindName("ActionApproval") is not FrameworkElement approval || approval.Visibility != Visibility.Collapsed)
                     throw new Exception("Action approval must be hidden until a request is awaiting consent");
                 var actionsCreature = (System.Windows.Controls.Primitives.ToggleButton)garden.FindName("ActionsCreature");
-                if (actionsCreature.IsChecked != false || ((Button)garden.FindName("ActionsListen")).IsEnabled) throw new Exception("Actions must start disabled");
+                var setupButton = (Button)garden.FindName("ActionsSetup");
+                var listenButton = (Button)garden.FindName("ActionsListen");
+                var stopButton = (Button)garden.FindName("ActionsStop");
+                var offButton = (Button)garden.FindName("ActionsOff");
+                if (actionsCreature.IsChecked != false || listenButton.IsEnabled || listenButton.Visibility != Visibility.Collapsed || setupButton.Visibility != Visibility.Visible || stopButton.Visibility != Visibility.Collapsed)
+                    throw new Exception("Actions must start off with a visible setup button and no inactive controls");
                 garden.Dispatcher.BeginInvoke(new Action(() => {
                     var setup = Application.Current.Windows.Cast<Window>().First(w => w.Title == "Set up Ivy Actions");
                     var content = (StackPanel)setup.Content;
@@ -288,10 +293,11 @@ internal static class Program
                     var buttons = content.Children.OfType<StackPanel>().Last();
                     buttons.Children.OfType<Button>().First(b => (string)b.Content == "Turn on Actions").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 }));
-                actionsCreature.IsChecked = true; actionsCreature.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                setupButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 garden.RefreshGarden();
-                if (actionsCreature.IsChecked != true || !((Button)garden.FindName("ActionsListen")).IsEnabled) throw new Exception("Actions choice must persist and enable the entry point");
-                actionsCreature.IsChecked = false; actionsCreature.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                if (actionsCreature.IsChecked != true || !listenButton.IsEnabled || listenButton.Visibility != Visibility.Visible || setupButton.Visibility != Visibility.Collapsed || offButton.Visibility != Visibility.Visible || stopButton.Visibility != Visibility.Collapsed) throw new Exception("Actions setup must enable the speak button and hide inactive controls");
+                offButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                if (actionsCreature.IsChecked != false || setupButton.Visibility != Visibility.Visible || listenButton.Visibility != Visibility.Collapsed) throw new Exception("Turning off Actions must restore setup");
                 var voiceCreature = (System.Windows.Controls.Primitives.ToggleButton)garden.FindName("VoiceCreature");
                 if (voiceCreature.IsChecked != false) throw new Exception("Ivy voice must start off");
                 voiceCreature.IsChecked = true; voiceCreature.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

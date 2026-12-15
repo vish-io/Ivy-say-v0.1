@@ -27,6 +27,7 @@ public partial class GardenWindow : Window
     private static readonly string[] PageNames = { "Home", "Your words", "Style", "Garden", "History", "Settings" };
     private const int SettingsIndex = 5;
     private int currentPage;
+    private bool actionBusy, actionListening;
     private string? editingCorrection;
     private readonly Dictionary<FrameworkElement, object?> wordBaseline = new();
     private bool loadingWordDraft;
@@ -119,7 +120,13 @@ public partial class GardenWindow : Window
         var preferences = SafeLoadPreferences();
         loadingCreatures = true;
         ActionsCreature.IsChecked = preferences.IvyActionsEnabled;
-        ActionsListen.IsEnabled = preferences.IvyActionsEnabled;
+        ActionsSetup.Visibility = preferences.IvyActionsEnabled ? Visibility.Collapsed : Visibility.Visible;
+        ActionsListen.Visibility = preferences.IvyActionsEnabled ? Visibility.Visible : Visibility.Collapsed;
+        ActionsListen.IsEnabled = preferences.IvyActionsEnabled && (!actionBusy || actionListening);
+        ActionsOff.Visibility = preferences.IvyActionsEnabled ? Visibility.Visible : Visibility.Collapsed;
+        WakeStatus.Visibility = preferences.IvyActionsEnabled ? Visibility.Visible : Visibility.Collapsed;
+        if (!preferences.IvyActionsEnabled) { ActionsStatus.Text = "Turn on Actions to get started."; ActionsStop.Visibility = Visibility.Collapsed; }
+        else if (ActionsStatus.Text == "Turn on Actions to get started.") ActionsStatus.Text = "Ready. Say Hey Ivy, or speak an action.";
         VoiceCreature.IsChecked = preferences.IvyVoiceEnabled;
         InteractionCreature.IsChecked = preferences.IvyVoiceInteractions;
         HoverCreature.IsChecked = preferences.IvyVoiceHover;
@@ -167,6 +174,24 @@ public partial class GardenWindow : Window
         try { p.Save(); if (tag != "vine") IvyVoice.Stop(); if ((tag == "actions" || tag == "screen" || tag == "google") && !on) ActionStopRequested?.Invoke(this, EventArgs.Empty); if (tag == "wake" || tag == "actions") WakeSettingsChanged?.Invoke(this, EventArgs.Empty); RefreshGarden(); }
         catch { RefreshGarden(); IvyDialog.Show("Could not save your Garden choice.", "Ivy Say"); }
     }
+    private void SetupActions(object sender, RoutedEventArgs e)
+    {
+        ActionsCreature.IsChecked = true;
+        CreatureChanged(ActionsCreature, e);
+    }
+    private void DisableActions(object sender, RoutedEventArgs e)
+    {
+        ActionsCreature.IsChecked = false;
+        CreatureChanged(ActionsCreature, e);
+    }
+    internal void SetActionBusy(bool busy)
+    {
+        actionBusy = busy;
+        if (!busy) actionListening = false;
+        bool enabled = SafeLoadPreferences().IvyActionsEnabled;
+        ActionsStop.Visibility = busy && enabled ? Visibility.Visible : Visibility.Collapsed;
+        ActionsListen.IsEnabled = enabled && (!busy || actionListening);
+    }
     private void VoiceVolumeChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
         if (loadingCreatures || !IsLoaded || !Preferences.TryLoad(out var p)) return;
@@ -196,6 +221,8 @@ public partial class GardenWindow : Window
     internal void SetActionStatus(string status, bool listening = false)
     {
         ActionsStatus.Text = status;
+        actionListening = listening;
+        ActionsListen.IsEnabled = SafeLoadPreferences().IvyActionsEnabled && (!actionBusy || listening);
         ActionsListen.Content = listening ? "Finish speaking" : "Speak an action";
     }
     internal event EventHandler? ActionRequested;
