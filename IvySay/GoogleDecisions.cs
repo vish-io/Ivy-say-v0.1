@@ -5,7 +5,7 @@ namespace IvySay;
 
 internal static class GoogleDecisions
 {
-    private static readonly HttpClient Client = new() { Timeout = TimeSpan.FromSeconds(25) };
+    private static readonly HttpClient Client = new(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(25) };
     internal static async Task<double?> AskAsync(byte[] png, string question, string key, CancellationToken token)
     {
         if (png.Length == 0 || png.Length > 12_000_000 || question.Length is < 1 or > 200) throw new ArgumentException("Invalid screen question.");
