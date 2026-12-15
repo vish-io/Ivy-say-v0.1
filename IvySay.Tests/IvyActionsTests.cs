@@ -26,6 +26,14 @@ public class IvyActionsTests
         Assert.Null(IvyActionPolicy.ScreenQuestion("check if " + new string('a', 201)));
         Assert.Null(IvyActionPolicy.ScreenQuestion("check if a\nb"));
     }
+    [Fact] public void LegacyWindowConsentDoesNotGrantDesktopAccess()
+    {
+        var p = Preferences.ParseExisting("{\"IvyActionsEnabled\":true,\"IvyScreenEnabled\":true,\"IvyGoogleEnabled\":true}");
+        Assert.False(p.IvyDesktopCaptureConsent); Assert.False(p.IvyDesktopGoogleConsent);
+        p.IvyDesktopCaptureConsent = true;
+        var saved = Preferences.ParseExisting(System.Text.Json.JsonSerializer.Serialize(p));
+        Assert.True(saved.IvyDesktopCaptureConsent); Assert.False(saved.IvyDesktopGoogleConsent);
+    }
     [Fact] public void ActionsAreOptInAndSettingsRoundTrip()
     {
         var p = new Preferences(); Assert.False(p.IvyActionsEnabled); Assert.False(p.IvyScreenEnabled); Assert.False(p.IvyGoogleEnabled);

@@ -1,0 +1,33 @@
+using System.Windows;
+using System.Windows.Controls;
+
+namespace IvySay;
+
+// Existing per-window permissions never imply consent to desktop capture or automatic sharing.
+internal sealed class ActionSetupDialog : Window
+{
+    private readonly CheckBox capture;
+    private readonly CheckBox share;
+    internal bool CaptureConsent => capture.IsChecked == true;
+    internal bool ShareConsent => share.IsChecked == true;
+
+    internal ActionSetupDialog(Window owner)
+    {
+        Owner = owner; Title = "Set up Ivy Actions"; Width = 520; SizeToContent = SizeToContent.Height;
+        WindowStartupLocation = WindowStartupLocation.CenterOwner; ResizeMode = ResizeMode.NoResize;
+        ShowInTaskbar = false;
+        var content = new StackPanel { Margin = new Thickness(20) };
+        content.Children.Add(new TextBlock { Text = "Turn on Actions and hands-free wake listening", FontSize = 18, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
+        content.Children.Add(new TextBlock { Margin = new Thickness(0, 12, 0, 8), TextWrapping = TextWrapping.Wrap, Text = "Ivy listens locally for Hey Ivy on the Windows default microphone. Other people or audio may trigger it. Your request, confirmation and spoken controls go to Groq. Actions require a Groq key and an English Windows speech recognizer for wake listening." });
+        content.Children.Add(new TextBlock { Margin = new Thickness(0, 4, 0, 8), TextWrapping = TextWrapping.Wrap, Text = "Optional screen questions: when you ask Ivy to check something, the entire visible desktop, including all monitors and sensitive information, may be captured without another prompt. It is not automatically redacted. Protected or secure content may be missing. Turn off Actions to revoke these permissions." });
+        capture = new CheckBox { Content = "Allow capture of the entire visible desktop", Margin = new Thickness(0, 4, 0, 6) };
+        share = new CheckBox { Content = "Allow sending the desktop image and my question to Google", Margin = new Thickness(0, 4, 0, 10) };
+        content.Children.Add(capture); content.Children.Add(share);
+        content.Children.Add(new TextBlock { TextWrapping = TextWrapping.Wrap, Text = "Both screen choices are needed for screen questions, along with a Google key. Existing window-only permissions do not grant desktop access. Other actions still ask for confirmation." });
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 16, 0, 0) };
+        var cancel = new Button { Content = "Cancel", MinWidth = 85, Margin = new Thickness(0, 0, 8, 0), IsCancel = true };
+        var enable = new Button { Content = "Turn on Actions", MinWidth = 115, IsDefault = true };
+        enable.Click += (_, _) => { DialogResult = true; };
+        buttons.Children.Add(cancel); buttons.Children.Add(enable); content.Children.Add(buttons); Content = content;
+    }
+}

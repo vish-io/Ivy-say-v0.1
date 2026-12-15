@@ -500,13 +500,9 @@ public partial class MainWindow : Window
             }
             else if (!busy && (recorder == null || actionsRecording) && Preferences.Load().IvyActionsEnabled)
             {
-                // Bind the task to the window active at the user's explicit shortcut, before
-                // showing Ivy. This reads only the window identity, not its contents.
-                var foreground = recorder == null ? ActionScreen.ForegroundTarget() : null;
                 if (garden?.IsVisible != true) ShowGarden();
                 if (garden != null)
                 {
-                    if (recorder == null) garden.SelectForegroundWindow(foreground);
                     garden.StartPage = 3;
                 }
                 _ = ToggleIvyActionAsync();
@@ -724,7 +720,7 @@ public partial class MainWindow : Window
                 if (actionsCancelled || !Preferences.Load().IvyActionsEnabled) { garden?.SetActionStatus("Stopped. No action was performed."); return; }
                 if (IvyActionPolicy.ScreenQuestion(raw) is { } screenQuestion)
                 {
-                    await InspectSelectedWindowAsync(screenQuestion, raw, preferences.Microphone, preferences.Language, key, sessionToken);
+                    await InspectDesktopAsync(screenQuestion, sessionToken);
                     return;
                 }
                 var plan = IvyActionPolicy.Plan(raw);
@@ -1519,39 +1515,34 @@ public partial class MainWindow : Window
         if (spec.Expression is int expression) IdleEyes.React(expression);
         IvyVoice.Play(spec.Mood, idle: true);
     }
-    private async Task InspectSelectedWindowAsync(string question, string heard, string? microphone, string language, string groqKey, CancellationToken token)
+    private async Task InspectDesktopAsync(string question, CancellationToken token)
     {
         if (garden is not { IsVisible: true } panel) return;
-        if (!Preferences.TryLoad(out var preferences) || !preferences.IvyActionsEnabled || !preferences.IvyScreenEnabled || !preferences.IvyGoogleEnabled || !GoogleKeyStore.Exists)
-        { panel.SetActionStatus("Enable screen capture and Google in Garden, and add a Google key in Settings."); return; }
-        if (panel.SelectedScreenWindow is not { } selected)
-        { panel.SetActionStatus("Refresh and select a window in Garden first. Nothing was captured."); return; }
+        if (!DesktopPermissionAvailable() || !GoogleKeyStore.Exists)
+        { panel.SetActionStatus("Turn Actions off and on to allow desktop capture and Google sharing. Add a Google key in Settings."); return; }
+        double previousOpacity = panel.Opacity;
+        byte[] png;
         try
         {
-            panel.SetActionStatus("Selected: " + selected.Title + ". Capture this window? It may contain sensitive information.");
-            if (!await ConfirmIvyActionAsync("capture the selected window", heard, microphone, language, groqKey, token))
-            { panel.SetActionStatus("Capture cancelled. Nothing was sent."); return; }
-            token.ThrowIfCancellationRequested();
-            if (!Preferences.TryLoad(out preferences) || !preferences.IvyScreenEnabled || !preferences.IvyGoogleEnabled || !preferences.IvyActionsEnabled) return;
-            panel.SetActionStatus("Capturing the selected window…");
-            byte[] png = await Task.Run(() => ActionScreen.Capture(selected), token).WaitAsync(TimeSpan.FromSeconds(5), token);
-            token.ThrowIfCancellationRequested();
-            panel.ShowScreenPreview(png);
-            panel.SetActionStatus("Review the preview. Google will receive the image and your question: " + question);
-            if (!await ConfirmIvyActionAsync("send the captured window and question to Google", question, microphone, language, groqKey, token))
-            { panel.SetActionStatus("Sending cancelled. The image was not sent."); return; }
-            token.ThrowIfCancellationRequested();
-            if (!Preferences.TryLoad(out preferences) || !preferences.IvyActionsEnabled || !preferences.IvyScreenEnabled || !preferences.IvyGoogleEnabled || !GoogleKeyStore.Exists) return;
-            panel.SetActionStatus("Asking Google about the approved image…");
-            double? probability = await GoogleDecisions.AskAsync(png, question, GoogleKeyStore.Load(), token);
-            token.ThrowIfCancellationRequested();
-            string result = probability is not double p ? "Google gave no usable answer." : p >= .85 ? $"Google estimates yes ({p:P0}); this can be wrong." : p <= .15 ? $"Google estimates no ({1-p:P0}); this can be wrong." : $"Google is uncertain ({p:P0} yes).";
-            panel.SetActionStatus(result + " No computer action was performed.");
-            try { await WindowsSpeech.SpeakAsync(probability is not double value ? "I could not get an answer." : value >= .85 ? "Google estimates yes, but it could be wrong." : value <= .15 ? "Google estimates no, but it could be wrong." : "Google is uncertain.", token); }
-            catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; } catch { }
+            panel.SetActionStatus("Capturing the entire desktop for Google…");
+            // Do not obscure the desktop with Ivy's own Garden panel. Restore on every exit.
+            panel.Opacity = 0;
+            await Task.Delay(300, token);
+            if (!DesktopPermissionAvailable() || wakeLocked) return;
+            png = await Task.Run(ActionScreen.CaptureDesktop, token).WaitAsync(TimeSpan.FromSeconds(5), token);
         }
-        finally { panel.ShowScreenPreview(null); }
+        finally { panel.Opacity = previousOpacity; }
+        token.ThrowIfCancellationRequested();
+        if (!DesktopPermissionAvailable() || wakeLocked || !GoogleKeyStore.Exists) return;
+        panel.SetActionStatus("Sending the desktop and your question to Google…");
+        double? probability = await GoogleDecisions.AskAsync(png, question, GoogleKeyStore.Load(), token);
+        token.ThrowIfCancellationRequested();
+        string result = probability is not double p ? "Google gave no usable answer." : p >= .85 ? $"Google estimates yes ({p:P0}); this can be wrong." : p <= .15 ? $"Google estimates no ({1-p:P0}); this can be wrong." : $"Google is uncertain ({p:P0} yes).";
+        panel.SetActionStatus(result + " No computer action was performed.");
+        try { await WindowsSpeech.SpeakAsync(probability is not double value ? "I could not get an answer." : value >= .85 ? "Google estimates yes, but it could be wrong." : value <= .15 ? "Google estimates no, but it could be wrong." : "Google is uncertain.", token); }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; } catch { }
     }
+    private static bool DesktopPermissionAvailable() => Preferences.TryLoad(out var p) && p.IvyActionsEnabled && p.IvyDesktopCaptureConsent && p.IvyDesktopGoogleConsent;
 
     // Control is listened for only at safe boundaries; it does not interrupt a Windows API call.
     // A pause has a hard expiry and never implies approval of the next step.
@@ -1665,8 +1656,9 @@ public partial class MainWindow : Window
     }
     private async Task StartWakeAsync()
     {
-        if (!IsLoaded || wakeLocked || wakeListener != null || wakeStartup != null || busy || recorder != null || actionsRecording || !KeyStore.Exists) return;
+        if (!IsLoaded || wakeLocked || wakeListener != null || wakeStartup != null || busy || recorder != null || actionsRecording) return;
         if (!Preferences.TryLoad(out var p) || !p.IvyActionsEnabled || !p.IvyWakeEnabled) return;
+        if (!KeyStore.Exists) { SetWakeStatus("Add a Groq key in Settings to start wake listening.", false); return; }
         int generation = ++wakeGeneration;
         microphoneKeeper.Stop();
         SetWakeStatus("Starting local wake listening…", false);
@@ -1703,11 +1695,10 @@ public partial class MainWindow : Window
         waking = true;
         try
         {
-            var selected = ActionScreen.ForegroundTarget();
             await StopWakeAsync().WaitAsync(TimeSpan.FromSeconds(6), lifetime.Token);
             if (!Preferences.TryLoad(out var p) || !p.IvyWakeEnabled || !p.IvyActionsEnabled || busy || recorder != null) return;
             if (garden?.IsVisible != true) ShowGarden();
-            if (garden != null) { garden.SelectForegroundWindow(selected); garden.StartPage = 3; }
+            if (garden != null) garden.StartPage = 3;
             await ToggleIvyActionAsync();
         }
         catch { SetWakeStatus("Wake listening stopped. Use the Actions shortcut and check microphone permissions.", false); }
@@ -1715,7 +1706,7 @@ public partial class MainWindow : Window
     }
     private void OnSessionSwitch(object sender, SessionSwitchEventArgs e)
     {
-        if (e.Reason == SessionSwitchReason.SessionLock) { wakeLocked = true; _ = StopWakeAsync(); }
+        if (e.Reason == SessionSwitchReason.SessionLock) { wakeLocked = true; _ = StopWakeAsync(); _ = StopIvyActionAsync(); }
         else if (e.Reason == SessionSwitchReason.SessionUnlock) { wakeLocked = false; _ = StartWakeAsync(); }
     }
 
@@ -1911,6 +1902,7 @@ public partial class MainWindow : Window
     private void AttachSettings(SettingsView page)
     {
         settings = page;
+        page.GroqKeyChanged += async (_, _) => { await StopWakeAsync(); await StartWakeAsync(); };
         page.CanCaptureShortcut = () => !busy && recorder == null && !holdSession;
         page.ShortcutCaptureChanged = CaptureChanged;
         page.ApplyShortcut = binding => ConfigureShortcut(binding);

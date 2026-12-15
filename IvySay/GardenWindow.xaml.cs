@@ -119,9 +119,6 @@ public partial class GardenWindow : Window
         var preferences = SafeLoadPreferences();
         loadingCreatures = true;
         ActionsCreature.IsChecked = preferences.IvyActionsEnabled;
-        WakeCreature.IsChecked = preferences.IvyWakeEnabled;
-        ScreenCreature.IsChecked = preferences.IvyScreenEnabled;
-        GoogleCreature.IsChecked = preferences.IvyGoogleEnabled;
         ActionsListen.IsEnabled = preferences.IvyActionsEnabled;
         VoiceCreature.IsChecked = preferences.IvyVoiceEnabled;
         InteractionCreature.IsChecked = preferences.IvyVoiceInteractions;
@@ -150,8 +147,23 @@ public partial class GardenWindow : Window
         if (loadingCreatures || sender is not System.Windows.Controls.Primitives.ToggleButton creature || creature.Tag is not string tag) return;
         if (!Preferences.TryLoad(out var p)) { RefreshGarden(); return; }
         bool on = creature.IsChecked == true;
-        if (tag == "wake" && on && IvyDialog.Show("Allow Ivy to keep the Windows default microphone open and listen locally for Hey Ivy? Other voices may trigger it. Your action and confirmation audio go to Groq. Windows may show a microphone privacy indicator while listening.", "Ivy Actions · Wake listening", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) { creature.IsChecked = false; return; }
-        switch (tag) { case "wake": p.IvyWakeEnabled = on; break; case "screen": p.IvyScreenEnabled = on; break; case "google": p.IvyGoogleEnabled = on; break; case "actions": p.IvyActionsEnabled = on; break; case "voice": p.IvyVoiceEnabled = on; break; case "interaction": p.IvyVoiceInteractions = on; break; case "hover": p.IvyVoiceHover = on; break; case "idle": p.IvyVoiceIdle = on; break; case "quiet": p.IvyVoiceQuiet = on; break; case "vine": p.ShowVine = on; break; }
+        if (tag == "actions")
+        {
+            if (on)
+            {
+                var setup = new ActionSetupDialog(this);
+                if (setup.ShowDialog() != true) { RefreshGarden(); return; }
+                p.IvyActionsEnabled = true; p.IvyWakeEnabled = true;
+                p.IvyDesktopCaptureConsent = setup.CaptureConsent;
+                p.IvyDesktopGoogleConsent = setup.ShareConsent;
+            }
+            else
+            {
+                p.IvyActionsEnabled = false; p.IvyWakeEnabled = false;
+                p.IvyDesktopCaptureConsent = false; p.IvyDesktopGoogleConsent = false;
+            }
+        }
+        else switch (tag) { case "voice": p.IvyVoiceEnabled = on; break; case "interaction": p.IvyVoiceInteractions = on; break; case "hover": p.IvyVoiceHover = on; break; case "idle": p.IvyVoiceIdle = on; break; case "quiet": p.IvyVoiceQuiet = on; break; case "vine": p.ShowVine = on; break; }
         try { p.Save(); if (tag != "vine") IvyVoice.Stop(); if ((tag == "actions" || tag == "screen" || tag == "google") && !on) ActionStopRequested?.Invoke(this, EventArgs.Empty); if (tag == "wake" || tag == "actions") WakeSettingsChanged?.Invoke(this, EventArgs.Empty); RefreshGarden(); }
         catch { RefreshGarden(); IvyDialog.Show("Could not save your Garden choice.", "Ivy Say"); }
     }
@@ -160,24 +172,6 @@ public partial class GardenWindow : Window
         if (loadingCreatures || !IsLoaded || !Preferences.TryLoad(out var p)) return;
         p.IvyVoiceVolume = (int)Math.Round(e.NewValue);
         try { p.Save(); } catch { /* The previous setting remains in place. */ }
-    }
-    private void RefreshScreenWindows(object sender, RoutedEventArgs e)
-    {
-        ScreenWindow.ItemsSource = ActionScreen.Choices();
-        ScreenWindow.SelectedIndex = -1;
-    }
-    internal void SelectForegroundWindow(ActionScreen.WindowChoice? choice)
-    {
-        ScreenWindow.ItemsSource = choice == null ? Array.Empty<ActionScreen.WindowChoice>() : new[] { choice };
-        ScreenWindow.SelectedIndex = choice == null ? -1 : 0;
-    }
-    internal ActionScreen.WindowChoice? SelectedScreenWindow => ScreenWindow.SelectedItem as ActionScreen.WindowChoice;
-    internal void ShowScreenPreview(byte[]? png)
-    {
-        if (png == null) { ScreenPreview.Source = null; ScreenPreview.Visibility = Visibility.Collapsed; return; }
-        var image = new BitmapImage(); image.BeginInit(); image.CacheOption = BitmapCacheOption.OnLoad;
-        image.StreamSource = new MemoryStream(png); image.EndInit(); image.Freeze();
-        ScreenPreview.Source = image; ScreenPreview.Visibility = Visibility.Visible;
     }
     private TaskCompletionSource<bool>? actionApproval;
     internal Task<bool> ShowActionApproval()

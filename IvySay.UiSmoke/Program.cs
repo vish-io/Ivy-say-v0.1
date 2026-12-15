@@ -270,7 +270,7 @@ internal static class Program
                         throw new Exception($"Sidebar row {page} is not marked as the current page");
                 }
                 navs[3].RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); garden.UpdateLayout();
-                foreach (var name in new[] { "ScreenCreature", "GoogleCreature", "ActionsCreature", "VoiceCreature", "InteractionCreature", "HoverCreature", "IdleCreature", "QuietCreature", "VineCreature" })
+                foreach (var name in new[] {  "ActionsCreature", "VoiceCreature", "InteractionCreature", "HoverCreature", "IdleCreature", "QuietCreature", "VineCreature" })
                 {
                     var creature = (System.Windows.Controls.Primitives.ToggleButton)garden.FindName(name);
                     if (creature.ActualWidth < 40 || string.IsNullOrWhiteSpace(System.Windows.Automation.AutomationProperties.GetName(creature)) || creature.Content != null)
@@ -280,6 +280,14 @@ internal static class Program
                     throw new Exception("Action approval must be hidden until a request is awaiting consent");
                 var actionsCreature = (System.Windows.Controls.Primitives.ToggleButton)garden.FindName("ActionsCreature");
                 if (actionsCreature.IsChecked != false || ((Button)garden.FindName("ActionsListen")).IsEnabled) throw new Exception("Actions must start disabled");
+                garden.Dispatcher.BeginInvoke(new Action(() => {
+                    var setup = Application.Current.Windows.Cast<Window>().First(w => w.Title == "Set up Ivy Actions");
+                    var content = (StackPanel)setup.Content;
+                    var choices = content.Children.OfType<CheckBox>().ToArray();
+                    if (choices.Length != 2 || choices.Any(c => c.IsChecked != false)) throw new Exception("Desktop capture and sharing require separate opt-ins");
+                    var buttons = content.Children.OfType<StackPanel>().Last();
+                    buttons.Children.OfType<Button>().First(b => (string)b.Content == "Turn on Actions").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                }));
                 actionsCreature.IsChecked = true; actionsCreature.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 garden.RefreshGarden();
                 if (actionsCreature.IsChecked != true || !((Button)garden.FindName("ActionsListen")).IsEnabled) throw new Exception("Actions choice must persist and enable the entry point");

@@ -66,6 +66,9 @@ internal sealed class Preferences
     public bool ShowVine { get; set; } = true;
     public bool IvyActionsEnabled { get; set; }
     public bool IvyWakeEnabled { get; set; }
+    // New desktop-wide, ongoing permissions; never inferred from legacy window-only choices.
+    public bool IvyDesktopCaptureConsent { get; set; }
+    public bool IvyDesktopGoogleConsent { get; set; }
     public int ActionsShortcutKey { get; set; }
     public uint ActionsShortcutModifiers { get; set; }
     public bool IvyScreenEnabled { get; set; }
