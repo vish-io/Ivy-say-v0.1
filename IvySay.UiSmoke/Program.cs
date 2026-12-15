@@ -763,6 +763,24 @@ internal static class Program
             fingerprints.Add(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(images.ToArray())));
         }
         if (fingerprints.Count < 51) throw new Exception($"The 56 performances rendered only {fingerprints.Count} distinct animations");
+        // Inspect actual pixels of the hover transition: a bigger capsule alone is not enough.
+        var previewSurprise = typeof(PillEyes).GetMethod("PreviewSurprise", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        (int left, int right, double distance, int mouth) SurprisePixels(double progress)
+        {
+            previewSurprise.Invoke(actor, new object[] { progress }); actor.UpdateLayout();
+            var frame = new RenderTargetBitmap(110, 30, 96, 96, PixelFormats.Pbgra32); frame.Render(actor);
+            var bytes = new byte[110 * 30 * 4]; frame.CopyPixels(bytes, 110 * 4, 0);
+            var l = Enumerable.Range(30, 24).Where(x => bytes[(12 * 110 + x) * 4 + 3] > 180).ToArray();
+            var r = Enumerable.Range(56, 24).Where(x => bytes[(12 * 110 + x) * 4 + 3] > 180).ToArray();
+            int mouth = 0;
+            for (int y = 20; y < 29; y++) for (int x = 48; x < 63; x++) if (bytes[(y * 110 + x) * 4 + 3] > 40) mouth++;
+            if (l.Length == 0 || r.Length == 0) throw new Exception("Surprise eyes were not visible");
+            return (l.Length, r.Length, r.Average() - l.Average(), mouth);
+        }
+        var beforeWow = SurprisePixels(0);
+        var afterWow = SurprisePixels(1);
+        if (afterWow.left <= beforeWow.left || afterWow.right <= beforeWow.right || afterWow.distance <= beforeWow.distance || afterWow.mouth <= beforeWow.mouth)
+            throw new Exception($"Surprise must grow and separate the eyes and open the mouth: {beforeWow} -> {afterWow}");
         var preview = new PillTranscript();
         preview.SetPreview("First line\nsecond line\tthird line");
         preview.Measure(new Size(132, 22));

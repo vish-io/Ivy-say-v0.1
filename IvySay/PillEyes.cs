@@ -84,7 +84,11 @@ public sealed class PillEyes : FrameworkElement
         if (t >= duration)
         {
             CompositionTarget.Rendering -= Animate; rendering = false; clock.Stop();
-            act = -1; surprised = false; InvalidateVisual(); Schedule(); return;
+            act = -1; InvalidateVisual();
+            // Hold the completed wow while the pointer remains nearby. Visibility/unload
+            // stops it; a fresh approach replays the transition from the start.
+            if (!surprised) Schedule();
+            return;
         }
         InvalidateVisual();
     }
@@ -94,6 +98,10 @@ public sealed class PillEyes : FrameworkElement
         Stop(); act = Math.Clamp(index, 0, IvyExpressions.All.Count - 1);
         previewProgress = Math.Clamp(progress, 0, 1); InvalidateVisual();
     }
+    internal void PreviewSurprise(double progress)
+    {
+        Stop(); surprised = true; previewProgress = Math.Clamp(progress, 0, 1); InvalidateVisual();
+    }
     private double? previewProgress;
     protected override void OnRender(DrawingContext dc)
     {
@@ -102,16 +110,22 @@ public sealed class PillEyes : FrameworkElement
         bool large = ActualHeight > 12;
         double scale = large ? Math.Min(ActualHeight / 24.0, 1.35) : 1;
         double cx = ActualWidth / 2, cy = ActualHeight / 2;
-        double p = previewProgress ?? (rendering ? Math.Clamp(clock.Elapsed.TotalSeconds / duration, 0, 1) : 0);
+        double p = previewProgress ?? (rendering ? Math.Clamp(clock.Elapsed.TotalSeconds / duration, 0, 1) : surprised ? 1 : 0);
         double wave = Math.Sin(Math.PI * p), fast = Math.Sin(Math.PI * p * 4);
         double gx = 0, gy = 0, ry = 2.42, radius = 2.42, angle = 0, offsetY = 0;
-        double bodyX = 0, bodyY = 0, leftEye = 1, rightEye = 1;
+        double bodyX = 0, bodyY = 0, leftEye = 1, rightEye = 1, eyeSpacing = 4.8;
+        double mouthWidth = 1.7, mouthHeight = 2.1;
         int mouth = 0, extra = 0; double variant = 0;
         if (surprised)
         {
             gx = pointerX * 2.2; gy = pointerY * 0.8;
-            radius = 2.42 + (large ? 1.0 : 0.3) * (rendering ? wave : 0.5); ry = radius;
-            mouth = 3; extra = 1;
+            if (large)
+            {
+                var pose = IvyExpressions.SurpriseAt(p);
+                radius = pose.EyeRadius; eyeSpacing = pose.EyeHalfSpacing;
+                mouthWidth = pose.MouthWidth; mouthHeight = pose.MouthHeight;
+            }
+            ry = radius; mouth = 3; extra = 1;
         }
         else if (act >= 0)
         {
@@ -154,17 +168,17 @@ public sealed class PillEyes : FrameworkElement
         dc.PushTransform(new RotateTransform(angle));
         dc.PushTransform(new ScaleTransform(scale, scale));
         // Compact size preserves the previous 4.84 px eye diameter and spacing.
-        dc.DrawEllipse(Brushes.White, null, new Point(-4.8 + gx, gy - (large ? 2 : 0)), radius, ry * leftEye);
-        dc.DrawEllipse(Brushes.White, null, new Point(4.8 + gx, gy - (large ? 2 : 0)), radius, ry * rightEye);
+        dc.DrawEllipse(Brushes.White, null, new Point(-eyeSpacing + gx, gy - (large ? 2 : 0)), radius, ry * leftEye);
+        dc.DrawEllipse(Brushes.White, null, new Point(eyeSpacing + gx, gy - (large ? 2 : 0)), radius, ry * rightEye);
         if (large && (surprised || act >= 0))
         {
             var pen = new Pen(Brushes.White, 0.9); pen.Freeze();
-            if (mouth == 3) dc.DrawEllipse(null, pen, new Point(gx * 0.4, 5 + gy * 0.3), 1.7, 2.1);
+            if (mouth == 3) dc.DrawEllipse(null, pen, new Point(gx * 0.4, 6 + gy * 0.3), mouthWidth, mouthHeight);
             else if (mouth > 0)
             {
                 var g = new StreamGeometry(); using (var c = g.Open()) { c.BeginFigure(new Point(-2.3, 4.5), false, false); c.QuadraticBezierTo(new Point(0, 4.5 + (mouth == 2 ? 3.5 : 1.7)), new Point(2.3, 4.5), true, false); } g.Freeze(); dc.DrawGeometry(null, pen, g);
             }
-            if (extra == 1) { dc.DrawEllipse(Brushes.White, null, new Point(-12, -6), 1, 1); dc.DrawEllipse(Brushes.White, null, new Point(12, -5), 1, 1); }
+            if (extra == 1) { double star = surprised ? 18 : 12; dc.DrawEllipse(Brushes.White, null, new Point(-star, -6), 1, 1); dc.DrawEllipse(Brushes.White, null, new Point(star, -5), 1, 1); }
             if (extra == 2) { dc.DrawLine(pen, new Point(-12, 1), new Point(-10, 2)); dc.DrawLine(pen, new Point(10, 2), new Point(12, 1)); }
             if (extra == 3) { dc.DrawLine(pen, new Point(-14, 2), new Point(-17, -1 + fast)); dc.DrawLine(pen, new Point(14, 2), new Point(17, -1 - fast)); }
             if (extra == 4) { dc.DrawEllipse(null, pen, new Point(13, -6), 1.4, 1.4); dc.DrawEllipse(null, pen, new Point(16, -9), 0.8, 0.8); }

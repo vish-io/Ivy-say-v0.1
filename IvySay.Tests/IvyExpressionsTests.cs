@@ -11,6 +11,17 @@ public class IvyExpressionsTests
         Assert.Equal(IvyExpressions.All.Count, IvyExpressions.All.Select(x => (x.Act, x.Variation)).Distinct().Count());
         Assert.Equal(7, IvyExpressions.All.Select(x => x.Act).Distinct().Count());
     }
+    [Fact] public void SurpriseEnlargesAndSeparatesBothEyesAndOpensMouth()
+    {
+        var start = IvyExpressions.SurpriseAt(0);
+        var middle = IvyExpressions.SurpriseAt(0.5);
+        var end = IvyExpressions.SurpriseAt(1);
+        Assert.True(end.EyeRadius > middle.EyeRadius && middle.EyeRadius > start.EyeRadius);
+        Assert.True(end.EyeHalfSpacing > middle.EyeHalfSpacing && middle.EyeHalfSpacing > start.EyeHalfSpacing);
+        Assert.True(end.MouthWidth > start.MouthWidth && end.MouthHeight > start.MouthHeight);
+        Assert.True(end.EyeHalfSpacing > end.EyeRadius); // Eyes stay separate.
+        Assert.Equal(end, IvyExpressions.SurpriseAt(5));
+    }
     [Fact] public void CompactWindowShrinksWithoutChangingVisibleCapsule()
     {
         Assert.Equal(48, IslandGeometry.CollapsedWidth);
