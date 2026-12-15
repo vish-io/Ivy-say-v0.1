@@ -303,6 +303,14 @@ public class AiActionPlannerTests
         Assert.Null(ActionPlanner.Parse("{\"kind\":\"control\",\"action\":\"press\",\"name\":\"Save\"}", "click Save and open settings"));
         Assert.Null(ActionPlanner.Parse("not json", "open calculator"));
     }
+    [Fact] public void SimpleAppRequestsUseSpokenNameNotAnExecutable()
+    {
+        var plan = ActionPlanner.Parse("{\"kind\":\"launch\",\"name\":\"VS Code\"}", "open VS Code");
+        Assert.Equal("VS Code", plan!.Name);
+        Assert.Null(ActionPlanner.Parse("{\"kind\":\"launch\",\"name\":\"Visual Studio Code\"}", "open VS Code"));
+        Assert.Null(ActionPlanner.Parse("{\"kind\":\"launch\",\"name\":\"VS Code\"}", "open VS Code then open settings"));
+        Assert.Null(ActionPlanner.Parse("{\"kind\":\"launch\",\"name\":\"yes\"}", "open yes"));
+    }
     [Fact] public void ControlsNeedLabelsAndTextFromTheSpokenRequest()
     {
         string json = "{\"kind\":\"control\",\"action\":\"type\",\"name\":\"Search\",\"text\":\"hello\"}";
@@ -449,4 +457,22 @@ public class TargetAppearanceTests
         Assert.Equal((ushort)0xAD, KeyboardChord.Parse(new[] { "VK_AD" })![0].Vk);
         Assert.Null(KeyboardChord.Parse(new[] { "vk_ff" }));
     }
+}
+
+public class TaskbarNameMatcherTests
+{
+    [Theory]
+    [InlineData("VS Code", "Visual Studio Code")]
+    [InlineData("VS Code", "Visual Studio Code - 1 running window")]
+    [InlineData("Visual Studio Code", "Visual Studio Code")]
+    [InlineData("file explorer", "File Explorer")]
+    [InlineData("MS Teams", "Microsoft Studio Teams")]
+    public void MatchesAccessibleNameAndGeneralInitials(string requested, string label) => Assert.True(TaskbarNameMatcher.Matches(requested, label));
+    [Theory]
+    [InlineData("VS Code", "Visual Studio")]
+    [InlineData("VS Code", "Visual Studio Community")]
+    [InlineData("VS Code", "Evil VS Code")]
+    [InlineData("", "Visual Studio Code")]
+    [InlineData("VS Code", "")]
+    public void DoesNotMatchDifferentNames(string requested, string label) => Assert.False(TaskbarNameMatcher.Matches(requested, label));
 }

@@ -1538,6 +1538,11 @@ public partial class MainWindow : Window
             if (request.Length > 200) { panel.SetActionStatus("The screen question is too long."); return; }
             await InspectDesktopAsync(request, token); return;
         }
+        if (plan.Kind == "launch")
+        {
+            await RunTaskbarAppAsync(plan.Name!, request, microphone, language, key, token);
+            return;
+        }
         if (plan.Kind == "window")
         {
             var action = plan.Action switch { "minimize" => IvyActionKind.MinimizeWindow, "maximize" => IvyActionKind.MaximizeWindow, "restore" => IvyActionKind.RestoreWindow, _ => throw new InvalidOperationException("Unsupported window action.") };
@@ -1578,6 +1583,149 @@ public partial class MainWindow : Window
         panel.ShowActionRoadmap(plan.Roadmap);
         string goal = VisualActionPolicy.Goal(request) ?? request;
         await RunVisualAssistanceAsync(goal, microphone, language, key, token);
+    }
+
+    private static void RestoreGardenWithoutActivating(GardenWindow panel)
+    {
+        if (!panel.IsLoaded || panel.IsVisible) return;
+        bool previous = panel.ShowActivated;
+        try { panel.ShowActivated = false; panel.Show(); }
+        finally { panel.ShowActivated = previous; }
+    }
+
+    // A taskbar button is global: it can be used from the desktop or Garden without treating
+    // the taskbar as an arbitrary foreground window. Do not launch model-generated paths.
+    private async Task RunTaskbarAppAsync(string app, string heard, string? microphone, string language, string key, CancellationToken token)
+    {
+        if (garden is not { IsVisible: true } panel) return;
+        if (!LocalCaptureAllowed() || !Preferences.TryLoad(out var p) || !p.IvyControlConsent)
+        { panel.SetActionStatus("Allow desktop capture and app controls in Actions setup to check the taskbar."); return; }
+        var desktop = Forms.SystemInformation.VirtualScreen;
+        byte[] screenshot;
+        TaskbarPinnedActions.Candidate candidate;
+        panel.SetActionStatus("Finding the app on the taskbar…");
+        panel.Hide();
+        try
+        {
+            await Task.Delay(300, token);
+            using var observe = CancellationTokenSource.CreateLinkedTokenSource(token);
+            observe.CancelAfter(TimeSpan.FromSeconds(8));
+            (screenshot, candidate) = await Task.Run(() => {
+                if (!LocalCaptureAllowed() || wakeLocked || actionsCancelled || Forms.SystemInformation.VirtualScreen != desktop) throw new InvalidOperationException("Permission or desktop changed.");
+                var picture = ActionScreen.CaptureDesktop();
+                var item = TaskbarPinnedActions.Observe(app, observe.Token);
+                return (picture, item);
+            }, observe.Token).WaitAsync(observe.Token);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+        catch
+        {
+            if (panel.IsLoaded) { panel.Show(); panel.Activate(); }
+            if (VisualPermissionAvailable() && GoogleKeyStore.Exists && !actionsCancelled && !wakeLocked)
+                await RunVisualTaskbarAppAsync(app, heard, microphone, language, key, token);
+            else panel.SetActionStatus("Couldn't find one named taskbar app. Allow visual assistance to try an unlabeled icon.");
+            return;
+        }
+        finally { if (panel.IsLoaded && !panel.IsVisible) { panel.Show(); panel.Activate(); } }
+        try
+        {
+            var b = candidate.Bounds;
+            var marked = await Task.Run(() => ActionScreen.MarkAccessibleControl(screenshot, new System.Windows.Rect(b.X, b.Y, b.Width, b.Height), desktop), token);
+            panel.ShowVisualPreview(marked);
+            string label = $"select {candidate.Name} on the taskbar. This may open, switch to, or minimize the app";
+            if (!await ConfirmIvyActionAsync(label, heard, microphone, language, key, token))
+            { panel.SetActionStatus("Not confirmed. The taskbar was not clicked."); return; }
+            token.ThrowIfCancellationRequested();
+            if (actionsCancelled || wakeLocked || !LocalCaptureAllowed() || !Preferences.TryLoad(out p) || !p.IvyControlConsent) return;
+            panel.ShowVisualPreview(null); panel.Hide();
+            try
+            {
+                await Task.Delay(300, token);
+                if (Forms.SystemInformation.VirtualScreen != desktop) throw new InvalidOperationException("Desktop changed.");
+                using var execute = CancellationTokenSource.CreateLinkedTokenSource(token);
+                execute.CancelAfter(TimeSpan.FromSeconds(8));
+                await Task.Run(() => {
+                    execute.Token.ThrowIfCancellationRequested();
+                    byte[] now = ActionScreen.CaptureDesktop();
+                    if (ActionScreen.TargetChanged(screenshot, now, desktop, ActionScreen.Center(candidate.Bounds))) throw new InvalidOperationException("The taskbar item changed visually.");
+                    TaskbarPinnedActions.Execute(app, candidate, execute.Token, () => {
+                        if (actionsCancelled || wakeLocked || !LocalCaptureAllowed() || !Preferences.TryLoad(out var latest) || !latest.IvyControlConsent || Forms.SystemInformation.VirtualScreen != desktop) throw new InvalidOperationException("Permission or desktop changed.");
+                    });
+                }, execute.Token).WaitAsync(execute.Token);
+            }
+            finally { RestoreGardenWithoutActivating(panel); }
+            panel.SetActionStatus("Taskbar click sent. Check whether the app opened or switched; the outcome is not verified.");
+            SetStatus("Check the app", "Taskbar click sent; outcome not verified", PillState.Problem);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+        catch { panel.SetActionStatus("Could not complete the taskbar action. Check the app; a click already sent may have finished."); }
+        finally { panel.ShowVisualPreview(null); }
+    }
+
+    private async Task RunVisualTaskbarAppAsync(string app, string heard, string? microphone, string language, string key, CancellationToken token)
+    {
+        if (garden is not { IsVisible: true } panel || !VisualPermissionAvailable() || !GoogleKeyStore.Exists) return;
+        var desktop = Forms.SystemInformation.VirtualScreen;
+        try
+        {
+            panel.SetActionStatus("Looking for the taskbar icon with Google…");
+            byte[] screenshot;
+            panel.Hide();
+            try
+            {
+                await Task.Delay(300, token);
+                if (!VisualPermissionAvailable() || wakeLocked || actionsCancelled || Forms.SystemInformation.VirtualScreen != desktop) return;
+                screenshot = await Task.Run(ActionScreen.CaptureDesktop, token).WaitAsync(TimeSpan.FromSeconds(5), token);
+            }
+            finally { if (panel.IsLoaded) { panel.Show(); panel.Activate(); } }
+            token.ThrowIfCancellationRequested();
+            if (!VisualPermissionAvailable() || !GoogleKeyStore.Exists || actionsCancelled || wakeLocked) return;
+            var proposed = await GoogleVisualPlanner.ProposeAsync("Click the taskbar icon for " + app, screenshot, GoogleKeyStore.Load(), token);
+            if (proposed == null || proposed.Kind != "click") { panel.SetActionStatus("Couldn't identify a taskbar icon. Nothing was clicked."); return; }
+            var point = VisualActionPolicy.Point(proposed, desktop.Left, desktop.Top, desktop.Width, desktop.Height);
+            TaskbarPinnedActions.Candidate target;
+            panel.Hide();
+            try
+            {
+                await Task.Delay(300, token);
+                using var check = CancellationTokenSource.CreateLinkedTokenSource(token);
+                check.CancelAfter(TimeSpan.FromSeconds(8));
+                target = await Task.Run(() => {
+                    if (!VisualPermissionAvailable() || wakeLocked || actionsCancelled || Forms.SystemInformation.VirtualScreen != desktop) throw new InvalidOperationException("Permission or desktop changed.");
+                    var now = ActionScreen.CaptureDesktop();
+                    if (ActionScreen.TargetChanged(screenshot, now, desktop, point)) throw new InvalidOperationException("The taskbar changed.");
+                    return TaskbarPinnedActions.ObserveAt(point.X, point.Y, check.Token);
+                }, check.Token).WaitAsync(check.Token);
+            }
+            finally { if (panel.IsLoaded) { panel.Show(); panel.Activate(); } }
+            var preview = await Task.Run(() => ActionScreen.MarkClick(screenshot, proposed), token);
+            panel.ShowVisualPreview(preview);
+            string label = $"click the proposed taskbar icon for {app} at {point.X}, {point.Y}. This may open, switch to, or minimize an app";
+            if (!await ConfirmIvyActionAsync(label, heard, microphone, language, key, token)) { panel.SetActionStatus("Not confirmed. The taskbar was not clicked."); return; }
+            token.ThrowIfCancellationRequested();
+            if (actionsCancelled || wakeLocked || !VisualPermissionAvailable()) return;
+            panel.ShowVisualPreview(null); panel.Hide();
+            try
+            {
+                await Task.Delay(300, token);
+                using var execute = CancellationTokenSource.CreateLinkedTokenSource(token);
+                execute.CancelAfter(TimeSpan.FromSeconds(8));
+                await Task.Run(() => {
+                    if (!VisualPermissionAvailable() || wakeLocked || actionsCancelled || Forms.SystemInformation.VirtualScreen != desktop) throw new InvalidOperationException("Permission or desktop changed.");
+                    var now = ActionScreen.CaptureDesktop();
+                    if (ActionScreen.TargetChanged(screenshot, now, desktop, point)) throw new InvalidOperationException("The taskbar changed.");
+                    TaskbarPinnedActions.ExecuteVisual(target, point.X, point.Y, execute.Token, () => {
+                        if (!VisualPermissionAvailable() || wakeLocked || actionsCancelled || Forms.SystemInformation.VirtualScreen != desktop) throw new InvalidOperationException("Permission or desktop changed.");
+                    });
+                }, execute.Token).WaitAsync(execute.Token);
+            }
+            finally { RestoreGardenWithoutActivating(panel); }
+            panel.SetActionStatus("Taskbar click sent. Check whether the app opened or switched; the outcome is not verified.");
+            SetStatus("Check the app", "Taskbar click sent; outcome not verified", PillState.Problem);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+        catch { panel.SetActionStatus("Couldn't verify the taskbar icon. Check the app; a click already sent may have finished."); }
+        finally { panel.ShowVisualPreview(null); }
     }
 
     private static bool VisualPermissionAvailable() => Preferences.TryLoad(out var p) && p.IvyActionsEnabled && p.IvyControlConsent && p.IvyDesktopCaptureConsent && p.IvyDesktopGoogleConsent && p.IvyVisualControlConsent;
