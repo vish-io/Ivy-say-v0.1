@@ -45,7 +45,10 @@ internal static class AccessibleControlActions
     internal static Outcome Execute(WindowActionTarget window, Candidate candidate, CancellationToken token)
     {
         var element = Find(window, new UiActionRequest(candidate.Kind, candidate.Name, candidate.Text), token);
-        if (!element.GetRuntimeId().SequenceEqual(candidate.RuntimeId) || !window.CanInteract())
+        var currentBounds = element.Current.BoundingRectangle;
+        var previousBounds = new HybridTargetIdentity.Bounds(candidate.Bounds.X, candidate.Bounds.Y, candidate.Bounds.Width, candidate.Bounds.Height);
+        var observedBounds = new HybridTargetIdentity.Bounds(currentBounds.X, currentBounds.Y, currentBounds.Width, currentBounds.Height);
+        if (!element.GetRuntimeId().SequenceEqual(candidate.RuntimeId) || !previousBounds.Near(observedBounds) || !window.CanInteract())
             throw new InvalidOperationException("The control or app changed after confirmation. Nothing was pressed.");
         token.ThrowIfCancellationRequested();
         if (candidate.Kind == UiActionKind.Type)

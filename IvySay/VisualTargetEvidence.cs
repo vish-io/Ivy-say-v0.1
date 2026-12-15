@@ -16,7 +16,10 @@ internal static class VisualTargetEvidence
         int[] id = element.GetRuntimeId();
         if (id.Length == 0) throw new InvalidOperationException("The accessible target has no stable identity.");
         token.ThrowIfCancellationRequested();
-        return new(c.ProcessId, id, c.ControlType.ProgrammaticName);
+        var rect = c.BoundingRectangle;
+        var bounds = new HybridTargetIdentity.Bounds(rect.X, rect.Y, rect.Width, rect.Height);
+        if (!bounds.Valid) throw new InvalidOperationException("The accessible target has no reliable bounds.");
+        return new(c.ProcessId, id, c.ControlType.ProgrammaticName, bounds);
     }
     private static AutomationElement At(int x, int y) => AutomationElement.FromPoint(new Point(x, y))
         ?? throw new InvalidOperationException("No accessible control at the proposed point.");

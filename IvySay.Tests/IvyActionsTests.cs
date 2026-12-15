@@ -243,20 +243,25 @@ public class ExtendedVisualActionTests
         Assert.Null(VisualActionPolicy.Parse(Call("type", "{\"text\":\"yes\"}"), "type yes", true));
         Assert.Null(VisualActionPolicy.Parse(Call("type", "{\"text\":\"hello\",\"x\":1,\"y\":2}"), "type hello", true));
     }
-    [Fact] public void EnterRequiresExplicitSpeechAndOtherKeysAreConstrained()
+    [Fact] public void EnterRequiresExplicitSpeechEvenInsideAChord()
     {
         string enter = Call("press_key", "{\"key\":\"Enter\"}");
         Assert.Null(VisualActionPolicy.Parse(enter, "search for cats", true));
-        Assert.Equal("enter", VisualActionPolicy.Parse(enter, "press enter", true)!.Key);
-        Assert.Null(VisualActionPolicy.Parse(Call("press_key", "{\"key\":\"F4\"}"), "press F4", true));
+        Assert.Equal("enter", VisualActionPolicy.Parse(enter, "press enter", true)!.KeyLabel);
+        Assert.Equal("f4", VisualActionPolicy.Parse(Call("press_key", "{\"key\":\"F4\"}"), "press F4", true)!.KeyLabel);
+        string chord = Call("hotkey", "{\"keys\":[\"ctrl\",\"enter\"]}");
+        Assert.Null(VisualActionPolicy.Parse(chord, "send the message", true));
+        Assert.NotNull(VisualActionPolicy.Parse(chord, "press control enter", true));
     }
-    [Fact] public void ShortcutsRequireAnExplicitMatchingGoal()
+    [Fact] public void ShortcutsAreNotRestrictedToAnIntentionAllowlist()
     {
         string save = Call("hotkey", "{\"keys\":[\"CONTROL\",\"S\"]}");
-        Assert.Equal("ctrl+s", VisualActionPolicy.Parse(save, "save the file", true)!.Key);
-        Assert.Null(VisualActionPolicy.Parse(save, "open the file", true));
-        Assert.Null(VisualActionPolicy.Parse(Call("hotkey", "{\"keys\":[\"ALT\",\"F4\"]}"), "close the app", true));
-        Assert.Null(VisualActionPolicy.Parse(Call("hotkey", "{\"keys\":[\"CONTROL\",\"V\"]}"), "search the web", true));
+        Assert.Equal("control plus s", VisualActionPolicy.Parse(save, "save the file", true)!.KeyLabel);
+        Assert.NotNull(VisualActionPolicy.Parse(save, "open the file", true)); // User still sees and confirms the precise chord.
+        Assert.NotNull(VisualActionPolicy.Parse(Call("hotkey", "{\"keys\":[\"ALT\",\"F4\"]}"), "close the app", true));
+        Assert.NotNull(VisualActionPolicy.Parse(Call("hotkey", "{\"keys\":[\"CONTROL\",\"SHIFT\",\"F12\"]}"), "do it", true));
+        Assert.Null(VisualActionPolicy.Parse(Call("hotkey", "{\"keys\":[\"CONTROL\",\"unknown key\"]}"), "do it", true));
+        Assert.Null(VisualActionPolicy.Parse(Call("hotkey", "{\"keys\":[\"CONTROL\",\"CONTROL\"]}"), "do it", true));
     }
     [Fact] public void PriorVisualConsentDoesNotGrantExpandedInput()
     {
@@ -374,5 +379,35 @@ public class ActionReplyActivityTests
     {
         var state = new ActionVoiceConfirmation.ReplyActivity(0);
         state.Update(Audio(5, 100)); Assert.False(state.HasSignal); Assert.False(state.Finished);
+    }
+}
+
+public class TargetAppearanceTests
+{
+    [Fact] public void MinorAnimationIsToleratedButMajorTargetChangesStop()
+    {
+        var before = new byte[300]; var after = new byte[300];
+        for (int i = 0; i < 20; i++) after[i * 3] = 100;
+        Assert.False(TargetImagePolicy.MateriallyChanged(before, after));
+        after[20 * 3] = 100;
+        Assert.True(TargetImagePolicy.MateriallyChanged(before, after));
+        Assert.True(TargetImagePolicy.MateriallyChanged(before, new byte[3]));
+        Assert.True(TargetImagePolicy.MateriallyChanged(Array.Empty<byte>(), Array.Empty<byte>()));
+    }
+    [Fact] public void BoundsMustRemainClose()
+    {
+        var a = new HybridTargetIdentity.Bounds(20, 30, 100, 40);
+        Assert.True(a.Near(new(21, 29, 101, 40)));
+        Assert.False(a.Near(new(30, 30, 100, 40)));
+        Assert.False(a.Near(new(double.NaN, 30, 100, 40)));
+    }
+    [Fact] public void KeyboardRoundTripsKeysAndExtendedBits()
+    {
+        var keys = KeyboardChord.Parse(new[] { "win", "ctrl", "shift", "f12", "arrowleft" })!;
+        var decoded = KeyboardChord.Decode(KeyboardChord.Encode(keys))!;
+        Assert.Equal(keys.Select(k => k.Vk), decoded.Select(k => k.Vk));
+        Assert.True(decoded.Last().Extended);
+        Assert.Equal((ushort)0xAD, KeyboardChord.Parse(new[] { "VK_AD" })![0].Vk);
+        Assert.Null(KeyboardChord.Parse(new[] { "vk_ff" }));
     }
 }

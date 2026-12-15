@@ -1,5 +1,4 @@
 using System.Runtime.InteropServices;
-using System.Security.Cryptography;
 using System.Windows.Automation;
 using Forms = System.Windows.Forms;
 
@@ -18,7 +17,7 @@ internal static class VisualClickExecutor
     [DllImport("user32.dll", SetLastError = true)] private static extern uint SendInput(uint count, INPUT[] inputs, int size);
     private static bool OnOriginalWindow(WindowActionTarget target, int x, int y) => GetAncestor(WindowFromPoint(new POINT(x, y)), 2) == target.Handle;
     private static INPUT Mouse(uint flags, uint data = 0) => new() { type = 0, data = new InputUnion { mouse = new MOUSEINPUT { flags = flags, mouseData = data } } };
-    private static INPUT Key(ushort key, bool up) => new() { type = 1, data = new InputUnion { key = new KEYBDINPUT { vk = key, flags = up ? 2u : 0u } } };
+    private static INPUT Key(KeyboardChord.Key key, bool up) => new() { type = 1, data = new InputUnion { key = new KEYBDINPUT { vk = key.Vk, flags = (up ? 2u : 0u) | (key.Extended ? 1u : 0u) } } };
     private static void Batch(INPUT[] inputs, INPUT? release = null)
     {
         uint sent = SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<INPUT>());
@@ -44,10 +43,10 @@ internal static class VisualClickExecutor
         ValidateTarget(target, token);
         if (Native.FocusedControl(target.Handle) != focus) throw new InvalidOperationException("The focused control changed.");
     }
-    internal static void Execute(WindowActionTarget target, VisualClick action, System.Drawing.Rectangle bounds, byte[] original, byte[] current, IntPtr focus, CancellationToken token)
+    internal static void Execute(WindowActionTarget target, VisualClick action, System.Drawing.Rectangle bounds, IntPtr focus, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        if (Forms.SystemInformation.VirtualScreen != bounds || !CryptographicOperations.FixedTimeEquals(SHA256.HashData(original), SHA256.HashData(current))) throw new InvalidOperationException("The desktop changed since approval. No new input was sent.");
+        if (Forms.SystemInformation.VirtualScreen != bounds) throw new InvalidOperationException("The desktop layout changed since approval. No new input was sent.");
         ValidateTarget(target, token);
         if (action.Kind == "type")
         {
@@ -55,23 +54,16 @@ internal static class VisualClickExecutor
             Native.TypeText(action.Text!, target.Handle, focus, validateTarget: () => { token.ThrowIfCancellationRequested(); if (!target.CanInteract()) throw new InvalidOperationException("Target changed during typing."); });
             return;
         }
-        if (action.Kind == "hotkey")
+        if (action.Kind is "hotkey" or "press_key")
         {
             ValidateTextTarget(target, focus, false, token);
-            string[] parts = action.Key!.Split('+');
-            if (parts.Length != 2) throw new InvalidOperationException("Invalid shortcut.");
-            ushort modifier = parts[0] switch { "ctrl" => 0x11, "shift" => 0x10, _ => throw new InvalidOperationException("Unsupported modifier.") };
-            ushort vk = parts[1] == "tab" ? (ushort)0x09 : parts[1].Length == 1 && parts[1][0] is >= 'a' and <= 'z' ? (ushort)char.ToUpperInvariant(parts[1][0]) : throw new InvalidOperationException("Unsupported key.");
+            var chord = KeyboardChord.Decode(action.Key) ?? throw new InvalidOperationException("The shortcut could not be decoded.");
+            var down = chord.Select(k => Key(k, false));
+            var up = chord.Reverse().Select(k => Key(k, true));
             token.ThrowIfCancellationRequested();
-            try { Batch(new[] { Key(modifier, false), Key(vk, false), Key(vk, true), Key(modifier, true) }); }
-            finally { SendInput(2, new[] { Key(vk, true), Key(modifier, true) }, Marshal.SizeOf<INPUT>()); }
+            try { Batch(down.Concat(up).ToArray()); }
+            finally { SendInput((uint)chord.Length, chord.Reverse().Select(k => Key(k, true)).ToArray(), Marshal.SizeOf<INPUT>()); }
             return;
-        }
-        if (action.Kind == "press_key")
-        {
-            ValidateTextTarget(target, focus, false, token);
-            ushort vk = action.Key switch { "tab" => 0x09, "escape" => 0x1B, "arrowup" => 0x26, "arrowdown" => 0x28, "arrowleft" => 0x25, "arrowright" => 0x27, "pageup" => 0x21, "pagedown" => 0x22, "home" => 0x24, "end" => 0x23, "backspace" => 0x08, "delete" => 0x2E, "space" => 0x20, "enter" => 0x0D, _ => throw new InvalidOperationException("Unsupported key.") };
-            token.ThrowIfCancellationRequested(); Batch(new[] { Key(vk, false), Key(vk, true) }, Key(vk, true)); return;
         }
         var (x, y) = VisualActionPolicy.Point(action, bounds.Left, bounds.Top, bounds.Width, bounds.Height);
         if (!OnOriginalWindow(target, x, y)) throw new InvalidOperationException("The proposed point is outside the original window.");

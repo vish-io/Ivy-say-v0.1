@@ -51,6 +51,48 @@ internal static class ActionScreen
         }
         using var output = new MemoryStream(); image.Save(output, ImageFormat.Png); return output.ToArray();
     }
+    // Compare a small sampled patch around each actionable point, not the whole desktop.
+    // This ignores unrelated animation while still catching substantial target changes.
+    internal static bool TargetChanged(byte[] before, byte[] after, System.Drawing.Rectangle desktop, params (int X, int Y)[] points)
+    {
+        if (points.Length == 0 || points.Any(p => p.X < desktop.Left || p.X >= desktop.Right || p.Y < desktop.Top || p.Y >= desktop.Bottom)) return true;
+        using var aStream = new MemoryStream(before);
+        using var bStream = new MemoryStream(after);
+        using var a = new Bitmap(aStream);
+        using var b = new Bitmap(bStream);
+        if (a.Width != desktop.Width || a.Height != desktop.Height || b.Width != desktop.Width || b.Height != desktop.Height) return true;
+        foreach (var point in points)
+        {
+            int x = point.X - desktop.Left, y = point.Y - desktop.Top;
+            var first = new List<byte>(); var second = new List<byte>();
+            for (int dy = -32; dy <= 32; dy += 4)
+                for (int dx = -32; dx <= 32; dx += 4)
+                {
+                    int px = x + dx, py = y + dy;
+                    if (px < 0 || px >= a.Width || py < 0 || py >= a.Height) continue;
+                    var c1 = a.GetPixel(px, py); var c2 = b.GetPixel(px, py);
+                    first.Add(c1.R); first.Add(c1.G); first.Add(c1.B);
+                    second.Add(c2.R); second.Add(c2.G); second.Add(c2.B);
+                }
+            if (TargetImagePolicy.MateriallyChanged(first.ToArray(), second.ToArray())) return true;
+        }
+        return false;
+    }
+    internal static (int X, int Y) Center(HybridTargetIdentity.Bounds bounds)
+    {
+        if (!bounds.Valid || bounds.X + bounds.Width / 2 is < int.MinValue or > int.MaxValue || bounds.Y + bounds.Height / 2 is < int.MinValue or > int.MaxValue) throw new InvalidOperationException("Invalid target bounds.");
+        return ((int)(bounds.X + bounds.Width / 2), (int)(bounds.Y + bounds.Height / 2));
+    }
+    internal static (int X, int Y)[] TargetPoints(VisualClick action, System.Drawing.Rectangle desktop, HybridTargetIdentity.Snapshot evidence)
+    {
+        if (action.HasPoint)
+        {
+            var first = VisualActionPolicy.Point(action, desktop.Left, desktop.Top, desktop.Width, desktop.Height);
+            if (action.Kind == "drag_and_drop") return new[] { first, VisualActionPolicy.Point(action with { X = action.EndX, Y = action.EndY }, desktop.Left, desktop.Top, desktop.Width, desktop.Height) };
+            return new[] { first };
+        }
+        return new[] { Center(evidence.Primary.Rectangle ?? throw new InvalidOperationException("No target bounds.")) };
+    }
     internal static byte[] CaptureDesktop()
     {
         var bounds = Forms.SystemInformation.VirtualScreen;

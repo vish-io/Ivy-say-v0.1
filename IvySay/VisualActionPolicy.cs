@@ -2,7 +2,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 
 namespace IvySay;
-internal sealed record VisualClick(int X, int Y, string Intent, string Kind = "click", int EndX = 0, int EndY = 0, string? Direction = null, int Magnitude = 0, string? Text = null, string? Key = null)
+internal sealed record VisualClick(int X, int Y, string Intent, string Kind = "click", int EndX = 0, int EndY = 0, string? Direction = null, int Magnitude = 0, string? Text = null, string? Key = null, string? KeyLabel = null)
 {
     internal bool HasPoint => Kind is "click" or "double_click" or "right_click" or "middle_click" or "scroll" or "drag_and_drop";
 }
@@ -51,28 +51,25 @@ internal static class VisualActionPolicy
             if (args.TryGetProperty("x", out _) || args.TryGetProperty("y", out _)) return null;
             return new(0, 0, intent, kind, Text: text);
         }
-        if (kind == "hotkey")
+        if (kind is "hotkey" or "press_key")
         {
-            if (!args.TryGetProperty("keys", out var keys) || keys.ValueKind != JsonValueKind.Array || keys.GetArrayLength() != 2 || keys[0].ValueKind != JsonValueKind.String || keys[1].ValueKind != JsonValueKind.String) return null;
-            string modifier = (keys[0].GetString() ?? "").ToLowerInvariant();
-            string key = (keys[1].GetString() ?? "").ToLowerInvariant();
-            if (modifier is "control" or "ctrl") modifier = "ctrl";
-            string? evidence = (modifier, key) switch {
-                ("ctrl", "a") => @"\bselect\s+all\b", ("ctrl", "c") => @"\bcopy\b", ("ctrl", "v") => @"\bpaste\b",
-                ("ctrl", "x") => @"\bcut\b", ("ctrl", "s") => @"\bsave\b", ("ctrl", "f") => @"\b(find|search)\b",
-                ("ctrl", "z") => @"\bundo\b", ("ctrl", "y") => @"\bredo\b", ("ctrl", "n") => @"\bnew\b",
-                ("ctrl", "o") => @"\bopen\b", ("ctrl", "w") => @"\bclose\b", ("ctrl", "p") => @"\bprint\b",
-                ("shift", "tab") => @"\b(previous|back|shift\s+tab)\b", _ => null
-            };
-            if (evidence == null || !Regex.IsMatch(goal, evidence, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)) return null;
-            return new(0, 0, intent, kind, Key: modifier + "+" + key);
-        }
-        if (kind == "press_key")
-        {
-            string? key = String(args, "key")?.ToLowerInvariant();
-            if (key is not ("tab" or "escape" or "arrowup" or "arrowdown" or "arrowleft" or "arrowright" or "pageup" or "pagedown" or "home" or "end" or "backspace" or "delete" or "space" or "enter")) return null;
-            if (key == "enter" && !Regex.IsMatch(goal, @"\b(?:press|send|hit)\s+enter\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)) return null;
-            return new(0, 0, intent, kind, Key: key);
+            string[] names;
+            if (kind == "hotkey")
+            {
+                if (!args.TryGetProperty("keys", out var keys) || keys.ValueKind != JsonValueKind.Array || keys.GetArrayLength() is < 1 or > 8 || keys.EnumerateArray().Any(e => e.ValueKind != JsonValueKind.String)) return null;
+                names = keys.EnumerateArray().Select(e => e.GetString() ?? "").ToArray();
+            }
+            else
+            {
+                var key = String(args, "key");
+                if (key == null) return null;
+                names = new[] { key };
+            }
+            var chord = KeyboardChord.Parse(names);
+            if (chord == null) return null;
+            // Enter is never sent merely because the model inferred submission.
+            if (chord.Any(k => k.Vk == 0x0D) && !Regex.IsMatch(goal, @"\b(?:press|send|hit)\s+(?:(?:ctrl|control|alt|shift|windows|win)\s*(?:\+|plus\s+|and\s+|\s+))*enter\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)) return null;
+            return new(0, 0, intent, kind, Key: KeyboardChord.Encode(chord), KeyLabel: KeyboardChord.Label(chord));
         }
         return null;
     }

@@ -1626,8 +1626,9 @@ public partial class MainWindow : Window
                 timeout.Token.ThrowIfCancellationRequested();
                 if (!VisualPermissionAvailable() || Forms.SystemInformation.VirtualScreen != bounds) throw new InvalidOperationException("Permission or desktop changed.");
                 byte[] now = ActionScreen.CaptureDesktop();
-                if (VisualActionPolicy.ScreenChanged(screenshot, now)) throw new InvalidOperationException("The desktop changed before checking the target.");
-                return VisualTargetEvidence.Observe(window, action, bounds, timeout.Token);
+                var evidence = VisualTargetEvidence.Observe(window, action, bounds, timeout.Token);
+                if (ActionScreen.TargetChanged(screenshot, now, bounds, ActionScreen.TargetPoints(action, bounds, evidence))) throw new InvalidOperationException("The target appearance changed before checking it.");
+                return evidence;
             }, timeout.Token).WaitAsync(timeout.Token);
         }
         finally { if (panel.IsLoaded) { panel.Show(); panel.Activate(); } }
@@ -1645,7 +1646,6 @@ public partial class MainWindow : Window
             if (!Preferences.TryLoad(out var initialVisualPreferences)) return;
             int maxSteps = VisualActionPolicy.StepLimit(initialVisualPreferences.IvyVisualSequenceConsent);
             var bounds = Forms.SystemInformation.VirtualScreen;
-            byte[]? previousBefore = null;
             for (int step = 0; step < maxSteps; step++)
             {
                 token.ThrowIfCancellationRequested();
@@ -1655,8 +1655,6 @@ public partial class MainWindow : Window
                 byte[] screenshot = await CaptureForVisualAsync(panel, window, token);
                 token.ThrowIfCancellationRequested();
                 if (!VisualPermissionAvailable() || !GoogleKeyStore.Exists || Forms.SystemInformation.VirtualScreen != bounds) return;
-                if (previousBefore != null && !VisualActionPolicy.ScreenChanged(previousBefore, screenshot))
-                { panel.SetActionStatus("The screen did not visibly change. Stopped; the outcome is unverified."); return; }
                 panel.SetActionStatus($"Asking Google for suggestion {step + 1}…");
                 if (!Preferences.TryLoad(out var visualInputPreferences)) return;
                 bool allowExtended = visualInputPreferences.IvyVisualInputConsent;
@@ -1678,8 +1676,8 @@ public partial class MainWindow : Window
                     "drag_and_drop" => $"drag from screen position {point.X}, {point.Y} to {destination.X}, {destination.Y}",
                     "scroll" => $"scroll {click.Direction} at screen position {point.X}, {point.Y}",
                     "type" => $"type {click.Text} into the focused field",
-                    "press_key" => $"press the {click.Key} key",
-                    "hotkey" => $"press {click.Key!.Replace("+", " plus ")}",
+                    "press_key" => $"press the {click.KeyLabel} key",
+                    "hotkey" => $"press {click.KeyLabel}",
                     _ => throw new InvalidOperationException("Unsupported visual action.")
                 };
                 label += " in the original app. This may submit or change data";
@@ -1702,13 +1700,13 @@ public partial class MainWindow : Window
                     inputTimeout.CancelAfter(TimeSpan.FromSeconds(8));
                     await Task.Run(() => {
                         var latestEvidence = VisualTargetEvidence.Observe(window, click, bounds, inputTimeout.Token);
+                        if (ActionScreen.TargetChanged(screenshot, current, bounds, ActionScreen.TargetPoints(click, bounds, latestEvidence))) throw new InvalidOperationException("The target appearance changed after approval.");
                         if (!VisualPermissionAvailable() || wakeLocked || actionsCancelled || (click.Kind != "click" && (!Preferences.TryLoad(out var currentInput) || !currentInput.IvyVisualInputConsent))) throw new InvalidOperationException("Permission changed.");
                         if (!HybridTargetIdentity.Matches(targetEvidence, latestEvidence)) throw new InvalidOperationException("The accessible target changed after approval.");
-                        VisualClickExecutor.Execute(window, click, bounds, screenshot, current, originalFocus, inputTimeout.Token);
+                        VisualClickExecutor.Execute(window, click, bounds, originalFocus, inputTimeout.Token);
                     }, inputTimeout.Token).WaitAsync(inputTimeout.Token);
                 }
                 finally { if (panel.IsLoaded) { panel.Show(); panel.Activate(); } }
-                previousBefore = screenshot;
                 panel.SetActionStatus("Input sent. The outcome is not verified.");
                 SetStatus("Check the app", "Visual input sent; outcome not verified", PillState.Problem);
                 if (step == maxSteps - 1) { panel.SetActionStatus("Step limit reached. Task completion is not verified."); return; }
@@ -1778,7 +1776,8 @@ public partial class MainWindow : Window
             await Task.Delay(300, token);
             if (!LocalCaptureAllowed() || wakeLocked || Forms.SystemInformation.VirtualScreen != desktopBounds) throw new InvalidOperationException("Capture permission or desktop changed.");
             byte[] current = await Task.Run(ActionScreen.CaptureDesktop, token).WaitAsync(TimeSpan.FromSeconds(5), token);
-            if (VisualActionPolicy.ScreenChanged(controlScreenshot, current)) throw new InvalidOperationException("The desktop changed after approval.");
+            var candidateBounds = new HybridTargetIdentity.Bounds(candidate.Bounds.X, candidate.Bounds.Y, candidate.Bounds.Width, candidate.Bounds.Height);
+            if (await Task.Run(() => ActionScreen.TargetChanged(controlScreenshot, current, desktopBounds, ActionScreen.Center(candidateBounds)), token).WaitAsync(TimeSpan.FromSeconds(5), token)) throw new InvalidOperationException("The target appearance changed after approval.");
             using var execute = CancellationTokenSource.CreateLinkedTokenSource(token);
             execute.CancelAfter(TimeSpan.FromSeconds(8));
             var result = await Task.Run(() => {
