@@ -38,7 +38,8 @@ public class NotesShortcutTests
         }
         // Undo, the menu, and the first of the two ids dictation alternates between (its partner
         // is the other branch of the same expression, so it is not an assignment here).
-        Assert.Equal(4, values.Count);
+        Assert.Equal(5, values.Count);
+        Assert.Contains("actionsHotkeyId", values.Values);
         Assert.Contains("commandHotkeyId", values.Values);
         Assert.Contains("undoHotkeyId", values.Values);
         Assert.Contains("menuHotkeyId", values.Values);
@@ -56,6 +57,7 @@ public class NotesShortcutTests
         var preferences = new Preferences();
         Assert.False(ShortcutBinding.From(preferences).Valid);
         Assert.Equal(0, preferences.CommandShortcutKey);
+        Assert.Equal(0, preferences.ActionsShortcutKey);
         Assert.Equal(0xC0, preferences.UndoShortcutKey);
         Assert.Equal(0u, preferences.UndoShortcutModifiers);
     }

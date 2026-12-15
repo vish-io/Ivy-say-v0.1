@@ -638,8 +638,8 @@ public partial class MainWindow : Window
                 // user who stops on the chime records the chime. Mark the window and let the
                 // stop path explain it instead of pretending the microphone failed.
                 listeningStartedAt = Stopwatch.StartNew();
-                if (actionsRecording) { actionSpeechSeen = false; actionLastSound = 0; actionSilenceTimer.Start(); }
                 StatusSounds.PlayStart(settingsSnapshot.StatusSounds);
+                if (actionsRecording) { actionSpeechSeen = false; actionLastSound = 0; actionSilenceTimer.Start(); }
             }
             catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
             catch (Exception ex) { recordingCancellation?.Cancel(); recordingCancellation?.Dispose(); recordingCancellation = null; chunkSession = null; recordingPreferences = null; recordingPersonal = null; recordingKey = null; recordingAppName = null; recordingNearby = null; recordingHistoryTarget = null; settingsTargetElement = null; recorder?.Dispose(); recorder = null; ShowPill(); ShowError(ex, startStage); }
