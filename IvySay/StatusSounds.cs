@@ -11,16 +11,19 @@ namespace IvySay;
 internal static class StatusSounds
 {
     // The turn-on cue: a soft, gently overlapping two-note chime.
-    public static void PlayStart(bool enabled)
+    public static void PlayStart(bool enabled) => _ = PlayStartAsync(enabled, CancellationToken.None);
+
+    // Confirmation needs to know when the mic-on cue has finished, so the next spoken word is
+    // not clipped and the chime itself is excluded from the reply sent for transcription.
+    internal static Task<bool> PlayStartAsync(bool enabled, CancellationToken token)
     {
-        if (!enabled) return;
-        _ = Task.Run(() =>
+        if (!enabled) return Task.FromResult(false);
+        return Task.Run(() =>
         {
             try
             {
+                token.ThrowIfCancellationRequested();
                 const int rate = 22050;
-                // A quiet, rounded two-note interval with overlapping decays. Slow attacks and
-                // a tapered end avoid clicks; there is still only the microphone-on cue.
                 const double duration = 0.24;
                 int length = (int)(rate * duration);
                 byte[] pcm = new byte[length * 2];
@@ -36,10 +39,13 @@ internal static class StatusSounds
                 using var output = new WaveOutEvent { DesiredLatency = 80 };
                 using var stream = new RawSourceWaveStream(new MemoryStream(pcm), new WaveFormat(rate, 16, 1));
                 output.Init(stream); output.Play();
-                while (output.PlaybackState == PlaybackState.Playing) Thread.Sleep(20);
+                while (output.PlaybackState == PlaybackState.Playing) { token.ThrowIfCancellationRequested(); Thread.Sleep(20); }
+                token.ThrowIfCancellationRequested();
+                return true;
             }
-            catch { /* Audio feedback is optional and must never interrupt dictation. */ }
-        });
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+            catch { return false; }
+        }, token);
     }
     private static double Note(double t, double pitch, double length)
     {

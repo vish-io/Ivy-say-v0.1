@@ -1828,6 +1828,50 @@ public partial class MainWindow : Window
     }
     private static bool DesktopPermissionAvailable() => Preferences.TryLoad(out var p) && p.IvyActionsEnabled && p.IvyDesktopCaptureConsent && p.IvyDesktopGoogleConsent;
 
+    // After the spoken prompt, open the mic first, then play the existing mic-on chime.
+    // Capture is live at the cue; omit the prompt and cue from audio sent to Groq. Finish
+    // after a detected reply and quiet rather than making the user guess a five-second window.
+    private async Task<byte[]?> RecordActionReplyAsync(GardenWindow panel, string? microphone, string instruction, CancellationToken token)
+    {
+        panel.SetActionStatus("Preparing microphone. Answer after the chime.");
+        using var input = new AudioRecorder(microphone, microphoneKeeper);
+        byte[]? wav = null;
+        int replyOffset = 0;
+        bool finished = false;
+        try
+        {
+            await input.StartAsync(token);
+            token.ThrowIfCancellationRequested();
+            if (!await StatusSounds.PlayStartAsync(true, token))
+                throw new InvalidOperationException("The listening cue could not be played.");
+            replyOffset = input.CapturedBytes & ~1;
+            var activity = new ActionVoiceConfirmation.ReplyActivity(replyOffset);
+            var timer = Stopwatch.StartNew();
+            panel.SetActionStatus("Listening now: " + instruction + " Your reply goes to Groq.");
+            while (timer.Elapsed < TimeSpan.FromSeconds(15))
+            {
+                token.ThrowIfCancellationRequested();
+                await Task.Delay(100, token);
+                activity.Update(input.SnapshotPcm());
+                if (activity.Finished) { finished = true; break; }
+                if (!activity.HasSignal && timer.Elapsed >= TimeSpan.FromSeconds(10)) break;
+            }
+            panel.SetActionStatus(finished ? "Checking your reply…" : "Didn't hear a complete reply. Nothing was approved.");
+        }
+        finally
+        {
+            try { wav = await input.StopAsync(); } catch { /* Failure or silence never approves. */ }
+        }
+        token.ThrowIfCancellationRequested();
+        if (!finished || wav == null || wav.Length < 44 || replyOffset > wav.Length - 44) return null;
+        int bytes = (wav.Length - 44 - replyOffset) & ~1;
+        if (bytes <= 0) return null;
+        byte[] pcm = new byte[bytes];
+        Buffer.BlockCopy(wav, 44 + replyOffset, pcm, 0, bytes);
+        byte[] reply = WavEncoder.Encode16KhzMono(pcm);
+        return ActionVoiceConfirmation.HasUsableSignal(reply) ? reply : null;
+    }
+
     // Control is listened for only at safe boundaries; it does not interrupt a Windows API call.
     // A pause has a hard expiry and never implies approval of the next step.
     private async Task<bool> WaitForActionStepAsync(string? microphone, string language, string key, CancellationToken token)
@@ -1847,15 +1891,12 @@ public partial class MainWindow : Window
             if (actionsCancelled || !Preferences.TryLoad(out var preferences) || !preferences.IvyActionsEnabled) return false;
             try
             {
-                panel.SetActionStatus(paused ? "Paused. Say resume or stop." : "Between steps. Say continue, pause, or stop.");
-                await WindowsSpeech.SpeakAsync(paused ? "Paused. Say resume or stop after I finish." : "Say continue, pause, or stop after I finish.", token);
+                panel.SetActionStatus(paused ? "Paused. Listen for the chime." : "Between steps. Listen for the chime.");
+                await WindowsSpeech.SpeakAsync(paused ? "Paused. After the chime, say resume or stop." : "After the chime, say continue, pause, or stop.", token);
                 await Task.Delay(800, token);
-                using var input = new AudioRecorder(microphone, microphoneKeeper);
-                byte[]? recorded = null;
-                try { await input.StartAsync(token); await Task.Delay(TimeSpan.FromSeconds(5), token); }
-                finally { try { recorded = await input.StopAsync(); } catch { } }
+                byte[]? recorded = await RecordActionReplyAsync(panel, microphone, paused ? "say resume or stop." : "say continue, pause, or stop.", token);
                 token.ThrowIfCancellationRequested();
-                if (recorded == null || !ActionVoiceConfirmation.HasUsableSignal(recorded)) return false;
+                if (recorded == null) return false;
                 string response = await session.TranscribeAsync(recorded, false, key, language, "", token).WaitAsync(TimeSpan.FromSeconds(12), token);
                 token.ThrowIfCancellationRequested();
                 switch (ActionVoiceConfirmation.ParseStepControl(response))
@@ -1882,7 +1923,7 @@ public partial class MainWindow : Window
         Task<bool> manual = panel.ShowActionApproval();
         using var speechCancel = CancellationTokenSource.CreateLinkedTokenSource(token);
         using var expiry = CancellationTokenSource.CreateLinkedTokenSource(token);
-        expiry.CancelAfter(TimeSpan.FromSeconds(35));
+        expiry.CancelAfter(TimeSpan.FromSeconds(75));
         Task<bool?> spoken = ListenForIvyApprovalAsync(label, microphone, language, key, panel, speechCancel.Token);
         try
         {
@@ -1912,25 +1953,13 @@ public partial class MainWindow : Window
     {
         try
         {
-            panel.SetActionStatus("Ivy is asking: " + label + "? Wait until she finishes speaking.");
-            // The prompt deliberately does not contain the affirmative phrase, reducing echo risk.
-            await WindowsSpeech.SpeakAsync("May I " + label + "? Please respond after I finish speaking.", token);
-            await Task.Delay(800, token); // playback tail before capture begins
-            panel.SetActionStatus("Getting the microphone ready for confirmation…");
-            using var input = new AudioRecorder(microphone, microphoneKeeper);
-            byte[]? recorded = null;
-            try
-            {
-                await input.StartAsync(token);
-                panel.SetActionStatus("Listening for confirmation: say yes, yes do it, or no. Your reply goes to Groq.");
-                await Task.Delay(TimeSpan.FromSeconds(5), token);
-            }
-            finally
-            {
-                try { recorded = await input.StopAsync(); } catch { /* Silence or an unavailable device is not approval. */ }
-            }
+            panel.SetActionStatus("Ivy is asking: " + label + "? Answer after the chime.");
+            // Do not speak the affirmative phrase before capture: speaker echo is not approval.
+            await WindowsSpeech.SpeakAsync("May I " + label + "? Answer after the chime.", token);
+            await Task.Delay(800, token); // Keep the spoken prompt and its playback tail out of capture.
+            byte[]? recorded = await RecordActionReplyAsync(panel, microphone, "say yes or no.", token);
             token.ThrowIfCancellationRequested();
-            if (recorded == null || !ActionVoiceConfirmation.HasUsableSignal(recorded)) return false;
+            if (recorded == null) return false;
             panel.SetActionStatus("Checking your spoken confirmation…");
             string reply = await session.TranscribeAsync(recorded, false, key, language, "", token).WaitAsync(TimeSpan.FromSeconds(12), token);
             token.ThrowIfCancellationRequested();

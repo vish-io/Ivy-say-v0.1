@@ -335,3 +335,44 @@ public class AiActionPlannerTests
         Assert.DoesNotContain("image", handler.Body!, StringComparison.OrdinalIgnoreCase);
     }
 }
+
+public class ActionReplyActivityTests
+{
+    private static byte[] Audio(int activeFrames, int quietFrames)
+    {
+        var pcm = new byte[(activeFrames + quietFrames) * ActionVoiceConfirmation.ReplyActivity.FrameBytes];
+        for (int frame = 0; frame < activeFrames; frame++)
+            for (int n = 0; n < ActionVoiceConfirmation.ReplyActivity.FrameBytes; n += 2)
+            {
+                short value = (short)((n / 2 % 2 == 0) ? 1000 : -1000);
+                int i = frame * ActionVoiceConfirmation.ReplyActivity.FrameBytes + n;
+                pcm[i] = (byte)value; pcm[i + 1] = unchecked((byte)(value >> 8));
+            }
+        return pcm;
+    }
+    [Fact] public void WaitsForSignalAndAFullSecondOfQuiet()
+    {
+        var state = new ActionVoiceConfirmation.ReplyActivity(0);
+        state.Update(Audio(6, 49)); Assert.True(state.HasSignal); Assert.False(state.Finished);
+        state.Update(Audio(6, 50)); Assert.True(state.Finished);
+    }
+    [Fact] public void SilenceAndContinuousNoiseDoNotFinishAReply()
+    {
+        var silent = new ActionVoiceConfirmation.ReplyActivity(0);
+        silent.Update(Audio(0, 100)); Assert.False(silent.HasSignal); Assert.False(silent.Finished);
+        var noisy = new ActionVoiceConfirmation.ReplyActivity(0);
+        noisy.Update(Audio(100, 0)); Assert.True(noisy.HasSignal); Assert.False(noisy.Finished);
+    }
+    [Fact] public void PromptAndCueSamplesCanBeExcluded()
+    {
+        var pcm = Audio(6, 50);
+        var state = new ActionVoiceConfirmation.ReplyActivity(6 * ActionVoiceConfirmation.ReplyActivity.FrameBytes);
+        state.Update(pcm);
+        Assert.False(state.HasSignal); Assert.False(state.Finished);
+    }
+    [Fact] public void ShortNoiseIsNotACompleteReply()
+    {
+        var state = new ActionVoiceConfirmation.ReplyActivity(0);
+        state.Update(Audio(5, 100)); Assert.False(state.HasSignal); Assert.False(state.Finished);
+    }
+}
