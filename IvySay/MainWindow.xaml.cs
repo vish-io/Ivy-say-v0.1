@@ -74,6 +74,8 @@ public partial class MainWindow : Window
     private bool suppressHoverUntilLeave;
     // 80 ms is imperceptible to the user and costs nothing: the check is one GetCursorPos call.
     private readonly DispatcherTimer hoverTimer = new() { Interval = TimeSpan.FromMilliseconds(80) };
+    private readonly DispatcherTimer lifeTimer = new() { Interval = TimeSpan.FromSeconds(5) };
+    private readonly IvyIdleReactions idleReactions = new();
     // Whether the pointer is currently holding the pill open. Separate from islandExpanded, so a
     // dictation that starts while hovering still drives the shape normally.
     private bool hoverExpanded;
@@ -148,6 +150,7 @@ public partial class MainWindow : Window
         try { Task.Run(() => NotesStore.CleanTrash(null, TimeSpan.FromDays(7))); } catch { }
         SourceInitialized += OnSourceInitialized;
         hoverTimer.Tick += (_, _) => PollPillHover();
+        lifeTimer.Tick += (_, _) => PollLife();
         idleHideTimer.Tick += (_, _) =>
         {
             idleHideTimer.Stop();
@@ -191,6 +194,7 @@ public partial class MainWindow : Window
             // Warm the microphone as soon as the app is usable, and again whenever the user
             // picks a different input, so the first press after any idle period just works.
             hoverTimer.Start();
+            lifeTimer.Start();
             EnsurePillReachable();
             var loaded = Preferences.Load();
             if (loaded.KeepMicrophoneReady) microphoneKeeper.Start(loaded.Microphone);
@@ -210,7 +214,7 @@ public partial class MainWindow : Window
             // the bottom of the screen instead, and StartsExpanded (above) still shows the version first.
             else ScheduleIdleHide();
         };
-        Closed += (_, _) => { IvyVoice.Stop(); IvyVoice.IsBlocked = null; updateCheckTimer.Stop(); updateInstallTimer.Stop(); if (stagedUpdate != null) AutomaticUpdates.DeleteStage(stagedUpdate.Directory); updater.Dispose(); levelTimer.Stop(); keeperTimer.Stop(); microphoneKeeper.Dispose(); notificationArea?.Dispose(); holdShortcut?.Dispose(); idleHideTimer.Stop(); StopMorph(); hoverTimer.Stop(); recordingTimer.Stop(); chunkTimer.Stop(); historyCleanupTimer.Stop(); DictationHistory.Invalidate(); lifetime.Cancel(); recordingCancellation?.Cancel(); recorder?.Dispose(); if (hotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, hotkeyId); if (undoHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, undoHotkeyId); if (menuHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, menuHotkeyId); if (commandHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, commandHotkeyId); SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged; source?.RemoveHook(Hook); provider.Dispose(); lifetime.Dispose(); };
+        Closed += (_, _) => { IvyVoice.Stop(); IvyVoice.IsBlocked = null; updateCheckTimer.Stop(); updateInstallTimer.Stop(); if (stagedUpdate != null) AutomaticUpdates.DeleteStage(stagedUpdate.Directory); updater.Dispose(); levelTimer.Stop(); keeperTimer.Stop(); microphoneKeeper.Dispose(); notificationArea?.Dispose(); holdShortcut?.Dispose(); idleHideTimer.Stop(); StopMorph(); hoverTimer.Stop(); lifeTimer.Stop(); recordingTimer.Stop(); chunkTimer.Stop(); historyCleanupTimer.Stop(); DictationHistory.Invalidate(); lifetime.Cancel(); recordingCancellation?.Cancel(); recorder?.Dispose(); if (hotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, hotkeyId); if (undoHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, undoHotkeyId); if (menuHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, menuHotkeyId); if (commandHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, commandHotkeyId); SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged; source?.RemoveHook(Hook); provider.Dispose(); lifetime.Dispose(); };
     }
     // See UpdateSchedule: the interval widens while nothing changes and retries quickly after a
     // transient failure.
@@ -495,6 +499,7 @@ public partial class MainWindow : Window
             LearningFeedback.Cancel("Learning check stopped because a new dictation started.");
             learningGeneration++; // A new dictation invalidates any pending edit observation.
             if (!KeyStore.Exists) { commandRecording = false; ShowPill(); ShowSettings(); return; }
+            idleReactions.Reset();
             IvyVoice.Stop(); // Cancel even an asynchronously preparing utterance before microphone setup.
             if (!session.TryBegin()) { commandRecording = false; return; }
             string startStage = "Setup";
@@ -1391,11 +1396,25 @@ public partial class MainWindow : Window
             HoverFace.Visibility = Visibility.Visible;
             HoverFace.LookAt((x - left - barWidth / 2) / Math.Max(1, barWidth / 2), (y - top - barHeight / 2) / Math.Max(1, barHeight / 2));
             HoverFace.Surprise();
-            IvyVoice.Play(IvyMood.Surprised, hover: true);
+            IvyVoice.Play(IvyReactions.For(IvyReaction.Approach).Mood, hover: true);
         }
         // Leaving re-arms the normal rest timer, so a hover session ends the same way a
         // dictation does: back to the bar, then hidden if the user asked for that.
         if (!near) ScheduleIdleHide();
+    }
+    private void PollLife()
+    {
+        // Read only the OS aggregate idle duration, not what was typed, viewed, or recorded.
+        // Hidden, active, or covered by another Ivy window means no visible or audible reaction.
+        bool available = IsLoaded && IsVisible && CurrentPillState == PillState.Idle &&
+            session.State == SessionCoordinator.Phase.Idle && recorder == null && !hoverExpanded &&
+            !AnyOtherIvyWindowOpen() && !MenuOpen();
+        int? seconds;
+        try { seconds = AutomaticUpdates.IdleSeconds(); } catch { seconds = null; }
+        if (idleReactions.Observe(seconds, available) is not { } reaction) return;
+        var spec = IvyReactions.For(reaction);
+        if (spec.Expression is int expression) IdleEyes.React(expression);
+        IvyVoice.Play(spec.Mood, idle: true);
     }
     // Called immediately after confirmed insertion, even while the session is still busy.
     // Later status/cleanup calls must not replace this with the five-second idle timer.
@@ -1801,8 +1820,13 @@ public partial class MainWindow : Window
         double oldLeft = Left, oldTop = Top;
         try { DragMove(); }
         catch (InvalidOperationException) { return; }
-        if (Math.Abs(Left - oldLeft) < 2 && Math.Abs(Top - oldTop) < 2 && HoverFaceMode)
-            IvyVoice.Play((IvyMood)Random.Shared.Next(0, 4));
+        if (HoverFaceMode && session.State == SessionCoordinator.Phase.Idle && recorder == null)
+        {
+            var reaction = Math.Abs(Left - oldLeft) < 2 && Math.Abs(Top - oldTop) < 2 ? IvyReaction.Click : IvyReaction.Moved;
+            var spec = IvyReactions.For(reaction);
+            if (spec.Expression is int expression) HoverFace.React(expression, restoreSurprise: true);
+            IvyVoice.Play(spec.Mood);
+        }
         var target = CurrentWorkArea();
         PositionPillWithin(Left + Width / 2, Top + IslandGeometry.WindowHeight - IslandGeometry.WindowPadding, target);
     }

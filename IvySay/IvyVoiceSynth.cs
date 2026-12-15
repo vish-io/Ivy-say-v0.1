@@ -39,6 +39,6 @@ internal static class IvyVoiceSynth
 
 internal static class IvyVoicePolicy
 {
-    internal static bool Allowed(bool blocked, bool enabled, bool quiet, bool interaction, bool hover, bool isHover, bool preview) =>
-        !blocked && !quiet && (preview || (enabled && (isHover ? hover : interaction)));
+    internal static bool Allowed(bool blocked, bool enabled, bool quiet, bool interaction, bool hover, bool isHover, bool preview, bool idle = false, bool isIdle = false) =>
+        !blocked && !quiet && (preview || (enabled && (isIdle ? idle : isHover ? hover : interaction)));
 }

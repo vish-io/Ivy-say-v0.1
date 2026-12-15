@@ -67,6 +67,7 @@ internal sealed class Preferences
     public bool IvyVoiceEnabled { get; set; }
     public bool IvyVoiceInteractions { get; set; } = true;
     public bool IvyVoiceHover { get; set; }
+    public bool IvyVoiceIdle { get; set; }
     public bool IvyVoiceQuiet { get; set; }
     public int IvyVoiceVolume { get; set; } = 45;
     public bool StartOnLogin { get; set; } = ProductDefaults.StartOnLogin;

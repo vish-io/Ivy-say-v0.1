@@ -122,6 +122,7 @@ public partial class GardenWindow : Window
         InteractionCreature.IsChecked = preferences.IvyVoiceInteractions;
         HoverCreature.IsChecked = preferences.IvyVoiceHover;
         QuietCreature.IsChecked = preferences.IvyVoiceQuiet;
+        IdleCreature.IsChecked = preferences.IvyVoiceIdle;
         VineCreature.IsChecked = preferences.ShowVine;
         VoiceVolume.Value = preferences.IvyVoiceVolume;
         loadingCreatures = false;
@@ -144,7 +145,7 @@ public partial class GardenWindow : Window
         if (loadingCreatures || sender is not System.Windows.Controls.Primitives.ToggleButton creature || creature.Tag is not string tag) return;
         if (!Preferences.TryLoad(out var p)) { RefreshGarden(); return; }
         bool on = creature.IsChecked == true;
-        switch (tag) { case "voice": p.IvyVoiceEnabled = on; break; case "interaction": p.IvyVoiceInteractions = on; break; case "hover": p.IvyVoiceHover = on; break; case "quiet": p.IvyVoiceQuiet = on; break; case "vine": p.ShowVine = on; break; }
+        switch (tag) { case "voice": p.IvyVoiceEnabled = on; break; case "interaction": p.IvyVoiceInteractions = on; break; case "hover": p.IvyVoiceHover = on; break; case "idle": p.IvyVoiceIdle = on; break; case "quiet": p.IvyVoiceQuiet = on; break; case "vine": p.ShowVine = on; break; }
         try { p.Save(); if (tag != "vine") IvyVoice.Stop(); RefreshGarden(); }
         catch { RefreshGarden(); IvyDialog.Show("Could not save your Garden choice.", "Ivy Say"); }
     }

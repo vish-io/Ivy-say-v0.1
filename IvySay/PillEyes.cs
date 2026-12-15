@@ -12,7 +12,7 @@ public sealed class PillEyes : FrameworkElement
 {
     private readonly DispatcherTimer nextAct = new();
     private readonly Stopwatch clock = new();
-    private bool rendering, surprised;
+    private bool rendering, surprised, returnToSurprise;
     private double pointerX, pointerY, lastFrame;
     private int lastAct = -1, act = -1;
     private double duration = 1.6;
@@ -33,20 +33,20 @@ public sealed class PillEyes : FrameworkElement
     private void Schedule()
     {
         if (!IsLoaded || !IsVisible || !SystemParameters.ClientAreaAnimation || SystemParameters.HighContrast) return;
-        nextAct.Interval = TimeSpan.FromMilliseconds(Random.Shared.Next(3500, 9000));
+        nextAct.Interval = TimeSpan.FromSeconds(6);
         nextAct.Start();
     }
-    private int ChooseAct()
+    private int ChooseAct() => (lastAct + 1) % IvyExpressions.All.Count;
+    internal void React(int index, bool restoreSurprise = false)
     {
-        if (lastAct < 0) return Random.Shared.Next(IvyExpressions.All.Count);
-        int selected = Random.Shared.Next(IvyExpressions.All.Count - 1);
-        if (selected >= lastAct) selected++;
-        return selected;
+        if (!IsLoaded || !IsVisible || !SystemParameters.ClientAreaAnimation || SystemParameters.HighContrast) return;
+        returnToSurprise = restoreSurprise;
+        StartAct(index);
     }
     private void StartAct(int index)
     {
         if (!IsLoaded || !IsVisible || !SystemParameters.ClientAreaAnimation || SystemParameters.HighContrast) return;
-        previewProgress = null;
+        previewProgress = null; nextAct.Stop(); surprised = false;
         act = Math.Clamp(index, 0, IvyExpressions.All.Count - 1); lastAct = act;
         duration = 1.5 + (act % 8) * 0.13;
         clock.Restart(); lastFrame = -1;
@@ -55,7 +55,7 @@ public sealed class PillEyes : FrameworkElement
     }
     public void Surprise()
     {
-        previewProgress = null; surprised = true; nextAct.Stop();
+        previewProgress = null; surprised = true; returnToSurprise = false; nextAct.Stop();
         if (IsLoaded && IsVisible && SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast)
         {
             act = -1; duration = 1.3; clock.Restart(); lastFrame = -1;
@@ -73,7 +73,7 @@ public sealed class PillEyes : FrameworkElement
     {
         nextAct.Stop();
         if (rendering) CompositionTarget.Rendering -= Animate;
-        rendering = false; clock.Stop(); act = -1; surprised = false;
+        rendering = false; clock.Stop(); act = -1; surprised = false; returnToSurprise = false;
     }
     private void Animate(object? sender, EventArgs e)
     {
@@ -84,7 +84,9 @@ public sealed class PillEyes : FrameworkElement
         if (t >= duration)
         {
             CompositionTarget.Rendering -= Animate; rendering = false; clock.Stop();
-            act = -1; InvalidateVisual();
+            act = -1;
+            if (returnToSurprise) { surprised = true; returnToSurprise = false; }
+            InvalidateVisual();
             // Hold the completed wow while the pointer remains nearby. Visibility/unload
             // stops it; a fresh approach replays the transition from the start.
             if (!surprised) Schedule();

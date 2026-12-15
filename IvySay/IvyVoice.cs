@@ -12,10 +12,10 @@ internal static class IvyVoice
     private static WaveOutEvent? output;
     private static DateTime lastPlayed = DateTime.MinValue;
     internal static Func<bool>? IsBlocked { get; set; }
-    internal static void Play(IvyMood mood, bool hover = false, bool preview = false)
+    internal static void Play(IvyMood mood, bool hover = false, bool preview = false, bool idle = false)
     {
         var p = Preferences.Load();
-        if (!IvyVoicePolicy.Allowed(IsBlocked?.Invoke() != false, p.IvyVoiceEnabled, p.IvyVoiceQuiet, p.IvyVoiceInteractions, p.IvyVoiceHover, hover, preview)) return;
+        if (!IvyVoicePolicy.Allowed(IsBlocked?.Invoke() != false, p.IvyVoiceEnabled, p.IvyVoiceQuiet, p.IvyVoiceInteractions, p.IvyVoiceHover, hover, preview, p.IvyVoiceIdle, idle)) return;
         if (!preview && DateTime.UtcNow - lastPlayed < TimeSpan.FromSeconds(hover ? 15 : 3)) return;
         lastPlayed = DateTime.UtcNow;
         Stop();
@@ -25,7 +25,7 @@ internal static class IvyVoice
         {
             try
             {
-                short[] samples = IvyVoiceSynth.Render(mood, Random.Shared.Next(-2, 3), volume);
+                short[] samples = IvyVoiceSynth.Render(mood, 0, volume);
                 byte[] bytes = new byte[samples.Length * 2]; Buffer.BlockCopy(samples, 0, bytes, 0, bytes.Length);
                 using var stream = new RawSourceWaveStream(new MemoryStream(bytes), new WaveFormat(IvyVoiceSynth.SampleRate, 16, 1));
                 using var player = new WaveOutEvent { DesiredLatency = 80 };

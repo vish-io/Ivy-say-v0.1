@@ -416,6 +416,7 @@
                     <ToggleButton x:Name="VoiceCreature" Style="{StaticResource GardenCreature}" Background="#FFB454" Click="CreatureChanged" Tag="voice" ToolTip="Ivy voice on or off" AutomationProperties.Name="Ivy voice" AutomationProperties.HelpText="Turn Ivy's companion voice on or off"/>
                     <ToggleButton x:Name="InteractionCreature" Style="{StaticResource GardenCreature}" Background="#F2D35E" Click="CreatureChanged" Tag="interaction" ToolTip="Ivy interaction sounds" AutomationProperties.Name="Ivy interaction sounds"/>
                     <ToggleButton x:Name="HoverCreature" Style="{StaticResource GardenCreature}" Background="#A6A9B0" Click="CreatureChanged" Tag="hover" ToolTip="Ivy cursor approach sounds" AutomationProperties.Name="Ivy cursor approach sounds"/>
+                    <ToggleButton x:Name="IdleCreature" Style="{StaticResource GardenCreature}" Background="#FFB454" Click="CreatureChanged" Tag="idle" ToolTip="Ivy idle and welcome-back sounds" AutomationProperties.Name="Ivy idle and welcome-back sounds"/>
                     <ToggleButton x:Name="QuietCreature" Style="{StaticResource GardenCreature}" Background="#F4F2EE" Click="CreatureChanged" Tag="quiet" ToolTip="Quiet mode: mute Ivy's companion voice" AutomationProperties.Name="Quiet mode"/>
                     <ToggleButton x:Name="VineCreature" Style="{StaticResource GardenCreature}" Background="#5FD39A" Click="CreatureChanged" Tag="vine" ToolTip="Show the growing vine" AutomationProperties.Name="Show the growing vine"/>
                   </WrapPanel>
