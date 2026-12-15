@@ -61,6 +61,12 @@
                   <Button x:Name="CommandShortcutCapture" Grid.Column="1" Click="CaptureCommandShortcut" PreviewKeyDown="ShortcutKeyDown" LostKeyboardFocus="ShortcutCaptureLostFocus" Style="{StaticResource SecondaryButton}" FontFamily="{StaticResource MonoFont}"/>
                 </Grid>
               </Border>
+              <Border Style="{StaticResource SettingsRow}">
+                <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                  <StackPanel><TextBlock Text="Ivy Actions shortcut" Style="{StaticResource RowLabel}"/><TextBlock Text="Choose a key to start and finish an action." Style="{StaticResource HintText}"/></StackPanel>
+                  <Button x:Name="ActionsShortcutCapture" Grid.Column="1" Click="CaptureActionsShortcut" PreviewKeyDown="ShortcutKeyDown" LostKeyboardFocus="ShortcutCaptureLostFocus" Style="{StaticResource SecondaryButton}" FontFamily="{StaticResource MonoFont}" AutomationProperties.Name="Ivy Actions shortcut"/>
+                </Grid>
+              </Border>
               <!-- The host's verdict on the keys above. Without this the app could say "shortcut
                    taken" in the pill while this page showed the key as bound. -->
               <TextBlock x:Name="ShortcutProblem" Foreground="{StaticResource StatusDanger}" FontSize="12" TextWrapping="Wrap" Margin="16,8,16,10" Visibility="Collapsed"/>

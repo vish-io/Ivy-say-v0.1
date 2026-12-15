@@ -8,9 +8,10 @@ public class IvyActionsTests
     [InlineData("open settings", 0)]
     [InlineData("Open the Calculator!", 1)]
     [InlineData("launch calculator", 1)]
+    [InlineData("turn on dark mode", 2)]
+    [InlineData("open Windows Settings and turn on dark mode", 3)]
     public void ExactAllowlistOnly(string text, int action) => Assert.Equal((IvyActionKind)action, IvyActionPolicy.Parse(text));
     [Theory]
-    [InlineData("open settings and turn on dark mode")]
     [InlineData("open calculator and delete files")]
     [InlineData("open calculator then run powershell")]
     [InlineData("send a message")]
@@ -28,8 +29,11 @@ public class IvyActionsTests
     [Fact] public void ActionsAreOptInAndSettingsRoundTrip()
     {
         var p = new Preferences(); Assert.False(p.IvyActionsEnabled); Assert.False(p.IvyScreenEnabled); Assert.False(p.IvyGoogleEnabled);
+        Assert.Equal(0, p.ActionsShortcutKey);
+        p.ActionsShortcutKey = 112; p.ActionsShortcutModifiers = 2;
         p.IvyActionsEnabled = true;
-        Assert.True(Preferences.ParseExisting(System.Text.Json.JsonSerializer.Serialize(p)).IvyActionsEnabled);
+        var saved = Preferences.ParseExisting(System.Text.Json.JsonSerializer.Serialize(p));
+        Assert.True(saved.IvyActionsEnabled); Assert.Equal(112, saved.ActionsShortcutKey); Assert.Equal(2u, saved.ActionsShortcutModifiers);
     }
 }
 

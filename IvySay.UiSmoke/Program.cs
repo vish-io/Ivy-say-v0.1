@@ -134,7 +134,7 @@ internal static class Program
                     throw new Exception("Removed Writing controls are still on the page");
                 // Exactly two shortcuts are pre-assigned, and both are on this tab: start and undo.
                 // A missing undo picker would mean the feature exists without a way to change it.
-                if (window.Page.FindName("ShortcutCapture") == null || window.Page.FindName("UndoShortcutCapture") == null)
+                if (window.Page.FindName("ShortcutCapture") == null || window.Page.FindName("UndoShortcutCapture") == null || window.Page.FindName("ActionsShortcutCapture") == null || window.Page.FindName("GoogleApiKey") == null)
                     throw new Exception("Both shortcut pickers must be on the page");
                 // An unchosen dictation shortcut must read as an instruction, not a blank button.
                 if (((Button)window.Page.FindName("ShortcutCapture")).Content is not string startLabel || !startLabel.Contains("Not set", StringComparison.OrdinalIgnoreCase))

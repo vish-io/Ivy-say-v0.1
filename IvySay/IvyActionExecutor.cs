@@ -1,6 +1,8 @@
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
+using Microsoft.Win32;
+using System.Windows;
 
 namespace IvySay;
 
@@ -9,9 +11,20 @@ internal static class IvyActionExecutor
     [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window, out uint processId);
 
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern IntPtr SendMessageTimeout(IntPtr hwnd, uint msg, IntPtr wparam, string lparam, uint flags, uint timeout, out IntPtr result);
+    private const string Personalize = @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
+
     internal static async Task<bool> ExecuteAsync(IvyActionKind kind, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
+        if (kind is IvyActionKind.DarkMode or IvyActionKind.OpenSettingsAndDark)
+        {
+            if (SystemParameters.HighContrast) throw new InvalidOperationException("Dark mode is unavailable while high contrast is active.");
+            if (kind == IvyActionKind.OpenSettingsAndDark) Process.Start(new ProcessStartInfo("ms-settings:personalization-colors") { UseShellExecute = true });
+            token.ThrowIfCancellationRequested();
+            return SetDarkPreferences();
+        }
         // Fixed shell targets only; user/model text is never passed into the executor.
         var target = kind switch {
             IvyActionKind.OpenSettings => "ms-settings:",
@@ -26,6 +39,26 @@ internal static class IvyActionExecutor
             await Task.Delay(125, token);
         }
         return false;
+    }
+    private static bool SetDarkPreferences()
+    {
+        using var key = Registry.CurrentUser.CreateSubKey(Personalize, writable: true) ?? throw new InvalidOperationException("Windows colour settings are unavailable.");
+        string[] names = { "AppsUseLightTheme", "SystemUsesLightTheme" };
+        object?[] old = names.Select(name => key.GetValue(name, null, RegistryValueOptions.DoNotExpandEnvironmentNames)).ToArray();
+        RegistryValueKind[] kinds = names.Select((name, i) => old[i] == null ? RegistryValueKind.None : key.GetValueKind(name)).ToArray();
+        try
+        {
+            foreach (string name in names) key.SetValue(name, 0, RegistryValueKind.DWord);
+            if (names.Any(name => key.GetValue(name) is not int value || value != 0)) throw new InvalidOperationException("Windows did not retain both colour preferences.");
+        }
+        catch
+        {
+            for (int i = 0; i < names.Length; i++) try { if (old[i] == null) key.DeleteValue(names[i], false); else key.SetValue(names[i], old[i]!, kinds[i]); } catch { }
+            throw;
+        }
+        // The values can be verified, but applications or policy may ignore them.
+        SendMessageTimeout(new IntPtr(0xffff), 0x001A, IntPtr.Zero, "ImmersiveColorSet", 0x0002, 1000, out _);
+        return true;
     }
     private static bool ForegroundMatches(IvyActionKind kind)
     {

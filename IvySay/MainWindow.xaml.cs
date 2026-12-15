@@ -43,7 +43,9 @@ public partial class MainWindow : Window
     private bool busy => session.Busy;
     private bool hotkeyRegistered;
     private bool startupRegistrationFailed;
-    private bool menuHotkeyRegistered, undoHotkeyRegistered, commandHotkeyRegistered;
+    private bool menuHotkeyRegistered, undoHotkeyRegistered, commandHotkeyRegistered, actionsHotkeyRegistered;
+    private const int actionsHotkeyId = 9199;
+    private ShortcutBinding actionsShortcut = ShortcutBinding.None;
     private const int commandHotkeyId = 9197;
     private ShortcutBinding commandShortcut = ShortcutBinding.None;
     private bool commandRecording, actionsRecording, actionsCancelled;
@@ -105,6 +107,9 @@ public partial class MainWindow : Window
     // to be noticed; a 15 s poll against a 15 s gate would need thirty seconds of quiet in the
     // worst case and would read as "it still never installs".
     private readonly DispatcherTimer updateInstallTimer = new() { Interval = TimeSpan.FromSeconds(5) };
+    private readonly DispatcherTimer actionSilenceTimer = new() { Interval = TimeSpan.FromMilliseconds(100) };
+    private bool actionSpeechSeen;
+    private double actionLastSound;
     private readonly DispatcherTimer recordingTimer = new() { Interval = TimeSpan.FromSeconds(115) };
     public MainWindow(bool startupLaunch = false) : this(startupLaunch, null, null, null) { }
     internal MainWindow(bool startupLaunch, ITranscriber? transcriber, IFormatter? formatter, ITextInserter? inserter)
@@ -142,6 +147,14 @@ public partial class MainWindow : Window
             if (Lively.MotionAllowed) InputMeter.Repaint();
         };
         chunkTimer.Tick += (_, _) => { if (recorder != null) chunkSession?.Update(recorder.SnapshotPcm()); };
+        actionSilenceTimer.Tick += async (_, _) =>
+        {
+            if (!actionsRecording || recorder == null || busy || listeningStartedAt == null) { actionSilenceTimer.Stop(); return; }
+            double seconds = listeningStartedAt.Elapsed.TotalSeconds;
+            if (seconds >= 1 && recorder.Level >= .035) { actionSpeechSeen = true; actionLastSound = seconds; }
+            if (actionSpeechSeen && seconds - actionLastSound >= 1.5) { actionSilenceTimer.Stop(); garden?.SetActionStatus("Transcribing…"); await ToggleAsync(); }
+            else if (!actionSpeechSeen && seconds >= 15) { actionSilenceTimer.Stop(); await StopIvyActionAsync(); }
+        };
         recordingTimer.Tick += async (_, _) => { recordingTimer.Stop(); if (recorder != null) await ToggleAsync(); };
         historyCleanupTimer.Tick += (_, _) => _ = CleanupHistoryAsync();
         historyCleanupTimer.Start();
@@ -214,7 +227,7 @@ public partial class MainWindow : Window
             // the bottom of the screen instead, and StartsExpanded (above) still shows the version first.
             else ScheduleIdleHide();
         };
-        Closed += (_, _) => { IvyVoice.Stop(); IvyVoice.IsBlocked = null; updateCheckTimer.Stop(); updateInstallTimer.Stop(); if (stagedUpdate != null) AutomaticUpdates.DeleteStage(stagedUpdate.Directory); updater.Dispose(); levelTimer.Stop(); keeperTimer.Stop(); microphoneKeeper.Dispose(); notificationArea?.Dispose(); holdShortcut?.Dispose(); idleHideTimer.Stop(); StopMorph(); hoverTimer.Stop(); lifeTimer.Stop(); recordingTimer.Stop(); chunkTimer.Stop(); historyCleanupTimer.Stop(); DictationHistory.Invalidate(); lifetime.Cancel(); recordingCancellation?.Cancel(); recorder?.Dispose(); if (hotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, hotkeyId); if (undoHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, undoHotkeyId); if (menuHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, menuHotkeyId); if (commandHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, commandHotkeyId); SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged; source?.RemoveHook(Hook); provider.Dispose(); lifetime.Dispose(); };
+        Closed += (_, _) => { IvyVoice.Stop(); IvyVoice.IsBlocked = null; updateCheckTimer.Stop(); updateInstallTimer.Stop(); if (stagedUpdate != null) AutomaticUpdates.DeleteStage(stagedUpdate.Directory); updater.Dispose(); levelTimer.Stop(); keeperTimer.Stop(); microphoneKeeper.Dispose(); notificationArea?.Dispose(); holdShortcut?.Dispose(); idleHideTimer.Stop(); StopMorph(); hoverTimer.Stop(); lifeTimer.Stop(); actionSilenceTimer.Stop(); recordingTimer.Stop(); chunkTimer.Stop(); historyCleanupTimer.Stop(); DictationHistory.Invalidate(); lifetime.Cancel(); recordingCancellation?.Cancel(); recorder?.Dispose(); if (hotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, hotkeyId); if (undoHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, undoHotkeyId); if (menuHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, menuHotkeyId); if (commandHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, commandHotkeyId); if (actionsHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, actionsHotkeyId); SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged; source?.RemoveHook(Hook); provider.Dispose(); lifetime.Dispose(); };
     }
     // See UpdateSchedule: the interval widens while nothing changes and retries quickly after a
     // transient failure.
@@ -348,6 +361,8 @@ public partial class MainWindow : Window
         undoHotkeyRegistered = undoShortcut.Valid && Native.RegisterHotKey(source.Handle, undoHotkeyId, undoShortcut.Modifiers | Native.MOD_NOREPEAT, (uint)undoShortcut.Key);
         commandShortcut = new ShortcutBinding(preferences.CommandShortcutKey, preferences.CommandShortcutModifiers, false);
         commandHotkeyRegistered = commandShortcut.Valid && Native.RegisterHotKey(source.Handle, commandHotkeyId, commandShortcut.Modifiers | Native.MOD_NOREPEAT, (uint)commandShortcut.Key);
+        actionsShortcut = new ShortcutBinding(preferences.ActionsShortcutKey, preferences.ActionsShortcutModifiers, false);
+        actionsHotkeyRegistered = actionsShortcut.Valid && Native.RegisterHotKey(source.Handle, actionsHotkeyId, actionsShortcut.Modifiers | Native.MOD_NOREPEAT, (uint)actionsShortcut.Key);
         currentShortcut = ShortcutBinding.From(preferences);
         string? error = ConfigureShortcut(currentShortcut, true);
         if (!currentShortcut.Valid)
@@ -360,11 +375,26 @@ public partial class MainWindow : Window
     }
     // The undo shortcut is registered on its own id and its own key, so the two can never
     // shadow each other. A failure here leaves the previous one working, like the dictation key.
+    private string? ConfigureActionsShortcut(ShortcutBinding next)
+    {
+        if (source == null) return "Shortcut registration is not ready.";
+        if (next == actionsShortcut && actionsHotkeyRegistered) return null;
+        if (next.Valid && ((next.Key == currentShortcut.Key && next.Modifiers == currentShortcut.Modifiers) || next == undoShortcut || next == commandShortcut)) return "Choose a different shortcut; this one is already in use.";
+        if (actionsHotkeyRegistered) Native.UnregisterHotKey(source.Handle, actionsHotkeyId);
+        if (next.Valid && !Native.RegisterHotKey(source.Handle, actionsHotkeyId, next.Modifiers | Native.MOD_NOREPEAT, (uint)next.Key))
+        {
+            actionsHotkeyRegistered = actionsShortcut.Valid && Native.RegisterHotKey(source.Handle, actionsHotkeyId, actionsShortcut.Modifiers | Native.MOD_NOREPEAT, (uint)actionsShortcut.Key);
+            return "Windows could not register that shortcut. Choose another.";
+        }
+        actionsShortcut = next; actionsHotkeyRegistered = next.Valid;
+        return null;
+    }
+
     private string? ConfigureCommandShortcut(ShortcutBinding next)
     {
         if (source == null) return "Shortcut registration is not ready.";
         if (next == commandShortcut && commandHotkeyRegistered) return null;
-        if (next.Valid && ((next.Key == currentShortcut.Key && next.Modifiers == currentShortcut.Modifiers) || next == undoShortcut)) return "Choose a different shortcut; this one is already in use.";
+        if (next.Valid && ((next.Key == currentShortcut.Key && next.Modifiers == currentShortcut.Modifiers) || next == undoShortcut || next == actionsShortcut)) return "Choose a different shortcut; this one is already in use.";
         if (commandHotkeyRegistered) Native.UnregisterHotKey(source.Handle, commandHotkeyId);
         if (next.Valid && !Native.RegisterHotKey(source.Handle, commandHotkeyId, next.Modifiers | Native.MOD_NOREPEAT, (uint)next.Key))
         {
@@ -379,7 +409,7 @@ public partial class MainWindow : Window
     {
         if (source == null || !next.Valid) return "Choose a valid key along with any desired modifiers.";
         if (next == undoShortcut && undoHotkeyRegistered) return null;
-        if (next == commandShortcut) return "This key is used by Command Mode. Choose another shortcut.";
+        if (next == commandShortcut || next == actionsShortcut) return "This key is already used. Choose another shortcut.";
         // The id is fixed, so the old registration has to go before the new one can be made under
         // it. If the new one is then refused, the old is put back rather than leaving no undo.
         if (undoHotkeyRegistered) Native.UnregisterHotKey(source.Handle, undoHotkeyId);
@@ -417,6 +447,7 @@ public partial class MainWindow : Window
     private string? ConfigureShortcut(ShortcutBinding next, bool force = false)
     {
         if (source == null || !next.Valid) return ShortcutFailure("Choose a valid key along with any desired modifiers.");
+        if (actionsShortcut.Valid && next.Key == actionsShortcut.Key && next.Modifiers == actionsShortcut.Modifiers) return ShortcutFailure("This key is used by Ivy Actions. Choose another shortcut.");
         if (commandShortcut.Valid && next.Key == commandShortcut.Key && next.Modifiers == commandShortcut.Modifiers) return ShortcutFailure("This key is used by Command Mode. Choose another shortcut.");
         if (!force && (busy || recorder != null || holdSession)) return "Finish the current dictation before changing its shortcut.";
         if (!force && next == currentShortcut && hotkeyRegistered) return null;
@@ -453,6 +484,17 @@ public partial class MainWindow : Window
     private IntPtr Hook(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
         if (msg == 0x0021) { handled = true; return new IntPtr(3); } // WM_MOUSEACTIVATE: interact without stealing the dictation target.
+        if (msg == Native.WM_HOTKEY && wParam.ToInt32() == actionsHotkeyId && actionsHotkeyRegistered && !shortcutCapture)
+        {
+            handled = true;
+            if (!busy && (recorder == null || actionsRecording) && Preferences.Load().IvyActionsEnabled)
+            {
+                if (garden?.IsVisible != true) ShowGarden();
+                if (garden != null) garden.StartPage = 3;
+                _ = ToggleIvyActionAsync();
+            }
+            return IntPtr.Zero;
+        }
         if (msg == Native.WM_HOTKEY && wParam.ToInt32() == undoHotkeyId && undoHotkeyRegistered && !shortcutCapture)
         {
             handled = true;
@@ -596,6 +638,7 @@ public partial class MainWindow : Window
                 // user who stops on the chime records the chime. Mark the window and let the
                 // stop path explain it instead of pretending the microphone failed.
                 listeningStartedAt = Stopwatch.StartNew();
+                if (actionsRecording) { actionSpeechSeen = false; actionLastSound = 0; actionSilenceTimer.Start(); }
                 StatusSounds.PlayStart(settingsSnapshot.StatusSounds);
             }
             catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
@@ -605,6 +648,7 @@ public partial class MainWindow : Window
             return;
         }
         recordingTimer.Stop();
+        actionSilenceTimer.Stop();
         chunkTimer.Stop();
         session.BeginProcessing();
         var current = recorder;
@@ -674,9 +718,11 @@ public partial class MainWindow : Window
                 if (actionsCancelled || !Preferences.Load().IvyActionsEnabled) { garden?.SetActionStatus("Stopped. No action was performed."); return; }
                 garden?.SetActionStatus("Opening " + label + "…");
                 bool verified = await IvyActionExecutor.ExecuteAsync(action.Value, sessionToken);
-                garden?.SetActionStatus(verified ? label + " completed; the target window is in front." : "Open requested, but Ivy could not verify the target window. Check manually.");
-                SetStatus(verified ? "Opened" : "Check the app", verified ? label : "Could not verify the target window", verified ? PillState.Done : PillState.Problem);
-                try { await WindowsSpeech.SpeakAsync(verified ? "Opened." : "I asked Windows to open it, but could not verify it.", sessionToken); }
+                bool darkAction = action.Value is IvyActionKind.DarkMode or IvyActionKind.OpenSettingsAndDark;
+                string result = darkAction && verified ? "Dark colour preferences saved. Apps or Windows policy may ignore them; check the appearance." : verified ? label + " completed; the target window is in front." : "Open requested, but Ivy could not verify the target window. Check manually.";
+                garden?.SetActionStatus(result);
+                SetStatus(verified ? "Check result" : "Check the app", result, verified ? PillState.Done : PillState.Problem);
+                try { await WindowsSpeech.SpeakAsync(darkAction && verified ? "Dark colour preferences saved. Please check the appearance." : verified ? "Opened." : "I asked Windows to open it, but could not verify it.", sessionToken); }
                 catch (OperationCanceledException) when (sessionToken.IsCancellationRequested) { throw; }
                 catch { /* The visible result remains available if speech is unavailable. */ }
                 return;
@@ -1552,7 +1598,7 @@ public partial class MainWindow : Window
         if (actionsRecording && recorder != null && !busy) { garden?.SetActionStatus("Transcribing…"); await ToggleAsync(); return; }
         if (recorder != null || busy || actionsRecording) { garden?.SetActionStatus("Finish the current recording or task first."); return; }
         actionsRecording = true; actionsCancelled = false;
-        garden?.SetActionStatus("Listening. Say open Windows Settings or open Calculator, then choose Finish speaking.", listening: true);
+        garden?.SetActionStatus("Listening. Say your request; Ivy finishes after a pause.", listening: true);
         await ToggleAsync();
         if (!actionsRecording && recorder == null && !busy && garden != null && !KeyStore.Exists) garden.SetActionStatus("Add a Groq key in Settings before using spoken Actions.");
     }
@@ -1743,6 +1789,7 @@ public partial class MainWindow : Window
         page.ApplyShortcut = binding => ConfigureShortcut(binding);
         page.ApplyUndoShortcut = ConfigureUndoShortcut;
         page.ApplyCommandShortcut = ConfigureCommandShortcut;
+        page.ApplyActionsShortcut = ConfigureActionsShortcut;
         page.PreferencesSaved += (_, _) =>
         {
             var saved = Preferences.Load();

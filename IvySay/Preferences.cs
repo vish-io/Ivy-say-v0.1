@@ -65,6 +65,8 @@ internal sealed class Preferences
     // to keep it.
     public bool ShowVine { get; set; } = true;
     public bool IvyActionsEnabled { get; set; }
+    public int ActionsShortcutKey { get; set; }
+    public uint ActionsShortcutModifiers { get; set; }
     public bool IvyScreenEnabled { get; set; }
     public bool IvyGoogleEnabled { get; set; }
     public bool IvyVoiceEnabled { get; set; }
@@ -161,6 +163,7 @@ internal sealed class Preferences
         value.SmartFormatterRouting = ProductDefaults.SmartFormatterRouting;
         value.FormatterWordThreshold = ProductDefaults.FormatterWordThreshold;
         if (value.ShortcutKey != 0 && !ShortcutBinding.From(value).Valid) { value.ShortcutKey = 0; value.ShortcutModifiers = 0; value.ShortcutMode = "Toggle"; }
+        if (value.ActionsShortcutKey != 0 && !new ShortcutBinding(value.ActionsShortcutKey, value.ActionsShortcutModifiers, false).Valid) { value.ActionsShortcutKey = 0; value.ActionsShortcutModifiers = 0; }
         if (value.CommandShortcutKey != 0 && !new ShortcutBinding(value.CommandShortcutKey, value.CommandShortcutModifiers, false).Valid) { value.CommandShortcutKey = 0; value.CommandShortcutModifiers = 0; }
         if (!new ShortcutBinding(value.UndoShortcutKey, value.UndoShortcutModifiers, false).Valid) { value.UndoShortcutKey = ShortcutBinding.DefaultKey; value.UndoShortcutModifiers = ShortcutBinding.DefaultModifiers; }
         return value;
