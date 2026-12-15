@@ -1,4 +1,5 @@
 using System.IO;
+using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Text;
@@ -66,13 +67,28 @@ internal static class ActionPlanner
     internal static async Task<ActionPlan?> PlanAsync(string request, string key, CancellationToken token, HttpClient? client = null)
     {
         if (request.Length is < 1 or > 300 || request.Any(char.IsControl)) return null;
-        var body = new { model = "openai/gpt-oss-20b", reasoning_effort = "low", reasoning_format = "hidden", response_format = new { type = "json_object" }, temperature = 0, max_completion_tokens = 512,
+        // Rate limits may be per-model. Retry each backup at most once with the same request;
+        // authentication, malformed output, other errors and caller cancellation are not retried.
+        string[] models = { FormatterRouter.Primary, FormatterRouter.Fallback, FormatterRouter.LastResort };
+        for (int i = 0; ; i++)
+        {
+            token.ThrowIfCancellationRequested();
+            try { return await PlanOnceAsync(request, key, models[i], token, client ?? Client); }
+            catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.TooManyRequests && i < models.Length - 1 && !token.IsCancellationRequested)
+            {
+                token.ThrowIfCancellationRequested();
+            }
+        }
+    }
+    private static async Task<ActionPlan?> PlanOnceAsync(string request, string key, string model, CancellationToken token, HttpClient client)
+    {
+        var body = new { model, reasoning_effort = model == FormatterRouter.LastResort ? "none" : "low", reasoning_format = "hidden", response_format = new { type = "json_object" }, temperature = 0, max_completion_tokens = 512,
             messages = new[] { new { role = "system", content = Instructions }, new { role = "user", content = request } } };
         using var message = new HttpRequestMessage(HttpMethod.Post, "https://api.groq.com/openai/v1/chat/completions");
         message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
         message.Content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json");
-        using var response = await (client ?? Client).SendAsync(message, HttpCompletionOption.ResponseHeadersRead, token);
-        if (!response.IsSuccessStatusCode) throw new InvalidOperationException("AI planning is unavailable. Check the Groq key and service.");
+        using var response = await client.SendAsync(message, HttpCompletionOption.ResponseHeadersRead, token);
+        if (!response.IsSuccessStatusCode) throw new HttpRequestException("AI planning is unavailable. Check the Groq key and service.", null, response.StatusCode);
         if (response.Content.Headers.ContentLength is > 128_000) throw new InvalidOperationException("AI planning response was too large.");
         using var stream = await response.Content.ReadAsStreamAsync(token);
         using var reader = new StreamReader(stream);

@@ -1871,6 +1871,15 @@ public partial class MainWindow : Window
         return ActionVoiceConfirmation.HasUsableSignal(reply) ? reply : null;
     }
 
+    // Keep the approval/boundary deadline bounded while allowing a 429 model fallback to finish.
+    // Cancellation reaches the transcriber itself, so no retry starts after a timeout or Stop.
+    private async Task<string> TranscribeActionReplyAsync(byte[] recorded, string key, string language, CancellationToken token)
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+        deadline.CancelAfter(TimeSpan.FromSeconds(30));
+        return await session.TranscribeAsync(recorded, false, key, language, "", deadline.Token).WaitAsync(deadline.Token);
+    }
+
     // Control is listened for only at safe boundaries; it does not interrupt a Windows API call.
     // A pause has a hard expiry and never implies approval of the next step.
     private async Task<bool> WaitForActionStepAsync(string? microphone, string language, string key, CancellationToken token)
@@ -1896,7 +1905,7 @@ public partial class MainWindow : Window
                 byte[]? recorded = await RecordActionReplyAsync(panel, microphone, paused ? "say resume or stop." : "say continue, pause, or stop.", token);
                 token.ThrowIfCancellationRequested();
                 if (recorded == null) return false;
-                string response = await session.TranscribeAsync(recorded, false, key, language, "", token).WaitAsync(TimeSpan.FromSeconds(12), token);
+                string response = await TranscribeActionReplyAsync(recorded, key, language, token);
                 token.ThrowIfCancellationRequested();
                 switch (ActionVoiceConfirmation.ParseStepControl(response))
                 {
@@ -1960,7 +1969,7 @@ public partial class MainWindow : Window
             token.ThrowIfCancellationRequested();
             if (recorded == null) return false;
             panel.SetActionStatus("Checking your spoken confirmation…");
-            string reply = await session.TranscribeAsync(recorded, false, key, language, "", token).WaitAsync(TimeSpan.FromSeconds(12), token);
+            string reply = await TranscribeActionReplyAsync(recorded, key, language, token);
             token.ThrowIfCancellationRequested();
             return ActionVoiceConfirmation.Approves(reply);
         }

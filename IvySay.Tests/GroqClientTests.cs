@@ -86,6 +86,42 @@ public class GroqClientTests
     }
 
     [Fact]
+    public async Task RateLimitedTurboRetriesLargeWithTheSameAudioAndSettings()
+    {
+        var bodies = new List<string>();
+        using var client = new GroqClient(new StubHandler(async (request, token) =>
+        {
+            bodies.Add(await request.Content!.ReadAsStringAsync(token));
+            return bodies.Count == 1
+                ? new HttpResponseMessage(HttpStatusCode.TooManyRequests)
+                : new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{\"text\":\"heard\"}") };
+        }));
+        // The shared transcriber is also used by Ivy Actions and spoken approvals.
+        Assert.Equal("heard", await client.TranscribeAudioAsync(new byte[] { 1, 2, 3 }, false, "test-key", "en", "Ivy", CancellationToken.None));
+        Assert.Equal(2, bodies.Count);
+        Assert.Contains("whisper-large-v3-turbo", bodies[0]);
+        Assert.Contains("whisper-large-v3\r\n", bodies[1]);
+        foreach (var body in bodies) { Assert.Contains("audio.wav", body); Assert.Contains("name=language", body); Assert.Contains("Ivy", body); }
+    }
+    [Fact]
+    public async Task RateLimitsOnBothWhisperModelsStopAfterTwoAttempts()
+    {
+        int calls = 0;
+        using var client = new GroqClient(new StubHandler((_, _) => { calls++; return Task.FromResult(new HttpResponseMessage(HttpStatusCode.TooManyRequests)); }));
+        var ex = await Assert.ThrowsAsync<HttpRequestException>(() => client.TranscribeAsync(new byte[] { 1 }, "key", "en", "", CancellationToken.None));
+        Assert.Equal(HttpStatusCode.TooManyRequests, ex.StatusCode);
+        Assert.Equal(2, calls);
+    }
+    [Fact]
+    public async Task CancellingWhileRateLimitedDoesNotSendAudioAgain()
+    {
+        int calls = 0; using var cts = new CancellationTokenSource();
+        using var client = new GroqClient(new StubHandler((_, _) => { calls++; cts.Cancel(); return Task.FromResult(new HttpResponseMessage(HttpStatusCode.TooManyRequests)); }));
+        await Assert.ThrowsAnyAsync<Exception>(() => client.TranscribeAsync(new byte[] { 1 }, "key", "en", "", cts.Token));
+        Assert.Equal(1, calls);
+    }
+
+    [Fact]
     public async Task AWrongKeyFailsOnceInsteadOfBeingTriedTwice()
     {
         int calls = 0;

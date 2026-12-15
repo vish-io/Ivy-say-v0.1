@@ -330,6 +330,45 @@ public class AiActionPlannerTests
             return new(System.Net.HttpStatusCode.OK) { Content = new System.Net.Http.StringContent("{\"choices\":[{\"message\":{\"content\":\"{\\\"kind\\\":\\\"visual\\\",\\\"roadmap\\\":[\\\"Find the button\\\"]}\"}}]}") };
         }
     }
+    private sealed class RateLimitHandler : System.Net.Http.HttpMessageHandler
+    {
+        internal readonly List<string> Models = new();
+        internal int Failures = 1;
+        internal System.Net.HttpStatusCode Error = System.Net.HttpStatusCode.TooManyRequests;
+        internal CancellationTokenSource? Cancel;
+        protected override async Task<System.Net.Http.HttpResponseMessage> SendAsync(System.Net.Http.HttpRequestMessage request, CancellationToken token)
+        {
+            using var body = System.Text.Json.JsonDocument.Parse(await request.Content!.ReadAsStringAsync(token));
+            Models.Add(body.RootElement.GetProperty("model").GetString()!);
+            Assert.Equal("open an app", body.RootElement.GetProperty("messages")[1].GetProperty("content").GetString());
+            if (Models.Count <= Failures) { Cancel?.Cancel(); return new(Error); }
+            return new(System.Net.HttpStatusCode.OK) { Content = new System.Net.Http.StringContent("{\"choices\":[{\"message\":{\"content\":\"{\\\"kind\\\":\\\"visual\\\",\\\"roadmap\\\":[\\\"Find the button\\\"]}\"}}]}") };
+        }
+    }
+    [Fact] public async Task PlannerFallsBackOn429AndKeepsTheSameRequest()
+    {
+        var handler = new RateLimitHandler { Failures = 2 }; using var client = new System.Net.Http.HttpClient(handler);
+        var result = await ActionPlanner.PlanAsync("open an app", "key", CancellationToken.None, client);
+        Assert.Equal("visual", result!.Kind);
+        Assert.Equal(new[] { FormatterRouter.Primary, FormatterRouter.Fallback, FormatterRouter.LastResort }, handler.Models);
+    }
+    [Fact] public async Task PlannerStopsAfterThreeRateLimits()
+    {
+        var handler = new RateLimitHandler { Failures = 3 }; using var client = new System.Net.Http.HttpClient(handler);
+        var error = await Assert.ThrowsAsync<System.Net.Http.HttpRequestException>(() => ActionPlanner.PlanAsync("open an app", "key", CancellationToken.None, client));
+        Assert.Equal(System.Net.HttpStatusCode.TooManyRequests, error.StatusCode);
+        Assert.Equal(3, handler.Models.Count);
+    }
+    [Fact] public async Task PlannerDoesNotRetryAuthFailureOrCancellation()
+    {
+        var handler = new RateLimitHandler { Error = System.Net.HttpStatusCode.Unauthorized }; using var client = new System.Net.Http.HttpClient(handler);
+        await Assert.ThrowsAsync<System.Net.Http.HttpRequestException>(() => ActionPlanner.PlanAsync("open an app", "key", CancellationToken.None, client));
+        Assert.Single(handler.Models);
+        using var cts = new CancellationTokenSource();
+        var cancelled = new RateLimitHandler { Cancel = cts }; using var secondClient = new System.Net.Http.HttpClient(cancelled);
+        await Assert.ThrowsAnyAsync<Exception>(() => ActionPlanner.PlanAsync("open an app", "key", cts.Token, secondClient));
+        Assert.Single(cancelled.Models);
+    }
     [Fact] public async Task PlannerSendsTextAndParsesUntrustedResponse()
     {
         var handler = new Handler(); using var client = new System.Net.Http.HttpClient(handler);
