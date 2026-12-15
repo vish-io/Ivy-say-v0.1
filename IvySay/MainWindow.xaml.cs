@@ -46,7 +46,7 @@ public partial class MainWindow : Window
     private bool menuHotkeyRegistered, undoHotkeyRegistered, commandHotkeyRegistered;
     private const int commandHotkeyId = 9197;
     private ShortcutBinding commandShortcut = ShortcutBinding.None;
-    private bool commandRecording;
+    private bool commandRecording, actionsRecording, actionsCancelled;
     private CommandSelection.Snapshot? commandSelection;
     private const int menuHotkeyId = 9196, undoHotkeyId = 9198;
     // Quick undo: the last insertion this app made, so "that came out wrong" has an answer.
@@ -462,7 +462,7 @@ public partial class MainWindow : Window
         if (msg == Native.WM_HOTKEY && wParam.ToInt32() == commandHotkeyId && commandHotkeyRegistered && !shortcutCapture)
         {
             handled = true;
-            if (!busy && (recorder == null || commandRecording))
+            if (!busy && !actionsRecording && (recorder == null || commandRecording))
             {
                 bool starting = recorder == null;
                 if (starting) commandRecording = true;
@@ -470,12 +470,12 @@ public partial class MainWindow : Window
             }
             return IntPtr.Zero;
         }
-        if (msg == Native.WM_HOTKEY && wParam.ToInt32() == hotkeyId && !currentShortcut.Hold && !shortcutCapture && !commandRecording) { handled = true; var captured = recorder == null && !busy ? Native.CaptureForeground() : default; _ = ToggleAsync(captured); }
+        if (msg == Native.WM_HOTKEY && wParam.ToInt32() == hotkeyId && !currentShortcut.Hold && !shortcutCapture && !commandRecording && !actionsRecording) { handled = true; var captured = recorder == null && !busy ? Native.CaptureForeground() : default; _ = ToggleAsync(captured); }
         return IntPtr.Zero;
     }
     private async void HoldPressed((IntPtr Window, uint ProcessId) captured)
     {
-        if (shortcutCapture || busy || recorder != null || holdSession || commandRecording) return;
+        if (shortcutCapture || busy || recorder != null || holdSession || commandRecording || actionsRecording) return;
         holdSession = true; holdReleased = false;
         await ToggleAsync(captured);
         if (holdReleased && recorder != null && !busy) { holdSession = false; await ToggleAsync(); }
@@ -498,10 +498,10 @@ public partial class MainWindow : Window
         {
             LearningFeedback.Cancel("Learning check stopped because a new dictation started.");
             learningGeneration++; // A new dictation invalidates any pending edit observation.
-            if (!KeyStore.Exists) { commandRecording = false; ShowPill(); ShowSettings(); return; }
+            if (!KeyStore.Exists) { commandRecording = false; actionsRecording = false; garden?.SetActionStatus("Add a Groq key in Settings before using spoken Actions."); ShowPill(); ShowSettings(); return; }
             idleReactions.Reset();
             IvyVoice.Stop(); // Cancel even an asynchronously preparing utterance before microphone setup.
-            if (!session.TryBegin()) { commandRecording = false; return; }
+            if (!session.TryBegin()) { commandRecording = false; actionsRecording = false; return; }
             string startStage = "Setup";
             try
             {
@@ -509,8 +509,8 @@ public partial class MainWindow : Window
                 if (settingsSnapshot.LearnCorrections || settingsSnapshot.LearnAppStyles) LearningFeedback.Finish("No learning check has completed for the current dictation yet.");
                 target = captured.Window;
                 targetProcessId = captured.ProcessId;
-                if (target == IntPtr.Zero || target == source?.Handle) throw new InvalidOperationException("Focus the app where you want to type first.");
-                targetControl = Native.FocusedControl(target);
+                if (!actionsRecording && (target == IntPtr.Zero || target == source?.Handle)) throw new InvalidOperationException("Focus the app where you want to type first.");
+                targetControl = actionsRecording ? IntPtr.Zero : Native.FocusedControl(target);
                 if (commandRecording)
                 {
                     if (Native.AssessTarget(target).risky) throw new InvalidOperationException("Command Mode is not available in terminals or consoles.");
@@ -524,7 +524,7 @@ public partial class MainWindow : Window
                 // Settings is a page of the Garden now, so the window to compare against is the
                 // Garden's. The rule is unchanged: inside Settings, only a real editable field
                 // takes dictation, and the API-key field never does.
-                if (garden is { IsShowingSettings: true } && settings is { } settingsPage && new WindowInteropHelper(garden).Handle == target)
+                if (!actionsRecording && garden is { IsShowingSettings: true } && settings is { } settingsPage && new WindowInteropHelper(garden).Handle == target)
                 {
                     // Win32 exposes only WPF's top-level HWND, not which WPF control has focus.
                     // Do not dictate into buttons or secret-key fields, and remember the exact editor.
@@ -534,9 +534,9 @@ public partial class MainWindow : Window
                 }
                 // WPF editors share an HWND. Remember the precise practice box so switching
                 // controls or pages can never redirect a dictation to a different field.
-                if (garden is { } home && new WindowInteropHelper(home).Handle == target && home.IsPracticeTarget(Keyboard.FocusedElement))
+                if (!actionsRecording && garden is { } home && new WindowInteropHelper(home).Handle == target && home.IsPracticeTarget(Keyboard.FocusedElement))
                     settingsTargetElement = (TextBoxBase)Keyboard.FocusedElement;
-                if (!commandRecording && notesWindow is { IsVisible: true })
+                if (!actionsRecording && !commandRecording && notesWindow is { IsVisible: true })
                 {
                     // Notes is open, so a dictation belongs to the note even after the user looks
                     // away: reading something in a browser with a note open and pressing the
@@ -552,20 +552,20 @@ public partial class MainWindow : Window
                 }
                 string keySnapshot = KeyStore.Load();
                 recordingKey = keySnapshot;
-                var personal = ((settingsSnapshot.UsePersonalization || settingsSnapshot.UseSnippets || settingsSnapshot.LearnCorrections || settingsSnapshot.LearnAppStyles)) ? PersonalizationStore.Load() : new PersonalizationData();
+                var personal = !actionsRecording && (settingsSnapshot.UsePersonalization || settingsSnapshot.UseSnippets || settingsSnapshot.LearnCorrections || settingsSnapshot.LearnAppStyles) ? PersonalizationStore.Load() : new PersonalizationData();
                 string vocabulary = string.Join("\n", new[] { settingsSnapshot.UsePersonalization ? personal.Vocabulary : "", settingsSnapshot.LearnCorrections ? personal.LearnedWords : "" }.Where(x => x.Length > 0));
-                string hints = vocabulary.Length > 0 ? PersonalizationRules.BuildPrompt(vocabulary, settingsSnapshot.SpellingHints) : settingsSnapshot.SpellingHints;
+                string hints = actionsRecording ? "" : vocabulary.Length > 0 ? PersonalizationRules.BuildPrompt(vocabulary, settingsSnapshot.SpellingHints) : settingsSnapshot.SpellingHints;
                 recordingPreferences = settingsSnapshot;
                 // History shows which app the text went into, so resolve the name whenever any of
                 // the three features that can read it is on.
-                recordingAppName = (settingsSnapshot.UseAppContext || settingsSnapshot.LearnAppStyles || settingsSnapshot.HistoryEnabled) && (settingsSnapshot.Polish || settingsSnapshot.HistoryEnabled) && captured.ProcessId != 0
+                recordingAppName = !actionsRecording && (settingsSnapshot.UseAppContext || settingsSnapshot.LearnAppStyles || settingsSnapshot.HistoryEnabled) && (settingsSnapshot.Polish || settingsSnapshot.HistoryEnabled) && captured.ProcessId != 0
                     ? Task.Run(() => Native.ResolveProcessName(captured)) : null;
                 recordingPersonal = personal;
                 IntPtr contextControl = targetControl;
-                recordingNearby = settingsSnapshot.UseNearbyText && settingsSnapshot.Polish && settingsTargetElement == null && captured.ProcessId != 0 && targetControl != IntPtr.Zero
+                recordingNearby = !actionsRecording && settingsSnapshot.UseNearbyText && settingsSnapshot.Polish && settingsTargetElement == null && captured.ProcessId != 0 && targetControl != IntPtr.Zero
                     ? CorrectionReader.TryAsync(() => NearbyContextReader.Read(captured, contextControl)) : null;
                 recordingHistoryGeneration = DictationHistory.Generation;
-                recordingHistoryTarget = settingsSnapshot.HistoryEnabled && settingsTargetElement == null && captured.ProcessId != 0 && contextControl != IntPtr.Zero
+                recordingHistoryTarget = !actionsRecording && settingsSnapshot.HistoryEnabled && settingsTargetElement == null && captured.ProcessId != 0 && contextControl != IntPtr.Zero
                     ? HistoryFieldSafety.TryAsync(() => HistoryFieldSafety.Capture(captured, contextControl)) : null;
                 recordingCancellation = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
                 chunkSession = new ChunkedTranscription(Preferences.TranscribeAfterSeconds, settingsSnapshot.CompressionKbps, hints,
@@ -587,10 +587,10 @@ public partial class MainWindow : Window
                 });
                 // A microphone that went away is reported, never silently swapped: the pill says
                 // which input is actually recording and how to change it.
-                string listeningDetail = commandRecording ? "Speak a command; press the command shortcut again to finish" : currentShortcut.Hold ? "Release your shortcut to finish" : "Press shortcut again to finish";
+                string listeningDetail = actionsRecording ? "Speak your action; press Finish speaking in Garden" : commandRecording ? "Speak a command; press the command shortcut again to finish" : currentShortcut.Hold ? "Release your shortcut to finish" : "Press shortcut again to finish";
                 if (recorder?.SelectionFellBack == true) listeningDetail = recorder.SelectionDetail;
                 SetStatus("Listening…",
-                    !commandRecording && notesWindow is { IsVisible: true } ? "Goes into your open note" : listeningDetail,
+                    !actionsRecording && !commandRecording && notesWindow is { IsVisible: true } ? "Goes into your open note" : listeningDetail,
                     PillState.Listening);
                 // The chime is played through the speakers while the microphone is open, so a
                 // user who stops on the chime records the chime. Mark the window and let the
@@ -600,7 +600,8 @@ public partial class MainWindow : Window
             }
             catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
             catch (Exception ex) { recordingCancellation?.Cancel(); recordingCancellation?.Dispose(); recordingCancellation = null; chunkSession = null; recordingPreferences = null; recordingPersonal = null; recordingKey = null; recordingAppName = null; recordingNearby = null; recordingHistoryTarget = null; settingsTargetElement = null; recorder?.Dispose(); recorder = null; ShowPill(); ShowError(ex, startStage); }
-            finally { session.Prepared(recorder != null); if (recorder == null) { commandRecording = false; commandSelection = null; ScheduleIdleHide(); ResumeMicrophoneKeeper(); } }
+            finally { session.Prepared(recorder != null); if (recorder == null) { if (actionsRecording) garden?.SetActionStatus("Couldn't start listening. Check your microphone and try again."); commandRecording = false; actionsRecording = false; commandSelection = null; ScheduleIdleHide(); ResumeMicrophoneKeeper(); } }
+            if (actionsRecording && actionsCancelled && recorder != null) { recordingCancellation?.Cancel(); await ToggleAsync(); }
             return;
         }
         recordingTimer.Stop();
@@ -653,6 +654,24 @@ public partial class MainWindow : Window
             TimeSpan? firstDeltaTime = null;
             string? polishedText = null;
             if (raw.Length == 0) { SetStatus("Didn't catch that", "Try speaking a little louder", PillState.Problem); return; }
+            if (actionsRecording)
+            {
+                sessionToken.ThrowIfCancellationRequested();
+                if (actionsCancelled || !Preferences.Load().IvyActionsEnabled) { garden?.SetActionStatus("Stopped. No action was performed."); return; }
+                var action = IvyActionPolicy.Parse(raw);
+                if (action is null) { garden?.SetActionStatus("Unsupported request. Try: open Windows Settings, or open Calculator. Nothing was done."); SetStatus("Not supported", "No action was performed", PillState.Problem); return; }
+                string label = IvyActionPolicy.Label(action.Value);
+                garden?.SetActionStatus("Heard: " + raw + " — awaiting confirmation to " + label + ".");
+                if (IvyDialog.Show("You said: " + raw + "\n\nAllow Ivy to " + label + "?", "Ivy Actions · Confirm", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+                { garden?.SetActionStatus("Cancelled. No action was performed."); SetStatus("Stopped", "No action was performed", PillState.Idle); return; }
+                sessionToken.ThrowIfCancellationRequested();
+                if (actionsCancelled || !Preferences.Load().IvyActionsEnabled) { garden?.SetActionStatus("Stopped. No action was performed."); return; }
+                garden?.SetActionStatus("Opening " + label + "…");
+                bool verified = await IvyActionExecutor.ExecuteAsync(action.Value, sessionToken);
+                garden?.SetActionStatus(verified ? label + " completed; the target window is in front." : "Open requested, but Ivy could not verify the target window. Check manually.");
+                SetStatus(verified ? "Opened" : "Check the app", verified ? label : "Could not verify the target window", verified ? PillState.Done : PillState.Problem);
+                return;
+            }
             if (commandRecording)
             {
                 var command = CommandInstruction.Parse(raw);
@@ -995,9 +1014,11 @@ public partial class MainWindow : Window
         {
             if (recoverableText != null) { SaveRecovery(recoverableText, "Processing was cancelled or timed out. Check the target before copying; text may already have been sent.", allowUnsafeCopy); recoverableText = null; }
             else SetStatus("Cancelled", "Stopped", PillState.Idle);
+            if (actionsRecording) garden?.SetActionStatus("Stopped. If opening had already started, check the target app.");
         }
         catch (Exception ex)
         {
+            if (actionsRecording) garden?.SetActionStatus("Couldn't complete the action. Check whether the target app opened.");
             if (recoverableText != null)
             {
                 if (recordingPreferences?.LearnCorrections == true || recordingPreferences?.LearnAppStyles == true) LearningFeedback.Finish("Learning skipped because insertion did not complete.");
@@ -1006,7 +1027,7 @@ public partial class MainWindow : Window
             }
             else ShowError(ex, stage);
         }
-        finally { transcriptAvailable = false; TranscriptPreview.Visibility = Visibility.Collapsed; TranscriptPreview.SetPreview(""); commandRecording = false; commandSelection = null; listeningStartedAt = null; ResumeMicrophoneKeeper(); recordingCancellation?.Cancel(); recordingCancellation?.Dispose(); recordingCancellation = null; chunkSession = null; recordingPreferences = null; recordingPersonal = null; recordingKey = null; recordingAppName = null; recordingNearby = null; recordingHistoryTarget = null; settingsTargetElement = null; current.Dispose(); session.Complete(); ScheduleIdleHide(); }
+        finally { transcriptAvailable = false; TranscriptPreview.Visibility = Visibility.Collapsed; TranscriptPreview.SetPreview(""); commandRecording = false; actionsRecording = false; actionsCancelled = false; commandSelection = null; listeningStartedAt = null; ResumeMicrophoneKeeper(); recordingCancellation?.Cancel(); recordingCancellation?.Dispose(); recordingCancellation = null; chunkSession = null; recordingPreferences = null; recordingPersonal = null; recordingKey = null; recordingAppName = null; recordingNearby = null; recordingHistoryTarget = null; settingsTargetElement = null; current.Dispose(); session.Complete(); ScheduleIdleHide(); }
     }
 
     private void SaveRecovery(string text, string explanation, bool allowUnsafeCopy)
@@ -1416,6 +1437,24 @@ public partial class MainWindow : Window
         if (spec.Expression is int expression) IdleEyes.React(expression);
         IvyVoice.Play(spec.Mood, idle: true);
     }
+    private async Task ToggleIvyActionAsync()
+    {
+        if (!Preferences.Load().IvyActionsEnabled) { garden?.SetActionStatus("Enable Ivy Actions with its Garden creature first."); return; }
+        if (actionsRecording && recorder != null && !busy) { garden?.SetActionStatus("Transcribing…"); await ToggleAsync(); return; }
+        if (recorder != null || busy || actionsRecording) { garden?.SetActionStatus("Finish the current recording or task first."); return; }
+        actionsRecording = true; actionsCancelled = false;
+        garden?.SetActionStatus("Listening. Say open Windows Settings or open Calculator, then choose Finish speaking.", listening: true);
+        await ToggleAsync();
+        if (!actionsRecording && recorder == null && !busy && garden != null && !KeyStore.Exists) garden.SetActionStatus("Add a Groq key in Settings before using spoken Actions.");
+    }
+    private async Task StopIvyActionAsync()
+    {
+        if (!actionsRecording) return;
+        actionsCancelled = true; recordingCancellation?.Cancel();
+        garden?.SetActionStatus("Stopping. An action already sent may still finish.");
+        if (recorder != null && !busy) await ToggleAsync();
+    }
+
     // Called immediately after confirmed insertion, even while the session is still busy.
     // Later status/cleanup calls must not replace this with the five-second idle timer.
     private void SchedulePostInsertionRest()
@@ -1656,6 +1695,8 @@ public partial class MainWindow : Window
             if (garden == null)
             {
                 garden = new GardenWindow();
+                garden.ActionRequested += async (_, _) => await ToggleIvyActionAsync();
+                garden.ActionStopRequested += async (_, _) => await StopIvyActionAsync();
                 garden.DictationRequested += async (_, action) =>
                 {
                     // The Garden started it, so the Bud has to be visible while it listens: a
@@ -1678,6 +1719,7 @@ public partial class MainWindow : Window
                 garden.SettingsClosed += (_, _) => settings = null;
                 garden.Closed += (_, _) =>
                 {
+                    _ = StopIvyActionAsync();
                     // The Settings page died with the window, so the host must not keep pointing at
                     // it: a stale page would answer "is Settings open?" after it has gone.
                     garden = null;

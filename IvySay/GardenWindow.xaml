@@ -413,6 +413,7 @@
               <Border Style="{StaticResource Card}" Padding="16" Margin="0,20,0,0">
                 <StackPanel>
                   <WrapPanel>
+                    <ToggleButton x:Name="ActionsCreature" Style="{StaticResource GardenCreature}" Background="#F2D35E" Click="CreatureChanged" Tag="actions" ToolTip="Enable Ivy Actions: spoken, confirmed app opening" AutomationProperties.Name="Enable Ivy Actions"/>
                     <ToggleButton x:Name="VoiceCreature" Style="{StaticResource GardenCreature}" Background="#FFB454" Click="CreatureChanged" Tag="voice" ToolTip="Ivy voice on or off" AutomationProperties.Name="Ivy voice" AutomationProperties.HelpText="Turn Ivy's companion voice on or off"/>
                     <ToggleButton x:Name="InteractionCreature" Style="{StaticResource GardenCreature}" Background="#F2D35E" Click="CreatureChanged" Tag="interaction" ToolTip="Ivy interaction sounds" AutomationProperties.Name="Ivy interaction sounds"/>
                     <ToggleButton x:Name="HoverCreature" Style="{StaticResource GardenCreature}" Background="#A6A9B0" Click="CreatureChanged" Tag="hover" ToolTip="Ivy cursor approach sounds" AutomationProperties.Name="Ivy cursor approach sounds"/>
@@ -420,6 +421,14 @@
                     <ToggleButton x:Name="QuietCreature" Style="{StaticResource GardenCreature}" Background="#F4F2EE" Click="CreatureChanged" Tag="quiet" ToolTip="Quiet mode: mute Ivy's companion voice" AutomationProperties.Name="Quiet mode"/>
                     <ToggleButton x:Name="VineCreature" Style="{StaticResource GardenCreature}" Background="#5FD39A" Click="CreatureChanged" Tag="vine" ToolTip="Show the growing vine" AutomationProperties.Name="Show the growing vine"/>
                   </WrapPanel>
+                  <Border Style="{StaticResource Card}" Padding="12" Margin="4,8,4,8">
+                    <StackPanel>
+                      <TextBlock Text="Ivy Actions" Style="{StaticResource SectionTitle}"/>
+                      <TextBlock Text="Speak: open Windows Settings, or open Calculator. Audio is sent to Groq for transcription. No screenshots or settings changes." TextWrapping="Wrap" Style="{StaticResource HintText}"/>
+                      <TextBlock x:Name="ActionsStatus" Text="Enable Ivy Actions with its creature to begin." TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" Style="{StaticResource Body}"/>
+                      <WrapPanel><Button x:Name="ActionsListen" Content="Speak an action" Click="StartAction" Style="{StaticResource SecondaryButton}" Margin="0,4,6,0" AutomationProperties.Name="Start or finish spoken action"/><Button Content="Stop" Click="StopAction" Style="{StaticResource SecondaryButton}" Margin="0,4,0,0" AutomationProperties.Name="Stop Ivy Actions"/></WrapPanel>
+                    </StackPanel>
+                  </Border>
                   <Slider x:Name="VoiceVolume" Minimum="0" Maximum="100" Width="180" HorizontalAlignment="Left" Margin="10,10,0,0" ValueChanged="VoiceVolumeChanged" ToolTip="Ivy voice volume" AutomationProperties.Name="Ivy voice volume"/>
                   <WrapPanel Margin="0,8,0,0">
                     <Button Content="♪" Width="38" Height="32" Margin="4" Tag="Happy" Click="PreviewVoice" ToolTip="Preview happy" AutomationProperties.Name="Preview happy Ivy voice"/>

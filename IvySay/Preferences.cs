@@ -64,6 +64,7 @@ internal sealed class Preferences
     // and hideable because somebody who finds a plant in their settings strange should not have
     // to keep it.
     public bool ShowVine { get; set; } = true;
+    public bool IvyActionsEnabled { get; set; }
     public bool IvyVoiceEnabled { get; set; }
     public bool IvyVoiceInteractions { get; set; } = true;
     public bool IvyVoiceHover { get; set; }

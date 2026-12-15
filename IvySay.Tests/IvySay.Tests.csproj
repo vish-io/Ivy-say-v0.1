@@ -41,6 +41,7 @@
     <Compile Include="../IvySay/NegationGuard.cs" Link="NegationGuard.cs" />
     <Compile Include="../IvySay/RetractionGuard.cs" Link="RetractionGuard.cs" />
     <Compile Include="../IvySay/PillHoverPolicy.cs" Link="PillHoverPolicy.cs" />
+    <Compile Include="../IvySay/IvyActions.cs" Link="IvyActions.cs" />
     <Compile Include="../IvySay/IvyReactions.cs" Link="IvyReactions.cs" />
     <Compile Include="../IvySay/IvyVoiceSynth.cs" Link="IvyVoiceSynth.cs" />
     <Compile Include="../IvySay/IvyExpressions.cs" Link="IvyExpressions.cs" />

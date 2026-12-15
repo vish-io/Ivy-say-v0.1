@@ -118,6 +118,8 @@ public partial class GardenWindow : Window
     {
         var preferences = SafeLoadPreferences();
         loadingCreatures = true;
+        ActionsCreature.IsChecked = preferences.IvyActionsEnabled;
+        ActionsListen.IsEnabled = preferences.IvyActionsEnabled;
         VoiceCreature.IsChecked = preferences.IvyVoiceEnabled;
         InteractionCreature.IsChecked = preferences.IvyVoiceInteractions;
         HoverCreature.IsChecked = preferences.IvyVoiceHover;
@@ -145,8 +147,8 @@ public partial class GardenWindow : Window
         if (loadingCreatures || sender is not System.Windows.Controls.Primitives.ToggleButton creature || creature.Tag is not string tag) return;
         if (!Preferences.TryLoad(out var p)) { RefreshGarden(); return; }
         bool on = creature.IsChecked == true;
-        switch (tag) { case "voice": p.IvyVoiceEnabled = on; break; case "interaction": p.IvyVoiceInteractions = on; break; case "hover": p.IvyVoiceHover = on; break; case "idle": p.IvyVoiceIdle = on; break; case "quiet": p.IvyVoiceQuiet = on; break; case "vine": p.ShowVine = on; break; }
-        try { p.Save(); if (tag != "vine") IvyVoice.Stop(); RefreshGarden(); }
+        switch (tag) { case "actions": p.IvyActionsEnabled = on; break; case "voice": p.IvyVoiceEnabled = on; break; case "interaction": p.IvyVoiceInteractions = on; break; case "hover": p.IvyVoiceHover = on; break; case "idle": p.IvyVoiceIdle = on; break; case "quiet": p.IvyVoiceQuiet = on; break; case "vine": p.ShowVine = on; break; }
+        try { p.Save(); if (tag != "vine") IvyVoice.Stop(); if (tag == "actions" && !on) ActionStopRequested?.Invoke(this, EventArgs.Empty); RefreshGarden(); }
         catch { RefreshGarden(); IvyDialog.Show("Could not save your Garden choice.", "Ivy Say"); }
     }
     private void VoiceVolumeChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
@@ -155,6 +157,15 @@ public partial class GardenWindow : Window
         p.IvyVoiceVolume = (int)Math.Round(e.NewValue);
         try { p.Save(); } catch { /* The previous setting remains in place. */ }
     }
+    private void StartAction(object sender, RoutedEventArgs e) => ActionRequested?.Invoke(this, EventArgs.Empty);
+    private void StopAction(object sender, RoutedEventArgs e) => ActionStopRequested?.Invoke(this, EventArgs.Empty);
+    internal void SetActionStatus(string status, bool listening = false)
+    {
+        ActionsStatus.Text = status;
+        ActionsListen.Content = listening ? "Finish speaking" : "Speak an action";
+    }
+    internal event EventHandler? ActionRequested;
+    internal event EventHandler? ActionStopRequested;
     private void PreviewVoice(object sender, RoutedEventArgs e)
     {
         if (sender is Button { Tag: string name } && Enum.TryParse<IvyMood>(name, out var mood)) IvyVoice.Play(mood, preview: true);
