@@ -424,7 +424,8 @@
                   <Border Style="{StaticResource Card}" Padding="12" Margin="4,8,4,8">
                     <StackPanel>
                       <TextBlock Text="Ivy Actions" Style="{StaticResource SectionTitle}"/>
-                      <TextBlock Text="Speak: open Windows Settings, or open Calculator. Audio is sent to Groq for transcription. No screenshots or settings changes." TextWrapping="Wrap" Style="{StaticResource HintText}"/>
+                      <TextBlock Text="Say: open Windows Settings, or open Calculator." TextWrapping="Wrap" Style="{StaticResource HintText}"/>
+                      <TextBlock Text="Your spoken request goes to Groq. No screenshots or settings changes." TextWrapping="Wrap" Style="{StaticResource HintText}"/>
                       <TextBlock x:Name="ActionsStatus" Text="Enable Ivy Actions with its creature to begin." TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" Style="{StaticResource Body}"/>
                       <WrapPanel><Button x:Name="ActionsListen" Content="Speak an action" Click="StartAction" Style="{StaticResource SecondaryButton}" Margin="0,4,6,0" AutomationProperties.Name="Start or finish spoken action"/><Button Content="Stop" Click="StopAction" Style="{StaticResource SecondaryButton}" Margin="0,4,0,0" AutomationProperties.Name="Stop Ivy Actions"/></WrapPanel>
                     </StackPanel>
