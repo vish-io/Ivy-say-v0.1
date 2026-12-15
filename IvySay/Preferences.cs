@@ -71,6 +71,7 @@ internal sealed class Preferences
     public bool IvyDesktopGoogleConsent { get; set; }
     public bool IvyControlConsent { get; set; }
     public bool IvyVisualControlConsent { get; set; }
+    public bool IvyTypingConsent { get; set; }
     public int ActionsShortcutKey { get; set; }
     public uint ActionsShortcutModifiers { get; set; }
     public bool IvyScreenEnabled { get; set; }

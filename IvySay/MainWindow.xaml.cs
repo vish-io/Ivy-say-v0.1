@@ -1614,8 +1614,8 @@ public partial class MainWindow : Window
     private async Task RunAccessibleControlAsync(UiActionRequest request, string heard, string? microphone, string language, string key, CancellationToken token)
     {
         if (garden is not { IsVisible: true } panel) return;
-        if (!Preferences.TryLoad(out var permission) || !permission.IvyActionsEnabled || !permission.IvyControlConsent)
-        { panel.SetActionStatus("Turn Actions off and on to allow confirmed app controls."); return; }
+        if (!Preferences.TryLoad(out var permission) || !permission.IvyActionsEnabled || !permission.IvyControlConsent || (request.Kind == UiActionKind.Type && !permission.IvyTypingConsent))
+        { panel.SetActionStatus("Turn Actions off and on to allow confirmed app controls and typing."); return; }
         var window = actionWindowTarget;
         if (window == null || !window.CanInteract())
         { panel.SetActionStatus("Focus the app first, then use Hey Ivy or the Actions shortcut."); return; }
@@ -1630,7 +1630,7 @@ public partial class MainWindow : Window
         catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
         catch { panel.SetActionStatus("Couldn't find one available matching control. Nothing was changed."); return; }
         token.ThrowIfCancellationRequested();
-        if (!Preferences.TryLoad(out permission) || !permission.IvyActionsEnabled || !permission.IvyControlConsent || !window.CanInteract()) return;
+        if (!Preferences.TryLoad(out permission) || !permission.IvyActionsEnabled || !permission.IvyControlConsent || (request.Kind == UiActionKind.Type && !permission.IvyTypingConsent) || !window.CanInteract()) return;
         string verb = request.Kind switch { UiActionKind.Press => "press", UiActionKind.Select => "select", UiActionKind.Check => "check", UiActionKind.Type => "replace the contents of", _ => "uncheck" };
         string type = request.Kind switch { UiActionKind.Press => "button", UiActionKind.Select => "tab", UiActionKind.Type => "text field", _ => "checkbox" };
         string label = request.Kind == UiActionKind.Type
@@ -1639,7 +1639,7 @@ public partial class MainWindow : Window
         if (!await ConfirmIvyActionAsync(label, heard, microphone, language, key, token))
         { panel.SetActionStatus("Not confirmed. Nothing was changed."); return; }
         token.ThrowIfCancellationRequested();
-        if (actionsCancelled || !Preferences.TryLoad(out permission) || !permission.IvyActionsEnabled || !permission.IvyControlConsent || !window.CanInteract())
+        if (actionsCancelled || !Preferences.TryLoad(out permission) || !permission.IvyActionsEnabled || !permission.IvyControlConsent || (request.Kind == UiActionKind.Type && !permission.IvyTypingConsent) || !window.CanInteract())
         { panel.SetActionStatus("The app or permission changed. Nothing was sent."); return; }
         panel.SetActionStatus("Sending the confirmed control action…");
         try

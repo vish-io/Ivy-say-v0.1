@@ -129,7 +129,7 @@ public class AccessibleControlPolicyTests
     [Fact] public void ControlConsentIsNotMigratedFromLegacyPermissions()
     {
         var p = Preferences.ParseExisting("{\"IvyActionsEnabled\":true,\"IvyScreenEnabled\":true,\"IvyGoogleEnabled\":true}");
-        Assert.False(p.IvyControlConsent);
+        Assert.False(p.IvyControlConsent); Assert.False(p.IvyTypingConsent); Assert.False(p.IvyVisualControlConsent);
     }
 }
 
