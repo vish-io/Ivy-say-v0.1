@@ -159,16 +159,6 @@
                   <CheckBox x:Name="KeepMicrophoneReady" Grid.Column="1" VerticalAlignment="Center" AutomationProperties.Name="Keep the microphone ready"/>
                 </Grid>
               </Border>
-              <Border Style="{StaticResource SettingsRow}">
-                <Grid>
-                  <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                  <StackPanel>
-                    <TextBlock Text="The vine" Style="{StaticResource RowLabel}"/>
-                    <TextBlock Text="Show the growing plant on Home and Garden." Style="{StaticResource HintText}"/>
-                  </StackPanel>
-                  <CheckBox x:Name="ShowVine" Grid.Column="1" VerticalAlignment="Center" AutomationProperties.Name="Show the vine"/>
-                </Grid>
-              </Border>
               <Border Style="{StaticResource SettingsRow}" BorderThickness="0">
                 <Grid>
                   <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>

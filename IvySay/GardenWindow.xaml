@@ -1,5 +1,18 @@
 ﻿<Window x:Class="IvySay.GardenWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:IvySay" Cursor="{x:Static local:AppCursors.Arrow}" Title="Ivy Say" Icon="/IvySay;component/IvySay.ico" Width="960" Height="640" MinWidth="760" MinHeight="520" WindowStyle="None" ResizeMode="CanResizeWithGrip" AllowsTransparency="True" Background="Transparent" Foreground="{DynamicResource foreground}" FontFamily="Fonts/#Instrument Sans, Segoe UI, Nirmala UI" WindowStartupLocation="CenterScreen" UseLayoutRounding="True" SnapsToDevicePixels="True">
-  <Window.Resources><ResourceDictionary><ResourceDictionary.MergedDictionaries><ResourceDictionary Source="LivingIvyTheme.xaml"/></ResourceDictionary.MergedDictionaries></ResourceDictionary></Window.Resources>
+  <Window.Resources><ResourceDictionary><ResourceDictionary.MergedDictionaries><ResourceDictionary Source="LivingIvyTheme.xaml"/></ResourceDictionary.MergedDictionaries>
+    <Style x:Key="GardenCreature" TargetType="ToggleButton">
+      <Setter Property="Width" Value="50"/><Setter Property="Height" Value="50"/><Setter Property="Margin" Value="4"/><Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ToggleButton">
+        <Grid><Ellipse x:Name="Halo" Fill="#EEECE5" Stroke="#D0CBBE" StrokeThickness="1"/>
+          <Ellipse Width="25" Height="21" Fill="{TemplateBinding Background}" VerticalAlignment="Center"/>
+          <Ellipse Width="9" Height="12" Fill="{TemplateBinding Background}" HorizontalAlignment="Left" Margin="10,6,0,0" VerticalAlignment="Top"/>
+          <Ellipse Width="9" Height="12" Fill="{TemplateBinding Background}" HorizontalAlignment="Right" Margin="0,6,10,0" VerticalAlignment="Top"/>
+          <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center"><Ellipse Width="3" Height="4" Fill="#3B3933" Margin="3,0"/><Ellipse Width="3" Height="4" Fill="#3B3933" Margin="3,0"/></StackPanel>
+          <Ellipse x:Name="Dot" Width="7" Height="7" Fill="#A5A09A" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,3,3"/>
+        </Grid><ControlTemplate.Triggers><Trigger Property="IsChecked" Value="True"><Setter TargetName="Halo" Property="Fill" Value="#E6F5DD"/><Setter TargetName="Halo" Property="Stroke" Value="#42966A"/><Setter TargetName="Halo" Property="StrokeThickness" Value="2"/><Setter TargetName="Dot" Property="Fill" Value="#31865B"/></Trigger><Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Halo" Property="Stroke" Value="#252A30"/><Setter TargetName="Halo" Property="StrokeThickness" Value="3"/></Trigger></ControlTemplate.Triggers>
+      </ControlTemplate></Setter.Value></Setter>
+    </Style>
+  </ResourceDictionary></Window.Resources>
   <!-- The app is one window with a 200 px sidebar and six pages.
        Home · Your words · Style · Garden · History · Settings — the same six the design draws,
        in the same order, so a page is one click away from anywhere.
@@ -395,6 +408,30 @@
                 </StackPanel>
                 <Button Grid.Column="1" Content="↓  Save as image" Click="SaveVineImage" Style="{StaticResource SecondaryButton}" VerticalAlignment="Top"/>
               </Grid>
+
+              <!-- Creatures are the controls: no visible captions, but names, state and help remain available to assistive technology. -->
+              <Border Style="{StaticResource Card}" Padding="16" Margin="0,20,0,0">
+                <StackPanel>
+                  <WrapPanel>
+                    <ToggleButton x:Name="VoiceCreature" Style="{StaticResource GardenCreature}" Background="#F1B4A7" Click="CreatureChanged" Tag="voice" ToolTip="Ivy voice on or off" AutomationProperties.Name="Ivy voice" AutomationProperties.HelpText="Turn Ivy's companion voice on or off"/>
+                    <ToggleButton x:Name="InteractionCreature" Style="{StaticResource GardenCreature}" Background="#F6CC7F" Click="CreatureChanged" Tag="interaction" ToolTip="Ivy interaction sounds" AutomationProperties.Name="Ivy interaction sounds"/>
+                    <ToggleButton x:Name="HoverCreature" Style="{StaticResource GardenCreature}" Background="#B6CDEB" Click="CreatureChanged" Tag="hover" ToolTip="Ivy cursor approach sounds" AutomationProperties.Name="Ivy cursor approach sounds"/>
+                    <ToggleButton x:Name="QuietCreature" Style="{StaticResource GardenCreature}" Background="#CAB9DF" Click="CreatureChanged" Tag="quiet" ToolTip="Quiet mode: mute Ivy's companion voice" AutomationProperties.Name="Quiet mode"/>
+                    <ToggleButton x:Name="VineCreature" Style="{StaticResource GardenCreature}" Background="#A9D7A9" Click="CreatureChanged" Tag="vine" ToolTip="Show the growing vine" AutomationProperties.Name="Show the growing vine"/>
+                  </WrapPanel>
+                  <Slider x:Name="VoiceVolume" Minimum="0" Maximum="100" Width="180" HorizontalAlignment="Left" Margin="10,10,0,0" ValueChanged="VoiceVolumeChanged" ToolTip="Ivy voice volume" AutomationProperties.Name="Ivy voice volume"/>
+                  <WrapPanel Margin="0,8,0,0">
+                    <Button Content="♪" Width="38" Height="32" Margin="4" Tag="Happy" Click="PreviewVoice" ToolTip="Preview happy" AutomationProperties.Name="Preview happy Ivy voice"/>
+                    <Button Content="♫" Width="38" Height="32" Margin="4" Tag="Curious" Click="PreviewVoice" ToolTip="Preview curious" AutomationProperties.Name="Preview curious Ivy voice"/>
+                    <Button Content="✦" Width="38" Height="32" Margin="4" Tag="Surprised" Click="PreviewVoice" ToolTip="Preview surprised" AutomationProperties.Name="Preview surprised Ivy voice"/>
+                    <Button Content="♬" Width="38" Height="32" Margin="4" Tag="Playful" Click="PreviewVoice" ToolTip="Preview playful" AutomationProperties.Name="Preview playful Ivy voice"/>
+                    <Button Content="☁" Width="38" Height="32" Margin="4" Tag="Sleepy" Click="PreviewVoice" ToolTip="Preview sleepy" AutomationProperties.Name="Preview sleepy Ivy voice"/>
+                    <Button Content="♡" Width="38" Height="32" Margin="4" Tag="Pleased" Click="PreviewVoice" ToolTip="Preview pleased" AutomationProperties.Name="Preview pleased Ivy voice"/>
+                    <Button Content="…" Width="38" Height="32" Margin="4" Tag="Thinking" Click="PreviewVoice" ToolTip="Preview thinking" AutomationProperties.Name="Preview thinking Ivy voice"/>
+                    <Button Content="◌" Width="38" Height="32" Margin="4" Tag="Concerned" Click="PreviewVoice" ToolTip="Preview concerned" AutomationProperties.Name="Preview concerned Ivy voice"/>
+                  </WrapPanel>
+                </StackPanel>
+              </Border>
 
               <Border x:Name="VineCard" Style="{StaticResource Card}" Padding="24" Margin="0,24,0,0">
                 <StackPanel>

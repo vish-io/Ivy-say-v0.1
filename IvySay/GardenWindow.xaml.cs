@@ -31,6 +31,7 @@ public partial class GardenWindow : Window
     private readonly Dictionary<FrameworkElement, object?> wordBaseline = new();
     private bool loadingWordDraft;
     private bool wordsReadable;
+    private bool loadingCreatures;
 
     public GardenWindow()
     {
@@ -116,6 +117,14 @@ public partial class GardenWindow : Window
     public void RefreshGarden()
     {
         var preferences = SafeLoadPreferences();
+        loadingCreatures = true;
+        VoiceCreature.IsChecked = preferences.IvyVoiceEnabled;
+        InteractionCreature.IsChecked = preferences.IvyVoiceInteractions;
+        HoverCreature.IsChecked = preferences.IvyVoiceHover;
+        QuietCreature.IsChecked = preferences.IvyVoiceQuiet;
+        VineCreature.IsChecked = preferences.ShowVine;
+        VoiceVolume.Value = preferences.IvyVoiceVolume;
+        loadingCreatures = false;
         var now = DateTime.Now;
         GreetingLine.Text = Greeting(now);
         // A person who turned the vine off should not be shown a vine anywhere.
@@ -128,6 +137,26 @@ public partial class GardenWindow : Window
         FillVine(preferences, now);
         FillHistory(preferences);
         FillSidebar(now);
+    }
+
+    private void CreatureChanged(object sender, RoutedEventArgs e)
+    {
+        if (loadingCreatures || sender is not System.Windows.Controls.Primitives.ToggleButton creature || creature.Tag is not string tag) return;
+        if (!Preferences.TryLoad(out var p)) { RefreshGarden(); return; }
+        bool on = creature.IsChecked == true;
+        switch (tag) { case "voice": p.IvyVoiceEnabled = on; break; case "interaction": p.IvyVoiceInteractions = on; break; case "hover": p.IvyVoiceHover = on; break; case "quiet": p.IvyVoiceQuiet = on; break; case "vine": p.ShowVine = on; break; }
+        try { p.Save(); if (tag != "vine") IvyVoice.Stop(); RefreshGarden(); }
+        catch { RefreshGarden(); IvyDialog.Show("Could not save your Garden choice.", "Ivy Say"); }
+    }
+    private void VoiceVolumeChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (loadingCreatures || !IsLoaded || !Preferences.TryLoad(out var p)) return;
+        p.IvyVoiceVolume = (int)Math.Round(e.NewValue);
+        try { p.Save(); } catch { /* The previous setting remains in place. */ }
+    }
+    private void PreviewVoice(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: string name } && Enum.TryParse<IvyMood>(name, out var mood)) IvyVoice.Play(mood, preview: true);
     }
 
     // Status updates must not rebuild editable correction rows or overwrite an unfinished draft.

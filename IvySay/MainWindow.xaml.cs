@@ -110,6 +110,7 @@ public partial class MainWindow : Window
         provider = new GroqDictationProvider();
         session = new SessionCoordinator(transcriber ?? provider, formatter ?? provider, inserter ?? new WindowsTextInserter());
         InitializeComponent();
+        IvyVoice.IsBlocked = () => session.State != SessionCoordinator.Phase.Idle || recorder != null || CurrentPillState != PillState.Idle;
         // The tray icon must exist before anything that can be slow or throw, and the pill
         // fallback is wired into it so a broken pill never strands the user.
         try { notificationArea = new NotificationArea(ShowSettingsFromMenu, () => Application.Current.Shutdown(), RecoverLast, ChangeMode, () => pendingRecovery != null, () => FormattingModes.Label(Preferences.Load().FormattingMode), ShowRecoveryMenu, ToggleNotes, ShowGarden); }
@@ -209,7 +210,7 @@ public partial class MainWindow : Window
             // the bottom of the screen instead, and StartsExpanded (above) still shows the version first.
             else ScheduleIdleHide();
         };
-        Closed += (_, _) => { updateCheckTimer.Stop(); updateInstallTimer.Stop(); if (stagedUpdate != null) AutomaticUpdates.DeleteStage(stagedUpdate.Directory); updater.Dispose(); levelTimer.Stop(); keeperTimer.Stop(); microphoneKeeper.Dispose(); notificationArea?.Dispose(); holdShortcut?.Dispose(); idleHideTimer.Stop(); StopMorph(); hoverTimer.Stop(); recordingTimer.Stop(); chunkTimer.Stop(); historyCleanupTimer.Stop(); DictationHistory.Invalidate(); lifetime.Cancel(); recordingCancellation?.Cancel(); recorder?.Dispose(); if (hotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, hotkeyId); if (undoHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, undoHotkeyId); if (menuHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, menuHotkeyId); if (commandHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, commandHotkeyId); SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged; source?.RemoveHook(Hook); provider.Dispose(); lifetime.Dispose(); };
+        Closed += (_, _) => { IvyVoice.Stop(); IvyVoice.IsBlocked = null; updateCheckTimer.Stop(); updateInstallTimer.Stop(); if (stagedUpdate != null) AutomaticUpdates.DeleteStage(stagedUpdate.Directory); updater.Dispose(); levelTimer.Stop(); keeperTimer.Stop(); microphoneKeeper.Dispose(); notificationArea?.Dispose(); holdShortcut?.Dispose(); idleHideTimer.Stop(); StopMorph(); hoverTimer.Stop(); recordingTimer.Stop(); chunkTimer.Stop(); historyCleanupTimer.Stop(); DictationHistory.Invalidate(); lifetime.Cancel(); recordingCancellation?.Cancel(); recorder?.Dispose(); if (hotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, hotkeyId); if (undoHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, undoHotkeyId); if (menuHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, menuHotkeyId); if (commandHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, commandHotkeyId); SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged; source?.RemoveHook(Hook); provider.Dispose(); lifetime.Dispose(); };
     }
     // See UpdateSchedule: the interval widens while nothing changes and retries quickly after a
     // transient failure.
@@ -494,6 +495,7 @@ public partial class MainWindow : Window
             LearningFeedback.Cancel("Learning check stopped because a new dictation started.");
             learningGeneration++; // A new dictation invalidates any pending edit observation.
             if (!KeyStore.Exists) { commandRecording = false; ShowPill(); ShowSettings(); return; }
+            IvyVoice.Stop(); // Cancel even an asynchronously preparing utterance before microphone setup.
             if (!session.TryBegin()) { commandRecording = false; return; }
             string startStage = "Setup";
             try
@@ -1389,6 +1391,7 @@ public partial class MainWindow : Window
             HoverFace.Visibility = Visibility.Visible;
             HoverFace.LookAt((x - left - barWidth / 2) / Math.Max(1, barWidth / 2), (y - top - barHeight / 2) / Math.Max(1, barHeight / 2));
             HoverFace.Surprise();
+            IvyVoice.Play(IvyMood.Surprised, hover: true);
         }
         // Leaving re-arms the normal rest timer, so a hover session ends the same way a
         // dictation does: back to the bar, then hidden if the user asked for that.
@@ -1795,8 +1798,11 @@ public partial class MainWindow : Window
             PositionPillWithin(area.Left + area.Width / 2, area.Bottom - IslandGeometry.BottomGap, area);
             return;
         }
+        double oldLeft = Left, oldTop = Top;
         try { DragMove(); }
         catch (InvalidOperationException) { return; }
+        if (Math.Abs(Left - oldLeft) < 2 && Math.Abs(Top - oldTop) < 2 && HoverFaceMode)
+            IvyVoice.Play((IvyMood)Random.Shared.Next(0, 4));
         var target = CurrentWorkArea();
         PositionPillWithin(Left + Width / 2, Top + IslandGeometry.WindowHeight - IslandGeometry.WindowPadding, target);
     }

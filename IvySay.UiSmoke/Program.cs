@@ -269,6 +269,19 @@ internal static class Program
                     if (navs[page].Background is not SolidColorBrush marked || marked.Color != ((SolidColorBrush)garden.FindResource("secondary")).Color)
                         throw new Exception($"Sidebar row {page} is not marked as the current page");
                 }
+                navs[3].RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); garden.UpdateLayout();
+                foreach (var name in new[] { "VoiceCreature", "InteractionCreature", "HoverCreature", "QuietCreature", "VineCreature" })
+                {
+                    var creature = (System.Windows.Controls.Primitives.ToggleButton)garden.FindName(name);
+                    if (creature.ActualWidth < 40 || string.IsNullOrWhiteSpace(System.Windows.Automation.AutomationProperties.GetName(creature)) || creature.Content != null)
+                        throw new Exception(name + " must be an accessible, unlabeled creature control");
+                }
+                var voiceCreature = (System.Windows.Controls.Primitives.ToggleButton)garden.FindName("VoiceCreature");
+                if (voiceCreature.IsChecked != false) throw new Exception("Ivy voice must start off");
+                voiceCreature.IsChecked = true; voiceCreature.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                garden.RefreshGarden();
+                if (voiceCreature.IsChecked != true) throw new Exception("Voice creature choice was not persisted");
+                voiceCreature.IsChecked = false; voiceCreature.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 CheckGardenCorrections(garden, navs[1]);
                 navs[0].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 garden.UpdateLayout();

@@ -64,6 +64,11 @@ internal sealed class Preferences
     // and hideable because somebody who finds a plant in their settings strange should not have
     // to keep it.
     public bool ShowVine { get; set; } = true;
+    public bool IvyVoiceEnabled { get; set; }
+    public bool IvyVoiceInteractions { get; set; } = true;
+    public bool IvyVoiceHover { get; set; }
+    public bool IvyVoiceQuiet { get; set; }
+    public int IvyVoiceVolume { get; set; } = 45;
     public bool StartOnLogin { get; set; } = ProductDefaults.StartOnLogin;
     // Written the first time the welcome screen is answered. Its only job is to stop the app
     // from re-teaching a first run it has already taught.
@@ -122,6 +127,7 @@ internal sealed class Preferences
         value.QuickNotesFolder ??= "";
         if (value.Language is not ("auto" or "en" or "hi" or "pa")) value.Language = "auto";
         if (value.SpellingHints is null || value.SpellingHints.Length > 160) value.SpellingHints = "";
+        value.IvyVoiceVolume = Math.Clamp(value.IvyVoiceVolume, 0, 100);
         if (value.CompressionKbps is not (0 or 24 or 32 or 48)) value.CompressionKbps = 0;
         if (value.FormatterWordThreshold is < 20 or > 500) value.FormatterWordThreshold = ProductDefaults.FormatterWordThreshold;
         if (!value.ComparisonSettingMigrated)
