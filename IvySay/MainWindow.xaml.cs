@@ -727,23 +727,31 @@ public partial class MainWindow : Window
                     await InspectSelectedWindowAsync(screenQuestion, raw, preferences.Microphone, preferences.Language, key, sessionToken);
                     return;
                 }
-                var action = IvyActionPolicy.Parse(raw);
-                if (action is null) { garden?.SetActionStatus("Unsupported request. Try: open Windows Settings, or open Calculator. Nothing was done."); SetStatus("Not supported", "No action was performed", PillState.Problem); return; }
-                string label = IvyActionPolicy.Label(action.Value);
-                bool approved = await ConfirmIvyActionAsync(label, raw, preferences.Microphone, preferences.Language, key, sessionToken);
-                if (!approved)
-                { garden?.SetActionStatus("Not confirmed. No action was performed."); SetStatus("Stopped", "No action was performed", PillState.Idle); return; }
-                sessionToken.ThrowIfCancellationRequested();
-                if (actionsCancelled || !Preferences.Load().IvyActionsEnabled) { garden?.SetActionStatus("Stopped. No action was performed."); return; }
-                garden?.SetActionStatus("Opening " + label + "…");
-                bool verified = await IvyActionExecutor.ExecuteAsync(action.Value, sessionToken);
-                bool darkAction = action.Value is IvyActionKind.DarkMode or IvyActionKind.OpenSettingsAndDark;
-                string result = darkAction && verified ? "Dark colour preferences saved. Apps or Windows policy may ignore them; check the appearance." : verified ? label + " completed; the target window is in front." : "Open requested, but Ivy could not verify the target window. Check manually.";
-                garden?.SetActionStatus(result);
-                SetStatus(verified ? "Check result" : "Check the app", result, verified ? PillState.Done : PillState.Problem);
-                try { await WindowsSpeech.SpeakAsync(darkAction && verified ? "Dark colour preferences saved. Please check the appearance." : verified ? "Opened." : "I asked Windows to open it, but could not verify it.", sessionToken); }
-                catch (OperationCanceledException) when (sessionToken.IsCancellationRequested) { throw; }
-                catch { /* The visible result remains available if speech is unavailable. */ }
+                var plan = IvyActionPolicy.Plan(raw);
+                if (plan is null) { garden?.SetActionStatus("Unsupported request. Nothing was done."); SetStatus("Not supported", "No action was performed", PillState.Problem); return; }
+                for (int step = 0; step < plan.Count; step++)
+                {
+                    var action = plan[step];
+                    string label = IvyActionPolicy.Label(action);
+                    if (step > 0 && !await WaitForActionStepAsync(preferences.Microphone, preferences.Language, key, sessionToken))
+                    { garden?.SetActionStatus("Stopped between steps. Earlier steps may have changed your computer."); return; }
+                    garden?.SetActionStatus($"Step {step + 1} of {plan.Count}: {label}");
+                    bool approved = await ConfirmIvyActionAsync(label, raw, preferences.Microphone, preferences.Language, key, sessionToken);
+                    if (!approved)
+                    { garden?.SetActionStatus("Not confirmed. This step was not performed; earlier steps may have completed."); SetStatus("Stopped", "This step was not performed", PillState.Idle); return; }
+                    sessionToken.ThrowIfCancellationRequested();
+                    if (actionsCancelled || !Preferences.Load().IvyActionsEnabled) { garden?.SetActionStatus("Stopped. Earlier steps may have completed."); return; }
+                    garden?.SetActionStatus("Running " + label + "…");
+                    bool verified = await IvyActionExecutor.ExecuteAsync(action, sessionToken);
+                    bool colourAction = action is IvyActionKind.DarkMode or IvyActionKind.OpenSettingsAndDark or IvyActionKind.LightMode;
+                    string result = colourAction && verified ? "Colour preferences saved. Apps or Windows policy may ignore them; check the appearance." : verified ? label + " completed; the Settings window is in front." : "Open requested, but Ivy could not verify the target window. Check manually.";
+                    garden?.SetActionStatus(result);
+                    SetStatus(verified ? "Check result" : "Check the app", result, verified ? PillState.Done : PillState.Problem);
+                    try { await WindowsSpeech.SpeakAsync(colourAction && verified ? "Colour preferences saved. Please check the appearance." : verified ? "Settings opened." : "I asked Windows to open it, but could not verify it. I will stop here.", sessionToken); }
+                    catch (OperationCanceledException) when (sessionToken.IsCancellationRequested) { throw; }
+                    catch { }
+                    if (!verified) return; // Never proceed on an unverified prior step.
+                }
                 return;
             }
             if (commandRecording)
@@ -1543,6 +1551,44 @@ public partial class MainWindow : Window
             catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; } catch { }
         }
         finally { panel.ShowScreenPreview(null); }
+    }
+
+    // Control is listened for only at safe boundaries; it does not interrupt a Windows API call.
+    // A pause has a hard expiry and never implies approval of the next step.
+    private async Task<bool> WaitForActionStepAsync(string? microphone, string language, string key, CancellationToken token)
+    {
+        if (garden is not { IsVisible: true } panel) return false;
+        var deadline = DateTime.UtcNow.AddSeconds(60);
+        bool paused = false;
+        while (DateTime.UtcNow < deadline)
+        {
+            token.ThrowIfCancellationRequested();
+            if (actionsCancelled || !Preferences.TryLoad(out var preferences) || !preferences.IvyActionsEnabled) return false;
+            try
+            {
+                panel.SetActionStatus(paused ? "Paused. Say resume or stop." : "Between steps. Say continue, pause, or stop.");
+                await WindowsSpeech.SpeakAsync(paused ? "Paused. Say resume or stop after I finish." : "Say continue, pause, or stop after I finish.", token);
+                await Task.Delay(800, token);
+                using var input = new AudioRecorder(microphone, microphoneKeeper);
+                byte[]? recorded = null;
+                try { await input.StartAsync(token); await Task.Delay(TimeSpan.FromSeconds(5), token); }
+                finally { try { recorded = await input.StopAsync(); } catch { } }
+                token.ThrowIfCancellationRequested();
+                if (recorded == null || !ActionVoiceConfirmation.HasUsableSignal(recorded)) return false;
+                string response = await session.TranscribeAsync(recorded, false, key, language, "", token).WaitAsync(TimeSpan.FromSeconds(12), token);
+                token.ThrowIfCancellationRequested();
+                switch (ActionVoiceConfirmation.ParseStepControl(response))
+                {
+                    case ActionVoiceConfirmation.StepControl.Continue: return DateTime.UtcNow < deadline;
+                    case ActionVoiceConfirmation.StepControl.Pause: paused = true; break;
+                    default: return false;
+                }
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+            catch { panel.SetActionStatus("Voice control unavailable. The task stopped."); return false; }
+        }
+        panel.SetActionStatus("Pause timed out. The task stopped.");
+        return false;
     }
 
     // The visual choice remains available throughout. The speech path is cancelled and its

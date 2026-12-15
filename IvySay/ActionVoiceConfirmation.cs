@@ -10,6 +10,12 @@ internal static class ActionVoiceConfirmation
         var value = Regex.Replace((transcript ?? "").Trim().ToLowerInvariant(), @"\s+", " ").TrimEnd('.', '!', '?', ',');
         return value is "yes" or "yes do it" or "yes, do it" or "confirm";
     }
+    internal enum StepControl { Unknown, Continue, Pause, Stop }
+    internal static StepControl ParseStepControl(string? transcript)
+    {
+        var value = Regex.Replace((transcript ?? "").Trim().ToLowerInvariant(), @"\s+", " ").TrimEnd('.', '!', '?', ',');
+        return value switch { "continue" or "resume" => StepControl.Continue, "pause" => StepControl.Pause, "stop" or "cancel" => StepControl.Stop, _ => StepControl.Unknown };
+    }
     // An electrical-signal floor only. This is not speaker identification or voice activity detection.
     internal static bool HasUsableSignal(byte[] wav)
     {

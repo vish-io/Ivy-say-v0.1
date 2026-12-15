@@ -52,3 +52,28 @@ public class VoiceApprovalTests
         Assert.False(ActionVoiceConfirmation.HasUsableSignal(Array.Empty<byte>()));
     }
 }
+
+public class ActionPlanTests
+{
+    [Fact] public void ExactMultiStepPlanPreservesOrder()
+    {
+        var plan = IvyActionPolicy.Plan("open display settings then turn on light mode");
+        Assert.Equal(new[] { IvyActionKind.OpenDisplaySettings, IvyActionKind.LightMode }, plan);
+    }
+    [Theory]
+    [InlineData("open settings then delete files")]
+    [InlineData("delete files then open settings")]
+    [InlineData("open settings then open calculator then delete files")]
+    [InlineData("open settings then")]
+    [InlineData("open settings and delete files")]
+    public void InvalidPlanNeverRunsPrefix(string text) => Assert.Null(IvyActionPolicy.Plan(text));
+    [Fact] public void PlanIsBounded() => Assert.Null(IvyActionPolicy.Plan(string.Join(" then ", Enumerable.Repeat("open settings", 6))));
+    [Theory]
+    [InlineData("continue", 1)]
+    [InlineData("resume.", 1)]
+    [InlineData("pause", 2)]
+    [InlineData("stop", 3)]
+    [InlineData("continue but wait", 0)]
+    [InlineData("", 0)]
+    public void StepControlIsExact(string text, int result) => Assert.Equal((ActionVoiceConfirmation.StepControl)result, ActionVoiceConfirmation.ParseStepControl(text));
+}
