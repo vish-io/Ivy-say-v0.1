@@ -85,3 +85,22 @@ public class ActionPlanTests
     [InlineData("", 0)]
     public void StepControlIsExact(string text, int result) => Assert.Equal((ActionVoiceConfirmation.StepControl)result, ActionVoiceConfirmation.ParseStepControl(text));
 }
+
+public class WindowActionPolicyTests
+{
+    [Theory]
+    [InlineData("minimize this window", 8)]
+    [InlineData("minimise the window", 8)]
+    [InlineData("maximize this window", 9)]
+    [InlineData("maximise the window", 9)]
+    [InlineData("restore this window", 10)]
+    public void OnlyExplicitWindowCommandsAreAccepted(string text, int expected)
+        => Assert.Equal((IvyActionKind)expected, IvyActionPolicy.Parse(text));
+    [Theory]
+    [InlineData("minimize this window then delete files")]
+    [InlineData("open settings then minimize this window")]
+    [InlineData("minimize this window then open settings")]
+    [InlineData("close this window")]
+    [InlineData("minimize every window")]
+    public void UnsupportedOrMixedPlansAreRejected(string text) => Assert.Null(IvyActionPolicy.Plan(text));
+}

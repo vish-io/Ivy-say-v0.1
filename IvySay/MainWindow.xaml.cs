@@ -49,6 +49,7 @@ public partial class MainWindow : Window
     private const int commandHotkeyId = 9197;
     private ShortcutBinding commandShortcut = ShortcutBinding.None;
     private bool commandRecording, actionsRecording, actionsCancelled;
+    private WindowActionTarget? actionWindowTarget;
     private ActionWakeListener? wakeListener;
     private Task? wakeStartup;
     private int wakeGeneration;
@@ -500,12 +501,10 @@ public partial class MainWindow : Window
             }
             else if (!busy && (recorder == null || actionsRecording) && Preferences.Load().IvyActionsEnabled)
             {
+                var actionTarget = recorder == null ? WindowActionTarget.CaptureForeground() : null;
                 if (garden?.IsVisible != true) ShowGarden();
-                if (garden != null)
-                {
-                    garden.StartPage = 3;
-                }
-                _ = ToggleIvyActionAsync();
+                if (garden != null) garden.StartPage = 3;
+                _ = ToggleIvyActionAsync(actionTarget);
             }
             return IntPtr.Zero;
         }
@@ -728,6 +727,13 @@ public partial class MainWindow : Window
                 for (int step = 0; step < plan.Count; step++)
                 {
                     var action = plan[step];
+                    bool windowAction = IvyActionPolicy.IsWindowAction(action);
+                    var window = windowAction ? actionWindowTarget : null;
+                    if (windowAction && (window == null || !window.CanExecute(action)))
+                    {
+                        garden?.SetActionStatus("No eligible original window. Focus the app, then use Hey Ivy or the Actions shortcut.");
+                        SetStatus("Window unavailable", "No window was changed", PillState.Problem); return;
+                    }
                     string label = IvyActionPolicy.Label(action);
                     if (step > 0 && !await WaitForActionStepAsync(preferences.Microphone, preferences.Language, key, sessionToken))
                     { garden?.SetActionStatus("Stopped between steps. Earlier steps may have changed your computer."); return; }
@@ -738,7 +744,16 @@ public partial class MainWindow : Window
                     sessionToken.ThrowIfCancellationRequested();
                     if (actionsCancelled || !Preferences.Load().IvyActionsEnabled) { garden?.SetActionStatus("Stopped. Earlier steps may have completed."); return; }
                     garden?.SetActionStatus("Running " + label + "…");
-                    bool verified = await IvyActionExecutor.ExecuteAsync(action, sessionToken);
+                    bool verified = windowAction ? await window!.ExecuteAsync(action, sessionToken) : await IvyActionExecutor.ExecuteAsync(action, sessionToken);
+                    if (windowAction)
+                    {
+                        string windowResult = verified ? "Window state verified." : "Windows received the request, but Ivy couldn't verify it.";
+                        garden?.SetActionStatus(windowResult);
+                        SetStatus(verified ? "Done" : "Check the window", windowResult, verified ? PillState.Done : PillState.Problem);
+                        try { await WindowsSpeech.SpeakAsync(verified ? "Done." : "I could not verify the window change.", sessionToken); }
+                        catch (OperationCanceledException) when (sessionToken.IsCancellationRequested) { throw; } catch { }
+                        return;
+                    }
                     bool colourAction = action is IvyActionKind.DarkMode or IvyActionKind.OpenSettingsAndDark or IvyActionKind.LightMode;
                     string result = colourAction && verified ? "Colour preferences saved. Apps or Windows policy may ignore them; check the appearance." : verified ? label + " completed; the Settings window is in front." : "Open requested, but Ivy could not verify the target window. Check manually.";
                     garden?.SetActionStatus(result);
@@ -1105,7 +1120,7 @@ public partial class MainWindow : Window
             }
             else ShowError(ex, stage);
         }
-        finally { if (actionsRecording) garden?.SetActionBusy(false); transcriptAvailable = false; TranscriptPreview.Visibility = Visibility.Collapsed; TranscriptPreview.SetPreview(""); commandRecording = false; actionsRecording = false; actionsCancelled = false; commandSelection = null; listeningStartedAt = null; ResumeMicrophoneKeeper(); recordingCancellation?.Cancel(); recordingCancellation?.Dispose(); recordingCancellation = null; chunkSession = null; recordingPreferences = null; recordingPersonal = null; recordingKey = null; recordingAppName = null; recordingNearby = null; recordingHistoryTarget = null; settingsTargetElement = null; if (!currentDisposed) current.Dispose(); session.Complete(); ScheduleIdleHide(); _ = StartWakeAsync(); }
+        finally { if (actionsRecording) garden?.SetActionBusy(false); transcriptAvailable = false; TranscriptPreview.Visibility = Visibility.Collapsed; TranscriptPreview.SetPreview(""); commandRecording = false; actionsRecording = false; actionsCancelled = false; actionWindowTarget = null; commandSelection = null; listeningStartedAt = null; ResumeMicrophoneKeeper(); recordingCancellation?.Cancel(); recordingCancellation?.Dispose(); recordingCancellation = null; chunkSession = null; recordingPreferences = null; recordingPersonal = null; recordingKey = null; recordingAppName = null; recordingNearby = null; recordingHistoryTarget = null; settingsTargetElement = null; if (!currentDisposed) current.Dispose(); session.Complete(); ScheduleIdleHide(); _ = StartWakeAsync(); }
     }
 
     private void SaveRecovery(string text, string explanation, bool allowUnsafeCopy)
@@ -1693,13 +1708,14 @@ public partial class MainWindow : Window
     {
         if (waking || wakeListener == null || wakeLocked || busy || recorder != null || actionsRecording) return;
         waking = true;
+        var actionTarget = WindowActionTarget.CaptureForeground();
         try
         {
             await StopWakeAsync().WaitAsync(TimeSpan.FromSeconds(6), lifetime.Token);
             if (!Preferences.TryLoad(out var p) || !p.IvyWakeEnabled || !p.IvyActionsEnabled || busy || recorder != null) return;
             if (garden?.IsVisible != true) ShowGarden();
             if (garden != null) garden.StartPage = 3;
-            await ToggleIvyActionAsync();
+            await ToggleIvyActionAsync(actionTarget);
         }
         catch { SetWakeStatus("Wake listening stopped. Use the Actions shortcut and check microphone permissions.", false); }
         finally { waking = false; }
@@ -1710,16 +1726,17 @@ public partial class MainWindow : Window
         else if (e.Reason == SessionSwitchReason.SessionUnlock) { wakeLocked = false; _ = StartWakeAsync(); }
     }
 
-    private async Task ToggleIvyActionAsync()
+    private async Task ToggleIvyActionAsync(WindowActionTarget? windowTarget = null)
     {
         if (!Preferences.Load().IvyActionsEnabled) { garden?.SetActionStatus("Enable Ivy Actions with its Garden creature first."); return; }
         if (actionsRecording && recorder != null && !busy) { garden?.SetActionStatus("Transcribing…"); await ToggleAsync(); return; }
         if (recorder != null || busy || actionsRecording) { garden?.SetActionStatus("Finish the current recording or task first."); return; }
         actionsRecording = true; actionsCancelled = false;
+        actionWindowTarget = windowTarget;
         garden?.SetActionBusy(true);
         garden?.SetActionStatus("Listening. Say your request; Ivy finishes after a pause.", listening: true);
         await ToggleAsync();
-        if (!actionsRecording) garden?.SetActionBusy(false);
+        if (!actionsRecording) { actionWindowTarget = null; garden?.SetActionBusy(false); }
         if (!actionsRecording && recorder == null && !busy && garden != null && !KeyStore.Exists) garden.SetActionStatus("Add a Groq key in Settings before using spoken Actions.");
     }
     private async Task StopIvyActionAsync()

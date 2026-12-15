@@ -4,7 +4,7 @@ namespace IvySay;
 
 // Only exact, local allowlisted intentions are actionable. No instruction text becomes a path,
 // URI, shell command or model-generated action.
-internal enum IvyActionKind { OpenSettings, OpenCalculator, DarkMode, OpenSettingsAndDark, LightMode, OpenDisplaySettings, OpenSoundSettings, OpenNetworkSettings }
+internal enum IvyActionKind { OpenSettings, OpenCalculator, DarkMode, OpenSettingsAndDark, LightMode, OpenDisplaySettings, OpenSoundSettings, OpenNetworkSettings, MinimizeWindow, MaximizeWindow, RestoreWindow }
 internal static class IvyActionPolicy
 {
     internal static IvyActionKind? Parse(string? instruction)
@@ -19,6 +19,9 @@ internal static class IvyActionPolicy
             "open display settings" => IvyActionKind.OpenDisplaySettings,
             "open sound settings" => IvyActionKind.OpenSoundSettings,
             "open network settings" => IvyActionKind.OpenNetworkSettings,
+            "minimize this window" or "minimize the window" or "minimise this window" or "minimise the window" => IvyActionKind.MinimizeWindow,
+            "maximize this window" or "maximize the window" or "maximise this window" or "maximise the window" => IvyActionKind.MaximizeWindow,
+            "restore this window" or "restore the window" => IvyActionKind.RestoreWindow,
             _ => null
         };
     }
@@ -35,10 +38,12 @@ internal static class IvyActionPolicy
         {
             var step = Parse(part.Trim().TrimEnd(','));
             if (!step.HasValue) return null;
+            if (IsWindowAction(step.Value)) return null; // A prior step could change what “this window” means.
             steps.Add(step.Value);
         }
         return steps;
     }
+    internal static bool IsWindowAction(IvyActionKind action) => action is IvyActionKind.MinimizeWindow or IvyActionKind.MaximizeWindow or IvyActionKind.RestoreWindow;
     internal static string? ScreenQuestion(string? instruction)
     {
         string text = (instruction ?? "").Trim();
@@ -56,6 +61,9 @@ internal static class IvyActionPolicy
         IvyActionKind.OpenDisplaySettings => "Open Windows display settings",
         IvyActionKind.OpenSoundSettings => "Open Windows sound settings",
         IvyActionKind.OpenNetworkSettings => "Open Windows network settings",
+        IvyActionKind.MinimizeWindow => "Minimize the original window",
+        IvyActionKind.MaximizeWindow => "Maximize the original window",
+        IvyActionKind.RestoreWindow => "Restore the original window",
         _ => throw new ArgumentOutOfRangeException(nameof(kind))
     };
 }
