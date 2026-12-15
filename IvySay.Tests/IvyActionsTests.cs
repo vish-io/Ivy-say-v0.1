@@ -132,3 +132,64 @@ public class AccessibleControlPolicyTests
         Assert.False(p.IvyControlConsent);
     }
 }
+
+public class TextControlPolicyTests
+{
+    [Fact] public void ExactTypeRequestKeepsTextAndField()
+    {
+        var request = IvyUiCommands.Parse("type Hello world into Search");
+        Assert.NotNull(request); Assert.Equal(UiActionKind.Type, request!.Kind); Assert.Equal("Hello world", request.Text); Assert.Equal("Search", request.Name);
+    }
+    [Theory]
+    [InlineData("type yes into Search")]
+    [InlineData("type hello then press enter into Search")]
+    [InlineData("type hello")]
+    public void UnsafeOrIncompleteTypeRequestsAreRejected(string input) => Assert.Null(IvyUiCommands.Parse(input));
+}
+
+public class VisualActionPolicyTests
+{
+    [Fact] public void OnlyExplicitHelpInvokesVisualPath()
+    {
+        Assert.Equal("open settings", VisualActionPolicy.Goal("help me open settings"));
+        Assert.Null(VisualActionPolicy.Goal("open settings"));
+    }
+    [Fact] public void OneClickUsesVirtualDesktopCoordinates()
+    {
+        var p = VisualActionPolicy.Parse("{\"status\":\"completed\",\"steps\":[{\"type\":\"function_call\",\"name\":\"click\",\"arguments\":{\"x\":500,\"y\":250}}]}");
+        Assert.NotNull(p); Assert.Equal((0, 250), VisualActionPolicy.Point(p!, -1000, 0, 2000, 1000));
+    }
+    [Theory]
+    [InlineData("{\"steps\":[{\"type\":\"function_call\",\"name\":\"type\",\"arguments\":{\"x\":1,\"y\":2}}]}")]
+    [InlineData("{\"steps\":[{\"type\":\"function_call\",\"name\":\"click\",\"arguments\":{\"x\":1000,\"y\":2}}]}")]
+    [InlineData("{\"steps\":[{\"type\":\"function_call\",\"name\":\"click\",\"arguments\":{\"x\":1,\"y\":2,\"safety_decision\":{\"decision\":\"blocked\"}}}]}")]
+    [InlineData("{\"steps\":[{\"type\":\"function_call\",\"name\":\"click\",\"arguments\":{\"x\":1,\"y\":2}},{\"type\":\"function_call\",\"name\":\"click\",\"arguments\":{\"x\":2,\"y\":2}}]}")]
+    [InlineData("{\"status\":\"failed\",\"steps\":[]}")]
+    public void UnknownBlockedMultipleAndInvalidCallsNeverExecute(string json) => Assert.Null(VisualActionPolicy.Parse(json));
+}
+
+public class GoogleVisualPlannerTests
+{
+    private sealed class FakeHandler : System.Net.Http.HttpMessageHandler
+    {
+        internal string? Body;
+        protected override async Task<System.Net.Http.HttpResponseMessage> SendAsync(System.Net.Http.HttpRequestMessage request, CancellationToken token)
+        {
+            Assert.Equal("https://generativelanguage.googleapis.com/v1beta/interactions", request.RequestUri!.ToString());
+            Assert.Equal("test-key", Assert.Single(request.Headers.GetValues("x-goog-api-key")));
+            Body = await request.Content!.ReadAsStringAsync(token);
+            return new(System.Net.HttpStatusCode.OK) { Content = new System.Net.Http.StringContent("{\"steps\":[{\"type\":\"function_call\",\"name\":\"click\",\"arguments\":{\"x\":10,\"y\":20}}]}") };
+        }
+    }
+    [Fact] public async Task RequestIsStatelessAndProducesOnlyAValidatedSuggestion()
+    {
+        var handler = new FakeHandler(); using var client = new System.Net.Http.HttpClient(handler);
+        var proposal = await GoogleVisualPlanner.ProposeAsync("open the menu", new byte[] { 1, 2, 3 }, "test-key", CancellationToken.None, client);
+        Assert.NotNull(proposal); Assert.Equal(10, proposal!.X);
+        using var json = System.Text.Json.JsonDocument.Parse(handler.Body!);
+        Assert.False(json.RootElement.GetProperty("store").GetBoolean());
+        var tool = json.RootElement.GetProperty("tools")[0];
+        Assert.Equal("desktop", tool.GetProperty("environment").GetString());
+        Assert.True(tool.GetProperty("enable_prompt_injection_detection").GetBoolean());
+    }
+}

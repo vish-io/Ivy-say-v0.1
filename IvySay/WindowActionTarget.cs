@@ -8,6 +8,7 @@ namespace IvySay;
 internal sealed record WindowActionTarget(IntPtr Handle, uint ProcessId, long ProcessStart, string ClassName, string Title, string AppName)
 {
     [DllImport("user32.dll")] private static extern bool IsWindow(IntPtr hwnd);
+    [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr hwnd);
     [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr hwnd);
     [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr hwnd);
     [DllImport("user32.dll")] private static extern bool IsZoomed(IntPtr hwnd);
@@ -53,6 +54,12 @@ internal sealed record WindowActionTarget(IntPtr Handle, uint ProcessId, long Pr
     {
         var foreground = Native.CaptureForeground();
         return Valid() && !IsIconic(Handle) && (foreground.Window == Handle || foreground.ProcessId == (uint)Environment.ProcessId);
+    }
+    internal bool ActivateForAction()
+    {
+        if (!CanInteract()) return false;
+        if (Native.GetForegroundWindow() != Handle) SetForegroundWindow(Handle);
+        return Native.GetForegroundWindow() == Handle && Valid();
     }
     internal bool CanExecute(IvyActionKind action)
     {

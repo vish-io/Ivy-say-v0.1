@@ -44,6 +44,8 @@
     <Compile Include="../IvySay/ActionVoiceConfirmation.cs" Link="ActionVoiceConfirmation.cs" />
     <Compile Include="../IvySay/IvyActions.cs" Link="IvyActions.cs" />
     <Compile Include="../IvySay/IvyUiCommands.cs" Link="IvyUiCommands.cs" />
+    <Compile Include="../IvySay/VisualActionPolicy.cs" Link="VisualActionPolicy.cs" />
+    <Compile Include="../IvySay/GoogleVisualPlanner.cs" Link="GoogleVisualPlanner.cs" />
     <Compile Include="../IvySay/IvyReactions.cs" Link="IvyReactions.cs" />
     <Compile Include="../IvySay/IvyVoiceSynth.cs" Link="IvyVoiceSynth.cs" />
     <Compile Include="../IvySay/IvyExpressions.cs" Link="IvyExpressions.cs" />

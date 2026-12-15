@@ -163,12 +163,12 @@ public partial class GardenWindow : Window
                 p.IvyActionsEnabled = true; p.IvyWakeEnabled = true;
                 p.IvyDesktopCaptureConsent = setup.CaptureConsent;
                 p.IvyDesktopGoogleConsent = setup.ShareConsent;
-                p.IvyControlConsent = setup.ControlConsent;
+                p.IvyControlConsent = setup.ControlConsent; p.IvyVisualControlConsent = setup.VisualConsent;
             }
             else
             {
                 p.IvyActionsEnabled = false; p.IvyWakeEnabled = false;
-                p.IvyDesktopCaptureConsent = false; p.IvyDesktopGoogleConsent = false; p.IvyControlConsent = false;
+                p.IvyDesktopCaptureConsent = false; p.IvyDesktopGoogleConsent = false; p.IvyControlConsent = false; p.IvyVisualControlConsent = false;
             }
         }
         else switch (tag) { case "voice": p.IvyVoiceEnabled = on; break; case "interaction": p.IvyVoiceInteractions = on; break; case "hover": p.IvyVoiceHover = on; break; case "idle": p.IvyVoiceIdle = on; break; case "quiet": p.IvyVoiceQuiet = on; break; case "vine": p.ShowVine = on; break; }
@@ -198,6 +198,13 @@ public partial class GardenWindow : Window
         if (loadingCreatures || !IsLoaded || !Preferences.TryLoad(out var p)) return;
         p.IvyVoiceVolume = (int)Math.Round(e.NewValue);
         try { p.Save(); } catch { /* The previous setting remains in place. */ }
+    }
+    internal void ShowVisualPreview(byte[]? png)
+    {
+        if (png == null) { VisualPreview.Source = null; VisualPreview.Visibility = Visibility.Collapsed; return; }
+        var image = new BitmapImage(); image.BeginInit(); image.CacheOption = BitmapCacheOption.OnLoad;
+        image.StreamSource = new MemoryStream(png); image.EndInit(); image.Freeze();
+        VisualPreview.Source = image; VisualPreview.Visibility = Visibility.Visible;
     }
     private TaskCompletionSource<bool>? actionApproval;
     internal Task<bool> ShowActionApproval()

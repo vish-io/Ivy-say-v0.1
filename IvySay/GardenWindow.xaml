@@ -426,6 +426,7 @@
                       <TextBlock Text="Ivy Actions" Style="{StaticResource SectionTitle}"/>
                       <TextBlock x:Name="ActionsStatus" Text="Turn on Actions to get started." TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" Style="{StaticResource Body}" Margin="0,4,0,0"/>
                       <TextBlock x:Name="WakeStatus" Text="Wake listening is off." TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" Style="{StaticResource HintText}" Visibility="Collapsed"/>
+                      <Image x:Name="VisualPreview" MaxHeight="240" Stretch="Uniform" Visibility="Collapsed" AutomationProperties.Name="Desktop with proposed click marked"/>
                       <WrapPanel x:Name="ActionApproval" Visibility="Collapsed" Margin="0,4,0,4">
                         <Button Content="Yes, allow" Click="ApproveAction" Style="{StaticResource SecondaryButton}" Margin="0,0,6,0" AutomationProperties.Name="Approve this action"/>
                         <Button Content="No, cancel" Click="DenyAction" Style="{StaticResource SecondaryButton}" AutomationProperties.Name="Deny this action"/>

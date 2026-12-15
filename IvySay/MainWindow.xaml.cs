@@ -727,6 +727,11 @@ public partial class MainWindow : Window
                     await RunAccessibleControlAsync(uiRequest, raw, preferences.Microphone, preferences.Language, key, sessionToken);
                     return;
                 }
+                if (VisualActionPolicy.Goal(raw) is { } visualGoal)
+                {
+                    await RunVisualAssistanceAsync(visualGoal, preferences.Microphone, preferences.Language, key, sessionToken);
+                    return;
+                }
                 var plan = IvyActionPolicy.Plan(raw);
                 if (plan is null) { garden?.SetActionStatus("Unsupported request. Nothing was done."); SetStatus("Not supported", "No action was performed", PillState.Problem); return; }
                 for (int step = 0; step < plan.Count; step++)
@@ -1535,6 +1540,77 @@ public partial class MainWindow : Window
         if (spec.Expression is int expression) IdleEyes.React(expression);
         IvyVoice.Play(spec.Mood, idle: true);
     }
+    private static bool VisualPermissionAvailable() => Preferences.TryLoad(out var p) && p.IvyActionsEnabled && p.IvyControlConsent && p.IvyDesktopCaptureConsent && p.IvyDesktopGoogleConsent && p.IvyVisualControlConsent;
+
+    // Hide Ivy before capture so the proposal and recheck see the same desktop. Never activate
+    // an app after a different external app has taken foreground.
+    private async Task<byte[]> CaptureForVisualAsync(GardenWindow panel, WindowActionTarget window, CancellationToken token)
+    {
+        if (!VisualPermissionAvailable() || wakeLocked || !window.CanInteract()) throw new InvalidOperationException("The visual permission or original window changed.");
+        panel.Hide();
+        try
+        {
+            if (!window.ActivateForAction()) throw new InvalidOperationException("The original window could not be brought forward.");
+            await Task.Delay(300, token);
+            token.ThrowIfCancellationRequested();
+            if (!VisualPermissionAvailable() || wakeLocked || Native.GetForegroundWindow() != window.Handle) throw new InvalidOperationException("The original window changed.");
+            return await Task.Run(ActionScreen.CaptureDesktop, token).WaitAsync(TimeSpan.FromSeconds(5), token);
+        }
+        finally { if (panel.IsLoaded) { panel.Show(); panel.Activate(); } }
+    }
+    private async Task RunVisualAssistanceAsync(string goal, string? microphone, string language, string key, CancellationToken token)
+    {
+        if (garden is not { IsVisible: true } panel) return;
+        if (!VisualPermissionAvailable() || !GoogleKeyStore.Exists)
+        { panel.SetActionStatus("Turn Actions off and on to allow visual assistance, desktop capture and Google sharing. Add a Google key in Settings."); return; }
+        var window = actionWindowTarget;
+        if (window == null || !window.CanInteract())
+        { panel.SetActionStatus("Focus the app, then invoke Hey Ivy or the Actions shortcut."); return; }
+        try
+        {
+            var bounds = Forms.SystemInformation.VirtualScreen;
+            panel.SetActionStatus("Capturing the desktop for a Google suggestion…");
+            byte[] screenshot = await CaptureForVisualAsync(panel, window, token);
+            token.ThrowIfCancellationRequested();
+            if (!VisualPermissionAvailable() || !GoogleKeyStore.Exists || Forms.SystemInformation.VirtualScreen != bounds) return;
+            panel.SetActionStatus("Asking Google for one visual suggestion…");
+            var click = await GoogleVisualPlanner.ProposeAsync(goal, screenshot, GoogleKeyStore.Load(), token);
+            token.ThrowIfCancellationRequested();
+            if (click == null) { panel.SetActionStatus("Google did not give a supported safe click. Nothing was done."); return; }
+            byte[] preview = await Task.Run(() => ActionScreen.MarkClick(screenshot, click), token);
+            panel.ShowVisualPreview(preview);
+            var point = VisualActionPolicy.Point(click, bounds.Left, bounds.Top, bounds.Width, bounds.Height);
+            string label = $"click at screen position {point.X}, {point.Y} in the original app. This may submit or change data";
+            string description = string.IsNullOrWhiteSpace(click.Intent) ? goal : goal + " — Google's suggestion: " + click.Intent;
+            if (!await ConfirmIvyActionAsync(label, description, microphone, language, key, token))
+            { panel.SetActionStatus("Not confirmed. Nothing was clicked."); return; }
+            token.ThrowIfCancellationRequested();
+            if (actionsCancelled || !VisualPermissionAvailable() || wakeLocked || !window.CanInteract()) return;
+            panel.ShowVisualPreview(null);
+            // Keep Ivy hidden between the final screenshot and click so it cannot obscure the
+            // approved point or change the foreground in the gap between recheck and execution.
+            panel.Hide();
+            try
+            {
+                if (!window.ActivateForAction()) throw new InvalidOperationException("The original window changed.");
+                await Task.Delay(300, token);
+                if (!VisualPermissionAvailable() || wakeLocked || Native.GetForegroundWindow() != window.Handle) return;
+                byte[] current = await Task.Run(ActionScreen.CaptureDesktop, token).WaitAsync(TimeSpan.FromSeconds(5), token);
+                token.ThrowIfCancellationRequested();
+                if (actionsCancelled || !VisualPermissionAvailable() || wakeLocked) return;
+                VisualClickExecutor.Click(window, click, bounds, screenshot, current, token);
+            }
+            finally { if (panel.IsLoaded) { panel.Show(); panel.Activate(); } }
+            panel.SetActionStatus("Click sent. Ivy cannot verify the outcome; check the app.");
+            SetStatus("Check the app", "Visual click sent; outcome not verified", PillState.Problem);
+            try { await WindowsSpeech.SpeakAsync("The click was sent. I cannot verify the outcome.", token); }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; } catch { }
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+        catch { panel.SetActionStatus("Visual assistance stopped. Check the app; a click already sent may have finished."); }
+        finally { panel.ShowVisualPreview(null); }
+    }
+
     private async Task RunAccessibleControlAsync(UiActionRequest request, string heard, string? microphone, string language, string key, CancellationToken token)
     {
         if (garden is not { IsVisible: true } panel) return;
@@ -1555,9 +1631,11 @@ public partial class MainWindow : Window
         catch { panel.SetActionStatus("Couldn't find one available matching control. Nothing was changed."); return; }
         token.ThrowIfCancellationRequested();
         if (!Preferences.TryLoad(out permission) || !permission.IvyActionsEnabled || !permission.IvyControlConsent || !window.CanInteract()) return;
-        string verb = request.Kind switch { UiActionKind.Press => "press", UiActionKind.Select => "select", UiActionKind.Check => "check", _ => "uncheck" };
-        string type = request.Kind switch { UiActionKind.Press => "button", UiActionKind.Select => "tab", _ => "checkbox" };
-        string label = $"{verb} the {candidate.Name} {type} in the original app. This may submit or change data";
+        string verb = request.Kind switch { UiActionKind.Press => "press", UiActionKind.Select => "select", UiActionKind.Check => "check", UiActionKind.Type => "replace the contents of", _ => "uncheck" };
+        string type = request.Kind switch { UiActionKind.Press => "button", UiActionKind.Select => "tab", UiActionKind.Type => "text field", _ => "checkbox" };
+        string label = request.Kind == UiActionKind.Type
+            ? $"{verb} the {candidate.Name} {type} with {candidate.Text} in the original app"
+            : $"{verb} the {candidate.Name} {type} in the original app. This may submit or change data";
         if (!await ConfirmIvyActionAsync(label, heard, microphone, language, key, token))
         { panel.SetActionStatus("Not confirmed. Nothing was changed."); return; }
         token.ThrowIfCancellationRequested();
