@@ -16,6 +16,14 @@ internal static class IvyActionPolicy
             _ => null
         };
     }
+    internal static string? ScreenQuestion(string? instruction)
+    {
+        string text = (instruction ?? "").Trim();
+        const string prefix = "check if ";
+        if (!text.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) return null;
+        string question = text[prefix.Length..].Trim();
+        return question.Length is >= 1 and <= 200 && !question.Any(char.IsControl) ? question : null;
+    }
     internal static string Label(IvyActionKind kind) => kind switch {
         IvyActionKind.OpenSettings => "Open Windows Settings",
         IvyActionKind.OpenCalculator => "Open Windows Calculator",

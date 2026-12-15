@@ -659,6 +659,11 @@ public partial class MainWindow : Window
             {
                 sessionToken.ThrowIfCancellationRequested();
                 if (actionsCancelled || !Preferences.Load().IvyActionsEnabled) { garden?.SetActionStatus("Stopped. No action was performed."); return; }
+                if (IvyActionPolicy.ScreenQuestion(raw) is { } screenQuestion)
+                {
+                    await InspectSelectedWindowAsync(screenQuestion, raw, preferences.Microphone, preferences.Language, key, sessionToken);
+                    return;
+                }
                 var action = IvyActionPolicy.Parse(raw);
                 if (action is null) { garden?.SetActionStatus("Unsupported request. Try: open Windows Settings, or open Calculator. Nothing was done."); SetStatus("Not supported", "No action was performed", PillState.Problem); return; }
                 string label = IvyActionPolicy.Label(action.Value);
@@ -1441,6 +1446,40 @@ public partial class MainWindow : Window
         if (spec.Expression is int expression) IdleEyes.React(expression);
         IvyVoice.Play(spec.Mood, idle: true);
     }
+    private async Task InspectSelectedWindowAsync(string question, string heard, string? microphone, string language, string groqKey, CancellationToken token)
+    {
+        if (garden is not { IsVisible: true } panel) return;
+        if (!Preferences.TryLoad(out var preferences) || !preferences.IvyActionsEnabled || !preferences.IvyScreenEnabled || !preferences.IvyGoogleEnabled || !GoogleKeyStore.Exists)
+        { panel.SetActionStatus("Enable screen capture and Google in Garden, and add a Google key in Settings."); return; }
+        if (panel.SelectedScreenWindow is not { } selected)
+        { panel.SetActionStatus("Refresh and select a window in Garden first. Nothing was captured."); return; }
+        try
+        {
+            panel.SetActionStatus("Selected: " + selected.Title + ". Capture this window? It may contain sensitive information.");
+            if (!await ConfirmIvyActionAsync("capture the selected window", heard, microphone, language, groqKey, token))
+            { panel.SetActionStatus("Capture cancelled. Nothing was sent."); return; }
+            token.ThrowIfCancellationRequested();
+            if (!Preferences.TryLoad(out preferences) || !preferences.IvyScreenEnabled || !preferences.IvyGoogleEnabled || !preferences.IvyActionsEnabled) return;
+            panel.SetActionStatus("Capturing the selected window…");
+            byte[] png = await Task.Run(() => ActionScreen.Capture(selected), token).WaitAsync(TimeSpan.FromSeconds(5), token);
+            token.ThrowIfCancellationRequested();
+            panel.ShowScreenPreview(png);
+            panel.SetActionStatus("Review the preview. Google will receive the image and your question: " + question);
+            if (!await ConfirmIvyActionAsync("send the captured window and question to Google", question, microphone, language, groqKey, token))
+            { panel.SetActionStatus("Sending cancelled. The image was not sent."); return; }
+            token.ThrowIfCancellationRequested();
+            if (!Preferences.TryLoad(out preferences) || !preferences.IvyActionsEnabled || !preferences.IvyScreenEnabled || !preferences.IvyGoogleEnabled || !GoogleKeyStore.Exists) return;
+            panel.SetActionStatus("Asking Google about the approved image…");
+            double? probability = await GoogleDecisions.AskAsync(png, question, GoogleKeyStore.Load(), token);
+            token.ThrowIfCancellationRequested();
+            string result = probability is not double p ? "Google gave no usable answer." : p >= .85 ? $"Google estimates yes ({p:P0}); this can be wrong." : p <= .15 ? $"Google estimates no ({1-p:P0}); this can be wrong." : $"Google is uncertain ({p:P0} yes).";
+            panel.SetActionStatus(result + " No computer action was performed.");
+            try { await WindowsSpeech.SpeakAsync(probability is not double value ? "I could not get an answer." : value >= .85 ? "Google estimates yes, but it could be wrong." : value <= .15 ? "Google estimates no, but it could be wrong." : "Google is uncertain.", token); }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; } catch { }
+        }
+        finally { panel.ShowScreenPreview(null); }
+    }
+
     // The visual choice remains available throughout. The speech path is cancelled and its
     // recorder fully stopped before any accepted action is executed.
     private async Task<bool> ConfirmIvyActionAsync(string label, string heard, string? microphone, string language, string key, CancellationToken token)

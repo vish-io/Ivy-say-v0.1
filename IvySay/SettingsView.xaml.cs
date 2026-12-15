@@ -219,7 +219,7 @@ public partial class SettingsView : UserControl
     }
     public SettingsView()
     {
-        InitializeComponent(); RefreshStatus(); RefreshStats(); ShowKeyPanel(!KeyStore.Exists); RefreshUpdateStatus();
+        InitializeComponent(); RefreshStatus(); RefreshGoogleKeyStatus(); RefreshStats(); ShowKeyPanel(!KeyStore.Exists); RefreshUpdateStatus();
         var preferences = Preferences.Load();
         SpokenLanguage.SelectedIndex = preferences.Language switch { "en" => 1, "hi" => 2, "pa" => 3, _ => 0 };
         SpellingHints.Text = preferences.SpellingHints;
@@ -304,7 +304,7 @@ public partial class SettingsView : UserControl
                 IvyDialog.Show(commandError, "Ivy Say · Command shortcut"); return;
             }
             DictationHistory.Invalidate();
-            try { new Preferences { ShortcutKey = proposed.Key, ShortcutModifiers = proposed.Modifiers, ShortcutMode = proposed.Hold ? "Hold" : "Toggle", KeepMicrophoneReady = KeepMicrophoneReady.IsChecked == true, SmartFormatterRouting = ProductDefaults.SmartFormatterRouting, FormatterWordThreshold = ProductDefaults.FormatterWordThreshold, CompressionKbps = Compression.SelectedIndex switch { 1 => 24, 2 => 32, 3 => 48, _ => 0 }, StreamDirect = ProductDefaults.StreamDirect, SecurityLevel = ProductDefaults.SecurityLevel, Polish = ProductDefaults.Polish, UsePersonalization = existing.UsePersonalization, LearnCorrections = existing.LearnCorrections, LearnAppStyles = existing.LearnAppStyles, UseSnippets = existing.UseSnippets, SmartSnippets = existing.SmartSnippets, EditBasedFormatting = ProductDefaults.EditBasedFormatting, CleanHesitations = ProductDefaults.CleanHesitations, FormattingMode = existing.FormattingMode, StatusSounds = ProductDefaults.StatusSounds, VoiceCommandsEnabled = ProductDefaults.VoiceCommandsEnabled, VoiceCommandsAutoOpen = ProductDefaults.VoiceCommandsAutoOpen, QuickNotesEnabled = false, QuickNotesFolder = chosenNotesFolder, Language = SpokenLanguage.SelectedIndex switch { 1 => "en", 2 => "hi", 3 => "pa", _ => "auto" }, SpellingHints = SpellingHints.Text.Trim(), Microphone = (Microphone.SelectedItem as MicrophoneOption)?.DeviceName, ShowVine = existing.ShowVine, IvyActionsEnabled = existing.IvyActionsEnabled, IvyVoiceEnabled = existing.IvyVoiceEnabled, IvyVoiceInteractions = existing.IvyVoiceInteractions, IvyVoiceHover = existing.IvyVoiceHover, IvyVoiceIdle = existing.IvyVoiceIdle, IvyVoiceQuiet = existing.IvyVoiceQuiet, IvyVoiceVolume = existing.IvyVoiceVolume, ShowComparison = ShowComparison.IsChecked == true, ComparisonSettingMigrated = true, ShowTestingTools = ShowTestingTools.IsChecked == true, UseAppContext = ProductDefaults.UseAppContext, UseNearbyText = ProductDefaults.UseNearbyText, ShareNearbyText = ProductDefaults.ShareNearbyText, HistoryEnabled = HistoryEnabled.IsChecked == true, HistoryAudioEnabled = HistoryAudioEnabled.IsChecked == true && HistoryEnabled.IsChecked == true, HistoryDays = HistoryDays.SelectedIndex switch { 0 => 7, 2 => 90, _ => 30 }, Shortcut = proposed.Valid ? existing.Shortcut : "", UndoShortcutKey = proposedUndo.Key, UndoShortcutModifiers = proposedUndo.Modifiers, CommandShortcutKey = selectedCommandShortcut.Key, CommandShortcutModifiers = selectedCommandShortcut.Modifiers }.Save(); }
+            try { new Preferences { ShortcutKey = proposed.Key, ShortcutModifiers = proposed.Modifiers, ShortcutMode = proposed.Hold ? "Hold" : "Toggle", KeepMicrophoneReady = KeepMicrophoneReady.IsChecked == true, SmartFormatterRouting = ProductDefaults.SmartFormatterRouting, FormatterWordThreshold = ProductDefaults.FormatterWordThreshold, CompressionKbps = Compression.SelectedIndex switch { 1 => 24, 2 => 32, 3 => 48, _ => 0 }, StreamDirect = ProductDefaults.StreamDirect, SecurityLevel = ProductDefaults.SecurityLevel, Polish = ProductDefaults.Polish, UsePersonalization = existing.UsePersonalization, LearnCorrections = existing.LearnCorrections, LearnAppStyles = existing.LearnAppStyles, UseSnippets = existing.UseSnippets, SmartSnippets = existing.SmartSnippets, EditBasedFormatting = ProductDefaults.EditBasedFormatting, CleanHesitations = ProductDefaults.CleanHesitations, FormattingMode = existing.FormattingMode, StatusSounds = ProductDefaults.StatusSounds, VoiceCommandsEnabled = ProductDefaults.VoiceCommandsEnabled, VoiceCommandsAutoOpen = ProductDefaults.VoiceCommandsAutoOpen, QuickNotesEnabled = false, QuickNotesFolder = chosenNotesFolder, Language = SpokenLanguage.SelectedIndex switch { 1 => "en", 2 => "hi", 3 => "pa", _ => "auto" }, SpellingHints = SpellingHints.Text.Trim(), Microphone = (Microphone.SelectedItem as MicrophoneOption)?.DeviceName, ShowVine = existing.ShowVine, IvyActionsEnabled = existing.IvyActionsEnabled, IvyScreenEnabled = existing.IvyScreenEnabled, IvyGoogleEnabled = existing.IvyGoogleEnabled, IvyVoiceEnabled = existing.IvyVoiceEnabled, IvyVoiceInteractions = existing.IvyVoiceInteractions, IvyVoiceHover = existing.IvyVoiceHover, IvyVoiceIdle = existing.IvyVoiceIdle, IvyVoiceQuiet = existing.IvyVoiceQuiet, IvyVoiceVolume = existing.IvyVoiceVolume, ShowComparison = ShowComparison.IsChecked == true, ComparisonSettingMigrated = true, ShowTestingTools = ShowTestingTools.IsChecked == true, UseAppContext = ProductDefaults.UseAppContext, UseNearbyText = ProductDefaults.UseNearbyText, ShareNearbyText = ProductDefaults.ShareNearbyText, HistoryEnabled = HistoryEnabled.IsChecked == true, HistoryAudioEnabled = HistoryAudioEnabled.IsChecked == true && HistoryEnabled.IsChecked == true, HistoryDays = HistoryDays.SelectedIndex switch { 0 => 7, 2 => 90, _ => 30 }, Shortcut = proposed.Valid ? existing.Shortcut : "", UndoShortcutKey = proposedUndo.Key, UndoShortcutModifiers = proposedUndo.Modifiers, CommandShortcutKey = selectedCommandShortcut.Key, CommandShortcutModifiers = selectedCommandShortcut.Modifiers }.Save(); }
             catch
             {
                 if (proposed != oldShortcut) ApplyShortcut?.Invoke(oldShortcut);
@@ -686,6 +686,19 @@ public partial class SettingsView : UserControl
         catch { IvyDialog.Show("Couldn't delete your saved words. Nothing else changed.", "Ivy Say"); }
     }
     private void RefreshStatus() => KeyStatus.Text = KeyStore.Exists ? "A key is saved. Enter a new one to replace it." : "Paste your Groq key to start. It stays on this device.";
+    private void RefreshGoogleKeyStatus() => GoogleKeyStatus.Text = GoogleKeyStore.Exists ? "A Google key is saved." : "No Google key is saved.";
+    private void SaveGoogleKey(object sender, RoutedEventArgs e)
+    {
+        string key = GoogleApiKey.Password.Trim();
+        if (key.Length < 10 || key.Length > 512 || key.Any(char.IsWhiteSpace)) { IvyDialog.Show("Enter a valid Google key.", "Ivy Say"); return; }
+        try { GoogleKeyStore.Save(key); GoogleApiKey.Clear(); RefreshGoogleKeyStatus(); }
+        catch { GoogleApiKey.Clear(); IvyDialog.Show("Could not save the Google key.", "Ivy Say"); }
+    }
+    private void RemoveGoogleKey(object sender, RoutedEventArgs e)
+    {
+        try { GoogleKeyStore.Delete(); GoogleApiKey.Clear(); RefreshGoogleKeyStatus(); }
+        catch { GoogleApiKey.Clear(); IvyDialog.Show("Could not remove the Google key.", "Ivy Say"); }
+    }
     private void SaveKey(object sender, RoutedEventArgs e)
     {
         string key = (VisibleApiKey.Visibility == Visibility.Visible ? VisibleApiKey.Text : ApiKey.Password).Trim();

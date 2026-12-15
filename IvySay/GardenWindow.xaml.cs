@@ -119,6 +119,8 @@ public partial class GardenWindow : Window
         var preferences = SafeLoadPreferences();
         loadingCreatures = true;
         ActionsCreature.IsChecked = preferences.IvyActionsEnabled;
+        ScreenCreature.IsChecked = preferences.IvyScreenEnabled;
+        GoogleCreature.IsChecked = preferences.IvyGoogleEnabled;
         ActionsListen.IsEnabled = preferences.IvyActionsEnabled;
         VoiceCreature.IsChecked = preferences.IvyVoiceEnabled;
         InteractionCreature.IsChecked = preferences.IvyVoiceInteractions;
@@ -147,8 +149,8 @@ public partial class GardenWindow : Window
         if (loadingCreatures || sender is not System.Windows.Controls.Primitives.ToggleButton creature || creature.Tag is not string tag) return;
         if (!Preferences.TryLoad(out var p)) { RefreshGarden(); return; }
         bool on = creature.IsChecked == true;
-        switch (tag) { case "actions": p.IvyActionsEnabled = on; break; case "voice": p.IvyVoiceEnabled = on; break; case "interaction": p.IvyVoiceInteractions = on; break; case "hover": p.IvyVoiceHover = on; break; case "idle": p.IvyVoiceIdle = on; break; case "quiet": p.IvyVoiceQuiet = on; break; case "vine": p.ShowVine = on; break; }
-        try { p.Save(); if (tag != "vine") IvyVoice.Stop(); if (tag == "actions" && !on) ActionStopRequested?.Invoke(this, EventArgs.Empty); RefreshGarden(); }
+        switch (tag) { case "screen": p.IvyScreenEnabled = on; break; case "google": p.IvyGoogleEnabled = on; break; case "actions": p.IvyActionsEnabled = on; break; case "voice": p.IvyVoiceEnabled = on; break; case "interaction": p.IvyVoiceInteractions = on; break; case "hover": p.IvyVoiceHover = on; break; case "idle": p.IvyVoiceIdle = on; break; case "quiet": p.IvyVoiceQuiet = on; break; case "vine": p.ShowVine = on; break; }
+        try { p.Save(); if (tag != "vine") IvyVoice.Stop(); if ((tag == "actions" || tag == "screen" || tag == "google") && !on) ActionStopRequested?.Invoke(this, EventArgs.Empty); RefreshGarden(); }
         catch { RefreshGarden(); IvyDialog.Show("Could not save your Garden choice.", "Ivy Say"); }
     }
     private void VoiceVolumeChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
@@ -156,6 +158,19 @@ public partial class GardenWindow : Window
         if (loadingCreatures || !IsLoaded || !Preferences.TryLoad(out var p)) return;
         p.IvyVoiceVolume = (int)Math.Round(e.NewValue);
         try { p.Save(); } catch { /* The previous setting remains in place. */ }
+    }
+    private void RefreshScreenWindows(object sender, RoutedEventArgs e)
+    {
+        ScreenWindow.ItemsSource = ActionScreen.Choices();
+        ScreenWindow.SelectedIndex = -1;
+    }
+    internal ActionScreen.WindowChoice? SelectedScreenWindow => ScreenWindow.SelectedItem as ActionScreen.WindowChoice;
+    internal void ShowScreenPreview(byte[]? png)
+    {
+        if (png == null) { ScreenPreview.Source = null; ScreenPreview.Visibility = Visibility.Collapsed; return; }
+        var image = new BitmapImage(); image.BeginInit(); image.CacheOption = BitmapCacheOption.OnLoad;
+        image.StreamSource = new MemoryStream(png); image.EndInit(); image.Freeze();
+        ScreenPreview.Source = image; ScreenPreview.Visibility = Visibility.Visible;
     }
     private TaskCompletionSource<bool>? actionApproval;
     internal Task<bool> ShowActionApproval()

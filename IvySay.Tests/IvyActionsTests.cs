@@ -17,9 +17,17 @@ public class IvyActionsTests
     [InlineData("open settings; format c")]
     [InlineData("")]
     public void NeverPartiallyExecuteAnUnsupportedRequest(string text) => Assert.Null(IvyActionPolicy.Parse(text));
+    [Fact] public void ScreenQuestionsRequireExplicitPrefixAndAreBounded()
+    {
+        Assert.Equal("dark mode is enabled", IvyActionPolicy.ScreenQuestion("check if dark mode is enabled"));
+        Assert.Null(IvyActionPolicy.ScreenQuestion("open settings"));
+        Assert.Null(IvyActionPolicy.ScreenQuestion("check if "));
+        Assert.Null(IvyActionPolicy.ScreenQuestion("check if " + new string('a', 201)));
+        Assert.Null(IvyActionPolicy.ScreenQuestion("check if a\nb"));
+    }
     [Fact] public void ActionsAreOptInAndSettingsRoundTrip()
     {
-        var p = new Preferences(); Assert.False(p.IvyActionsEnabled);
+        var p = new Preferences(); Assert.False(p.IvyActionsEnabled); Assert.False(p.IvyScreenEnabled); Assert.False(p.IvyGoogleEnabled);
         p.IvyActionsEnabled = true;
         Assert.True(Preferences.ParseExisting(System.Text.Json.JsonSerializer.Serialize(p)).IvyActionsEnabled);
     }

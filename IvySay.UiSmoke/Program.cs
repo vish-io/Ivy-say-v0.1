@@ -270,7 +270,7 @@ internal static class Program
                         throw new Exception($"Sidebar row {page} is not marked as the current page");
                 }
                 navs[3].RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); garden.UpdateLayout();
-                foreach (var name in new[] { "ActionsCreature", "VoiceCreature", "InteractionCreature", "HoverCreature", "IdleCreature", "QuietCreature", "VineCreature" })
+                foreach (var name in new[] { "ScreenCreature", "GoogleCreature", "ActionsCreature", "VoiceCreature", "InteractionCreature", "HoverCreature", "IdleCreature", "QuietCreature", "VineCreature" })
                 {
                     var creature = (System.Windows.Controls.Primitives.ToggleButton)garden.FindName(name);
                     if (creature.ActualWidth < 40 || string.IsNullOrWhiteSpace(System.Windows.Automation.AutomationProperties.GetName(creature)) || creature.Content != null)

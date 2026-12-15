@@ -65,6 +65,8 @@ internal sealed class Preferences
     // to keep it.
     public bool ShowVine { get; set; } = true;
     public bool IvyActionsEnabled { get; set; }
+    public bool IvyScreenEnabled { get; set; }
+    public bool IvyGoogleEnabled { get; set; }
     public bool IvyVoiceEnabled { get; set; }
     public bool IvyVoiceInteractions { get; set; } = true;
     public bool IvyVoiceHover { get; set; }
