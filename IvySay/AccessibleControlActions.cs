@@ -6,7 +6,7 @@ namespace IvySay;
 // The provider may be buggy or hang; the caller uses a timeout and cancellation before invoke.
 internal static class AccessibleControlActions
 {
-    internal sealed record Candidate(string Name, UiActionKind Kind, int[] RuntimeId, string? Text = null);
+    internal sealed record Candidate(string Name, UiActionKind Kind, int[] RuntimeId, string? Text = null, System.Windows.Rect Bounds = default);
     internal enum Outcome { Verified, AlreadyDone, Unverified }
 
     private static AutomationElement Find(WindowActionTarget window, UiActionRequest request, CancellationToken token)
@@ -40,7 +40,7 @@ internal static class AccessibleControlActions
         };
         if (!supported) throw new InvalidOperationException("That control does not support the requested action.");
         token.ThrowIfCancellationRequested();
-        return new Candidate(element.Current.Name, request.Kind, element.GetRuntimeId(), request.Text);
+        return new Candidate(element.Current.Name, request.Kind, element.GetRuntimeId(), request.Text, element.Current.BoundingRectangle);
     }
     internal static Outcome Execute(WindowActionTarget window, Candidate candidate, CancellationToken token)
     {

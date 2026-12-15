@@ -31,6 +31,26 @@ internal static class ActionScreen
         }
         using var output = new MemoryStream(); image.Save(output, ImageFormat.Png); return output.ToArray();
     }
+    internal static byte[] MarkAccessibleControl(byte[] png, System.Windows.Rect rect, System.Drawing.Rectangle desktop)
+    {
+        if (rect.IsEmpty || double.IsNaN(rect.X) || double.IsNaN(rect.Y) || double.IsInfinity(rect.X) || double.IsInfinity(rect.Y) || rect.Width <= 0 || rect.Height <= 0)
+            throw new InvalidOperationException("The accessible control has no visible bounds.");
+        double x = rect.X + rect.Width / 2, y = rect.Y + rect.Height / 2;
+        if (x < desktop.Left || x >= desktop.Right || y < desktop.Top || y >= desktop.Bottom)
+            throw new InvalidOperationException("The accessible control is outside the desktop.");
+        using var input = new MemoryStream(png);
+        using var image = new Bitmap(input);
+        if (image.Width != desktop.Width || image.Height != desktop.Height) throw new InvalidOperationException("Desktop dimensions changed.");
+        using (var graphics = Graphics.FromImage(image))
+        using (var pen = new Pen(Color.Red, Math.Max(3, image.Width / 500f)))
+        {
+            float left = (float)Math.Max(0, rect.Left - desktop.Left), top = (float)Math.Max(0, rect.Top - desktop.Top);
+            float right = (float)Math.Min(image.Width - 1, rect.Right - desktop.Left), bottom = (float)Math.Min(image.Height - 1, rect.Bottom - desktop.Top);
+            if (right <= left || bottom <= top) throw new InvalidOperationException("The accessible control is not visible on the desktop.");
+            graphics.DrawRectangle(pen, left, top, right - left, bottom - top);
+        }
+        using var output = new MemoryStream(); image.Save(output, ImageFormat.Png); return output.ToArray();
+    }
     internal static byte[] CaptureDesktop()
     {
         var bounds = Forms.SystemInformation.VirtualScreen;

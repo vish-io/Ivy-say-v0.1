@@ -264,3 +264,25 @@ public class ExtendedVisualActionTests
         Assert.False(preferences.IvyVisualInputConsent);
     }
 }
+
+public class HybridTargetIdentityTests
+{
+    [Fact] public void IdentityChecksProcessTypeAndRuntimeId()
+    {
+        var a = new HybridTargetIdentity.Element(10, new[] { 1, 2 }, "ControlType.Button");
+        Assert.True(HybridTargetIdentity.Matches(a, new(10, new[] { 1, 2 }, "ControlType.Button")));
+        Assert.False(HybridTargetIdentity.Matches(a, new(11, new[] { 1, 2 }, "ControlType.Button")));
+        Assert.False(HybridTargetIdentity.Matches(a, new(10, new[] { 1, 3 }, "ControlType.Button")));
+        Assert.False(HybridTargetIdentity.Matches(a, new(10, new[] { 1, 2 }, "ControlType.Edit")));
+        var empty = new HybridTargetIdentity.Element(10, Array.Empty<int>(), "ControlType.Button");
+        Assert.False(HybridTargetIdentity.Matches(empty, empty));
+    }
+    [Fact] public void DragAlsoRequiresTheSameDestination()
+    {
+        var a = new HybridTargetIdentity.Element(10, new[] { 1 }, "ControlType.ListItem");
+        var b = new HybridTargetIdentity.Element(10, new[] { 2 }, "ControlType.List");
+        Assert.True(HybridTargetIdentity.Matches(new HybridTargetIdentity.Snapshot(a, b), new HybridTargetIdentity.Snapshot(a, b)));
+        Assert.False(HybridTargetIdentity.Matches(new HybridTargetIdentity.Snapshot(a, b), new HybridTargetIdentity.Snapshot(a, null)));
+        Assert.False(HybridTargetIdentity.Matches(new HybridTargetIdentity.Snapshot(a, b), new HybridTargetIdentity.Snapshot(a, a)));
+    }
+}
