@@ -1860,7 +1860,7 @@ public partial class MainWindow : Window
         {
             try
             {
-                var listener = await Task.Run(() => new ActionWakeListener(() => Dispatcher.BeginInvoke(new Action(() => _ = OnWakeAsync()))));
+                var listener = await Task.Run(() => new ActionWakeListener((string phrase) => Dispatcher.BeginInvoke(new Action(() => _ = OnWakePhraseAsync(phrase, generation))), "hey ivy", "ivy listen", "ivy go quiet"));
                 if (generation != wakeGeneration || wakeLocked || !IsLoaded || busy || recorder != null || !Preferences.TryLoad(out var saved) || !saved.IvyWakeEnabled || !saved.IvyActionsEnabled)
                 { await Task.Run(listener.Dispose); return; }
                 wakeListener = listener;
@@ -1892,6 +1892,20 @@ public partial class MainWindow : Window
         var listener = wakeListener; wakeListener = null;
         SetWakeStatus("Wake listening is off or paused during an action.", false);
         if (listener != null) await Task.Run(listener.Dispose);
+    }
+    private async Task OnWakePhraseAsync(string phrase, int generation)
+    {
+        if (generation != wakeGeneration || wakeListener == null || wakeLocked || !Preferences.TryLoad(out var preferences) || !preferences.IvyActionsEnabled || !preferences.IvyWakeEnabled) return;
+        if (ActionVoiceControl.Parse(phrase) != ActionVoiceControl.Command.DisableWake) { await OnWakeAsync(); return; }
+        try
+        {
+            preferences.IvyWakeEnabled = false; preferences.Save();
+            await StopWakeAsync().WaitAsync(TimeSpan.FromSeconds(6), lifetime.Token);
+            SetWakeStatus("Wake listening is off. Turn Actions off and on to enable it again.", false);
+            garden?.SetActionStatus("Wake listening is off. You can still use the Actions button or shortcut.");
+            try { await WindowsSpeech.SpeakAsync("Wake listening is off.", lifetime.Token); } catch { }
+        }
+        catch { SetWakeStatus("Could not turn off wake listening. Use the Actions control in Garden.", false); }
     }
     private async Task OnWakeAsync()
     {
@@ -2011,7 +2025,7 @@ public partial class MainWindow : Window
         actionsRecording = true; actionsCancelled = false; actionSessionVersion++;
         actionWindowTarget = windowTarget;
         garden?.SetActionBusy(true);
-        garden?.SetActionStatus("Listening. Say Ivy done to finish, or Ivy stop to cancel.", listening: true);
+        garden?.SetActionStatus("Listening. Say Ivy done to finish, Ivy stop to cancel, or Ivy go quiet to turn wake off.", listening: true);
         await ToggleAsync();
         if (!actionsRecording) { actionWindowTarget = null; garden?.SetActionBusy(false); }
         if (!actionsRecording && recorder == null && !busy && garden != null && !KeyStore.Exists) garden.SetActionStatus("Add a Groq key in Settings before using spoken Actions.");
