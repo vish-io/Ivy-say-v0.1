@@ -3,13 +3,13 @@
     <Style x:Key="GardenCreature" TargetType="ToggleButton">
       <Setter Property="Width" Value="50"/><Setter Property="Height" Value="50"/><Setter Property="Margin" Value="4"/><Setter Property="Cursor" Value="Hand"/>
       <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ToggleButton">
-        <Grid><Ellipse x:Name="Halo" Fill="#EEECE5" Stroke="#D0CBBE" StrokeThickness="1"/>
+        <Grid><Ellipse x:Name="Halo" Fill="#F2EFE9" Stroke="#E3DED5" StrokeThickness="1"/>
           <Ellipse Width="25" Height="21" Fill="{TemplateBinding Background}" VerticalAlignment="Center"/>
           <Ellipse Width="9" Height="12" Fill="{TemplateBinding Background}" HorizontalAlignment="Left" Margin="10,6,0,0" VerticalAlignment="Top"/>
           <Ellipse Width="9" Height="12" Fill="{TemplateBinding Background}" HorizontalAlignment="Right" Margin="0,6,10,0" VerticalAlignment="Top"/>
-          <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center"><Ellipse Width="3" Height="4" Fill="#3B3933" Margin="3,0"/><Ellipse Width="3" Height="4" Fill="#3B3933" Margin="3,0"/></StackPanel>
-          <Ellipse x:Name="Dot" Width="7" Height="7" Fill="#A5A09A" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,3,3"/>
-        </Grid><ControlTemplate.Triggers><Trigger Property="IsChecked" Value="True"><Setter TargetName="Halo" Property="Fill" Value="#E6F5DD"/><Setter TargetName="Halo" Property="Stroke" Value="#42966A"/><Setter TargetName="Halo" Property="StrokeThickness" Value="2"/><Setter TargetName="Dot" Property="Fill" Value="#31865B"/></Trigger><Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Halo" Property="Stroke" Value="#252A30"/><Setter TargetName="Halo" Property="StrokeThickness" Value="3"/></Trigger></ControlTemplate.Triggers>
+          <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center"><Ellipse Width="3" Height="4" Fill="#17181B" Margin="3,0"/><Ellipse Width="3" Height="4" Fill="#17181B" Margin="3,0"/></StackPanel>
+          <Ellipse x:Name="Dot" Width="7" Height="7" Fill="#85827B" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,3,3"/>
+        </Grid><ControlTemplate.Triggers><Trigger Property="IsChecked" Value="True"><Setter TargetName="Halo" Property="Fill" Value="#FAF8F4"/><Setter TargetName="Halo" Property="Stroke" Value="#18794E"/><Setter TargetName="Halo" Property="StrokeThickness" Value="2"/><Setter TargetName="Dot" Property="Fill" Value="#18794E"/></Trigger><Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Halo" Property="Stroke" Value="#17181B"/><Setter TargetName="Halo" Property="StrokeThickness" Value="3"/></Trigger></ControlTemplate.Triggers>
       </ControlTemplate></Setter.Value></Setter>
     </Style>
   </ResourceDictionary></Window.Resources>
@@ -413,11 +413,11 @@
               <Border Style="{StaticResource Card}" Padding="16" Margin="0,20,0,0">
                 <StackPanel>
                   <WrapPanel>
-                    <ToggleButton x:Name="VoiceCreature" Style="{StaticResource GardenCreature}" Background="#F1B4A7" Click="CreatureChanged" Tag="voice" ToolTip="Ivy voice on or off" AutomationProperties.Name="Ivy voice" AutomationProperties.HelpText="Turn Ivy's companion voice on or off"/>
-                    <ToggleButton x:Name="InteractionCreature" Style="{StaticResource GardenCreature}" Background="#F6CC7F" Click="CreatureChanged" Tag="interaction" ToolTip="Ivy interaction sounds" AutomationProperties.Name="Ivy interaction sounds"/>
-                    <ToggleButton x:Name="HoverCreature" Style="{StaticResource GardenCreature}" Background="#B6CDEB" Click="CreatureChanged" Tag="hover" ToolTip="Ivy cursor approach sounds" AutomationProperties.Name="Ivy cursor approach sounds"/>
-                    <ToggleButton x:Name="QuietCreature" Style="{StaticResource GardenCreature}" Background="#CAB9DF" Click="CreatureChanged" Tag="quiet" ToolTip="Quiet mode: mute Ivy's companion voice" AutomationProperties.Name="Quiet mode"/>
-                    <ToggleButton x:Name="VineCreature" Style="{StaticResource GardenCreature}" Background="#A9D7A9" Click="CreatureChanged" Tag="vine" ToolTip="Show the growing vine" AutomationProperties.Name="Show the growing vine"/>
+                    <ToggleButton x:Name="VoiceCreature" Style="{StaticResource GardenCreature}" Background="#FFB454" Click="CreatureChanged" Tag="voice" ToolTip="Ivy voice on or off" AutomationProperties.Name="Ivy voice" AutomationProperties.HelpText="Turn Ivy's companion voice on or off"/>
+                    <ToggleButton x:Name="InteractionCreature" Style="{StaticResource GardenCreature}" Background="#F2D35E" Click="CreatureChanged" Tag="interaction" ToolTip="Ivy interaction sounds" AutomationProperties.Name="Ivy interaction sounds"/>
+                    <ToggleButton x:Name="HoverCreature" Style="{StaticResource GardenCreature}" Background="#A6A9B0" Click="CreatureChanged" Tag="hover" ToolTip="Ivy cursor approach sounds" AutomationProperties.Name="Ivy cursor approach sounds"/>
+                    <ToggleButton x:Name="QuietCreature" Style="{StaticResource GardenCreature}" Background="#F4F2EE" Click="CreatureChanged" Tag="quiet" ToolTip="Quiet mode: mute Ivy's companion voice" AutomationProperties.Name="Quiet mode"/>
+                    <ToggleButton x:Name="VineCreature" Style="{StaticResource GardenCreature}" Background="#5FD39A" Click="CreatureChanged" Tag="vine" ToolTip="Show the growing vine" AutomationProperties.Name="Show the growing vine"/>
                   </WrapPanel>
                   <Slider x:Name="VoiceVolume" Minimum="0" Maximum="100" Width="180" HorizontalAlignment="Left" Margin="10,10,0,0" ValueChanged="VoiceVolumeChanged" ToolTip="Ivy voice volume" AutomationProperties.Name="Ivy voice volume"/>
                   <WrapPanel Margin="0,8,0,0">
