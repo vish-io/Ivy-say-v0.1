@@ -1526,8 +1526,23 @@ public partial class MainWindow : Window
         if (request.Length is < 1 or > 300 || request.Any(char.IsControl))
         { panel.SetActionStatus("The request is too long or invalid. Nothing was done."); return; }
         panel.SetActionStatus("Planning your request…");
-        ActionPlan? plan;
-        try { plan = await ActionPlanner.PlanAsync(request, key, token); }
+        ActionPlan? plan = null;
+        // Google sharing is optional. If unavailable, ambiguous or slow, retain the existing planner.
+        if (request.Length <= 200 && DesktopPermissionAvailable() && permissions.IvyDecisionRoutingConsent && GoogleKeyStore.Exists)
+        {
+            try
+            {
+                using var route = CancellationTokenSource.CreateLinkedTokenSource(token);
+                route.CancelAfter(TimeSpan.FromSeconds(3));
+                double? screenQuestion = await GoogleDecisions.IsScreenQuestionAsync(request, GoogleKeyStore.Load(), route.Token);
+                token.ThrowIfCancellationRequested();
+                if (screenQuestion >= .95 && DesktopPermissionAvailable() && Preferences.TryLoad(out var routePermissions) && routePermissions.IvyDecisionRoutingConsent && !wakeLocked && !actionsCancelled)
+                    plan = new ActionPlan("question", null, null, null, Array.Empty<string>());
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+            catch { /* Fall back to planning; no input is sent based on an uncertain classification. */ }
+        }
+        try { plan ??= await ActionPlanner.PlanAsync(request, key, token); }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
         catch { panel.SetActionStatus("AI planning is unavailable. Nothing was done."); return; }
         token.ThrowIfCancellationRequested();
@@ -1654,8 +1669,7 @@ public partial class MainWindow : Window
                 }, execute.Token).WaitAsync(execute.Token);
             }
             finally { RestoreGardenWithoutActivating(panel); }
-            panel.SetActionStatus("Taskbar click sent. Check whether the app opened or switched; the outcome is not verified.");
-            SetStatus("Check the app", "Taskbar click sent; outcome not verified", PillState.Problem);
+            await ReportTaskbarResultAsync(panel, app, token);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
         catch { panel.SetActionStatus("Could not complete the taskbar action. Check the app; a click already sent may have finished."); }
@@ -1700,7 +1714,12 @@ public partial class MainWindow : Window
             finally { if (panel.IsLoaded) { panel.Show(); panel.Activate(); } }
             var preview = await Task.Run(() => ActionScreen.MarkClick(screenshot, proposed), token);
             panel.ShowVisualPreview(preview);
+            panel.SetActionStatus("Checking the proposed icon with Google Decisions…");
+            double? iconCheck = await CheckVisualDecisionAsync(preview, $"Does the marked taskbar icon look like the icon for {app}?", token);
+            if (!VisualPermissionAvailable() || actionsCancelled || wakeLocked) return;
+            if (iconCheck <= .15) { panel.SetActionStatus("Google estimates the marked icon does not match. Nothing was clicked."); return; }
             string label = $"click the proposed taskbar icon for {app} at {point.X}, {point.Y}. This may open, switch to, or minimize an app";
+            if (iconCheck is null || iconCheck < .85) label += ". Google could not confidently check the icon";
             if (!await ConfirmIvyActionAsync(label, heard, microphone, language, key, token)) { panel.SetActionStatus("Not confirmed. The taskbar was not clicked."); return; }
             token.ThrowIfCancellationRequested();
             if (actionsCancelled || wakeLocked || !VisualPermissionAvailable()) return;
@@ -1720,12 +1739,52 @@ public partial class MainWindow : Window
                 }, execute.Token).WaitAsync(execute.Token);
             }
             finally { RestoreGardenWithoutActivating(panel); }
-            panel.SetActionStatus("Taskbar click sent. Check whether the app opened or switched; the outcome is not verified.");
-            SetStatus("Check the app", "Taskbar click sent; outcome not verified", PillState.Problem);
+            await ReportTaskbarResultAsync(panel, app, token);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
         catch { panel.SetActionStatus("Couldn't verify the taskbar icon. Check the app; a click already sent may have finished."); }
         finally { panel.ShowVisualPreview(null); }
+    }
+
+    // A visual model is advisory, never authorization and never proof of identity or completion.
+    private async Task<double?> CheckVisualDecisionAsync(byte[] picture, string question, CancellationToken token)
+    {
+        if (!VisualPermissionAvailable() || !GoogleKeyStore.Exists || actionsCancelled || wakeLocked) return null;
+        try
+        {
+            using var check = CancellationTokenSource.CreateLinkedTokenSource(token);
+            check.CancelAfter(TimeSpan.FromSeconds(4));
+            double? result = await GoogleDecisions.AskAsync(picture, question, GoogleKeyStore.Load(), check.Token);
+            token.ThrowIfCancellationRequested();
+            return VisualPermissionAvailable() && !actionsCancelled && !wakeLocked ? result : null;
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+        catch { return null; }
+    }
+
+    private async Task ReportTaskbarResultAsync(GardenWindow panel, string app, CancellationToken token)
+    {
+        const string unverified = "Taskbar click sent. Check whether the app opened or switched; the outcome is not verified.";
+        panel.SetActionStatus(unverified);
+        SetStatus("Check the app", unverified, PillState.Problem);
+        if (!VisualPermissionAvailable() || !GoogleKeyStore.Exists || actionsCancelled || wakeLocked) return;
+        try
+        {
+            panel.Hide();
+            byte[] picture;
+            try
+            {
+                await Task.Delay(800, token);
+                if (!VisualPermissionAvailable() || actionsCancelled || wakeLocked) return;
+                picture = await Task.Run(ActionScreen.CaptureDesktop, token).WaitAsync(TimeSpan.FromSeconds(5), token);
+            }
+            finally { RestoreGardenWithoutActivating(panel); }
+            double? result = await CheckVisualDecisionAsync(picture, $"Is an application window for {app} visibly open on the desktop?", token);
+            if (result is double p && VisualPermissionAvailable() && !actionsCancelled && !wakeLocked)
+                panel.SetActionStatus(p >= .85 ? "Google estimates the app is visible. This is not verified." : p <= .15 ? "Google estimates the app is not visible. This is not verified." : unverified);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+        catch { /* Input may already have been sent; retain the unverified status. */ }
     }
 
     private static bool VisualPermissionAvailable() => Preferences.TryLoad(out var p) && p.IvyActionsEnabled && p.IvyControlConsent && p.IvyDesktopCaptureConsent && p.IvyDesktopGoogleConsent && p.IvyVisualControlConsent;
@@ -1814,6 +1873,10 @@ public partial class MainWindow : Window
                 var targetEvidence = await ObserveVisualTargetAsync(panel, window, click, bounds, screenshot, token);
                 byte[] preview = await Task.Run(() => ActionScreen.MarkClick(screenshot, click), token);
                 panel.ShowVisualPreview(preview);
+                panel.SetActionStatus("Checking the suggestion with Google Decisions…");
+                double? applicable = await CheckVisualDecisionAsync(preview, $"Is the proposed {click.Kind} action on the marked screen appropriate for the goal: " + (goal.Length > 100 ? goal[..100] : goal), token);
+                if (!VisualPermissionAvailable() || actionsCancelled || wakeLocked) return;
+                if (applicable <= .15) { panel.SetActionStatus("Google estimates the suggestion is not applicable. No new input was sent; earlier steps may have completed."); return; }
                 var point = click.HasPoint ? VisualActionPolicy.Point(click, bounds.Left, bounds.Top, bounds.Width, bounds.Height) : default;
                 var destination = click.Kind == "drag_and_drop" ? VisualActionPolicy.Point(click with { X = click.EndX, Y = click.EndY }, bounds.Left, bounds.Top, bounds.Width, bounds.Height) : default;
                 string label = click.Kind switch {
@@ -1829,6 +1892,7 @@ public partial class MainWindow : Window
                     _ => throw new InvalidOperationException("Unsupported visual action.")
                 };
                 label += " in the original app. This may submit or change data";
+                if (applicable is null || applicable < .85) label += ". Google could not confidently check this suggestion";
                 string description = string.IsNullOrWhiteSpace(click.Intent) ? goal : goal + " — Google's suggestion: " + click.Intent;
                 if (!await ConfirmIvyActionAsync(label, description, microphone, language, key, token))
                 { panel.SetActionStatus("Not confirmed. This input was not sent; earlier steps may have completed."); return; }

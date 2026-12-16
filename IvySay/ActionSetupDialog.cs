@@ -9,8 +9,10 @@ internal sealed class ActionSetupDialog : Window
     private readonly CheckBox capture;
     private readonly CheckBox share;
     private readonly CheckBox visual;
+    private readonly CheckBox routing;
     internal bool CaptureConsent => capture.IsChecked == true;
     internal bool ShareConsent => share.IsChecked == true;
+    internal bool RoutingConsent => routing.IsChecked == true;
     internal bool VisualConsent => visual.IsChecked == true;
     internal bool ControlConsent => true; // Granted explicitly by Turn on Actions after the disclosure below.
 
@@ -26,9 +28,10 @@ internal sealed class ActionSetupDialog : Window
         capture = new CheckBox { Content = "Allow capture of the entire visible desktop", Margin = new Thickness(0, 4, 0, 6) };
         share = new CheckBox { Content = "Allow sending the desktop image and my request to Google", Margin = new Thickness(0, 4, 0, 10) };
         visual = new CheckBox { Content = "Allow Google-assisted visual input", Margin = new Thickness(0, 4, 0, 10) };
-        content.Children.Add(capture); content.Children.Add(share); content.Children.Add(visual);
-        content.Children.Add(new TextBlock { TextWrapping = TextWrapping.Wrap, Text = "Visual assistance repeatedly sends the whole desktop to Google. Google suggests mouse, keyboard and typing actions; Ivy also checks the target with Windows accessibility and you approve each action. Screen content may be sensitive or misleading. Ivy cannot guarantee the result. Visual assistance needs both screen permissions above and a Google key." });
-        content.Children.Add(new TextBlock { TextWrapping = TextWrapping.Wrap, Text = "Accessible app controls also need desktop capture: Ivy shows a local marked screenshot before acting. That local preview is not sent to Google. Typing replaces the whole field and Ivy may speak the text aloud. Controls may submit or change data. Ivy cannot determine every consequence; confirm only actions you understand." });
+        routing = new CheckBox { Content = "Allow sending each Actions request to Google for routing", Margin = new Thickness(0, 4, 0, 10) };
+        content.Children.Add(capture); content.Children.Add(share); content.Children.Add(visual); content.Children.Add(routing);
+        content.Children.Add(new TextBlock { TextWrapping = TextWrapping.Wrap, Text = "With routing enabled, Ivy may send each Actions request to Google for routing, in addition to Groq. Visual assistance also repeatedly sends the whole desktop, marked previews and requests to Google for suggestions and checks. Google suggests mouse, keyboard and typing actions; Ivy also checks the target with Windows accessibility and you approve each action. Screen content may be sensitive or misleading. Ivy cannot guarantee the result. Visual assistance needs both screen permissions above and a Google key." });
+        content.Children.Add(new TextBlock { TextWrapping = TextWrapping.Wrap, Text = "Accessible app controls also need desktop capture: Ivy shows a local marked screenshot before acting. Accessible control previews are not sent to Google unless visual assistance is used. Typing replaces the whole field and Ivy may speak the text aloud. Controls may submit or change data. Ivy cannot determine every consequence; confirm only actions you understand." });
         content.Children.Add(new TextBlock { TextWrapping = TextWrapping.Wrap, Text = "Both screen choices are needed for screen questions, along with a Google key. Existing window-only permissions do not grant desktop access. Other actions still ask for confirmation." });
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 16, 0, 0) };
         var cancel = new Button { Content = "Cancel", MinWidth = 85, Margin = new Thickness(0, 0, 8, 0), IsCancel = true };
