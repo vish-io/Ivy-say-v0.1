@@ -72,6 +72,8 @@ internal sealed class Preferences
     public bool IvyDecisionRoutingConsent { get; set; }
     // Restricts action planning only. Speech transcription still uses Groq.
     public bool IvyDecisionsOnly { get; set; }
+    // A new opt-in; legacy Actions settings never imply generative planning consent.
+    public bool IvyGenerativePlanningConsent { get; set; }
     public bool IvyTaskbarCandidateConsent { get; set; }
     public bool IvyControlCandidateConsent { get; set; }
     public bool IvyControlConsent { get; set; }

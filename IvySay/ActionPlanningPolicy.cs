@@ -1,9 +1,9 @@
 namespace IvySay;
 
-// The mode captured at task start can only become more restrictive during a task.
-// A missing/unreadable settings snapshot must never enable a generative fallback.
+// The mode and fallback consent captured at task start can only become more
+// restrictive. Legacy Actions consent does not authorize generative planning.
 internal static class ActionPlanningPolicy
 {
-    internal static bool MayUseGenerative(bool strictAtStart, bool settingsReadable, bool actionsEnabled, bool controlConsent, bool strictNow) =>
-        !strictAtStart && settingsReadable && actionsEnabled && controlConsent && !strictNow;
+    internal static bool MayUseGenerative(bool strictAtStart, bool fallbackAtStart, bool settingsReadable, bool actionsEnabled, bool controlConsent, bool strictNow, bool fallbackNow) =>
+        !strictAtStart && fallbackAtStart && settingsReadable && actionsEnabled && controlConsent && !strictNow && fallbackNow;
 }

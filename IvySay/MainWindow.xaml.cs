@@ -1523,6 +1523,8 @@ public partial class MainWindow : Window
         panel.ShowActionRoadmap(null);
         if (!Preferences.TryLoad(out var permissions) || !permissions.IvyActionsEnabled || !permissions.IvyControlConsent) return;
         bool strictAtStart = permissions.IvyDecisionsOnly;
+        bool fallbackAtStart = permissions.IvyGenerativePlanningConsent;
+        bool generativePlan = false;
         string request = raw.Trim();
         if (request.Length is < 1 or > 300 || request.Any(char.IsControl))
         { panel.SetActionStatus("The request is too long or invalid. Nothing was done."); return; }
@@ -1559,7 +1561,7 @@ public partial class MainWindow : Window
         if (plan == null)
         {
             bool readable = Preferences.TryLoad(out var currentPlanning);
-            if (!ActionPlanningPolicy.MayUseGenerative(strictAtStart, readable, currentPlanning.IvyActionsEnabled, currentPlanning.IvyControlConsent, currentPlanning.IvyDecisionsOnly))
+            if (!ActionPlanningPolicy.MayUseGenerative(strictAtStart, fallbackAtStart, readable, currentPlanning.IvyActionsEnabled, currentPlanning.IvyControlConsent, currentPlanning.IvyDecisionsOnly, currentPlanning.IvyGenerativePlanningConsent))
             {
                 if (strictAtStart || (readable && currentPlanning.IvyDecisionsOnly))
                 {
@@ -1568,17 +1570,25 @@ public partial class MainWindow : Window
                     try { await WindowsSpeech.SpeakAsync("I couldn't resolve that with Decisions only. Nothing was done.", token); }
                     catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; } catch { }
                 }
+                else
+                {
+                    panel.SetActionStatus("Generative planning is off. Turn Actions off and set it up again to allow it, or try a supported Decisions request.");
+                    try { await WindowsSpeech.SpeakAsync("I could not resolve that request. Generative planning is off.", token); }
+                    catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; } catch { }
+                }
                 return;
             }
             try { plan = await ActionPlanner.PlanAsync(request, key, token); }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
             catch { panel.SetActionStatus("AI planning is unavailable. Nothing was done."); return; }
             token.ThrowIfCancellationRequested();
-            // Mode may become stricter while the provider call is in flight.
-            if (!GenerativeActionsAllowed(strictAtStart)) return;
+            // Mode or fallback consent may become stricter while the provider call is in flight.
+            if (!GenerativeActionsAllowed(strictAtStart, fallbackAtStart)) return;
+            generativePlan = true;
         }
         token.ThrowIfCancellationRequested();
         if (actionsCancelled || wakeLocked || !Preferences.TryLoad(out permissions) || !permissions.IvyActionsEnabled || !permissions.IvyControlConsent) return;
+        if (generativePlan && !GenerativeActionsAllowed(strictAtStart, fallbackAtStart)) return;
         if (plan == null) { panel.SetActionStatus("I couldn't make a safe plan. Nothing was done."); return; }
         if (plan.Kind == "question")
         {
@@ -1600,7 +1610,7 @@ public partial class MainWindow : Window
             token.ThrowIfCancellationRequested();
             if (actionsCancelled || wakeLocked || !Preferences.TryLoad(out permissions) || !permissions.IvyActionsEnabled || !permissions.IvyControlConsent) return;
             bool verified = await ActionExecutionGate.Shared.RunAsync(async ct => {
-                if (actionsCancelled || wakeLocked || !Preferences.TryLoad(out var current) || !current.IvyActionsEnabled || !current.IvyControlConsent) throw new InvalidOperationException("Permission changed.");
+                if (actionsCancelled || wakeLocked || !GenerativeActionsAllowed(strictAtStart, fallbackAtStart) || !Preferences.TryLoad(out var current) || !current.IvyActionsEnabled || !current.IvyControlConsent) throw new InvalidOperationException("Permission changed.");
                 return await window.ExecuteAsync(action, ct);
             }, token);
             string message = verified ? "Window state verified." : "Windows received the request, but Ivy could not verify the result.";
@@ -1626,7 +1636,7 @@ public partial class MainWindow : Window
                 catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
                 catch { /* An unavailable direct target can be attempted visually, with consent. */ }
             }
-            if (found) { await RunAccessibleControlAsync(control, request, microphone, language, key, token); return; }
+            if (found) { await RunAccessibleControlAsync(control, request, microphone, language, key, token, requiresGenerative: true); return; }
             panel.ShowActionRoadmap(new[] { "Find the requested control on screen", "Review and perform the suggested action" });
             await RunVisualAssistanceAsync(request, microphone, language, key, token); return;
         }
@@ -1635,10 +1645,10 @@ public partial class MainWindow : Window
         await RunVisualAssistanceAsync(goal, microphone, language, key, token);
     }
 
-    private static bool GenerativeActionsAllowed(bool strictAtStart = false)
+    private static bool GenerativeActionsAllowed(bool strictAtStart = false, bool fallbackAtStart = true)
     {
         bool readable = Preferences.TryLoad(out var p);
-        return ActionPlanningPolicy.MayUseGenerative(strictAtStart, readable, p.IvyActionsEnabled, p.IvyControlConsent, p.IvyDecisionsOnly);
+        return ActionPlanningPolicy.MayUseGenerative(strictAtStart, fallbackAtStart, readable, p.IvyActionsEnabled, p.IvyControlConsent, p.IvyDecisionsOnly, p.IvyGenerativePlanningConsent);
     }
 
     private static bool DecisionWindowAllowed() => DesktopPermissionAvailable() && GoogleKeyStore.Exists &&
@@ -2086,7 +2096,7 @@ public partial class MainWindow : Window
                     byte[] now = ActionScreen.CaptureDesktop();
                     if (ActionScreen.TargetChanged(screenshot, now, desktop, ActionScreen.Center(candidate.Bounds))) throw new InvalidOperationException("The taskbar item changed visually.");
                     TaskbarPinnedActions.Execute(app, candidate, execute.Token, () => {
-                        if (actionsCancelled || wakeLocked || !LocalCaptureAllowed() || !Preferences.TryLoad(out var latest) || !latest.IvyControlConsent || Forms.SystemInformation.VirtualScreen != desktop) throw new InvalidOperationException("Permission or desktop changed.");
+                        if (actionsCancelled || wakeLocked || !GenerativeActionsAllowed() || !LocalCaptureAllowed() || !Preferences.TryLoad(out var latest) || !latest.IvyControlConsent || Forms.SystemInformation.VirtualScreen != desktop) throw new InvalidOperationException("Permission or desktop changed.");
                     });
                 }, execute.Token).WaitAsync(execute.Token);
             }
@@ -2110,7 +2120,7 @@ public partial class MainWindow : Window
             try
             {
                 await Task.Delay(300, token);
-                if (!VisualPermissionAvailable() || wakeLocked || actionsCancelled || Forms.SystemInformation.VirtualScreen != desktop) return;
+                if (!GenerativeActionsAllowed() || !VisualPermissionAvailable() || wakeLocked || actionsCancelled || Forms.SystemInformation.VirtualScreen != desktop) return;
                 screenshot = await Task.Run(ActionScreen.CaptureDesktop, token).WaitAsync(TimeSpan.FromSeconds(5), token);
             }
             finally { if (panel.IsLoaded) { panel.Show(); panel.Activate(); } }
@@ -2129,7 +2139,7 @@ public partial class MainWindow : Window
                 using var check = CancellationTokenSource.CreateLinkedTokenSource(token);
                 check.CancelAfter(TimeSpan.FromSeconds(8));
                 target = await Task.Run(() => {
-                    if (!VisualPermissionAvailable() || wakeLocked || actionsCancelled || Forms.SystemInformation.VirtualScreen != desktop) throw new InvalidOperationException("Permission or desktop changed.");
+                    if (!GenerativeActionsAllowed() || !VisualPermissionAvailable() || wakeLocked || actionsCancelled || Forms.SystemInformation.VirtualScreen != desktop) throw new InvalidOperationException("Permission or desktop changed.");
                     var now = ActionScreen.CaptureDesktop();
                     if (ActionScreen.TargetChanged(screenshot, now, desktop, point)) throw new InvalidOperationException("The taskbar changed.");
                     return TaskbarPinnedActions.ObserveAt(point.X, point.Y, check.Token);
@@ -2154,11 +2164,11 @@ public partial class MainWindow : Window
                 using var execute = CancellationTokenSource.CreateLinkedTokenSource(token);
                 execute.CancelAfter(TimeSpan.FromSeconds(8));
                 await ActionExecutionGate.Shared.RunAsync(() => {
-                    if (!VisualPermissionAvailable() || wakeLocked || actionsCancelled || Forms.SystemInformation.VirtualScreen != desktop) throw new InvalidOperationException("Permission or desktop changed.");
+                    if (!GenerativeActionsAllowed() || !VisualPermissionAvailable() || wakeLocked || actionsCancelled || Forms.SystemInformation.VirtualScreen != desktop) throw new InvalidOperationException("Permission or desktop changed.");
                     var now = ActionScreen.CaptureDesktop();
                     if (ActionScreen.TargetChanged(screenshot, now, desktop, point)) throw new InvalidOperationException("The taskbar changed.");
                     TaskbarPinnedActions.ExecuteVisual(target, point.X, point.Y, execute.Token, () => {
-                        if (!VisualPermissionAvailable() || wakeLocked || actionsCancelled || Forms.SystemInformation.VirtualScreen != desktop) throw new InvalidOperationException("Permission or desktop changed.");
+                        if (!GenerativeActionsAllowed() || !VisualPermissionAvailable() || wakeLocked || actionsCancelled || Forms.SystemInformation.VirtualScreen != desktop) throw new InvalidOperationException("Permission or desktop changed.");
                     });
                 }, execute.Token).WaitAsync(execute.Token);
             }
@@ -2341,7 +2351,7 @@ public partial class MainWindow : Window
                     await ActionExecutionGate.Shared.RunAsync(() => {
                         var latestEvidence = VisualTargetEvidence.Observe(window, click, bounds, inputTimeout.Token);
                         if (ActionScreen.TargetChanged(screenshot, current, bounds, ActionScreen.TargetPoints(click, bounds, latestEvidence))) throw new InvalidOperationException("The target appearance changed after approval.");
-                        if (!VisualPermissionAvailable() || wakeLocked || actionsCancelled || (click.Kind != "click" && (!Preferences.TryLoad(out var currentInput) || !currentInput.IvyVisualInputConsent))) throw new InvalidOperationException("Permission changed.");
+                        if (!GenerativeActionsAllowed() || !VisualPermissionAvailable() || wakeLocked || actionsCancelled || (click.Kind != "click" && (!Preferences.TryLoad(out var currentInput) || !currentInput.IvyVisualInputConsent))) throw new InvalidOperationException("Permission changed.");
                         if (!HybridTargetIdentity.Matches(targetEvidence, latestEvidence)) throw new InvalidOperationException("The accessible target changed after approval.");
                         VisualClickExecutor.Execute(window, click, bounds, originalFocus, inputTimeout.Token);
                     }, inputTimeout.Token).WaitAsync(inputTimeout.Token);
@@ -2361,7 +2371,7 @@ public partial class MainWindow : Window
         finally { panel.ShowVisualPreview(null); }
     }
 
-    private async Task RunAccessibleControlAsync(UiActionRequest request, string heard, string? microphone, string language, string key, CancellationToken token, AccessibleControlActions.Candidate? decisionTarget = null, byte[]? decisionImage = null, System.Drawing.Rectangle? decisionDesktop = null)
+    private async Task RunAccessibleControlAsync(UiActionRequest request, string heard, string? microphone, string language, string key, CancellationToken token, AccessibleControlActions.Candidate? decisionTarget = null, byte[]? decisionImage = null, System.Drawing.Rectangle? decisionDesktop = null, bool requiresGenerative = false)
     {
         if (garden is not { IsVisible: true } panel) return;
         if (!Preferences.TryLoad(out var permission) || !permission.IvyActionsEnabled || !permission.IvyControlConsent || (decisionTarget != null && !DecisionControlAllowed()) || (request.Kind == UiActionKind.Type && !permission.IvyTypingConsent))
@@ -2428,7 +2438,7 @@ public partial class MainWindow : Window
             using var execute = CancellationTokenSource.CreateLinkedTokenSource(token);
             execute.CancelAfter(TimeSpan.FromSeconds(8));
             var result = await ActionExecutionGate.Shared.RunAsync(() => {
-                if (actionsCancelled || wakeLocked || !LocalCaptureAllowed() || !Preferences.TryLoad(out var latest) || !latest.IvyControlConsent || (decisionTarget != null && !DecisionControlAllowed()) || (request.Kind == UiActionKind.Type && !latest.IvyTypingConsent)) throw new InvalidOperationException("Permission changed.");
+                if (actionsCancelled || wakeLocked || (requiresGenerative && !GenerativeActionsAllowed()) || !LocalCaptureAllowed() || !Preferences.TryLoad(out var latest) || !latest.IvyControlConsent || (decisionTarget != null && !DecisionControlAllowed()) || (request.Kind == UiActionKind.Type && !latest.IvyTypingConsent)) throw new InvalidOperationException("Permission changed.");
                 return AccessibleControlActions.Execute(window, candidate, execute.Token);
             }, execute.Token).WaitAsync(execute.Token);
             if (panel.IsLoaded) { panel.Show(); panel.Activate(); }
