@@ -8,6 +8,16 @@ internal sealed class ActionExecutionGate
     internal static readonly ActionExecutionGate Shared = new();
     private readonly SemaphoreSlim lane = new(1, 1);
 
+    // Consume inside the non-queueing lane, immediately before the worker begins.
+    internal Task<T> RunApprovedAsync<T>(ActionApprovalCoordinator coordinator, ActionApprovalCoordinator.Lease lease, Func<T> operation, CancellationToken token) =>
+        RunAsync(() => { token.ThrowIfCancellationRequested(); if (!coordinator.Consume(lease)) throw new InvalidOperationException("The action approval expired or is no longer valid. No input was sent."); return operation(); }, token);
+
+    internal Task RunApprovedAsync(ActionApprovalCoordinator coordinator, ActionApprovalCoordinator.Lease lease, Action operation, CancellationToken token) =>
+        RunApprovedAsync(coordinator, lease, () => { operation(); return true; }, token);
+
+    internal Task<T> RunApprovedAsync<T>(ActionApprovalCoordinator coordinator, ActionApprovalCoordinator.Lease lease, Func<CancellationToken, Task<T>> operation, CancellationToken token) =>
+        RunAsync(ct => { ct.ThrowIfCancellationRequested(); if (!coordinator.Consume(lease)) throw new InvalidOperationException("The action approval expired or is no longer valid. No input was sent."); return operation(ct); }, token);
+
     internal async Task<T> RunAsync<T>(Func<T> operation, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();

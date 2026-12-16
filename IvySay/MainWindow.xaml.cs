@@ -20,6 +20,7 @@ public partial class MainWindow : Window
     private readonly SessionCoordinator session;
     private readonly CancellationTokenSource lifetime = new();
     private ForegroundActionTracker? foregroundActions;
+    private readonly ActionApprovalCoordinator actionApprovals = new();
     private AudioRecorder? recorder;
     private ChunkedTranscription? chunkSession;
     private CancellationTokenSource? recordingCancellation;
@@ -1107,7 +1108,7 @@ public partial class MainWindow : Window
             }
             else ShowError(ex, stage);
         }
-        finally { bool stopDeviceReleased = true; try { await StopProcessingStopAsync().WaitAsync(TimeSpan.FromSeconds(4)); } catch { stopDeviceReleased = false; } actionSessionVersion++; processingStopAvailable = false; if (actionsRecording) garden?.SetActionBusy(false); transcriptAvailable = false; TranscriptPreview.Visibility = Visibility.Collapsed; TranscriptPreview.SetPreview(""); commandRecording = false; actionsRecording = false; actionsCancelled = false; actionVoiceFinish = false; actionWindowTarget = null; commandSelection = null; listeningStartedAt = null; if (stopDeviceReleased) ResumeMicrophoneKeeper(); recordingCancellation?.Cancel(); recordingCancellation?.Dispose(); recordingCancellation = null; chunkSession = null; recordingPreferences = null; recordingPersonal = null; recordingKey = null; recordingAppName = null; recordingNearby = null; recordingHistoryTarget = null; settingsTargetElement = null; if (!currentDisposed) current.Dispose(); session.Complete(); ScheduleIdleHide(); if (stopDeviceReleased) _ = StartWakeAsync(); else SetWakeStatus("Microphone stop is delayed. Restart Ivy to retry wake listening.", false); }
+        finally { actionApprovals.Invalidate(); bool stopDeviceReleased = true; try { await StopProcessingStopAsync().WaitAsync(TimeSpan.FromSeconds(4)); } catch { stopDeviceReleased = false; } actionSessionVersion++; processingStopAvailable = false; if (actionsRecording) garden?.SetActionBusy(false); transcriptAvailable = false; TranscriptPreview.Visibility = Visibility.Collapsed; TranscriptPreview.SetPreview(""); commandRecording = false; actionsRecording = false; actionsCancelled = false; actionVoiceFinish = false; actionWindowTarget = null; commandSelection = null; listeningStartedAt = null; if (stopDeviceReleased) ResumeMicrophoneKeeper(); recordingCancellation?.Cancel(); recordingCancellation?.Dispose(); recordingCancellation = null; chunkSession = null; recordingPreferences = null; recordingPersonal = null; recordingKey = null; recordingAppName = null; recordingNearby = null; recordingHistoryTarget = null; settingsTargetElement = null; if (!currentDisposed) current.Dispose(); session.Complete(); ScheduleIdleHide(); if (stopDeviceReleased) _ = StartWakeAsync(); else SetWakeStatus("Microphone stop is delayed. Restart Ivy to retry wake listening.", false); }
     }
 
     private void SaveRecovery(string text, string explanation, bool allowUnsafeCopy)
@@ -1670,7 +1671,8 @@ public partial class MainWindow : Window
             var bounds = identity.Rectangle ?? throw new InvalidOperationException("Window bounds unavailable.");
             byte[] marked = await Task.Run(() => ActionScreen.MarkAccessibleControl(screenshot, new System.Windows.Rect(bounds.X, bounds.Y, bounds.Width, bounds.Height), desktop), token);
             panel.ShowVisualPreview(marked);
-            if (!await ConfirmIvyActionAsync(IvyActionPolicy.Label(action) + " in " + window.AppName, request, microphone, language, key, token))
+            var approval = await ConfirmIvyActionAsync(IvyActionPolicy.Label(action) + " in " + window.AppName, request, microphone, language, key, token);
+            if (approval == null)
             { panel.SetActionStatus("Not confirmed. Nothing was changed."); return; }
             token.ThrowIfCancellationRequested();
             if (actionsCancelled || wakeLocked || !LocalCaptureAllowed() || !GenerativeActionsAllowed(strictAtStart, fallbackAtStart) || !window.CanInteract()) return;
@@ -1686,7 +1688,7 @@ public partial class MainWindow : Window
                 check.CancelAfter(TimeSpan.FromSeconds(6));
                 var currentIdentity = await Task.Run(() => WindowVisualIdentity.Observe(window, check.Token), check.Token).WaitAsync(check.Token);
                 if (!HybridTargetIdentity.Matches(identity, currentIdentity) || ActionScreen.TargetChanged(screenshot, current, desktop, ActionScreen.Center(bounds))) throw new InvalidOperationException("The window changed after approval.");
-                verified = await ActionExecutionGate.Shared.RunAsync(async ct => {
+                verified = await ActionExecutionGate.Shared.RunApprovedAsync(actionApprovals, approval, async ct => {
                     if (actionsCancelled || wakeLocked || !LocalCaptureAllowed() || !GenerativeActionsAllowed(strictAtStart, fallbackAtStart) || Forms.SystemInformation.VirtualScreen != desktop || Native.GetForegroundWindow() != window.Handle || !window.CanExecute(action)) throw new InvalidOperationException("Permission or window changed.");
                     return await window.ExecuteAsync(action, ct);
                 }, token);
@@ -1738,7 +1740,8 @@ public partial class MainWindow : Window
             byte[] marked = await Task.Run(() => ActionScreen.MarkAccessibleControl(screenshot, new System.Windows.Rect(bounds.X, bounds.Y, bounds.Width, bounds.Height), desktop), token);
             panel.ShowVisualPreview(marked);
             var action = operations[choice].Kind;
-            if (!await ConfirmIvyActionAsync(IvyActionPolicy.Label(action), goal, microphone, language, key, token))
+            var approval = await ConfirmIvyActionAsync(IvyActionPolicy.Label(action), goal, microphone, language, key, token);
+            if (approval == null)
             { panel.SetActionStatus("Not confirmed. Nothing was changed."); return true; }
             token.ThrowIfCancellationRequested();
             if (!DecisionWindowAllowed() || actionsCancelled || wakeLocked || !window.CanInteract()) return true;
@@ -1757,7 +1760,7 @@ public partial class MainWindow : Window
                 if (!HybridTargetIdentity.Matches(identity, currentIdentity) || ActionScreen.TargetChanged(screenshot, current, desktop, ActionScreen.Center(bounds))) throw new InvalidOperationException("The window changed after approval.");
                 if (!DecisionWindowAllowed() || actionsCancelled || wakeLocked || Forms.SystemInformation.VirtualScreen != desktop || Native.GetForegroundWindow() != window.Handle || !window.CanExecute(action)) throw new InvalidOperationException("Window or permission changed.");
                 token.ThrowIfCancellationRequested();
-                verified = await ActionExecutionGate.Shared.RunAsync(async ct => {
+                verified = await ActionExecutionGate.Shared.RunApprovedAsync(actionApprovals, approval, async ct => {
                     if (!DecisionWindowAllowed() || actionsCancelled || wakeLocked || Forms.SystemInformation.VirtualScreen != desktop || Native.GetForegroundWindow() != window.Handle) throw new InvalidOperationException("Window or permission changed.");
                     return await window.ExecuteAsync(action, ct);
                 }, token);
@@ -1811,7 +1814,8 @@ public partial class MainWindow : Window
             var bounds = evidence.Primary.Rectangle ?? throw new InvalidOperationException("Focused control bounds unavailable.");
             byte[] marked = await Task.Run(() => ActionScreen.MarkAccessibleControl(screenshot, new System.Windows.Rect(bounds.X, bounds.Y, bounds.Width, bounds.Height), desktop), token);
             panel.ShowVisualPreview(marked);
-            if (!await ConfirmIvyActionAsync($"press {candidate.Label} in the original app. This may submit or change data", goal, microphone, language, key, token))
+            var approval = await ConfirmIvyActionAsync($"press {candidate.Label} in the original app. This may submit or change data", goal, microphone, language, key, token);
+            if (approval == null)
             { panel.SetActionStatus("Not confirmed. No key was sent."); return true; }
             token.ThrowIfCancellationRequested();
             if (!DecisionKeyboardAllowed() || actionsCancelled || wakeLocked || !window.CanInteract()) return true;
@@ -1824,7 +1828,7 @@ public partial class MainWindow : Window
                 byte[] current = await Task.Run(ActionScreen.CaptureDesktop, token).WaitAsync(TimeSpan.FromSeconds(5), token);
                 using var execute = CancellationTokenSource.CreateLinkedTokenSource(token);
                 execute.CancelAfter(TimeSpan.FromSeconds(8));
-                await ActionExecutionGate.Shared.RunAsync(() => {
+                await ActionExecutionGate.Shared.RunApprovedAsync(actionApprovals, approval, () => {
                     var now = VisualTargetEvidence.Observe(window, action, desktop, execute.Token);
                     if (!HybridTargetIdentity.Matches(evidence, now) || ActionScreen.TargetChanged(screenshot, current, desktop, ActionScreen.TargetPoints(action, desktop, now))) throw new InvalidOperationException("The focused target changed.");
                     if (!DecisionKeyboardAllowed() || actionsCancelled || wakeLocked || Forms.SystemInformation.VirtualScreen != desktop || Native.FocusedControl(window.Handle) != focus || (chord.Any(k => k.Vk == 0x0D) && !SpokenKeyboardCandidates.ExplicitEnter(goal))) throw new InvalidOperationException("Focus or permission changed.");
@@ -1966,7 +1970,8 @@ public partial class MainWindow : Window
             offered = true;
             panel.ShowVisualPreview(marked);
             string label = $"left click at screen position {screenPoint.X}, {screenPoint.Y} in the original app. The visual target may be wrong and this may submit or change data";
-            if (!await ConfirmIvyActionAsync(label, goal, microphone, language, key, token))
+            var approval = await ConfirmIvyActionAsync(label, goal, microphone, language, key, token);
+            if (approval == null)
             { panel.SetActionStatus("Not confirmed. Nothing was clicked."); return true; }
             token.ThrowIfCancellationRequested();
             if (!DecisionKeyboardAllowed() || actionsCancelled || wakeLocked || !window.CanInteract() || Forms.SystemInformation.VirtualScreen != desktop) return true;
@@ -1980,7 +1985,7 @@ public partial class MainWindow : Window
                 byte[] current = await Task.Run(ActionScreen.CaptureDesktop, token).WaitAsync(TimeSpan.FromSeconds(5), token);
                 using var execute = CancellationTokenSource.CreateLinkedTokenSource(token);
                 execute.CancelAfter(TimeSpan.FromSeconds(8));
-                await ActionExecutionGate.Shared.RunAsync(() => {
+                await ActionExecutionGate.Shared.RunApprovedAsync(actionApprovals, approval, () => {
                     var latest = VisualTargetEvidence.Observe(window, action, desktop, execute.Token);
                     if (ActionScreen.TargetChanged(screenshot, current, desktop, ActionScreen.TargetPoints(action, desktop, latest)) || !HybridTargetIdentity.Matches(evidence, latest)) throw new InvalidOperationException("The target changed after approval.");
                     if (!DecisionKeyboardAllowed() || actionsCancelled || wakeLocked || Forms.SystemInformation.VirtualScreen != desktop) throw new InvalidOperationException("Permission or desktop changed.");
@@ -2049,7 +2054,8 @@ public partial class MainWindow : Window
             var preview = await Task.Run(() => ActionScreen.MarkAccessibleControl(screenshot, new System.Windows.Rect(b.X, b.Y, b.Width, b.Height), desktop), token);
             panel.ShowVisualPreview(preview);
             proposed = true;
-            if (!await ConfirmIvyActionAsync($"select {candidate.Name} on the taskbar. This may open, switch to, or minimize the app", request, microphone, language, key, token))
+            var approval = await ConfirmIvyActionAsync($"select {candidate.Name} on the taskbar. This may open, switch to, or minimize the app", request, microphone, language, key, token);
+            if (approval == null)
             { panel.SetActionStatus("Not confirmed. The taskbar was not clicked."); return true; }
             token.ThrowIfCancellationRequested();
             if (!DecisionTaskbarAllowed() || actionsCancelled || wakeLocked) return true;
@@ -2059,7 +2065,7 @@ public partial class MainWindow : Window
                 await Task.Delay(300, token);
                 using var execute = CancellationTokenSource.CreateLinkedTokenSource(token);
                 execute.CancelAfter(TimeSpan.FromSeconds(8));
-                await ActionExecutionGate.Shared.RunAsync(() => {
+                await ActionExecutionGate.Shared.RunApprovedAsync(actionApprovals, approval, () => {
                     execute.Token.ThrowIfCancellationRequested();
                     if (!DecisionTaskbarAllowed() || actionsCancelled || wakeLocked || Forms.SystemInformation.VirtualScreen != desktop) throw new InvalidOperationException();
                     byte[] current = ActionScreen.CaptureDesktop();
@@ -2130,7 +2136,8 @@ public partial class MainWindow : Window
             var marked = await Task.Run(() => ActionScreen.MarkAccessibleControl(screenshot, new System.Windows.Rect(b.X, b.Y, b.Width, b.Height), desktop), token);
             panel.ShowVisualPreview(marked);
             string label = $"select {candidate.Name} on the taskbar. This may open, switch to, or minimize the app";
-            if (!await ConfirmIvyActionAsync(label, heard, microphone, language, key, token))
+            var approval = await ConfirmIvyActionAsync(label, heard, microphone, language, key, token);
+            if (approval == null)
             { panel.SetActionStatus("Not confirmed. The taskbar was not clicked."); return; }
             token.ThrowIfCancellationRequested();
             if (actionsCancelled || wakeLocked || !LocalCaptureAllowed() || !Preferences.TryLoad(out p) || !p.IvyControlConsent) return;
@@ -2141,7 +2148,7 @@ public partial class MainWindow : Window
                 if (Forms.SystemInformation.VirtualScreen != desktop) throw new InvalidOperationException("Desktop changed.");
                 using var execute = CancellationTokenSource.CreateLinkedTokenSource(token);
                 execute.CancelAfter(TimeSpan.FromSeconds(8));
-                await ActionExecutionGate.Shared.RunAsync(() => {
+                await ActionExecutionGate.Shared.RunApprovedAsync(actionApprovals, approval, () => {
                     execute.Token.ThrowIfCancellationRequested();
                     byte[] now = ActionScreen.CaptureDesktop();
                     if (ActionScreen.TargetChanged(screenshot, now, desktop, ActionScreen.Center(candidate.Bounds))) throw new InvalidOperationException("The taskbar item changed visually.");
@@ -2204,7 +2211,8 @@ public partial class MainWindow : Window
             if (iconCheck <= .15) { panel.SetActionStatus("Google estimates the marked icon does not match. Nothing was clicked."); return; }
             string label = $"click the proposed taskbar icon for {app} at {point.X}, {point.Y}. This may open, switch to, or minimize an app";
             if (iconCheck is null || iconCheck < .85) label += ". Google could not confidently check the icon";
-            if (!await ConfirmIvyActionAsync(label, heard, microphone, language, key, token)) { panel.SetActionStatus("Not confirmed. The taskbar was not clicked."); return; }
+            var approval = await ConfirmIvyActionAsync(label, heard, microphone, language, key, token);
+            if (approval == null) { panel.SetActionStatus("Not confirmed. The taskbar was not clicked."); return; }
             token.ThrowIfCancellationRequested();
             if (actionsCancelled || wakeLocked || !VisualPermissionAvailable()) return;
             panel.ShowVisualPreview(null); panel.Hide();
@@ -2213,7 +2221,7 @@ public partial class MainWindow : Window
                 await Task.Delay(300, token);
                 using var execute = CancellationTokenSource.CreateLinkedTokenSource(token);
                 execute.CancelAfter(TimeSpan.FromSeconds(8));
-                await ActionExecutionGate.Shared.RunAsync(() => {
+                await ActionExecutionGate.Shared.RunApprovedAsync(actionApprovals, approval, () => {
                     if (!GenerativeActionsAllowed() || !VisualPermissionAvailable() || wakeLocked || actionsCancelled || Forms.SystemInformation.VirtualScreen != desktop) throw new InvalidOperationException("Permission or desktop changed.");
                     var now = ActionScreen.CaptureDesktop();
                     if (ActionScreen.TargetChanged(screenshot, now, desktop, point)) throw new InvalidOperationException("The taskbar changed.");
@@ -2412,7 +2420,8 @@ public partial class MainWindow : Window
                 label += $" in {window.AppName}. This may submit or change data";
                 if (applicable is null || applicable < .85) label += ". Google could not confidently check this suggestion";
                 string description = string.IsNullOrWhiteSpace(click.Intent) ? goal : goal + " — Google's suggestion: " + click.Intent;
-                if (!await ConfirmIvyActionAsync(label, description, microphone, language, key, token))
+                var approval = await ConfirmIvyActionAsync(label, description, microphone, language, key, token);
+                if (approval == null)
                 { panel.SetActionStatus("Not confirmed. This input was not sent; earlier steps may have completed."); return; }
                 token.ThrowIfCancellationRequested();
                 if (actionsCancelled || !VisualPermissionAvailable() || wakeLocked || !window.CanInteract() || (click.Kind != "click" && (!Preferences.TryLoad(out var inputPermissions) || !inputPermissions.IvyVisualInputConsent))) return;
@@ -2429,7 +2438,7 @@ public partial class MainWindow : Window
                     if (actionsCancelled || !VisualPermissionAvailable() || wakeLocked || (click.Kind != "click" && (!Preferences.TryLoad(out var latestInputPermissions) || !latestInputPermissions.IvyVisualInputConsent))) return;
                     using var inputTimeout = CancellationTokenSource.CreateLinkedTokenSource(token);
                     inputTimeout.CancelAfter(TimeSpan.FromSeconds(8));
-                    await ActionExecutionGate.Shared.RunAsync(() => {
+                    await ActionExecutionGate.Shared.RunApprovedAsync(actionApprovals, approval, () => {
                         var latestEvidence = VisualTargetEvidence.Observe(window, click, bounds, inputTimeout.Token);
                         if (ActionScreen.TargetChanged(screenshot, current, bounds, ActionScreen.TargetPoints(click, bounds, latestEvidence))) throw new InvalidOperationException("The target appearance changed after approval.");
                         if (!GenerativeActionsAllowed() || !VisualPermissionAvailable() || wakeLocked || actionsCancelled || (click.Kind != "click" && (!Preferences.TryLoad(out var currentInput) || !currentInput.IvyVisualInputConsent))) throw new InvalidOperationException("Permission changed.");
@@ -2509,7 +2518,8 @@ public partial class MainWindow : Window
         string label = request.Kind == UiActionKind.Type
             ? $"{verb} the {candidate.Name} {type} with {candidate.Text} in the original app"
             : $"{verb} the {candidate.Name} {type} in the original app. This may submit or change data";
-        if (!await ConfirmIvyActionAsync(label, heard, microphone, language, key, token))
+        var approval = await ConfirmIvyActionAsync(label, heard, microphone, language, key, token);
+        if (approval == null)
         { panel.SetActionStatus("Not confirmed. Nothing was changed."); return; }
         token.ThrowIfCancellationRequested();
         if (actionsCancelled || wakeLocked || !Preferences.TryLoad(out permission) || !permission.IvyActionsEnabled || !permission.IvyControlConsent || (decisionTarget != null && !DecisionControlAllowed()) || (request.Kind == UiActionKind.Type && !permission.IvyTypingConsent) || !window.CanInteract())
@@ -2527,7 +2537,7 @@ public partial class MainWindow : Window
             if (await Task.Run(() => ActionScreen.TargetChanged(controlScreenshot, current, desktopBounds, ActionScreen.Center(candidateBounds)), token).WaitAsync(TimeSpan.FromSeconds(5), token)) throw new InvalidOperationException("The target appearance changed after approval.");
             using var execute = CancellationTokenSource.CreateLinkedTokenSource(token);
             execute.CancelAfter(TimeSpan.FromSeconds(8));
-            var result = await ActionExecutionGate.Shared.RunAsync(() => {
+            var result = await ActionExecutionGate.Shared.RunApprovedAsync(actionApprovals, approval, () => {
                 if (actionsCancelled || wakeLocked || (requiresGenerative && !GenerativeActionsAllowed()) || !LocalCaptureAllowed() || !Preferences.TryLoad(out var latest) || !latest.IvyControlConsent || (decisionTarget != null && !DecisionControlAllowed()) || (request.Kind == UiActionKind.Type && !latest.IvyTypingConsent)) throw new InvalidOperationException("Permission changed.");
                 return AccessibleControlActions.Execute(window, candidate, execute.Token);
             }, execute.Token).WaitAsync(execute.Token);
@@ -2670,9 +2680,11 @@ public partial class MainWindow : Window
 
     // The visual choice remains available throughout. The speech path is cancelled and its
     // recorder fully stopped before any accepted action is executed.
-    private async Task<bool> ConfirmIvyActionAsync(string label, string heard, string? microphone, string language, string key, CancellationToken token)
+    private async Task<ActionApprovalCoordinator.Lease?> ConfirmIvyActionAsync(string label, string heard, string? microphone, string language, string key, CancellationToken token)
     {
-        if (garden is not { IsVisible: true } panel) return false;
+        if (garden is not { IsVisible: true } panel) return null;
+        var proposal = actionApprovals.Propose();
+        if (proposal == null) return null;
         await StopProcessingStopAsync().WaitAsync(TimeSpan.FromSeconds(4), token);
         panel.SetActionStatus("Heard: " + heard + " — confirm " + label + ".");
         Task<bool> manual = panel.ShowActionApproval();
@@ -2694,7 +2706,7 @@ public partial class MainWindow : Window
                 else if (await Task.WhenAny(manual, timeout) == manual) approved = await manual;
             }
             token.ThrowIfCancellationRequested();
-            return approved && !expiry.IsCancellationRequested && !actionsCancelled;
+            return approved && !expiry.IsCancellationRequested && !actionsCancelled ? actionApprovals.Approve(proposal) : null;
         }
         finally
         {
@@ -2808,7 +2820,7 @@ public partial class MainWindow : Window
     }
     private void OnSessionSwitch(object sender, SessionSwitchEventArgs e)
     {
-        if (e.Reason == SessionSwitchReason.SessionLock) { foregroundActions?.Clear(); wakeLocked = true; _ = StopWakeAsync(); _ = StopIvyActionAsync(); }
+        if (e.Reason == SessionSwitchReason.SessionLock) { foregroundActions?.Clear(); actionApprovals.Invalidate(); wakeLocked = true; _ = StopWakeAsync(); _ = StopIvyActionAsync(); }
         else if (e.Reason == SessionSwitchReason.SessionUnlock) { wakeLocked = false; _ = StartWakeAsync(); }
     }
 
@@ -2912,17 +2924,19 @@ public partial class MainWindow : Window
             try { await WindowsSpeech.SpeakAsync("Actions needs a planner. Please review Actions setup in the Garden.", lifetime.Token); } catch { }
             return;
         }
+        actionApprovals.Start();
         actionsRecording = true; actionsCancelled = false; actionSessionVersion++;
         actionWindowTarget = windowTarget;
         garden?.SetActionBusy(true);
         garden?.SetActionStatus("Listening. Say Ivy done to finish, Ivy stop to cancel, or Ivy go quiet to turn wake off.", listening: true);
         await ToggleAsync();
-        if (!actionsRecording) { actionWindowTarget = null; garden?.SetActionBusy(false); }
+        if (!actionsRecording) { actionApprovals.Invalidate(); actionWindowTarget = null; garden?.SetActionBusy(false); }
         if (!actionsRecording && recorder == null && !busy && garden != null && !KeyStore.Exists) garden.SetActionStatus("Add a Groq key in Settings before using spoken Actions.");
     }
     private async Task StopIvyActionAsync()
     {
         if (!actionsRecording) return;
+        actionApprovals.Invalidate();
         actionsCancelled = true; recordingCancellation?.Cancel();
         garden?.SetActionStatus("Stopping. An action already sent may still finish.");
         if (recorder != null && !busy) await ToggleAsync();
