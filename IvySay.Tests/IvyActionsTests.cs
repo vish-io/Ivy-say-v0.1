@@ -306,6 +306,25 @@ public class AiActionPlannerTests
         Assert.Null(ActionPlanner.Parse("{\"kind\":\"control\",\"action\":\"press\",\"name\":\"Save\"}", "click Save and open settings"));
         Assert.Null(ActionPlanner.Parse("not json", "open calculator"));
     }
+    [Theory]
+    [InlineData("open VS Code then open settings")]
+    [InlineData("click Save and open settings")]
+    [InlineData("minimize the window after that open calculator")]
+    public void DetectedSequencesCannotUseSingleStepRoutes(string request)
+    {
+        Assert.False(ActionPlanner.SingleStepEligible(request));
+        Assert.Null(ActionPlanner.Parse("{\"kind\":\"question\"}", request));
+        var fallback = ActionPlanner.SequenceFallback(request);
+        Assert.Equal("visual", fallback!.Kind);
+        Assert.Empty(fallback.Roadmap);
+    }
+    [Fact] public void SequenceFallbackDoesNotConvertSingleOrInvalidRequests()
+    {
+        Assert.True(ActionPlanner.SingleStepEligible("open VS Code"));
+        Assert.Null(ActionPlanner.SequenceFallback("open VS Code"));
+        Assert.Null(ActionPlanner.SequenceFallback("open app then\nclose it"));
+        Assert.Null(ActionPlanner.SequenceFallback(new string('a', 301) + " then close it"));
+    }
     [Fact] public void SimpleAppRequestsUseSpokenNameNotAnExecutable()
     {
         var plan = ActionPlanner.Parse("{\"kind\":\"launch\",\"name\":\"VS Code\"}", "open VS Code");

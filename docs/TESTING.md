@@ -370,3 +370,15 @@ the taskbar selection can switch to or minimize an already running app. Exercise
 missing key, routing timeout, denied permission and a changed target: none should
 silently produce an input or retry an action that might already have been sent.
 These require real Windows, microphone, provider keys and interactive testing.
+
+### Compound routing and hybrid window preview
+
+With appropriate separate planning and visual consents, try “open VS Code then open
+settings”: Ivy must not silently choose just the taskbar app or a single-step answer.
+A detected sequence with no usable language plan may enter visual assistance; each
+input still needs approval. Without generative/visual consent, it must stop rather
+than downgrade the request. Compound detection is heuristic, so also check other
+phrasings manually. In generative mode, request a window minimize: it must show a
+marked local screenshot, observe UIA identity, and refuse if capture permission,
+window identity, foreground, desktop or approval changes before input. Test with
+real Windows and provider credentials; unit tests do not simulate live input.
