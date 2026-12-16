@@ -1558,7 +1558,7 @@ public partial class MainWindow : Window
             {
                 if (strictAtStart || (readable && currentPlanning.IvyDecisionsOnly))
                 {
-                    const string message = "Decisions-only could not resolve this request. Nothing was done. Check Google permissions and key, or try a supported screen question, window action, named taskbar app, named control or short text replacement.";
+                    const string message = "Decisions-only could not resolve this request. Nothing was done. Check Google permissions and key, or try a supported screen question, window action, named taskbar app, named control or text replacement.";
                     panel.SetActionStatus(message);
                     try { await WindowsSpeech.SpeakAsync("I couldn't resolve that with Decisions only. Nothing was done.", token); }
                     catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; } catch { }
@@ -1709,8 +1709,7 @@ public partial class MainWindow : Window
     private async Task<bool> TryDecisionTypingAsync(string goal, string? microphone, string language, string key, CancellationToken token)
     {
         if (garden is not { IsVisible: true } panel || !DecisionTypingAllowed() || ActionPlanner.HasCompoundRequest(goal) || actionWindowTarget is not { } window || !window.CanInteract()) return false;
-        string[] spans = SpokenTextCandidates.Build(goal);
-        if (spans.Length == 0) return false;
+        if (SpokenTextCandidates.Build(goal).Length == 0) return false;
         bool selected = false;
         try
         {
@@ -1731,11 +1730,11 @@ public partial class MainWindow : Window
             using (var decide = CancellationTokenSource.CreateLinkedTokenSource(token))
             {
                 decide.CancelAfter(TimeSpan.FromSeconds(6));
-                choice = await DecisionTypingSelection.SelectAsync(goal, image, options, spans, GoogleKeyStore.Load(), decide.Token);
+                choice = await DecisionTypingSelection.SelectAsync(goal, image, options, GoogleKeyStore.Load(), decide.Token);
             }
             token.ThrowIfCancellationRequested();
             if (choice is not { } picked || !DecisionTypingAllowed() || actionsCancelled || wakeLocked || !window.CanInteract() || Forms.SystemInformation.VirtualScreen != desktop) return false;
-            string text = spans[picked.TextIndex];
+            string text = picked.Text;
             var target = fields[picked.FieldIndex] with { Text = text };
             selected = true;
             await RunAccessibleControlAsync(new UiActionRequest(UiActionKind.Type, target.Name, text), goal, microphone, language, key, token, target, image, desktop);
