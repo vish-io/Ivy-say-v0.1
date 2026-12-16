@@ -29,15 +29,9 @@ internal static class DecisionControlSelection
         using var request = new HttpRequestMessage(HttpMethod.Post, "https://generativelanguage.googleapis.com/v1beta/decisions");
         request.Headers.Add("x-goog-api-key", key);
         request.Content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json");
-        using var response = await (client ?? Client).SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
-        if (!response.IsSuccessStatusCode) throw new InvalidOperationException("Google could not select a control candidate.");
-        if (response.Content.Headers.ContentLength is > 65536) return null;
-        using var stream = await response.Content.ReadAsStreamAsync(token);
-        using var reader = new System.IO.StreamReader(stream);
-        var buffer = new char[65537]; int total = 0, count;
-        while (total < buffer.Length && (count = await reader.ReadAsync(buffer.AsMemory(total), token)) > 0) total += count;
-        if (total > 65536) return null;
-        try { return Parse(new string(buffer, 0, total), options.Count); }
+        string? json = await DecisionHttpResponse.ReadAsync(client ?? Client, request, "Google could not select a control candidate.", TimeSpan.FromSeconds(12), token);
+        if (json == null) return null;
+        try { return Parse(json, options.Count); }
         catch (JsonException) { return null; }
     }
 

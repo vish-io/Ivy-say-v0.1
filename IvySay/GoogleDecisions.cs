@@ -44,15 +44,9 @@ internal static class GoogleDecisions
         using var request = new HttpRequestMessage(HttpMethod.Post, "https://generativelanguage.googleapis.com/v1beta/decisions");
         request.Headers.Add("x-goog-api-key", key);
         request.Content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json");
-        using var response = await (client ?? Client).SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
-        if (!response.IsSuccessStatusCode) throw new InvalidOperationException("Google could not classify the request.");
-        if (response.Content.Headers.ContentLength is > 65536) return null;
-        using var stream = await response.Content.ReadAsStreamAsync(token);
-        using var reader = new System.IO.StreamReader(stream);
-        char[] buffer = new char[65537]; int total = 0, count;
-        while (total < buffer.Length && (count = await reader.ReadAsync(buffer.AsMemory(total), token)) > 0) total += count;
-        if (total > 65536) return null;
-        try { return ParseRoute(new string(buffer, 0, total)); }
+        string? json = await DecisionHttpResponse.ReadAsync(client ?? Client, request, "Google could not classify the request.", TimeSpan.FromSeconds(25), token);
+        if (json == null) return null;
+        try { return ParseRoute(json); }
         catch (JsonException) { return null; }
     }
 
@@ -96,11 +90,17 @@ internal static class GoogleDecisions
         using var request = new HttpRequestMessage(HttpMethod.Post, "https://generativelanguage.googleapis.com/v1beta/decisions");
         request.Headers.Add("x-goog-api-key", key);
         request.Content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json");
-        using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
-        if (!response.IsSuccessStatusCode) throw new InvalidOperationException("Google could not answer. Check the key, availability and quota.");
-        using var stream = await response.Content.ReadAsStreamAsync(token);
-        using var json = await JsonDocument.ParseAsync(stream, cancellationToken: token);
-        if (!json.RootElement.TryGetProperty("answers", out var answers) || !answers.TryGetProperty("screen", out var answer) || !answer.TryGetProperty("noul", out var number) || !number.TryGetDouble(out double probability) || !double.IsFinite(probability) || probability < 0 || probability > 1) return null;
-        return probability;
+        string? response = await DecisionHttpResponse.ReadAsync(client, request, "Google could not answer. Check the key, availability and quota.", TimeSpan.FromSeconds(25), token);
+        if (response == null) return null;
+        try
+        {
+            using var json = JsonDocument.Parse(response);
+            var root = json.RootElement;
+            if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("answers", out var answers) || answers.ValueKind != JsonValueKind.Object ||
+                !answers.TryGetProperty("screen", out var answer) || answer.ValueKind != JsonValueKind.Object ||
+                !answer.TryGetProperty("noul", out var number) || !Probability(number, out double probability)) return null;
+            return probability;
+        }
+        catch (JsonException) { return null; }
     }
 }
