@@ -9,7 +9,7 @@ internal static class AccessibleControlActions
     internal sealed record Candidate(string Name, UiActionKind Kind, int[] RuntimeId, string? Text = null, System.Windows.Rect Bounds = default);
     internal enum Outcome { Verified, AlreadyDone, Unverified }
 
-    private static AutomationElement Find(WindowActionTarget window, UiActionRequest request, CancellationToken token)
+    private static AutomationElement Find(WindowActionTarget window, UiActionRequest request, CancellationToken token, int[]? expectedId = null)
     {
         token.ThrowIfCancellationRequested();
         if (!window.CanInteract()) throw new InvalidOperationException("The original app window changed.");
@@ -24,6 +24,7 @@ internal static class AccessibleControlActions
             token.ThrowIfCancellationRequested();
             var current = element.Current;
             if (current.ProcessId != window.ProcessId || !current.IsEnabled || current.IsOffscreen || current.IsPassword) continue;
+            if (expectedId != null && !AccessibleRuntimeIdentity.Matches(expectedId, element.GetRuntimeId())) continue;
             if (selected != null) throw new InvalidOperationException("More than one matching control is visible. Nothing was pressed.");
             selected = element;
         }
@@ -49,8 +50,7 @@ internal static class AccessibleControlActions
         {
             token.ThrowIfCancellationRequested();
             var info = element.Current; string name = info.Name ?? "";
-            if (info.ProcessId != window.ProcessId || !info.IsEnabled || info.IsOffscreen || info.IsPassword || name.Length is < 1 or > 60 || name.Any(char.IsControl) ||
-                System.Text.RegularExpressions.Regex.IsMatch(name, @"\b(yes|confirm)\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant)) continue;
+            if (info.ProcessId != window.ProcessId || !info.IsEnabled || info.IsOffscreen || info.IsPassword || name.Length is < 1 or > 60 || name.Any(char.IsControl)) continue;
             var rect = info.BoundingRectangle;
             var bounds = new HybridTargetIdentity.Bounds(rect.X, rect.Y, rect.Width, rect.Height);
             var id = element.GetRuntimeId();
@@ -91,7 +91,6 @@ internal static class AccessibleControlActions
             token.ThrowIfCancellationRequested();
             var info = element.Current; string name = info.Name ?? "";
             if (info.ProcessId != window.ProcessId || !info.IsEnabled || info.IsOffscreen || info.IsPassword || name.Length is < 1 or > 60 || name.Any(char.IsControl) ||
-                System.Text.RegularExpressions.Regex.IsMatch(name, @"\b(yes|confirm)\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant) ||
                 !element.TryGetCurrentPattern(ValuePattern.Pattern, out object pattern) || ((ValuePattern)pattern).Current.IsReadOnly) continue;
             var rect = info.BoundingRectangle;
             var bounds = new HybridTargetIdentity.Bounds(rect.X, rect.Y, rect.Width, rect.Height);
@@ -108,9 +107,10 @@ internal static class AccessibleControlActions
         a.RuntimeId.SequenceEqual(b.RuntimeId) && new HybridTargetIdentity.Bounds(a.Bounds.X, a.Bounds.Y, a.Bounds.Width, a.Bounds.Height)
         .Near(new HybridTargetIdentity.Bounds(b.Bounds.X, b.Bounds.Y, b.Bounds.Width, b.Bounds.Height));
 
-    internal static Candidate Observe(WindowActionTarget window, UiActionRequest request, CancellationToken token)
+    internal static Candidate Observe(WindowActionTarget window, UiActionRequest request, CancellationToken token, Candidate? expected = null)
     {
-        var element = Find(window, request, token);
+        if (expected != null && (expected.Kind != request.Kind || !string.Equals(expected.Name, request.Name, StringComparison.Ordinal))) throw new InvalidOperationException("The selected control changed.");
+        var element = Find(window, request, token, expected?.RuntimeId);
         bool supported = request.Kind switch {
             UiActionKind.Press or UiActionKind.OpenLink => element.TryGetCurrentPattern(InvokePattern.Pattern, out _),
             UiActionKind.Select or UiActionKind.SelectItem => element.TryGetCurrentPattern(SelectionItemPattern.Pattern, out _),
@@ -125,7 +125,7 @@ internal static class AccessibleControlActions
     }
     internal static Outcome Execute(WindowActionTarget window, Candidate candidate, CancellationToken token)
     {
-        var element = Find(window, new UiActionRequest(candidate.Kind, candidate.Name, candidate.Text), token);
+        var element = Find(window, new UiActionRequest(candidate.Kind, candidate.Name, candidate.Text), token, candidate.RuntimeId);
         var currentBounds = element.Current.BoundingRectangle;
         var previousBounds = new HybridTargetIdentity.Bounds(candidate.Bounds.X, candidate.Bounds.Y, candidate.Bounds.Width, candidate.Bounds.Height);
         var observedBounds = new HybridTargetIdentity.Bounds(currentBounds.X, currentBounds.Y, currentBounds.Width, currentBounds.Height);

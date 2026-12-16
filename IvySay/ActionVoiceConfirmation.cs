@@ -10,6 +10,11 @@ internal static class ActionVoiceConfirmation
         var value = Regex.Replace((transcript ?? "").Trim().ToLowerInvariant(), @"\s+", " ").TrimEnd('.', '!', '?', ',');
         return value is "yes" or "yes do it" or "yes, do it" or "confirm";
     }
+    // Do not speak an exact approval word from a label or dictated payload in the
+    // question. Spell it out while keeping the exact text visible in Garden.
+    internal static string SafePromptLabel(string label) => Regex.Replace(label, @"\b(?:yes|confirm)\b", match =>
+        string.Join(", ", match.Value.ToLowerInvariant().Select(c => "letter " + c)),
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     internal enum StepControl { Unknown, Continue, Pause, Stop }
     internal static StepControl ParseStepControl(string? transcript)
     {

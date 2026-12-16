@@ -20,7 +20,6 @@ internal static class SpokenTextCandidates
         // Only accept the exact tokenization of this request, not caller-supplied offsets.
         if (!Build(request).SequenceEqual(words) || first < 0 || last < first || last >= words.Length) return null;
         string value = request[words[first].Start..words[last].End];
-        // Approval speech must not echo words which can be misheard as consent.
-        return string.IsNullOrWhiteSpace(value) || Regex.IsMatch(value, @"\b(yes|confirm)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant) ? null : value;
+        return string.IsNullOrWhiteSpace(value) ? null : value;
     }
 }

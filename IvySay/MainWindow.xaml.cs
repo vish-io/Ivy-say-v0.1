@@ -2385,7 +2385,7 @@ public partial class MainWindow : Window
             panel.SetActionStatus("Finding the requested control in the original app…");
             using var observe = CancellationTokenSource.CreateLinkedTokenSource(token);
             observe.CancelAfter(TimeSpan.FromSeconds(8));
-            candidate = await Task.Run(() => AccessibleControlActions.Observe(window, request, observe.Token), observe.Token).WaitAsync(observe.Token);
+            candidate = await Task.Run(() => AccessibleControlActions.Observe(window, request, observe.Token, decisionTarget), observe.Token).WaitAsync(observe.Token);
             if (decisionTarget != null && !AccessibleControlActions.SameCandidate(decisionTarget, candidate)) throw new InvalidOperationException("The selected control changed.");
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
@@ -2620,7 +2620,7 @@ public partial class MainWindow : Window
         {
             panel.SetActionStatus("Ivy is asking: " + label + "? Answer after the chime.");
             // Do not speak the affirmative phrase before capture: speaker echo is not approval.
-            await WindowsSpeech.SpeakAsync("May I " + label + "? Answer after the chime.", token);
+            await WindowsSpeech.SpeakAsync("May I " + ActionVoiceConfirmation.SafePromptLabel(label) + "? Answer after the chime.", token);
             await Task.Delay(800, token); // Keep the spoken prompt and its playback tail out of capture.
             byte[]? recorded = await RecordActionReplyAsync(panel, microphone, "say yes or no.", token);
             token.ThrowIfCancellationRequested();

@@ -46,7 +46,7 @@ internal static class VisualActionPolicy
         if (kind == "type")
         {
             string? text = String(args, "text");
-            if (string.IsNullOrWhiteSpace(text) || text.Length > 250 || text.Any(char.IsControl) || !goal.Contains(text, StringComparison.OrdinalIgnoreCase) || !Regex.IsMatch(goal, @"\b(type|write|enter)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant) || Regex.IsMatch(text, @"\b(yes|confirm)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)) return null;
+            if (string.IsNullOrWhiteSpace(text) || text.Length > 250 || text.Any(char.IsControl) || !goal.Contains(text, StringComparison.OrdinalIgnoreCase) || !Regex.IsMatch(goal, @"\b(type|write|enter)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)) return null;
             if (args.TryGetProperty("press_enter", out var enter) && enter.ValueKind != JsonValueKind.False) return null;
             if (args.TryGetProperty("x", out _) || args.TryGetProperty("y", out _)) return null;
             return new(0, 0, intent, kind, Text: text);

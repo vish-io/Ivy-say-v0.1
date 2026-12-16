@@ -21,7 +21,7 @@ public class DecisionTypingSelectionTests
         Assert.Empty(SpokenTextCandidates.Build("type hello into title press enter"));
         Assert.Empty(SpokenTextCandidates.Build(new string('a', 201)));
         var confirmation = SpokenTextCandidates.Build("type yes into title");
-        Assert.Null(SpokenTextCandidates.Extract("type yes into title", confirmation, 1, 1));
+        Assert.Equal("yes", SpokenTextCandidates.Extract("type yes into title", confirmation, 1, 1));
     }
     private sealed class Handler : HttpMessageHandler
     {

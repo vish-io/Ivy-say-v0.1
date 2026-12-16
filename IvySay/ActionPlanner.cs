@@ -39,7 +39,7 @@ internal static class ActionPlanner
             if (kind == "launch")
             {
                 string? name = Field("name");
-                if (string.IsNullOrWhiteSpace(name) || name.Length > 80 || name.Any(char.IsControl) || !request.Contains(name, StringComparison.OrdinalIgnoreCase) || Regex.IsMatch(name, @"\b(yes|confirm|then)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)) return null;
+                if (string.IsNullOrWhiteSpace(name) || name.Length > 80 || name.Any(char.IsControl) || !request.Contains(name, StringComparison.OrdinalIgnoreCase) || Regex.IsMatch(name, @"\b(then)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)) return null;
                 return new(kind, null, name, null, Array.Empty<string>());
             }
             if (kind == "window")
@@ -50,8 +50,8 @@ internal static class ActionPlanner
             if (kind == "control")
             {
                 string? action = Field("action"), name = Field("name"), text = Field("text");
-                if (action is not ("press" or "select" or "check" or "uncheck" or "type") || string.IsNullOrWhiteSpace(name) || name.Length > 60 || name.Any(char.IsControl) || !request.Contains(name, StringComparison.OrdinalIgnoreCase) || Regex.IsMatch(name, @"\b(yes|confirm|then)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)) return null;
-                if (action == "type" && (string.IsNullOrWhiteSpace(text) || text.Length > 250 || text.Any(char.IsControl) || !request.Contains(text, StringComparison.OrdinalIgnoreCase) || Regex.IsMatch(text, @"\b(yes|confirm|then|press enter)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))) return null;
+                if (action is not ("press" or "select" or "check" or "uncheck" or "type") || string.IsNullOrWhiteSpace(name) || name.Length > 60 || name.Any(char.IsControl) || !request.Contains(name, StringComparison.OrdinalIgnoreCase) || Regex.IsMatch(name, @"\b(then)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)) return null;
+                if (action == "type" && (string.IsNullOrWhiteSpace(text) || text.Length > 250 || text.Any(char.IsControl) || !request.Contains(text, StringComparison.OrdinalIgnoreCase) || Regex.IsMatch(text, @"\b(then|press enter)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))) return null;
                 if (action != "type" && !string.IsNullOrEmpty(text)) return null;
                 return new(kind, action, name, text, Array.Empty<string>());
             }

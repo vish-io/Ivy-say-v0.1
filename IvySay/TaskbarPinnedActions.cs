@@ -57,7 +57,7 @@ internal static class TaskbarPinnedActions
                 var c = item.Current;
                 string name = c.Name ?? "";
                 // Never speak untrusted content that could be interpreted as a voice approval.
-                if (c.ProcessId != pid || !c.IsEnabled || c.IsOffscreen || c.IsPassword || name.Length is < 1 or > 120 || name.Any(char.IsControl) || System.Text.RegularExpressions.Regex.IsMatch(name, @"\b(yes|confirm)\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant)) continue;
+                if (c.ProcessId != pid || !c.IsEnabled || c.IsOffscreen || c.IsPassword || name.Length is < 1 or > 120 || name.Any(char.IsControl)) continue;
                 var rect = c.BoundingRectangle;
                 var bounds = new HybridTargetIdentity.Bounds(rect.X, rect.Y, rect.Width, rect.Height);
                 int[] id = item.GetRuntimeId();

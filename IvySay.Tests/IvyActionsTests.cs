@@ -121,8 +121,6 @@ public class AccessibleControlPolicyTests
     [Theory]
     [InlineData("click")]
     [InlineData("click Save then delete")]
-    [InlineData("press Yes button")]
-    [InlineData("click Confirm")]
     [InlineData("type my password")]
     [InlineData("send an email")]
     public void UnsupportedOrUnsafePromptPhrasesAreRejected(string text) => Assert.Null(IvyUiCommands.Parse(text));
@@ -140,8 +138,13 @@ public class TextControlPolicyTests
         var request = IvyUiCommands.Parse("type Hello world into Search");
         Assert.NotNull(request); Assert.Equal(UiActionKind.Type, request!.Kind); Assert.Equal("Hello world", request.Text); Assert.Equal("Search", request.Name);
     }
+    [Fact] public void AffirmativeWordsCanBeDictatedOrSelected()
+    {
+        Assert.Equal("yes", IvyUiCommands.Parse("type yes into Search")!.Text);
+        Assert.Equal("Confirm", IvyUiCommands.Parse("click Confirm")!.Name);
+        Assert.Equal("Yes", IvyUiCommands.Parse("press Yes button")!.Name);
+    }
     [Theory]
-    [InlineData("type yes into Search")]
     [InlineData("type hello then press enter into Search")]
     [InlineData("type hello")]
     public void UnsafeOrIncompleteTypeRequestsAreRejected(string input) => Assert.Null(IvyUiCommands.Parse(input));
@@ -240,7 +243,7 @@ public class ExtendedVisualActionTests
         Assert.Equal("hello world", VisualActionPolicy.Parse(json, "type hello world in the field", true)!.Text);
         Assert.Null(VisualActionPolicy.Parse(json, "find the search box", true));
         Assert.Null(VisualActionPolicy.Parse(Call("type", "{\"text\":\"hello world\",\"press_enter\":true}"), "type hello world", true));
-        Assert.Null(VisualActionPolicy.Parse(Call("type", "{\"text\":\"yes\"}"), "type yes", true));
+        Assert.Equal("yes", VisualActionPolicy.Parse(Call("type", "{\"text\":\"yes\"}"), "type yes", true)!.Text);
         Assert.Null(VisualActionPolicy.Parse(Call("type", "{\"text\":\"hello\",\"x\":1,\"y\":2}"), "type hello", true));
     }
     [Fact] public void EnterRequiresExplicitSpeechEvenInsideAChord()
@@ -309,7 +312,7 @@ public class AiActionPlannerTests
         Assert.Equal("VS Code", plan!.Name);
         Assert.Null(ActionPlanner.Parse("{\"kind\":\"launch\",\"name\":\"Visual Studio Code\"}", "open VS Code"));
         Assert.Null(ActionPlanner.Parse("{\"kind\":\"launch\",\"name\":\"VS Code\"}", "open VS Code then open settings"));
-        Assert.Null(ActionPlanner.Parse("{\"kind\":\"launch\",\"name\":\"yes\"}", "open yes"));
+        Assert.Equal("yes", ActionPlanner.Parse("{\"kind\":\"launch\",\"name\":\"yes\"}", "open yes")!.Name);
     }
     [Fact] public void ControlsNeedLabelsAndTextFromTheSpokenRequest()
     {
