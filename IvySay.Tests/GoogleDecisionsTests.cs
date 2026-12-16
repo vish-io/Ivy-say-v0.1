@@ -35,7 +35,7 @@ public class GoogleDecisionsTests
         Assert.Null(handler.Body);
     }
     private const string ValidRoute = """
-        {"answers":{"route":{"type":"choice","choice":"screen_question","confidence":0.98,"probabilities":{"screen_question":0.96,"app":0.01,"window":0.01,"control":0.01,"other":0.01}},"only_question":{"type":"noul","noul":0.98}}}
+        {"answers":{"route":{"type":"choice","choice":"screen_question","confidence":0.98,"probabilities":{"screen_question":0.96,"app":0.01,"window":0.01,"control":0.01,"typing":0.00,"other":0.01}},"only_question":{"type":"noul","noul":0.98}}}
         """;
     [Fact]
     public void BatchedDecisionRequiresAgreementAndCompleteDistribution()
@@ -64,6 +64,14 @@ public class GoogleDecisionsTests
             .Replace("\"window\":0.01", "\"window\":0.96");
         Assert.Equal("window", GoogleDecisions.ParseRoute(window));
         Assert.Null(GoogleDecisions.ParseRoute(window.Replace("0.96", "0.30")));
+    }
+    [Fact]
+    public void ConfidentTypingRouteRequiresCompleteDistribution()
+    {
+        string typing = ValidRoute.Replace("\"choice\":\"screen_question\"", "\"choice\":\"typing\"")
+            .Replace("\"screen_question\":0.96", "\"screen_question\":0.00")
+            .Replace("\"typing\":0.00", "\"typing\":0.96");
+        Assert.Equal("typing", GoogleDecisions.ParseRoute(typing));
     }
     [Fact]
     public async Task BatchedRouteSendsIndependentQuestionsAndRejectsMalformedResponse()

@@ -1542,6 +1542,7 @@ public partial class MainWindow : Window
                     if (routeKind == "screen_question") plan = new ActionPlan("question", null, null, null, Array.Empty<string>());
                     else if (routeKind == "app" && DecisionTaskbarAllowed() && await TryDecisionTaskbarAsync(request, microphone, language, key, token)) return;
                     else if (routeKind == "control" && DecisionControlAllowed() && await TryDecisionControlAsync(request, microphone, language, key, token)) return;
+                    else if (routeKind == "typing" && DecisionTypingAllowed() && await TryDecisionTypingAsync(request, microphone, language, key, token)) return;
                     else if (routeKind == "window" && DecisionWindowAllowed() && await TryDecisionWindowAsync(request, microphone, language, key, token)) return;
                 }
             }
@@ -1557,7 +1558,7 @@ public partial class MainWindow : Window
             {
                 if (strictAtStart || (readable && currentPlanning.IvyDecisionsOnly))
                 {
-                    const string message = "Decisions-only could not resolve this request. Nothing was done. Check Google permissions and key, or try a supported screen question, window action, named taskbar app or named control.";
+                    const string message = "Decisions-only could not resolve this request. Nothing was done. Check Google permissions and key, or try a supported screen question, window action, named taskbar app, named control or short text replacement.";
                     panel.SetActionStatus(message);
                     try { await WindowsSpeech.SpeakAsync("I couldn't resolve that with Decisions only. Nothing was done.", token); }
                     catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; } catch { }
@@ -1701,6 +1702,47 @@ public partial class MainWindow : Window
         catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
         catch { if (selected) panel.SetActionStatus("Couldn't complete the window action. Check the window; a request already sent may have finished."); return selected; }
         finally { panel.ShowVisualPreview(null); }
+    }
+
+    private static bool DecisionTypingAllowed() => DecisionControlAllowed() && Preferences.TryLoad(out var p) && p.IvyTypingConsent;
+
+    private async Task<bool> TryDecisionTypingAsync(string goal, string? microphone, string language, string key, CancellationToken token)
+    {
+        if (garden is not { IsVisible: true } panel || !DecisionTypingAllowed() || ActionPlanner.HasCompoundRequest(goal) || actionWindowTarget is not { } window || !window.CanInteract()) return false;
+        string[] spans = SpokenTextCandidates.Build(goal);
+        if (spans.Length == 0) return false;
+        bool selected = false;
+        try
+        {
+            var desktop = Forms.SystemInformation.VirtualScreen;
+            panel.SetActionStatus("Checking writable fields in the original app…");
+            byte[] image = await CaptureForLocalControlAsync(panel, window, token);
+            using var observe = CancellationTokenSource.CreateLinkedTokenSource(token);
+            observe.CancelAfter(TimeSpan.FromSeconds(6));
+            var fields = await Task.Run(() => AccessibleControlActions.EnumerateTextFields(window, observe.Token), observe.Token).WaitAsync(observe.Token);
+            token.ThrowIfCancellationRequested();
+            if (!DecisionTypingAllowed() || actionsCancelled || wakeLocked || !window.CanInteract() || Forms.SystemInformation.VirtualScreen != desktop || fields.Count == 0) return false;
+            var options = fields.Select(f => {
+                var center = ActionScreen.Center(new HybridTargetIdentity.Bounds(f.Bounds.X, f.Bounds.Y, f.Bounds.Width, f.Bounds.Height));
+                return new DecisionTypingSelection.Field(f.Name, center.X, center.Y);
+            }).ToArray();
+            panel.SetActionStatus("Asking Google to identify the field and spoken text…");
+            DecisionTypingSelection.Selection? choice;
+            using (var decide = CancellationTokenSource.CreateLinkedTokenSource(token))
+            {
+                decide.CancelAfter(TimeSpan.FromSeconds(6));
+                choice = await DecisionTypingSelection.SelectAsync(goal, image, options, spans, GoogleKeyStore.Load(), decide.Token);
+            }
+            token.ThrowIfCancellationRequested();
+            if (choice is not { } picked || !DecisionTypingAllowed() || actionsCancelled || wakeLocked || !window.CanInteract() || Forms.SystemInformation.VirtualScreen != desktop) return false;
+            string text = spans[picked.TextIndex];
+            var target = fields[picked.FieldIndex] with { Text = text };
+            selected = true;
+            await RunAccessibleControlAsync(new UiActionRequest(UiActionKind.Type, target.Name, text), goal, microphone, language, key, token, target, image, desktop);
+            return true;
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+        catch { if (selected) panel.SetActionStatus("Couldn't verify the selected field. Check whether anything changed."); return selected; }
     }
 
     private static bool DecisionControlAllowed() => DesktopPermissionAvailable() && GoogleKeyStore.Exists &&

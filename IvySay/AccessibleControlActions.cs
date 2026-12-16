@@ -64,6 +64,32 @@ internal static class AccessibleControlActions
         if (!window.CanInteract()) throw new InvalidOperationException("The original app changed.");
         return result;
     }
+    // Non-password, writable UIA fields only. Never read current values.
+    internal static List<Candidate> EnumerateTextFields(WindowActionTarget window, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (!window.CanInteract()) throw new InvalidOperationException("The original app window changed.");
+        var root = AutomationElement.FromHandle(window.Handle) ?? throw new InvalidOperationException("The app does not expose fields.");
+        var found = root.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Edit));
+        var result = new List<Candidate>();
+        foreach (AutomationElement element in found)
+        {
+            token.ThrowIfCancellationRequested();
+            var info = element.Current; string name = info.Name ?? "";
+            if (info.ProcessId != window.ProcessId || !info.IsEnabled || info.IsOffscreen || info.IsPassword || name.Length is < 1 or > 60 || name.Any(char.IsControl) ||
+                System.Text.RegularExpressions.Regex.IsMatch(name, @"\b(yes|confirm)\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant) ||
+                !element.TryGetCurrentPattern(ValuePattern.Pattern, out object pattern) || ((ValuePattern)pattern).Current.IsReadOnly) continue;
+            var rect = info.BoundingRectangle;
+            var bounds = new HybridTargetIdentity.Bounds(rect.X, rect.Y, rect.Width, rect.Height);
+            var id = element.GetRuntimeId();
+            if (!bounds.Valid || id.Length == 0) continue;
+            result.Add(new Candidate(name, UiActionKind.Type, id, null, rect));
+            if (result.Count > 40) throw new InvalidOperationException("Too many eligible fields for a complete decision.");
+        }
+        token.ThrowIfCancellationRequested();
+        if (!window.CanInteract()) throw new InvalidOperationException("The original app changed.");
+        return result;
+    }
     internal static bool SameCandidate(Candidate a, Candidate b) => a.Kind == b.Kind && string.Equals(a.Name, b.Name, StringComparison.Ordinal) &&
         a.RuntimeId.SequenceEqual(b.RuntimeId) && new HybridTargetIdentity.Bounds(a.Bounds.X, a.Bounds.Y, a.Bounds.Width, a.Bounds.Height)
         .Near(new HybridTargetIdentity.Bounds(b.Bounds.X, b.Bounds.Y, b.Bounds.Width, b.Bounds.Height));
