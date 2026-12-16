@@ -11,11 +11,16 @@ internal sealed class StreamingPcmBuffer : Stream
     private byte[]? current;
     private int offset;
     private int completed;
+    private long position;
     public override bool CanRead => true;
     public override bool CanSeek => false;
     public override bool CanWrite => false;
-    public override long Length => throw new NotSupportedException();
-    public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+    // System.Speech wraps input in an IStream and reads Length when attaching it,
+    // then consults Position on every read even for a non-seekable stream. The live
+    // stream has no known final length; a large sentinel prevents premature EOF.
+    // Read still returns zero as soon as Complete drains the queue.
+    public override long Length => long.MaxValue;
+    public override long Position { get => Interlocked.Read(ref position); set => throw new NotSupportedException(); }
     internal void Append(byte[] bytes)
     {
         if (bytes.Length == 0) return;
@@ -38,6 +43,7 @@ internal sealed class StreamingPcmBuffer : Stream
         }
         int take = Math.Min(count, current.Length - offset);
         Buffer.BlockCopy(current, offset, buffer, start, take); offset += take;
+        Interlocked.Add(ref position, take);
         return take;
     }
     protected override void Dispose(bool disposing) { Complete(); base.Dispose(disposing); }

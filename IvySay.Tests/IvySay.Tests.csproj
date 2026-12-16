@@ -6,6 +6,7 @@
     <NoWarn>$(NoWarn);xUnit1031</NoWarn>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="System.Speech" Version="8.0.0" />
     <PackageReference Include="Concentus.Oggfile" Version="1.0.7" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
     <PackageReference Include="xunit" Version="2.9.2" />
@@ -66,6 +67,7 @@
     <Compile Include="../IvySay/DecisionKeyboardSelection.cs" Link="DecisionKeyboardSelection.cs" />
     <Compile Include="../IvySay/SpokenKeyboardCandidates.cs" Link="SpokenKeyboardCandidates.cs" />
     <Compile Include="../IvySay/ActionTypeThenEnter.cs" Link="ActionTypeThenEnter.cs" />
+    <Compile Include="../IvySay/LocalActionSpeech.cs" Link="LocalActionSpeech.cs" />
     <Compile Include="../IvySay/SpokenTextCandidates.cs" Link="SpokenTextCandidates.cs" />
     <Compile Include="../IvySay/HybridTargetIdentity.cs" Link="HybridTargetIdentity.cs" />
     <Compile Include="../IvySay/TargetImagePolicy.cs" Link="TargetImagePolicy.cs" />

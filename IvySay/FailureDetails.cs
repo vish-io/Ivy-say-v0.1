@@ -6,6 +6,8 @@ internal static class FailureDetails
 {
     public static string Explain(Exception error, string stage)
     {
+        if (stage == "Local speech")
+            return "Local speech: Windows could not start its English dictation recognizer. Check that dictation is supported, or choose Groq in Actions setup.";
         // Audio faults carry their own verdict, so the sentence is chosen by the audio stack
         // and not matched against a string whitelist below. The whitelist is a second line of
         // defence for text that arrives from elsewhere; an audio failure must never depend on

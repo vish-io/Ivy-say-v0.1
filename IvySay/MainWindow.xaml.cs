@@ -650,11 +650,15 @@ public partial class MainWindow : Window
                 recordingCancellation = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
                 chunkSession = new ChunkedTranscription(Preferences.TranscribeAfterSeconds, settingsSnapshot.CompressionKbps, hints,
                     (audio, opus, prompt, token) => session.TranscribeAsync(audio, opus, keySnapshot, settingsSnapshot.Language, prompt, token), recordingCancellation.Token);
-                startStage = "Microphone";
                 // Borrow the handle the keeper already holds. Opening a second handle on the
                 // same input is what made the first press fail every time: WinMM does not
                 // release a stopped device synchronously, so the new open raced the old one.
-                if (actionsRecording && settingsSnapshot.IvyActionsLocalSpeech) localActionSpeech = await StartLocalActionSpeechAsync(recordingCancellation!.Token);
+                if (actionsRecording && settingsSnapshot.IvyActionsLocalSpeech)
+                {
+                    startStage = "Local speech";
+                    localActionSpeech = await StartLocalActionSpeechAsync(recordingCancellation!.Token);
+                }
+                startStage = "Microphone";
                 recorder = new AudioRecorder(settingsSnapshot.Microphone, microphoneKeeper);
                 SetStatus("Getting your mic…", "Wait for Listening before speaking", PillState.Working);
                 await recorder.StartAsync(lifetime.Token);
@@ -689,7 +693,7 @@ public partial class MainWindow : Window
             }
             catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
             catch (Exception ex) { actionPreparation = null; localActionSpeech?.Dispose(); localActionSpeech = null; recordingCancellation?.Cancel(); recordingCancellation?.Dispose(); recordingCancellation = null; chunkSession = null; recordingPreferences = null; recordingPersonal = null; recordingKey = null; recordingAppName = null; recordingNearby = null; recordingHistoryTarget = null; settingsTargetElement = null; recorder?.Dispose(); recorder = null; ShowPill(); ShowError(ex, startStage); }
-            finally { session.Prepared(recorder != null); if (recorder == null) { if (actionsRecording) garden?.SetActionStatus("Couldn't start listening. Check your microphone and try again."); commandRecording = false; actionsRecording = false; commandSelection = null; ScheduleIdleHide(); ResumeMicrophoneKeeper(); _ = StartWakeAsync(); } }
+            finally { session.Prepared(recorder != null); if (recorder == null) { if (actionsRecording) garden?.SetActionStatus(startStage == "Local speech" ? "Local speech couldn't start. Check the Windows English dictation recognizer or choose Groq in Actions setup." : "Couldn't start listening. Check your microphone and try again."); commandRecording = false; actionsRecording = false; commandSelection = null; ScheduleIdleHide(); ResumeMicrophoneKeeper(); _ = StartWakeAsync(); } }
             if (actionsRecording && actionsCancelled && recorder != null) { recordingCancellation?.Cancel(); await ToggleAsync(); }
             return;
         }
