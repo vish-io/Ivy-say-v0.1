@@ -48,6 +48,10 @@ public class ExpandedControlActionTests
     [Theory]
     [InlineData(5, "open_link", "open", "link")]
     [InlineData(6, "select_list_item", "select", "list item")]
+    [InlineData(7, "expand_combo_box", "expand", "combo box")]
+    [InlineData(8, "collapse_combo_box", "collapse", "combo box")]
+    [InlineData(9, "expand_tree_item", "expand", "tree item")]
+    [InlineData(10, "collapse_tree_item", "collapse", "tree item")]
     [InlineData(0, "press", "press", "button")]
     [InlineData(1, "select", "select", "tab")]
     [InlineData(2, "check", "check", "checkbox")]
@@ -58,6 +62,17 @@ public class ExpandedControlActionTests
         Assert.Equal(action, ControlActionLabels.DecisionAction(kind));
         Assert.Equal(verb, ControlActionLabels.Verb(kind));
         Assert.Equal(type, ControlActionLabels.Type(kind));
+    }
+    [Theory]
+    [InlineData(0, true)]
+    [InlineData(1, true)]
+    [InlineData(2, false)]
+    [InlineData(3, false)]
+    [InlineData(-1, false)]
+    [InlineData(999, false)]
+    public void ExpansionRejectsLeafPartialAndUnknownStates(int state, bool allowed)
+    {
+        Assert.Equal(allowed, ExpansionPolicy.IsActionable(state));
     }
     [Fact]
     public void TypingAndUnknownActionsCannotBecomeControlCandidates()
@@ -75,6 +90,23 @@ public class ExpandedControlActionTests
                 {"answers":{"candidate":{"choice":"item0","confidence":0.99,"probabilities":{"item0":0.97,"item1":0.02,"none":0.01}},"scope":{"noul":0.99}}}
                 """, Encoding.UTF8, "application/json") };
         }
+    }
+    [Fact]
+    public async Task ExpansionOptionsHaveDistinctKindsAndRequireScope()
+    {
+        var handler = new Handler();
+        using var client = new HttpClient(handler);
+        var options = new[] {
+            new DecisionControlSelection.Option("Projects", ControlActionLabels.DecisionAction(UiActionKind.ExpandTreeItem), 20, 60),
+            new DecisionControlSelection.Option("Projects", ControlActionLabels.DecisionAction(UiActionKind.CollapseTreeItem), 20, 60)
+        };
+        Assert.Equal(0, await DecisionControlSelection.SelectAsync("expand Projects", new byte[] { 1 }, options, "key", CancellationToken.None, client));
+        Assert.Contains("expand_tree_item", handler.Body);
+        Assert.Contains("collapse_tree_item", handler.Body);
+        Assert.Contains("scope", handler.Body);
+        Assert.Null(DecisionControlSelection.Parse("""
+            {"answers":{"candidate":{"choice":"item0","confidence":0.99,"probabilities":{"item0":0.97,"item1":0.02,"none":0.01}},"scope":{"noul":0.2}}}
+            """, 2));
     }
     [Fact]
     public async Task NewKindsAreTransmittedAsBoundedOptionsNotProviderCommands()

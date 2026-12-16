@@ -14,7 +14,7 @@ internal static class AccessibleControlActions
         token.ThrowIfCancellationRequested();
         if (!window.CanInteract()) throw new InvalidOperationException("The original app window changed.");
         var root = AutomationElement.FromHandle(window.Handle) ?? throw new InvalidOperationException("The app does not expose accessible controls.");
-        var kind = request.Kind switch { UiActionKind.Press => ControlType.Button, UiActionKind.Select => ControlType.TabItem, UiActionKind.OpenLink => ControlType.Hyperlink, UiActionKind.SelectItem => ControlType.ListItem, UiActionKind.Type => ControlType.Edit, _ => ControlType.CheckBox };
+        var kind = request.Kind switch { UiActionKind.Press => ControlType.Button, UiActionKind.Select => ControlType.TabItem, UiActionKind.OpenLink => ControlType.Hyperlink, UiActionKind.SelectItem => ControlType.ListItem, UiActionKind.ExpandCombo or UiActionKind.CollapseCombo => ControlType.ComboBox, UiActionKind.ExpandTreeItem or UiActionKind.CollapseTreeItem => ControlType.TreeItem, UiActionKind.Type => ControlType.Edit, UiActionKind.Check or UiActionKind.Uncheck => ControlType.CheckBox, _ => throw new ArgumentOutOfRangeException(nameof(request)) };
         var condition = new AndCondition(new PropertyCondition(AutomationElement.NameProperty, request.Name, PropertyConditionFlags.IgnoreCase), new PropertyCondition(AutomationElement.ControlTypeProperty, kind));
         var found = root.FindAll(TreeScope.Descendants, condition);
         token.ThrowIfCancellationRequested();
@@ -40,7 +40,9 @@ internal static class AccessibleControlActions
             new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.TabItem),
             new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.CheckBox),
             new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Hyperlink),
-            new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.ListItem));
+            new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.ListItem),
+            new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.ComboBox),
+            new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.TreeItem));
         var found = root.FindAll(TreeScope.Descendants, types);
         var result = new List<Candidate>();
         foreach (AutomationElement element in found)
@@ -57,6 +59,14 @@ internal static class AccessibleControlActions
             else if (info.ControlType == ControlType.TabItem && element.TryGetCurrentPattern(SelectionItemPattern.Pattern, out _)) result.Add(new(name, UiActionKind.Select, id, null, rect));
             else if (info.ControlType == ControlType.Hyperlink && element.TryGetCurrentPattern(InvokePattern.Pattern, out _)) result.Add(new(name, UiActionKind.OpenLink, id, null, rect));
             else if (info.ControlType == ControlType.ListItem && element.TryGetCurrentPattern(SelectionItemPattern.Pattern, out _)) result.Add(new(name, UiActionKind.SelectItem, id, null, rect));
+            else if ((info.ControlType == ControlType.ComboBox || info.ControlType == ControlType.TreeItem) &&
+                     element.TryGetCurrentPattern(ExpandCollapsePattern.Pattern, out object expansion) &&
+                     ExpansionPolicy.IsActionable((int)((ExpandCollapsePattern)expansion).Current.ExpandCollapseState))
+            {
+                bool combo = info.ControlType == ControlType.ComboBox;
+                result.Add(new(name, combo ? UiActionKind.ExpandCombo : UiActionKind.ExpandTreeItem, id, null, rect));
+                result.Add(new(name, combo ? UiActionKind.CollapseCombo : UiActionKind.CollapseTreeItem, id, null, rect));
+            }
             else if (info.ControlType == ControlType.CheckBox && element.TryGetCurrentPattern(TogglePattern.Pattern, out _))
             {
                 result.Add(new(name, UiActionKind.Check, id, null, rect));
@@ -104,6 +114,8 @@ internal static class AccessibleControlActions
         bool supported = request.Kind switch {
             UiActionKind.Press or UiActionKind.OpenLink => element.TryGetCurrentPattern(InvokePattern.Pattern, out _),
             UiActionKind.Select or UiActionKind.SelectItem => element.TryGetCurrentPattern(SelectionItemPattern.Pattern, out _),
+            UiActionKind.ExpandCombo or UiActionKind.CollapseCombo or UiActionKind.ExpandTreeItem or UiActionKind.CollapseTreeItem =>
+                element.TryGetCurrentPattern(ExpandCollapsePattern.Pattern, out object expansion) && ExpansionPolicy.IsActionable((int)((ExpandCollapsePattern)expansion).Current.ExpandCollapseState),
             UiActionKind.Type => element.TryGetCurrentPattern(ValuePattern.Pattern, out object value) && !((ValuePattern)value).Current.IsReadOnly,
             _ => element.TryGetCurrentPattern(TogglePattern.Pattern, out _)
         };
@@ -142,6 +154,19 @@ internal static class AccessibleControlActions
             if (selection.Current.IsSelected) return Outcome.AlreadyDone;
             token.ThrowIfCancellationRequested(); selection.Select();
             try { return selection.Current.IsSelected ? Outcome.Verified : Outcome.Unverified; } catch { return Outcome.Unverified; }
+        }
+        if (candidate.Kind is UiActionKind.ExpandCombo or UiActionKind.CollapseCombo or UiActionKind.ExpandTreeItem or UiActionKind.CollapseTreeItem)
+        {
+            if (!element.TryGetCurrentPattern(ExpandCollapsePattern.Pattern, out object expansionObject)) throw new InvalidOperationException("The control changed.");
+            var expansion = (ExpandCollapsePattern)expansionObject;
+            bool expand = candidate.Kind is UiActionKind.ExpandCombo or UiActionKind.ExpandTreeItem;
+            var state = expansion.Current.ExpandCollapseState;
+            if (!ExpansionPolicy.IsActionable((int)state)) throw new InvalidOperationException("The control state is unclear. Nothing was changed.");
+            var desiredState = expand ? ExpandCollapseState.Expanded : ExpandCollapseState.Collapsed;
+            if (state == desiredState) return Outcome.AlreadyDone;
+            token.ThrowIfCancellationRequested();
+            if (expand) expansion.Expand(); else expansion.Collapse();
+            try { return expansion.Current.ExpandCollapseState == desiredState ? Outcome.Verified : Outcome.Unverified; } catch { return Outcome.Unverified; }
         }
         if (!element.TryGetCurrentPattern(TogglePattern.Pattern, out object toggleObject)) throw new InvalidOperationException("The checkbox changed.");
         var toggle = (TogglePattern)toggleObject;
