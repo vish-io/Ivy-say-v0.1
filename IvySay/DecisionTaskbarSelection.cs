@@ -61,6 +61,8 @@ internal static class DecisionTaskbarSelection
         string? selected = choice.GetString();
         if (selected == null || !selected.StartsWith("item", StringComparison.Ordinal) || !int.TryParse(selected.AsSpan(4), out int index) || index < 0 || index >= count || selected != "item" + index) return null;
         if (!probabilities.TryGetProperty(selected, out var winner) || !Number(winner, out var p) || p < .95) return null;
+        var keys = probabilities.EnumerateObject().Select(property => property.Name).ToArray();
+        if (keys.Length != count + 1 || keys.Distinct(StringComparer.Ordinal).Count() != keys.Length) return null;
         double sum = 0;
         foreach (string id in Enumerable.Range(0, count).Select(i => "item" + i).Append("none"))
         {
