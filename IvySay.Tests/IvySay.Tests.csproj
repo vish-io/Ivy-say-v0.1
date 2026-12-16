@@ -53,6 +53,7 @@
     <Compile Include="../IvySay/ActionPlanningPolicy.cs" Link="ActionPlanningPolicy.cs" />
     <Compile Include="../IvySay/GoogleDecisions.cs" Link="GoogleDecisions.cs" />
     <Compile Include="../IvySay/DecisionTaskbarSelection.cs" Link="DecisionTaskbarSelection.cs" />
+    <Compile Include="../IvySay/ControlCandidateBatching.cs" Link="ControlCandidateBatching.cs" />
     <Compile Include="../IvySay/DecisionControlSelection.cs" Link="DecisionControlSelection.cs" />
     <Compile Include="../IvySay/DecisionWindowSelection.cs" Link="DecisionWindowSelection.cs" />
     <Compile Include="../IvySay/DecisionTypingSelection.cs" Link="DecisionTypingSelection.cs" />

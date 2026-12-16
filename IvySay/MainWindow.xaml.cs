@@ -1842,7 +1842,7 @@ public partial class MainWindow : Window
             using (var decision = CancellationTokenSource.CreateLinkedTokenSource(token))
             {
                 decision.CancelAfter(TimeSpan.FromSeconds(6));
-                index = await DecisionControlSelection.SelectAsync(goal, image, options, GoogleKeyStore.Load(), decision.Token);
+                index = await DecisionControlSelection.SelectAcrossAsync(goal, image, options, GoogleKeyStore.Load(), decision.Token);
             }
             token.ThrowIfCancellationRequested();
             if (index is not int choice || !DecisionControlAllowed() || actionsCancelled || wakeLocked || !window.CanInteract() || Forms.SystemInformation.VirtualScreen != desktop) return false;

@@ -72,7 +72,7 @@ internal static class AccessibleControlActions
                 result.Add(new(name, UiActionKind.Check, id, null, rect));
                 result.Add(new(name, UiActionKind.Uncheck, id, null, rect));
             }
-            if (result.Count > 40) throw new InvalidOperationException("Too many eligible controls for a complete decision.");
+            if (result.Count > ControlCandidateBatching.MaximumOptions) throw new InvalidOperationException("Too many eligible controls for a complete decision.");
         }
         token.ThrowIfCancellationRequested();
         if (!window.CanInteract()) throw new InvalidOperationException("The original app changed.");
