@@ -289,7 +289,7 @@ internal static class Program
                     var setup = Application.Current.Windows.Cast<Window>().First(w => w.Title == "Set up Ivy Actions");
                     var content = (StackPanel)setup.Content;
                     var choices = content.Children.OfType<CheckBox>().ToArray();
-                    if (choices.Length != 3 || choices.Any(c => c.IsChecked != false)) throw new Exception("Desktop capture, sharing and visual control require separate opt-ins");
+                    if (choices.Length != 4 || choices.Any(c => c.IsChecked != false)) throw new Exception("Desktop capture, sharing, visual control and request routing require separate opt-ins");
                     var buttons = content.Children.OfType<StackPanel>().Last();
                     buttons.Children.OfType<Button>().First(b => (string)b.Content == "Turn on Actions").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 }));
