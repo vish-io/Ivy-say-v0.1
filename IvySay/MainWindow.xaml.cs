@@ -1515,17 +1515,18 @@ public partial class MainWindow : Window
         if (spec.Expression is int expression) IdleEyes.React(expression);
         IvyVoice.Play(spec.Mood, idle: true);
     }
-    // Speech is already sent to Groq for transcription. Planning sends the resulting request
-    // to Groq as text; no screen or accessibility metadata is included in that request.
+    // Speech and approvals use Groq transcription. Decisions-only prevents generative
+    // planning; it does not claim local or Google-only speech transcription.
     private async Task RunAiActionAsync(string raw, string? microphone, string language, string key, CancellationToken token)
     {
         if (garden is not { IsVisible: true } panel) return;
         panel.ShowActionRoadmap(null);
         if (!Preferences.TryLoad(out var permissions) || !permissions.IvyActionsEnabled || !permissions.IvyControlConsent) return;
+        bool strictAtStart = permissions.IvyDecisionsOnly;
         string request = raw.Trim();
         if (request.Length is < 1 or > 300 || request.Any(char.IsControl))
         { panel.SetActionStatus("The request is too long or invalid. Nothing was done."); return; }
-        panel.SetActionStatus("Planning your request…");
+        panel.SetActionStatus(strictAtStart ? "Planning with Decisions only…" : "Planning your request…");
         ActionPlan? plan = null;
         // Google sharing is optional. If unavailable, ambiguous or slow, retain the existing planner.
         if (request.Length <= 200 && DesktopPermissionAvailable() && permissions.IvyDecisionRoutingConsent && GoogleKeyStore.Exists)
@@ -1547,9 +1548,27 @@ public partial class MainWindow : Window
         }
         token.ThrowIfCancellationRequested();
         if (actionsCancelled || wakeLocked || !Preferences.TryLoad(out permissions) || !permissions.IvyActionsEnabled || !permissions.IvyControlConsent) return;
-        try { plan ??= await ActionPlanner.PlanAsync(request, key, token); }
-        catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
-        catch { panel.SetActionStatus("AI planning is unavailable. Nothing was done."); return; }
+        if (plan == null)
+        {
+            bool readable = Preferences.TryLoad(out var currentPlanning);
+            if (!ActionPlanningPolicy.MayUseGenerative(strictAtStart, readable, currentPlanning.IvyActionsEnabled, currentPlanning.IvyControlConsent, currentPlanning.IvyDecisionsOnly))
+            {
+                if (strictAtStart || (readable && currentPlanning.IvyDecisionsOnly))
+                {
+                    const string message = "Decisions-only could not resolve this request. Nothing was done. Check Google permissions and key, or try a supported screen question or named taskbar app.";
+                    panel.SetActionStatus(message);
+                    try { await WindowsSpeech.SpeakAsync("I couldn't resolve that with Decisions only. Nothing was done.", token); }
+                    catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; } catch { }
+                }
+                return;
+            }
+            try { plan = await ActionPlanner.PlanAsync(request, key, token); }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+            catch { panel.SetActionStatus("AI planning is unavailable. Nothing was done."); return; }
+            token.ThrowIfCancellationRequested();
+            // Mode may become stricter while the provider call is in flight.
+            if (!GenerativeActionsAllowed(strictAtStart)) return;
+        }
         token.ThrowIfCancellationRequested();
         if (actionsCancelled || wakeLocked || !Preferences.TryLoad(out permissions) || !permissions.IvyActionsEnabled || !permissions.IvyControlConsent) return;
         if (plan == null) { panel.SetActionStatus("I couldn't make a safe plan. Nothing was done."); return; }
@@ -1603,6 +1622,12 @@ public partial class MainWindow : Window
         panel.ShowActionRoadmap(plan.Roadmap);
         string goal = VisualActionPolicy.Goal(request) ?? request;
         await RunVisualAssistanceAsync(goal, microphone, language, key, token);
+    }
+
+    private static bool GenerativeActionsAllowed(bool strictAtStart = false)
+    {
+        bool readable = Preferences.TryLoad(out var p);
+        return ActionPlanningPolicy.MayUseGenerative(strictAtStart, readable, p.IvyActionsEnabled, p.IvyControlConsent, p.IvyDecisionsOnly);
     }
 
     private static bool DecisionTaskbarAllowed() => VisualPermissionAvailable() && GoogleKeyStore.Exists &&
@@ -1764,7 +1789,7 @@ public partial class MainWindow : Window
 
     private async Task RunVisualTaskbarAppAsync(string app, string heard, string? microphone, string language, string key, CancellationToken token)
     {
-        if (garden is not { IsVisible: true } panel || !VisualPermissionAvailable() || !GoogleKeyStore.Exists) return;
+        if (garden is not { IsVisible: true } panel || !VisualPermissionAvailable() || !GoogleKeyStore.Exists || !GenerativeActionsAllowed()) return;
         var desktop = Forms.SystemInformation.VirtualScreen;
         try
         {
@@ -1780,7 +1805,9 @@ public partial class MainWindow : Window
             finally { if (panel.IsLoaded) { panel.Show(); panel.Activate(); } }
             token.ThrowIfCancellationRequested();
             if (!VisualPermissionAvailable() || !GoogleKeyStore.Exists || actionsCancelled || wakeLocked) return;
+            if (!GenerativeActionsAllowed()) return;
             var proposed = await GoogleVisualPlanner.ProposeAsync("Click the taskbar icon for " + app, screenshot, GoogleKeyStore.Load(), token);
+            if (!GenerativeActionsAllowed()) return;
             if (proposed == null || proposed.Kind != "click") { panel.SetActionStatus("Couldn't identify a taskbar icon. Nothing was clicked."); return; }
             var point = VisualActionPolicy.Point(proposed, desktop.Left, desktop.Top, desktop.Width, desktop.Height);
             TaskbarPinnedActions.Candidate target;
@@ -1929,6 +1956,7 @@ public partial class MainWindow : Window
     private async Task RunVisualAssistanceAsync(string goal, string? microphone, string language, string key, CancellationToken token)
     {
         if (garden is not { IsVisible: true } panel) return;
+        if (!GenerativeActionsAllowed()) { panel.SetActionStatus("Generative visual planning is off in Decisions-only mode. Nothing was done."); return; }
         if (!VisualPermissionAvailable() || !GoogleKeyStore.Exists)
         { panel.SetActionStatus("Turn Actions off and on to allow visual assistance, desktop capture and Google sharing. Add a Google key in Settings."); return; }
         var window = actionWindowTarget;
@@ -1952,8 +1980,10 @@ public partial class MainWindow : Window
                 if (!Preferences.TryLoad(out var visualInputPreferences)) return;
                 bool allowExtended = visualInputPreferences.IvyVisualInputConsent;
                 IntPtr originalFocus = Native.FocusedControl(window.Handle);
+                if (!GenerativeActionsAllowed()) return;
                 var click = await GoogleVisualPlanner.ProposeAsync(goal, screenshot, GoogleKeyStore.Load(), token, extended: allowExtended);
                 token.ThrowIfCancellationRequested();
+                if (!GenerativeActionsAllowed()) return;
                 if (click == null) { panel.SetActionStatus("No further supported suggestion. Task completion is not verified."); return; }
                 panel.SetActionStatus("Checking the proposed target with Windows accessibility…");
                 var targetEvidence = await ObserveVisualTargetAsync(panel, window, click, bounds, screenshot, token);

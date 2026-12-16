@@ -11,8 +11,10 @@ internal sealed class ActionSetupDialog : Window
     private readonly CheckBox visual;
     private readonly CheckBox routing;
     private readonly CheckBox candidates;
+    private readonly CheckBox decisionsOnly;
     internal bool CaptureConsent => capture.IsChecked == true;
     internal bool ShareConsent => share.IsChecked == true;
+    internal bool DecisionsOnly => decisionsOnly.IsChecked == true;
     internal bool CandidateConsent => candidates.IsChecked == true;
     internal bool RoutingConsent => routing.IsChecked == true;
     internal bool VisualConsent => visual.IsChecked == true;
@@ -22,24 +24,35 @@ internal sealed class ActionSetupDialog : Window
     {
         Owner = owner; Title = "Set up Ivy Actions"; Width = 520; SizeToContent = SizeToContent.Height;
         WindowStartupLocation = WindowStartupLocation.CenterOwner; ResizeMode = ResizeMode.NoResize;
+        MaxHeight = Math.Max(350, SystemParameters.WorkArea.Height - 40);
         ShowInTaskbar = false;
         var content = new StackPanel { Margin = new Thickness(20) };
         content.Children.Add(new TextBlock { Text = "Turn on Actions and hands-free wake listening", FontSize = 18, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
-        content.Children.Add(new TextBlock { Margin = new Thickness(0, 12, 0, 8), TextWrapping = TextWrapping.Wrap, Text = "Ivy listens locally for Hey Ivy on the Windows default microphone. Other people or audio may trigger it. Your request, confirmation and spoken controls go to Groq. Groq also receives the request as text to plan an action. Local voice stop also listens during processing. Actions require a Groq key and an English Windows speech recognizer for wake listening." });
+        content.Children.Add(new TextBlock { Margin = new Thickness(0, 12, 0, 8), TextWrapping = TextWrapping.Wrap, Text = "Ivy listens locally for Hey Ivy on the Windows default microphone. Other people or audio may trigger it. Your request, confirmation and spoken controls go to Groq. Unless Decisions-only planning is selected, Groq may also receive the request as text to plan an action. Local voice stop also listens during processing. Actions require a Groq key and an English Windows speech recognizer for wake listening." });
         content.Children.Add(new TextBlock { Margin = new Thickness(0, 4, 0, 8), TextWrapping = TextWrapping.Wrap, Text = "Optional visual assistance: when you ask Ivy to perform a task or check something, the entire visible desktop, including all monitors and sensitive information, may be captured without another prompt. It is not automatically redacted. Protected or secure content may be missing. Turn off Actions to revoke these permissions." });
         capture = new CheckBox { Content = "Allow capture of the entire visible desktop", Margin = new Thickness(0, 4, 0, 6) };
         share = new CheckBox { Content = "Allow sending the desktop image and my request to Google", Margin = new Thickness(0, 4, 0, 10) };
         visual = new CheckBox { Content = "Allow Google-assisted visual input", Margin = new Thickness(0, 4, 0, 10) };
         routing = new CheckBox { Content = "Allow sending each Actions request to Google for routing", Margin = new Thickness(0, 4, 0, 10) };
         candidates = new CheckBox { Content = "Allow taskbar app names to be sent to Google", Margin = new Thickness(0, 4, 0, 10) };
-        content.Children.Add(capture); content.Children.Add(share); content.Children.Add(visual); content.Children.Add(routing); content.Children.Add(candidates);
+        decisionsOnly = new CheckBox { Content = "Decisions-only action planning (experimental)", Margin = new Thickness(0, 4, 0, 10) };
+        content.Children.Add(capture); content.Children.Add(share); content.Children.Add(visual); content.Children.Add(routing); content.Children.Add(candidates); content.Children.Add(decisionsOnly);
+        content.Children.Add(new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 10), Text = "Decisions-only currently supports yes/no screen questions and named taskbar apps. Other requests stop without a generative planner. Speech and spoken approvals still go to Groq. Requires desktop capture, Google sharing and routing; taskbar apps also require visual input and taskbar-name sharing." });
         content.Children.Add(new TextBlock { TextWrapping = TextWrapping.Wrap, Text = "With routing enabled, Ivy may send each Actions request to Google for routing, in addition to Groq. With taskbar names allowed, Ivy may send visible taskbar button names and positions to Google along with the request and screenshot. Names can reveal running apps and window titles. Visual assistance also repeatedly sends the whole desktop, marked previews and requests to Google for suggestions and checks. Google suggests mouse, keyboard and typing actions; Ivy also checks the target with Windows accessibility and you approve each action. Screen content may be sensitive or misleading. Ivy cannot guarantee the result. Visual assistance needs both screen permissions above and a Google key." });
         content.Children.Add(new TextBlock { TextWrapping = TextWrapping.Wrap, Text = "Accessible app controls also need desktop capture: Ivy shows a local marked screenshot before acting. Accessible control previews are not sent to Google unless visual assistance is used. Typing replaces the whole field and Ivy may speak the text aloud. Controls may submit or change data. Ivy cannot determine every consequence; confirm only actions you understand." });
         content.Children.Add(new TextBlock { TextWrapping = TextWrapping.Wrap, Text = "Both screen choices are needed for screen questions, along with a Google key. Existing window-only permissions do not grant desktop access. Other actions still ask for confirmation." });
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 16, 0, 0) };
         var cancel = new Button { Content = "Cancel", MinWidth = 85, Margin = new Thickness(0, 0, 8, 0), IsCancel = true };
         var enable = new Button { Content = "Turn on Actions", MinWidth = 115, IsDefault = true };
-        enable.Click += (_, _) => { DialogResult = true; };
-        buttons.Children.Add(cancel); buttons.Children.Add(enable); content.Children.Add(buttons); Content = content;
+        enable.Click += (_, _) => {
+            if (DecisionsOnly && (!CaptureConsent || !ShareConsent || !RoutingConsent))
+            {
+                IvyDialog.Show("Decisions-only planning needs desktop capture, Google sharing and request routing. Select those permissions or turn off Decisions-only planning.", "Ivy Actions");
+                return;
+            }
+            DialogResult = true;
+        };
+        buttons.Children.Add(cancel); buttons.Children.Add(enable); content.Children.Add(buttons);
+        Content = new ScrollViewer { Content = content, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
     }
 }

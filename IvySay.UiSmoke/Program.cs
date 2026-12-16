@@ -287,9 +287,9 @@ internal static class Program
                     throw new Exception("Actions must start off with a visible setup button and no inactive controls");
                 garden.Dispatcher.BeginInvoke(new Action(() => {
                     var setup = Application.Current.Windows.Cast<Window>().First(w => w.Title == "Set up Ivy Actions");
-                    var content = (StackPanel)setup.Content;
+                    var content = (StackPanel)((System.Windows.Controls.ScrollViewer)setup.Content).Content;
                     var choices = content.Children.OfType<CheckBox>().ToArray();
-                    if (choices.Length != 5 || choices.Any(c => c.IsChecked != false)) throw new Exception("Desktop capture, sharing, visual control, request routing and taskbar-name sharing require separate opt-ins");
+                    if (choices.Length != 6 || choices.Any(c => c.IsChecked != false)) throw new Exception("Desktop capture, sharing, visual control, request routing, taskbar-name sharing and Decisions-only mode start off");
                     var buttons = content.Children.OfType<StackPanel>().Last();
                     buttons.Children.OfType<Button>().First(b => (string)b.Content == "Turn on Actions").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 }));
