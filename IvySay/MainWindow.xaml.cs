@@ -2463,6 +2463,24 @@ public partial class MainWindow : Window
                 catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; } catch { }
                 if (!await WaitForActionStepAsync(microphone, language, key, token))
                 { panel.SetActionStatus("Stopped. Earlier clicks may have changed the app."); return; }
+                // A launched app can appear while the user is answering the boundary
+                // prompt. Re-observe now instead of relying only on the short immediate
+                // post-input poll; the next step still needs fresh evidence and approval.
+                if (crossAppAtStart)
+                {
+                    bool readable = Preferences.TryLoad(out var latest);
+                    bool permitted = VisualContinuationPolicy.CrossAppAllowed(crossAppAtStart, readable, latest.IvyVisualCrossAppConsent, latest.IvyVisualSequenceConsent);
+                    var foreground = Native.CaptureForeground();
+                    bool own = foreground.ProcessId == (uint)Environment.ProcessId;
+                    var observed = own ? null : WindowActionTarget.CaptureForeground();
+                    switch (VisualContinuationPolicy.ChooseForeground(own, observed != null, permitted))
+                    {
+                        case VisualContinuationPolicy.ForegroundChoice.AdoptObserved: window = observed!; break;
+                        case VisualContinuationPolicy.ForegroundChoice.Stop:
+                            panel.SetActionStatus("The foreground app or cross-app permission changed. No further input was sent."); return;
+                    }
+                    if (!permitted) { panel.SetActionStatus("Cross-app permission changed. No further input was sent."); return; }
+                }
             }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }

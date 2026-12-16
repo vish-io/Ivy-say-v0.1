@@ -15,6 +15,15 @@ public class VisualContinuationTests
     [InlineData(true, true, true, false, false)]
     public void CrossAppScopeCannotBeAddedMidTaskOrSurviveRevocation(bool initial, bool readable, bool now, bool sequence, bool expected) =>
         Assert.Equal(expected, VisualContinuationPolicy.CrossAppAllowed(initial, readable, now, sequence));
+    [Theory]
+    [InlineData(true, false, true, 0)]
+    [InlineData(false, true, true, 1)]
+    [InlineData(false, false, true, 2)]
+    [InlineData(false, true, false, 2)]
+    [InlineData(false, false, false, 2)]
+    public void ForegroundIsReobservedBeforeAnotherCrossAppStep(bool own, bool eligible, bool allowed, int expected) =>
+        Assert.Equal((VisualContinuationPolicy.ForegroundChoice)expected, VisualContinuationPolicy.ChooseForeground(own, eligible, allowed));
+
     [Fact]
     public void NewAndLegacyPreferencesNeverGrantCrossAppContinuation()
     {
