@@ -34,4 +34,27 @@ public class GoogleDecisionsTests
         Assert.Null(await GoogleDecisions.IsScreenQuestionAsync(new string('a', 201), "key", CancellationToken.None, client));
         Assert.Null(handler.Body);
     }
+    private const string ValidRoute = """
+        {"answers":{"route":{"type":"choice","choice":"screen_question","confidence":0.98,"probabilities":{"screen_question":0.96,"app":0.01,"window":0.01,"control":0.01,"other":0.01}},"only_question":{"type":"noul","noul":0.98}}}
+        """;
+    [Fact]
+    public void BatchedDecisionRequiresAgreementAndCompleteDistribution()
+    {
+        Assert.True(GoogleDecisions.ScreenQuestionDecision(ValidRoute));
+        Assert.False(GoogleDecisions.ScreenQuestionDecision(ValidRoute.Replace("0.98", "0.40")));
+        Assert.False(GoogleDecisions.ScreenQuestionDecision(ValidRoute.Replace("0.96", "0.70")));
+        Assert.False(GoogleDecisions.ScreenQuestionDecision(ValidRoute.Replace("\"choice\":\"screen_question\"", "\"choice\":\"other\"")));
+        Assert.False(GoogleDecisions.ScreenQuestionDecision(ValidRoute.Replace(",\"other\":0.01", "")));
+        Assert.False(GoogleDecisions.ScreenQuestionDecision("{}"));
+    }
+    [Fact]
+    public async Task BatchedRouteSendsIndependentQuestionsAndRejectsMalformedResponse()
+    {
+        var handler = new Handler();
+        using var client = new HttpClient(handler);
+        Assert.False(await GoogleDecisions.IsUnambiguousScreenQuestionAsync("Is the window open?", "key", CancellationToken.None, client));
+        Assert.Contains("only_question", handler.Body);
+        Assert.Contains("screen_question", handler.Body);
+        Assert.Contains("\"choice\"", handler.Body);
+    }
 }

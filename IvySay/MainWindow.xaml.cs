@@ -1534,9 +1534,9 @@ public partial class MainWindow : Window
             {
                 using var route = CancellationTokenSource.CreateLinkedTokenSource(token);
                 route.CancelAfter(TimeSpan.FromSeconds(3));
-                double? screenQuestion = await GoogleDecisions.IsScreenQuestionAsync(request, GoogleKeyStore.Load(), route.Token);
+                bool screenQuestion = await GoogleDecisions.IsUnambiguousScreenQuestionAsync(request, GoogleKeyStore.Load(), route.Token);
                 token.ThrowIfCancellationRequested();
-                if (screenQuestion >= .95 && DesktopPermissionAvailable() && Preferences.TryLoad(out var routePermissions) && routePermissions.IvyDecisionRoutingConsent && !wakeLocked && !actionsCancelled)
+                if (screenQuestion && DesktopPermissionAvailable() && Preferences.TryLoad(out var routePermissions) && routePermissions.IvyDecisionRoutingConsent && !wakeLocked && !actionsCancelled)
                     plan = new ActionPlan("question", null, null, null, Array.Empty<string>());
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
