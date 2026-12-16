@@ -111,6 +111,9 @@
     <Compile Include="../IvySay/InsertionGuard.cs" Link="InsertionGuard.cs" />
     <Compile Include="../IvySay/CorrectionList.cs" Link="CorrectionList.cs" />
     <Compile Include="../IvySay/PersonalizationRules.cs" Link="PersonalizationRules.cs" />
+    <Compile Include="../IvySay/ActionLatencyMetrics.cs" Link="ActionLatencyMetrics.cs" />
+    <Compile Include="../IvySay/ForegroundChangeSignal.cs" Link="ForegroundChangeSignal.cs" />
+    <Compile Include="../IvySay/StreamingPcmBuffer.cs" Link="StreamingPcmBuffer.cs" />
     <Compile Include="../IvySay/ChunkedTranscription.cs" Link="ChunkedTranscription.cs" />
     <Compile Include="../IvySay/AudioSignal.cs" Link="AudioSignal.cs" />
     <Compile Include="../IvySay/AudioPayload.cs" Link="AudioPayload.cs" />

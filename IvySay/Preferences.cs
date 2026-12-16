@@ -66,11 +66,13 @@ internal sealed class Preferences
     public bool ShowVine { get; set; } = true;
     public bool IvyActionsEnabled { get; set; }
     public bool IvyWakeEnabled { get; set; }
+    // Legacy settings retain Groq speech until the user chooses local speech in setup.
+    public bool IvyActionsLocalSpeech { get; set; }
     // New desktop-wide, ongoing permissions; never inferred from legacy window-only choices.
     public bool IvyDesktopCaptureConsent { get; set; }
     public bool IvyDesktopGoogleConsent { get; set; }
     public bool IvyDecisionRoutingConsent { get; set; }
-    // Restricts action planning only. Speech transcription still uses Groq.
+    // Restricts action planning only; speech provider is chosen separately.
     public bool IvyDecisionsOnly { get; set; }
     // A new opt-in; legacy Actions settings never imply generative planning consent.
     public bool IvyGenerativePlanningConsent { get; set; }

@@ -12,6 +12,9 @@ internal sealed class ForegroundActionTracker : IDisposable
     private readonly WinEventProc callback;
     private readonly IntPtr hook;
     private WindowActionTarget? last;
+    private readonly ForegroundChangeSignal changed = new();
+    internal long Version => changed.Version;
+    internal Task<long> WaitForChangeAsync(long seen, CancellationToken token) => changed.WaitAsync(seen, token);
 
     internal ForegroundActionTracker()
     {
@@ -19,7 +22,7 @@ internal sealed class ForegroundActionTracker : IDisposable
         hook = SetWinEventHook(3, 3, IntPtr.Zero, callback, 0, 0, 0);
         if (hook != IntPtr.Zero) Observe();
     }
-    private void OnForeground(IntPtr h, uint evt, IntPtr hwnd, int objectId, int childId, uint thread, uint time) => Observe();
+    private void OnForeground(IntPtr h, uint evt, IntPtr hwnd, int objectId, int childId, uint thread, uint time) { Observe(); changed.Pulse(); }
     private void Observe()
     {
         var current = Native.CaptureForeground();

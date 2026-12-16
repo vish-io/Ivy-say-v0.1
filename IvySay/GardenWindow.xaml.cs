@@ -160,7 +160,7 @@ public partial class GardenWindow : Window
             {
                 var setup = new ActionSetupDialog(this);
                 if (setup.ShowDialog() != true) { RefreshGarden(); return; }
-                p.IvyActionsEnabled = true; p.IvyWakeEnabled = true;
+                p.IvyActionsEnabled = true; p.IvyWakeEnabled = true; p.IvyActionsLocalSpeech = setup.LocalSpeech;
                 p.IvyDesktopCaptureConsent = setup.CaptureConsent;
                 p.IvyDesktopGoogleConsent = setup.ShareConsent;
                 p.IvyDecisionRoutingConsent = setup.RoutingConsent;
@@ -173,7 +173,7 @@ public partial class GardenWindow : Window
             }
             else
             {
-                p.IvyActionsEnabled = false; p.IvyWakeEnabled = false;
+                p.IvyActionsEnabled = false; p.IvyWakeEnabled = false; p.IvyActionsLocalSpeech = false;
                 p.IvyDesktopCaptureConsent = false; p.IvyDesktopGoogleConsent = false; p.IvyDecisionRoutingConsent = false; p.IvyDecisionsOnly = false; p.IvyGenerativePlanningConsent = false; p.IvyTaskbarCandidateConsent = false; p.IvyControlCandidateConsent = false; p.IvyControlConsent = false; p.IvyVisualControlConsent = false; p.IvyVisualSequenceConsent = false; p.IvyVisualCrossAppConsent = false; p.IvyVisualInputConsent = false; p.IvyTypingConsent = false;
             }
         }
@@ -235,6 +235,8 @@ public partial class GardenWindow : Window
     private void DenyAction(object sender, RoutedEventArgs e) => actionApproval?.TrySetResult(false);
     internal void SetWakeStatus(string status) => WakeStatus.Text = status;
     internal event EventHandler? WakeSettingsChanged;
+    private void ShowActionLatency(object sender, RoutedEventArgs e) => ActionLatencyRequested?.Invoke(this, EventArgs.Empty);
+    internal event EventHandler? ActionLatencyRequested;
     private void StartAction(object sender, RoutedEventArgs e) => ActionRequested?.Invoke(this, EventArgs.Empty);
     private void StopAction(object sender, RoutedEventArgs e) => ActionStopRequested?.Invoke(this, EventArgs.Empty);
     internal void SetActionStatus(string status, bool listening = false)

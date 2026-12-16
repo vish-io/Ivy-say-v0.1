@@ -396,3 +396,30 @@ UIA identity, verify the weaker native hit-test warning and check that a moved o
 covered target is not clicked. Test typing separately: it still needs a suitable
 focused accessibility element. Check Stop between steps and during a slow provider.
 Unit/CI tests do not prove these physical Windows interactions work.
+
+### Actions local streaming speech and latency
+
+In Actions setup, select local Windows speech. Install an English Windows SAPI
+recognizer with dictation grammar; Ivy reports failure rather than silently uploading
+audio if it is unavailable. On a real microphone, try short and long requests,
+multiple phrases, spoken approvals/declines, pause/resume, background speech, stop,
+and silence. Verify the chime is excluded and speech after it is not clipped. Compare
+recognition with reference transcripts and the previous Groq option, including accents
+and noise. Groq speech remains selectable; ordinary dictation is unchanged. A Groq key
+is still needed when using generative planning.
+
+With desktop capture allowed, Actions starts a local screenshot/window/UIA preparation
+while recording and attempts another observation after recording. These are speculative:
+no prepared image is uploaded or used to authorize input; each action still rechecks
+its current target. A slow UIA provider can occupy the preparation lane. In a cross-app
+visual task, verify foreground-change events, delayed launches, cancellation, shell
+transitions, and the bounded fallback when no event arrives.
+
+The Garden Actions page has a Latency button showing in-memory p50/p95/p99 and sample
+counts. These samples contain timing values only and reset on exit. Task end-to-end
+includes human speaking and approval time; dispatch is the start of a dispatch attempt,
+not proof Windows accepted input. Measure representative low/mid/high PCs and networks,
+record Windows version, DPI, microphone, model/provider, mode, workload and sample size,
+and separately time human and provider delays. Compare against PRD section 9 targets;
+small samples and CI runners are not representative. No real-device benchmark has yet
+been performed or target validated.

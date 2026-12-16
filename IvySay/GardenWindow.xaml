@@ -436,6 +436,7 @@
                         <Button x:Name="ActionsSetup" Content="Set up Actions" Click="SetupActions" Style="{StaticResource PrimaryButton}" Margin="0,0,6,0"/>
                         <Button x:Name="ActionsListen" Content="Speak an action" Click="StartAction" Style="{StaticResource PrimaryButton}" Margin="0,0,6,0" Visibility="Collapsed" AutomationProperties.Name="Start or finish spoken action"/>
                         <Button x:Name="ActionsStop" Content="Stop" Click="StopAction" Style="{StaticResource SecondaryButton}" Margin="0,0,6,0" Visibility="Collapsed" AutomationProperties.Name="Stop Ivy Actions"/>
+                        <Button Content="Latency" Click="ShowActionLatency" Style="{StaticResource QuietButton}" Margin="0,0,6,0" AutomationProperties.Name="Show Actions latency statistics"/>
                         <Button x:Name="ActionsOff" Content="Turn off Actions" Click="DisableActions" Style="{StaticResource QuietButton}" Visibility="Collapsed"/>
                       </WrapPanel>
                     </StackPanel>

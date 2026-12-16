@@ -21,8 +21,12 @@ public partial class MainWindow : Window
     private readonly CancellationTokenSource lifetime = new();
     private ForegroundActionTracker? foregroundActions;
     private readonly ActionApprovalCoordinator actionApprovals = new();
+    private readonly ActionLatencyMetrics actionLatencyMetrics = new();
+    private ActionLatencySession? actionLatency;
     private AudioRecorder? recorder;
     private ChunkedTranscription? chunkSession;
+    private LocalActionSpeech? localActionSpeech;
+    private Task<ActionPreparation.Snapshot?>? actionPreparation;
     private CancellationTokenSource? recordingCancellation;
     private Preferences? recordingPreferences;
     private PersonalizationData? recordingPersonal;
@@ -164,8 +168,10 @@ public partial class MainWindow : Window
         actionSilenceTimer.Tick += async (_, _) =>
         {
             if (!actionsRecording || recorder == null || busy || listeningStartedAt == null) { actionSilenceTimer.Stop(); return; }
+            try { localActionSpeech?.Feed(recorder.SnapshotPcm()); }
+            catch { actionSilenceTimer.Stop(); await StopIvyActionAsync(); garden?.SetActionStatus("Local speech stopped. Check the Windows recognizer and try again."); return; }
             double seconds = listeningStartedAt.Elapsed.TotalSeconds;
-            if (seconds >= 1 && recorder.Level >= .035) { actionSpeechSeen = true; actionLastSound = seconds; }
+            if ((localActionSpeech != null || seconds >= 1) && recorder.Level >= .035) { actionSpeechSeen = true; actionLastSound = seconds; }
             if (seconds >= ActionVoiceControl.MaximumActionSeconds)
             {
                 actionSilenceTimer.Stop();
@@ -570,7 +576,8 @@ public partial class MainWindow : Window
         {
             LearningFeedback.Cancel("Learning check stopped because a new dictation started.");
             learningGeneration++; // A new dictation invalidates any pending edit observation.
-            if (!KeyStore.Exists) { commandRecording = false; actionsRecording = false; garden?.SetActionStatus("Add a Groq key in Settings before using spoken Actions."); ShowPill(); ShowSettings(); return; }
+            bool localAction = actionsRecording && Preferences.Load().IvyActionsLocalSpeech;
+            if (!KeyStore.Exists && !localAction) { commandRecording = false; actionsRecording = false; garden?.SetActionStatus("Add a Groq key in Settings or choose local Actions speech."); ShowPill(); ShowSettings(); return; }
             idleReactions.Reset();
             IvyVoice.Stop(); // Cancel even an asynchronously preparing utterance before microphone setup.
             if (!session.TryBegin()) { commandRecording = false; actionsRecording = false; return; }
@@ -623,7 +630,7 @@ public partial class MainWindow : Window
                         target = IntPtr.Zero; targetControl = IntPtr.Zero;
                     }
                 }
-                string keySnapshot = KeyStore.Load();
+                string keySnapshot = KeyStore.Exists ? KeyStore.Load() : "";
                 recordingKey = keySnapshot;
                 var personal = !actionsRecording && (settingsSnapshot.UsePersonalization || settingsSnapshot.UseSnippets || settingsSnapshot.LearnCorrections || settingsSnapshot.LearnAppStyles) ? PersonalizationStore.Load() : new PersonalizationData();
                 string vocabulary = string.Join("\n", new[] { settingsSnapshot.UsePersonalization ? personal.Vocabulary : "", settingsSnapshot.LearnCorrections ? personal.LearnedWords : "" }.Where(x => x.Length > 0));
@@ -647,15 +654,18 @@ public partial class MainWindow : Window
                 // Borrow the handle the keeper already holds. Opening a second handle on the
                 // same input is what made the first press fail every time: WinMM does not
                 // release a stopped device synchronously, so the new open raced the old one.
+                if (actionsRecording && settingsSnapshot.IvyActionsLocalSpeech) localActionSpeech = await StartLocalActionSpeechAsync(recordingCancellation!.Token);
                 recorder = new AudioRecorder(settingsSnapshot.Microphone, microphoneKeeper);
                 SetStatus("Getting your mic…", "Wait for Listening before speaking", PillState.Working);
                 await recorder.StartAsync(lifetime.Token);
+                if (actionsRecording && settingsSnapshot.IvyDesktopCaptureConsent)
+                    actionPreparation = ActionPreparation.Start(actionWindowTarget, LocalCaptureAllowed, actionLatencyMetrics, recordingCancellation!.Token);
                 recordingTimer.Start();
                 if (!actionsRecording) chunkTimer.Start(); // Accidental Actions audio stays local until recording ends.
                 CancellationToken token = lifetime.Token;
                 _ = Task.Run(async () =>
                 {
-                    try { await session.WarmAsync(keySnapshot, token); }
+                    try { if (keySnapshot.Length > 0 && (!actionsRecording || !settingsSnapshot.IvyActionsLocalSpeech)) await session.WarmAsync(keySnapshot, token); }
                     catch { /* Warmup is best-effort and must never prevent recording. */ }
                 });
                 // A microphone that went away is reported, never silently swapped: the pill says
@@ -668,12 +678,17 @@ public partial class MainWindow : Window
                 // The chime is played through the speakers while the microphone is open, so a
                 // user who stops on the chime records the chime. Mark the window and let the
                 // stop path explain it instead of pretending the microphone failed.
+                if (actionsRecording && settingsSnapshot.IvyActionsLocalSpeech)
+                {
+                    await StatusSounds.PlayStartAsync(settingsSnapshot.StatusSounds, recordingCancellation!.Token);
+                    localActionSpeech!.BeginAt(recorder!.CapturedBytes);
+                }
+                else StatusSounds.PlayStart(settingsSnapshot.StatusSounds);
                 listeningStartedAt = Stopwatch.StartNew();
-                StatusSounds.PlayStart(settingsSnapshot.StatusSounds);
                 if (actionsRecording) { actionSpeechSeen = false; actionLastSound = 0; actionVoiceFinish = false; actionSilenceTimer.Start(); actionVoiceControlCancel = CancellationTokenSource.CreateLinkedTokenSource(recordingCancellation!.Token); _ = MonitorActionRecordingAsync(recorder!, actionVoiceControlCancel.Token); }
             }
             catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
-            catch (Exception ex) { recordingCancellation?.Cancel(); recordingCancellation?.Dispose(); recordingCancellation = null; chunkSession = null; recordingPreferences = null; recordingPersonal = null; recordingKey = null; recordingAppName = null; recordingNearby = null; recordingHistoryTarget = null; settingsTargetElement = null; recorder?.Dispose(); recorder = null; ShowPill(); ShowError(ex, startStage); }
+            catch (Exception ex) { actionPreparation = null; localActionSpeech?.Dispose(); localActionSpeech = null; recordingCancellation?.Cancel(); recordingCancellation?.Dispose(); recordingCancellation = null; chunkSession = null; recordingPreferences = null; recordingPersonal = null; recordingKey = null; recordingAppName = null; recordingNearby = null; recordingHistoryTarget = null; settingsTargetElement = null; recorder?.Dispose(); recorder = null; ShowPill(); ShowError(ex, startStage); }
             finally { session.Prepared(recorder != null); if (recorder == null) { if (actionsRecording) garden?.SetActionStatus("Couldn't start listening. Check your microphone and try again."); commandRecording = false; actionsRecording = false; commandSelection = null; ScheduleIdleHide(); ResumeMicrophoneKeeper(); _ = StartWakeAsync(); } }
             if (actionsRecording && actionsCancelled && recorder != null) { recordingCancellation?.Cancel(); await ToggleAsync(); }
             return;
@@ -683,6 +698,7 @@ public partial class MainWindow : Window
         actionVoiceControlCancel?.Cancel(); actionVoiceControlCancel?.Dispose(); actionVoiceControlCancel = null;
         chunkTimer.Stop();
         session.BeginProcessing();
+        if (actionsRecording) actionLatency?.SpeechEnded();
         var current = recorder;
         bool currentDisposed = false;
         recorder = null;
@@ -711,6 +727,10 @@ public partial class MainWindow : Window
                 return;
             }
             if (actionsRecording && actionsCancelled) { garden?.SetActionStatus("Stopped. No action was performed."); return; }
+            // Begin a second read-only observation while transcription finishes. It is
+            // diagnostic only; every proposed input still captures and revalidates anew.
+            Task<ActionPreparation.Snapshot?>? freshPreparation = actionsRecording && recordingPreferences?.IvyDesktopCaptureConsent == true
+                ? ActionPreparation.Start(actionWindowTarget, LocalCaptureAllowed, actionLatencyMetrics, sessionToken) : null;
             if (actionsRecording)
             {
                 // The recorder has released the device. Stop the keeper before opening the local
@@ -729,8 +749,20 @@ public partial class MainWindow : Window
             // stays because it is what makes direct streaming impossible, which is the point.
             stage = "Transcription";
             var transcriptionTimer = Stopwatch.StartNew();
-            chunkSession!.Update(wav[44..]);
-            string raw = await chunkSession!.FinishAsync(wav);
+            string raw;
+            if (actionsRecording && preferences.IvyActionsLocalSpeech)
+            {
+                if (localActionSpeech == null) throw new InvalidOperationException("Local Actions recognition did not start.");
+                raw = await localActionSpeech.FinishAsync(wav[44..], sessionToken);
+            }
+            else
+            {
+                chunkSession!.Update(wav[44..]);
+                raw = await chunkSession.FinishAsync(wav);
+            }
+            if (actionsRecording) actionLatency?.TranscriptReady();
+            if (actionsRecording && actionPreparation is { IsCompletedSuccessfully: true } prior && freshPreparation is { IsCompletedSuccessfully: true } fresh && prior.Result is { } before && fresh.Result is { } after && ActionPreparation.MateriallyDifferent(before, after))
+                garden?.SetActionStatus("The window or desktop changed while listening; checking the current screen.");
             TranscriptPreview.SetPreview(raw);
             transcriptAvailable = !string.IsNullOrWhiteSpace(raw);
             if (transcriptAvailable) SetStatus("Working…", "Showing your transcription", PillState.Working);
@@ -1108,7 +1140,7 @@ public partial class MainWindow : Window
             }
             else ShowError(ex, stage);
         }
-        finally { actionApprovals.Invalidate(); bool stopDeviceReleased = true; try { await StopProcessingStopAsync().WaitAsync(TimeSpan.FromSeconds(4)); } catch { stopDeviceReleased = false; } actionSessionVersion++; processingStopAvailable = false; if (actionsRecording) garden?.SetActionBusy(false); transcriptAvailable = false; TranscriptPreview.Visibility = Visibility.Collapsed; TranscriptPreview.SetPreview(""); commandRecording = false; actionsRecording = false; actionsCancelled = false; actionVoiceFinish = false; actionWindowTarget = null; commandSelection = null; listeningStartedAt = null; if (stopDeviceReleased) ResumeMicrophoneKeeper(); recordingCancellation?.Cancel(); recordingCancellation?.Dispose(); recordingCancellation = null; chunkSession = null; recordingPreferences = null; recordingPersonal = null; recordingKey = null; recordingAppName = null; recordingNearby = null; recordingHistoryTarget = null; settingsTargetElement = null; if (!currentDisposed) current.Dispose(); session.Complete(); ScheduleIdleHide(); if (stopDeviceReleased) _ = StartWakeAsync(); else SetWakeStatus("Microphone stop is delayed. Restart Ivy to retry wake listening.", false); }
+        finally { actionPreparation = null; if (actionsRecording) actionLatency?.Complete(); actionLatency = null; localActionSpeech?.Dispose(); localActionSpeech = null; actionApprovals.Invalidate(); bool stopDeviceReleased = true; try { await StopProcessingStopAsync().WaitAsync(TimeSpan.FromSeconds(4)); } catch { stopDeviceReleased = false; } actionSessionVersion++; processingStopAvailable = false; if (actionsRecording) garden?.SetActionBusy(false); transcriptAvailable = false; TranscriptPreview.Visibility = Visibility.Collapsed; TranscriptPreview.SetPreview(""); commandRecording = false; actionsRecording = false; actionsCancelled = false; actionVoiceFinish = false; actionWindowTarget = null; commandSelection = null; listeningStartedAt = null; if (stopDeviceReleased) ResumeMicrophoneKeeper(); recordingCancellation?.Cancel(); recordingCancellation?.Dispose(); recordingCancellation = null; chunkSession = null; recordingPreferences = null; recordingPersonal = null; recordingKey = null; recordingAppName = null; recordingNearby = null; recordingHistoryTarget = null; settingsTargetElement = null; if (!currentDisposed) current.Dispose(); session.Complete(); ScheduleIdleHide(); if (stopDeviceReleased) _ = StartWakeAsync(); else SetWakeStatus("Microphone stop is delayed. Restart Ivy to retry wake listening.", false); }
     }
 
     private void SaveRecovery(string text, string explanation, bool allowUnsafeCopy)
@@ -1542,7 +1574,9 @@ public partial class MainWindow : Window
             {
                 using var route = CancellationTokenSource.CreateLinkedTokenSource(token);
                 route.CancelAfter(TimeSpan.FromSeconds(8));
-                routeKind = await GoogleDecisions.ClassifyRequestAsync(request, GoogleKeyStore.Load(), route.Token);
+                var routeWatch = Stopwatch.StartNew();
+                try { routeKind = await GoogleDecisions.ClassifyRequestAsync(request, GoogleKeyStore.Load(), route.Token); }
+                finally { actionLatencyMetrics.Add("Google routing call", routeWatch.Elapsed.TotalMilliseconds); }
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
             catch { /* No input is sent for a failed or uncertain classification. */ }
@@ -1587,6 +1621,7 @@ public partial class MainWindow : Window
                 }
                 return;
             }
+            if (string.IsNullOrWhiteSpace(key)) { panel.SetActionStatus("Add a Groq key in Settings for generative planning, or enable Decisions routing."); return; }
             try { plan = await ActionPlanner.PlanAsync(request, key, token); }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
             catch { panel.SetActionStatus("AI planning is unavailable. Nothing was done."); return; }
@@ -1692,6 +1727,7 @@ public partial class MainWindow : Window
                 check.CancelAfter(TimeSpan.FromSeconds(6));
                 var currentIdentity = await Task.Run(() => WindowVisualIdentity.Observe(window, check.Token), check.Token).WaitAsync(check.Token);
                 if (!HybridTargetIdentity.Matches(identity, currentIdentity) || ActionScreen.TargetChanged(screenshot, current, desktop, ActionScreen.Center(bounds))) throw new InvalidOperationException("The window changed after approval.");
+                actionLatency?.Dispatch();
                 verified = await ActionExecutionGate.Shared.RunApprovedAsync(actionApprovals, approval, async ct => {
                     if (actionsCancelled || wakeLocked || !LocalCaptureAllowed() || !GenerativeActionsAllowed(strictAtStart, fallbackAtStart) || Forms.SystemInformation.VirtualScreen != desktop || Native.GetForegroundWindow() != window.Handle || !window.CanExecute(action)) throw new InvalidOperationException("Permission or window changed.");
                     return await window.ExecuteAsync(action, ct);
@@ -1764,6 +1800,7 @@ public partial class MainWindow : Window
                 if (!HybridTargetIdentity.Matches(identity, currentIdentity) || ActionScreen.TargetChanged(screenshot, current, desktop, ActionScreen.Center(bounds))) throw new InvalidOperationException("The window changed after approval.");
                 if (!DecisionWindowAllowed() || actionsCancelled || wakeLocked || Forms.SystemInformation.VirtualScreen != desktop || Native.GetForegroundWindow() != window.Handle || !window.CanExecute(action)) throw new InvalidOperationException("Window or permission changed.");
                 token.ThrowIfCancellationRequested();
+                actionLatency?.Dispatch();
                 verified = await ActionExecutionGate.Shared.RunApprovedAsync(actionApprovals, approval, async ct => {
                     if (!DecisionWindowAllowed() || actionsCancelled || wakeLocked || Forms.SystemInformation.VirtualScreen != desktop || Native.GetForegroundWindow() != window.Handle) throw new InvalidOperationException("Window or permission changed.");
                     return await window.ExecuteAsync(action, ct);
@@ -1832,6 +1869,7 @@ public partial class MainWindow : Window
                 byte[] current = await Task.Run(ActionScreen.CaptureDesktop, token).WaitAsync(TimeSpan.FromSeconds(5), token);
                 using var execute = CancellationTokenSource.CreateLinkedTokenSource(token);
                 execute.CancelAfter(TimeSpan.FromSeconds(8));
+                actionLatency?.Dispatch();
                 await ActionExecutionGate.Shared.RunApprovedAsync(actionApprovals, approval, () => {
                     var now = VisualTargetEvidence.Observe(window, action, desktop, execute.Token);
                     if (!HybridTargetIdentity.Matches(evidence, now) || ActionScreen.TargetChanged(screenshot, current, desktop, ActionScreen.TargetPoints(action, desktop, now))) throw new InvalidOperationException("The focused target changed.");
@@ -1989,6 +2027,7 @@ public partial class MainWindow : Window
                 byte[] current = await Task.Run(ActionScreen.CaptureDesktop, token).WaitAsync(TimeSpan.FromSeconds(5), token);
                 using var execute = CancellationTokenSource.CreateLinkedTokenSource(token);
                 execute.CancelAfter(TimeSpan.FromSeconds(8));
+                actionLatency?.Dispatch();
                 await ActionExecutionGate.Shared.RunApprovedAsync(actionApprovals, approval, () => {
                     var latest = VisualTargetEvidence.Observe(window, action, desktop, execute.Token);
                     if (ActionScreen.TargetChanged(screenshot, current, desktop, ActionScreen.TargetPoints(action, desktop, latest)) || !HybridTargetIdentity.Matches(evidence, latest)) throw new InvalidOperationException("The target changed after approval.");
@@ -2069,6 +2108,7 @@ public partial class MainWindow : Window
                 await Task.Delay(300, token);
                 using var execute = CancellationTokenSource.CreateLinkedTokenSource(token);
                 execute.CancelAfter(TimeSpan.FromSeconds(8));
+                actionLatency?.Dispatch();
                 await ActionExecutionGate.Shared.RunApprovedAsync(actionApprovals, approval, () => {
                     execute.Token.ThrowIfCancellationRequested();
                     if (!DecisionTaskbarAllowed() || actionsCancelled || wakeLocked || Forms.SystemInformation.VirtualScreen != desktop) throw new InvalidOperationException();
@@ -2153,6 +2193,7 @@ public partial class MainWindow : Window
                 if (Forms.SystemInformation.VirtualScreen != desktop) throw new InvalidOperationException("Desktop changed.");
                 using var execute = CancellationTokenSource.CreateLinkedTokenSource(token);
                 execute.CancelAfter(TimeSpan.FromSeconds(8));
+                actionLatency?.Dispatch();
                 await ActionExecutionGate.Shared.RunApprovedAsync(actionApprovals, approval, () => {
                     execute.Token.ThrowIfCancellationRequested();
                     byte[] now = ActionScreen.CaptureDesktop();
@@ -2203,6 +2244,7 @@ public partial class MainWindow : Window
             panel.ShowVisualPreview(null);
             using var execute = CancellationTokenSource.CreateLinkedTokenSource(token);
             execute.CancelAfter(TimeSpan.FromSeconds(15));
+            actionLatency?.Dispatch();
             await ActionExecutionGate.Shared.RunApprovedAsync(actionApprovals, approval, () => {
                 InstalledApps.Open(app, decisionMode, candidate, execute.Token, () => {
                     if (!Allowed() || actionsCancelled || wakeLocked || Forms.SystemInformation.VirtualScreen != desktop) throw new InvalidOperationException("Permission or desktop changed.");
@@ -2273,6 +2315,7 @@ public partial class MainWindow : Window
                 await Task.Delay(300, token);
                 using var execute = CancellationTokenSource.CreateLinkedTokenSource(token);
                 execute.CancelAfter(TimeSpan.FromSeconds(8));
+                actionLatency?.Dispatch();
                 await ActionExecutionGate.Shared.RunApprovedAsync(actionApprovals, approval, () => {
                     if (!GenerativeActionsAllowed() || !VisualPermissionAvailable() || wakeLocked || actionsCancelled || Forms.SystemInformation.VirtualScreen != desktop) throw new InvalidOperationException("Permission or desktop changed.");
                     var now = ActionScreen.CaptureDesktop();
@@ -2389,8 +2432,11 @@ public partial class MainWindow : Window
     // Ivy brings its own panel forward. This is evidence, not proof of causation.
     private async Task<WindowActionTarget?> ObserveNextVisualWindowAsync(WindowActionTarget previous, bool allowedAtStart, CancellationToken token)
     {
+        var tracker = foregroundActions;
+        long version = tracker?.Version ?? 0;
+        var started = Stopwatch.StartNew();
         WindowActionTarget? last = null;
-        for (int attempt = 0; attempt < 40; attempt++)
+        while (started.Elapsed < TimeSpan.FromSeconds(5))
         {
             token.ThrowIfCancellationRequested();
             bool readable = Preferences.TryLoad(out var p);
@@ -2398,15 +2444,12 @@ public partial class MainWindow : Window
                 !VisualContinuationPolicy.CrossAppAllowed(allowedAtStart, readable, p.IvyVisualCrossAppConsent, p.IvyVisualSequenceConsent)) return null;
             last = await Task.Run(WindowActionTarget.CaptureForeground, token).WaitAsync(TimeSpan.FromSeconds(3), token);
             token.ThrowIfCancellationRequested();
-            readable = Preferences.TryLoad(out p);
-            if (actionsCancelled || wakeLocked || !GenerativeActionsAllowed() || !VisualPermissionAvailable() ||
-                !VisualContinuationPolicy.CrossAppAllowed(allowedAtStart, readable, p.IvyVisualCrossAppConsent, p.IvyVisualSequenceConsent)) return null;
             if (last != null && (last.Handle != previous.Handle || last.ProcessId != previous.ProcessId || last.ProcessStart != previous.ProcessStart)) return last;
-            // A still-valid original window need not wait for the longer launch budget;
-            // the next boundary re-observes again. Missing foreground can be transient
-            // while a slow app starts, so allow up to about five seconds in that case.
-            if (attempt >= 5 && last != null) return last;
-            if (attempt != 39) await Task.Delay(120, token);
+            TimeSpan budget = (last == null ? TimeSpan.FromSeconds(5) : TimeSpan.FromMilliseconds(720)) - started.Elapsed;
+            if (budget <= TimeSpan.Zero) return last;
+            if (tracker == null) { await Task.Delay(budget, token); continue; }
+            try { version = await tracker.WaitForChangeAsync(version, token).WaitAsync(budget, token); }
+            catch (TimeoutException) { return last; }
         }
         return last;
     }
@@ -2498,6 +2541,7 @@ public partial class MainWindow : Window
                     if (actionsCancelled || !VisualPermissionAvailable() || wakeLocked || (click.Kind != "click" && (!Preferences.TryLoad(out var latestInputPermissions) || !latestInputPermissions.IvyVisualInputConsent))) return;
                     using var inputTimeout = CancellationTokenSource.CreateLinkedTokenSource(token);
                     inputTimeout.CancelAfter(TimeSpan.FromSeconds(8));
+                    actionLatency?.Dispatch();
                     await ActionExecutionGate.Shared.RunApprovedAsync(actionApprovals, approval, () => {
                         var latestEvidence = VisualTargetEvidence.Observe(window, click, bounds, inputTimeout.Token);
                         if (ActionScreen.TargetChanged(screenshot, current, bounds, ActionScreen.TargetPoints(click, bounds, latestEvidence))) throw new InvalidOperationException("The target appearance changed after approval.");
@@ -2615,6 +2659,7 @@ public partial class MainWindow : Window
             if (await Task.Run(() => ActionScreen.TargetChanged(controlScreenshot, current, desktopBounds, ActionScreen.Center(candidateBounds)), token).WaitAsync(TimeSpan.FromSeconds(5), token)) throw new InvalidOperationException("The target appearance changed after approval.");
             using var execute = CancellationTokenSource.CreateLinkedTokenSource(token);
             execute.CancelAfter(TimeSpan.FromSeconds(8));
+            actionLatency?.Dispatch();
             var result = await ActionExecutionGate.Shared.RunApprovedAsync(actionApprovals, approval, () => {
                 if (actionsCancelled || wakeLocked || (requiresGenerative && !GenerativeActionsAllowed()) || !LocalCaptureAllowed() || !Preferences.TryLoad(out var latest) || !latest.IvyControlConsent || (decisionTarget != null && !DecisionControlAllowed()) || (request.Kind == UiActionKind.Type && !latest.IvyTypingConsent)) throw new InvalidOperationException("Permission changed.");
                 return AccessibleControlActions.Execute(window, candidate, execute.Token);
@@ -2662,13 +2707,24 @@ public partial class MainWindow : Window
     }
     private static bool DesktopPermissionAvailable() => Preferences.TryLoad(out var p) && p.IvyActionsEnabled && p.IvyDesktopCaptureConsent && p.IvyDesktopGoogleConsent;
 
-    // After the spoken prompt, open the mic first, then play the existing mic-on chime.
-    // Capture is live at the cue; omit the prompt and cue from audio sent to Groq. Finish
-    // after a detected reply and quiet rather than making the user guess a five-second window.
-    private async Task<byte[]?> RecordActionReplyAsync(GardenWindow panel, string? microphone, string instruction, CancellationToken token)
+    private static async Task<LocalActionSpeech> StartLocalActionSpeechAsync(CancellationToken token)
+    {
+        var opening = Task.Run(() => new LocalActionSpeech());
+        try { return await opening.WaitAsync(TimeSpan.FromSeconds(8), token); }
+        catch
+        {
+            // If a slow recognizer returns after timeout, do not leave its worker alive.
+            _ = opening.ContinueWith(t => { if (t.Status == TaskStatus.RanToCompletion) t.Result.Dispose(); }, TaskScheduler.Default);
+            throw;
+        }
+    }
+    private sealed record ActionReply(byte[] Audio, string? LocalText);
+    // Exclude the chime, and stream the reply locally as it arrives when selected.
+    private async Task<ActionReply?> RecordActionReplyAsync(GardenWindow panel, string? microphone, string instruction, CancellationToken token)
     {
         panel.SetActionStatus("Preparing microphone. Answer after the chime.");
         using var input = new AudioRecorder(microphone, microphoneKeeper);
+        using var local = recordingPreferences?.IvyActionsLocalSpeech == true ? await StartLocalActionSpeechAsync(token) : null;
         byte[]? wav = null;
         int replyOffset = 0;
         bool finished = false;
@@ -2676,34 +2732,35 @@ public partial class MainWindow : Window
         {
             await input.StartAsync(token);
             token.ThrowIfCancellationRequested();
-            if (!await StatusSounds.PlayStartAsync(true, token))
-                throw new InvalidOperationException("The listening cue could not be played.");
+            if (!await StatusSounds.PlayStartAsync(true, token)) throw new InvalidOperationException("The listening cue could not be played.");
             replyOffset = input.CapturedBytes & ~1;
+            local?.BeginAt(replyOffset);
             var activity = new ActionVoiceConfirmation.ReplyActivity(replyOffset);
             var timer = Stopwatch.StartNew();
-            panel.SetActionStatus("Listening now: " + instruction + " Your reply goes to Groq.");
+            panel.SetActionStatus("Listening now: " + instruction + (local != null ? " Using the installed Windows recognizer." : " Your reply goes to Groq."));
             while (timer.Elapsed < TimeSpan.FromSeconds(15))
             {
                 token.ThrowIfCancellationRequested();
                 await Task.Delay(100, token);
-                activity.Update(input.SnapshotPcm());
+                byte[] pcm = input.SnapshotPcm();
+                local?.Feed(pcm);
+                activity.Update(pcm);
                 if (activity.Finished) { finished = true; break; }
                 if (!activity.HasSignal && timer.Elapsed >= TimeSpan.FromSeconds(10)) break;
             }
             panel.SetActionStatus(finished ? "Checking your reply…" : "Didn't hear a complete reply. Nothing was approved.");
         }
-        finally
-        {
-            try { wav = await input.StopAsync(); } catch { /* Failure or silence never approves. */ }
-        }
+        finally { try { wav = await input.StopAsync(); } catch { } }
         token.ThrowIfCancellationRequested();
         if (!finished || wav == null || wav.Length < 44 || replyOffset > wav.Length - 44) return null;
         int bytes = (wav.Length - 44 - replyOffset) & ~1;
         if (bytes <= 0) return null;
-        byte[] pcm = new byte[bytes];
-        Buffer.BlockCopy(wav, 44 + replyOffset, pcm, 0, bytes);
-        byte[] reply = WavEncoder.Encode16KhzMono(pcm);
-        return ActionVoiceConfirmation.HasUsableSignal(reply) ? reply : null;
+        byte[] pcmReply = new byte[bytes];
+        Buffer.BlockCopy(wav, 44 + replyOffset, pcmReply, 0, bytes);
+        byte[] reply = WavEncoder.Encode16KhzMono(pcmReply);
+        if (!ActionVoiceConfirmation.HasUsableSignal(reply)) return null;
+        string? localText = local == null ? null : await local.FinishAsync(wav[44..], token);
+        return new ActionReply(reply, localText);
     }
 
     // Keep the approval/boundary deadline bounded while allowing a 429 model fallback to finish.
@@ -2737,10 +2794,10 @@ public partial class MainWindow : Window
                 panel.SetActionStatus(paused ? "Paused. Listen for the chime." : "Between steps. Listen for the chime.");
                 await WindowsSpeech.SpeakAsync(paused ? "Paused. After the chime, say resume or stop." : "After the chime, say continue, pause, or stop.", token);
                 await Task.Delay(800, token);
-                byte[]? recorded = await RecordActionReplyAsync(panel, microphone, paused ? "say resume or stop." : "say continue, pause, or stop.", token);
+                ActionReply? recorded = await RecordActionReplyAsync(panel, microphone, paused ? "say resume or stop." : "say continue, pause, or stop.", token);
                 token.ThrowIfCancellationRequested();
                 if (recorded == null) return false;
-                string response = await TranscribeActionReplyAsync(recorded, key, language, token);
+                string response = recorded.LocalText ?? await TranscribeActionReplyAsync(recorded.Audio, key, language, token);
                 token.ThrowIfCancellationRequested();
                 switch (ActionVoiceConfirmation.ParseStepControl(response))
                 {
@@ -2761,6 +2818,7 @@ public partial class MainWindow : Window
     private async Task<ActionApprovalCoordinator.Lease?> ConfirmIvyActionAsync(string label, string heard, string? microphone, string language, string key, CancellationToken token)
     {
         if (garden is not { IsVisible: true } panel) return null;
+        actionLatency?.ProposalReady();
         var proposal = actionApprovals.Propose();
         if (proposal == null) return null;
         await StopProcessingStopAsync().WaitAsync(TimeSpan.FromSeconds(4), token);
@@ -2784,7 +2842,9 @@ public partial class MainWindow : Window
                 else if (await Task.WhenAny(manual, timeout) == manual) approved = await manual;
             }
             token.ThrowIfCancellationRequested();
-            return approved && !expiry.IsCancellationRequested && !actionsCancelled ? actionApprovals.Approve(proposal) : null;
+            var lease = approved && !expiry.IsCancellationRequested && !actionsCancelled ? actionApprovals.Approve(proposal) : null;
+            if (lease != null) actionLatency?.Approved();
+            return lease;
         }
         finally
         {
@@ -2802,11 +2862,11 @@ public partial class MainWindow : Window
             // Do not speak the affirmative phrase before capture: speaker echo is not approval.
             await WindowsSpeech.SpeakAsync("May I " + ActionVoiceConfirmation.SafePromptLabel(label) + "? Answer after the chime.", token);
             await Task.Delay(800, token); // Keep the spoken prompt and its playback tail out of capture.
-            byte[]? recorded = await RecordActionReplyAsync(panel, microphone, "say yes or no.", token);
+            ActionReply? recorded = await RecordActionReplyAsync(panel, microphone, "say yes or no.", token);
             token.ThrowIfCancellationRequested();
             if (recorded == null) return false;
             panel.SetActionStatus("Checking your spoken confirmation…");
-            string reply = await TranscribeActionReplyAsync(recorded, key, language, token);
+            string reply = recorded.LocalText ?? await TranscribeActionReplyAsync(recorded.Audio, key, language, token);
             token.ThrowIfCancellationRequested();
             return ActionVoiceConfirmation.Approves(reply);
         }
@@ -3003,13 +3063,14 @@ public partial class MainWindow : Window
             return;
         }
         actionApprovals.Start();
+        actionLatency = new ActionLatencySession(actionLatencyMetrics);
         actionsRecording = true; actionsCancelled = false; actionSessionVersion++;
         actionWindowTarget = windowTarget;
         garden?.SetActionBusy(true);
         garden?.SetActionStatus("Listening. Say Ivy done to finish, Ivy stop to cancel, or Ivy go quiet to turn wake off.", listening: true);
         await ToggleAsync();
-        if (!actionsRecording) { actionApprovals.Invalidate(); actionWindowTarget = null; garden?.SetActionBusy(false); }
-        if (!actionsRecording && recorder == null && !busy && garden != null && !KeyStore.Exists) garden.SetActionStatus("Add a Groq key in Settings before using spoken Actions.");
+        if (!actionsRecording) { actionLatency = null; actionApprovals.Invalidate(); actionWindowTarget = null; garden?.SetActionBusy(false); }
+        if (!actionsRecording && recorder == null && !busy && garden != null && !KeyStore.Exists && !Preferences.Load().IvyActionsLocalSpeech) garden.SetActionStatus("Add a Groq key or choose local Actions speech.");
     }
     private async Task StopIvyActionAsync()
     {
@@ -3267,6 +3328,7 @@ public partial class MainWindow : Window
                 garden = new GardenWindow();
                 garden.WakeSettingsChanged += async (_, _) => { await StopWakeAsync(); await StartWakeAsync(); };
                 garden.ActionRequested += async (_, _) => await ToggleIvyActionAsync(foregroundActions?.ForGarden());
+                garden.ActionLatencyRequested += (_, _) => IvyDialog.Show(actionLatencyMetrics.Report(), "Actions latency");
                 garden.ActionStopRequested += async (_, _) => await StopIvyActionAsync();
                 garden.DictationRequested += async (_, action) =>
                 {
