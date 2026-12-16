@@ -1541,7 +1541,11 @@ public partial class MainWindow : Window
                 {
                     if (routeKind == "screen_question") plan = new ActionPlan("question", null, null, null, Array.Empty<string>());
                     else if (routeKind == "app" && DecisionTaskbarAllowed() && await TryDecisionTaskbarAsync(request, microphone, language, key, token)) return;
-                    else if (routeKind == "control" && DecisionControlAllowed() && await TryDecisionControlAsync(request, microphone, language, key, token)) return;
+                    else if (routeKind == "control")
+                    {
+                        if (DecisionControlAllowed() && await TryDecisionControlAsync(request, microphone, language, key, token)) return;
+                        if (DecisionKeyboardAllowed() && await TryDecisionVisualClickAsync(request, microphone, language, key, token)) return;
+                    }
                     else if (routeKind == "typing" && DecisionTypingAllowed() && await TryDecisionTypingAsync(request, microphone, language, key, token)) return;
                     else if (routeKind == "keyboard" && DecisionKeyboardAllowed() && await TryDecisionKeyboardAsync(request, microphone, language, key, token)) return;
                     else if (routeKind == "window" && DecisionWindowAllowed() && await TryDecisionWindowAsync(request, microphone, language, key, token)) return;
@@ -1853,6 +1857,82 @@ public partial class MainWindow : Window
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
         catch { if (selected) panel.SetActionStatus("Couldn't verify the selected control. Check whether anything changed."); return selected; }
+    }
+
+    // Strictly one visually selected left click. A region is not a target identity;
+    // use the existing UIA hit-test, marked preview, approval and final rechecks.
+    private async Task<bool> TryDecisionVisualClickAsync(string goal, string? microphone, string language, string key, CancellationToken token)
+    {
+        if (garden is not { IsVisible: true } panel || goal.Length > 150 || !DecisionKeyboardAllowed() || ActionPlanner.HasCompoundRequest(goal) || actionWindowTarget is not { } window || !window.CanInteract()) return false;
+        bool offered = false;
+        try
+        {
+            var desktop = Forms.SystemInformation.VirtualScreen;
+            panel.SetActionStatus("Checking the desktop for a visual click…");
+            byte[] screenshot = await CaptureForVisualAsync(panel, window, token);
+            var region = VisualRegionGrid.Whole;
+            using (var search = CancellationTokenSource.CreateLinkedTokenSource(token))
+            {
+                search.CancelAfter(TimeSpan.FromSeconds(20));
+                for (int step = 0; step < VisualRegionGrid.Rounds; step++)
+                {
+                    search.Token.ThrowIfCancellationRequested();
+                    if (!DecisionKeyboardAllowed() || actionsCancelled || wakeLocked || !window.CanInteract() || Forms.SystemInformation.VirtualScreen != desktop) return false;
+                    panel.SetActionStatus($"Locating the visual target ({step + 1} of {VisualRegionGrid.Rounds})…");
+                    byte[] grid = await Task.Run(() => ActionScreen.MakeRegionGrid(screenshot, region), search.Token).WaitAsync(search.Token);
+                    int? choice = await DecisionVisualRegion.SelectAsync(goal, screenshot, grid, GoogleKeyStore.Load(), search.Token);
+                    search.Token.ThrowIfCancellationRequested();
+                    if (choice is not int cell) return false;
+                    region = VisualRegionGrid.Cell(region, cell);
+                }
+            }
+            token.ThrowIfCancellationRequested();
+            if (!DecisionKeyboardAllowed() || actionsCancelled || wakeLocked || !window.CanInteract() || Forms.SystemInformation.VirtualScreen != desktop) return false;
+            var point = VisualRegionGrid.Center(region);
+            var action = new VisualClick(point.X, point.Y, "");
+            var evidence = await ObserveVisualTargetAsync(panel, window, action, desktop, screenshot, token);
+            byte[] marked = await Task.Run(() => ActionScreen.MarkClick(screenshot, action), token);
+            panel.SetActionStatus("Checking the marked point with Google…");
+            double? suitable = await CheckVisualDecisionAsync(marked, "Is the red cross exactly the requested click: " + goal, token);
+            token.ThrowIfCancellationRequested();
+            if (suitable is not double probability || probability < .95 || !DecisionKeyboardAllowed() || actionsCancelled || wakeLocked || !window.CanInteract() || Forms.SystemInformation.VirtualScreen != desktop) return false;
+            var screenPoint = VisualActionPolicy.Point(action, desktop.Left, desktop.Top, desktop.Width, desktop.Height);
+            offered = true;
+            panel.ShowVisualPreview(marked);
+            string label = $"left click at screen position {screenPoint.X}, {screenPoint.Y} in the original app. The visual target may be wrong and this may submit or change data";
+            if (!await ConfirmIvyActionAsync(label, goal, microphone, language, key, token))
+            { panel.SetActionStatus("Not confirmed. Nothing was clicked."); return true; }
+            token.ThrowIfCancellationRequested();
+            if (!DecisionKeyboardAllowed() || actionsCancelled || wakeLocked || !window.CanInteract() || Forms.SystemInformation.VirtualScreen != desktop) return true;
+            panel.ShowVisualPreview(null);
+            panel.Hide();
+            try
+            {
+                if (!window.ActivateForAction()) throw new InvalidOperationException("The original window changed.");
+                await Task.Delay(300, token);
+                if (!DecisionKeyboardAllowed() || actionsCancelled || wakeLocked || Forms.SystemInformation.VirtualScreen != desktop || Native.GetForegroundWindow() != window.Handle) throw new InvalidOperationException("The target or permission changed.");
+                byte[] current = await Task.Run(ActionScreen.CaptureDesktop, token).WaitAsync(TimeSpan.FromSeconds(5), token);
+                using var execute = CancellationTokenSource.CreateLinkedTokenSource(token);
+                execute.CancelAfter(TimeSpan.FromSeconds(8));
+                await Task.Run(() => {
+                    var latest = VisualTargetEvidence.Observe(window, action, desktop, execute.Token);
+                    if (ActionScreen.TargetChanged(screenshot, current, desktop, ActionScreen.TargetPoints(action, desktop, latest)) || !HybridTargetIdentity.Matches(evidence, latest)) throw new InvalidOperationException("The target changed after approval.");
+                    if (!DecisionKeyboardAllowed() || actionsCancelled || wakeLocked || Forms.SystemInformation.VirtualScreen != desktop) throw new InvalidOperationException("Permission or desktop changed.");
+                    execute.Token.ThrowIfCancellationRequested();
+                    VisualClickExecutor.Execute(window, action, desktop, IntPtr.Zero, execute.Token);
+                }, execute.Token).WaitAsync(execute.Token);
+            }
+            finally { if (panel.IsLoaded) { panel.Show(); panel.Activate(); } }
+            const string message = "Click sent. The outcome is not verified.";
+            panel.SetActionStatus(message);
+            SetStatus("Check the app", message, PillState.Problem);
+            try { await WindowsSpeech.SpeakAsync(message, token); }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; } catch { }
+            return true;
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+        catch { if (offered) panel.SetActionStatus("Could not verify the action. Input already sent may still finish."); return offered; }
+        finally { panel.ShowVisualPreview(null); }
     }
 
     private static bool DecisionTaskbarAllowed() => VisualPermissionAvailable() && GoogleKeyStore.Exists &&

@@ -31,6 +31,37 @@ internal static class ActionScreen
         }
         using var output = new MemoryStream(); image.Save(output, ImageFormat.Png); return output.ToArray();
     }
+    // Crop from the original unmodified desktop capture, then annotate a 4x4 grid.
+    // Labels are data for a bounded choice; the original full screen is sent separately.
+    internal static byte[] MakeRegionGrid(byte[] png, VisualRegionGrid.Region region)
+    {
+        if (!region.Valid) throw new ArgumentOutOfRangeException(nameof(region));
+        using var input = new MemoryStream(png);
+        using var image = new Bitmap(input);
+        int left = (int)((long)region.Left * image.Width / 1000), top = (int)((long)region.Top * image.Height / 1000);
+        int right = (int)((long)region.Right * image.Width / 1000), bottom = (int)((long)region.Bottom * image.Height / 1000);
+        if (right - left < 4 || bottom - top < 4) throw new InvalidOperationException("The visual region is too small.");
+        const int width = 1024, height = 768;
+        using var outputImage = new Bitmap(width, height);
+        using (var g = Graphics.FromImage(outputImage))
+        using (var pen = new Pen(Color.Red, 2))
+        using (var background = new SolidBrush(Color.FromArgb(210, Color.Black)))
+        using (var foreground = new SolidBrush(Color.White))
+        using (var font = new Font(FontFamily.GenericSansSerif, 15, FontStyle.Bold))
+        {
+            g.DrawImage(image, new Rectangle(0, 0, width, height), new Rectangle(left, top, right - left, bottom - top), GraphicsUnit.Pixel);
+            for (int row = 0; row < 4; row++) for (int col = 0; col < 4; col++)
+            {
+                int x = col * width / 4, y = row * height / 4;
+                g.DrawRectangle(pen, x, y, width / 4 - 1, height / 4 - 1);
+                g.FillRectangle(background, x + 3, y + 3, 34, 27);
+                g.DrawString((row * 4 + col + 1).ToString(System.Globalization.CultureInfo.InvariantCulture), font, foreground, x + 3, y + 3);
+            }
+        }
+        using var output = new MemoryStream(); outputImage.Save(output, ImageFormat.Png);
+        if (output.Length > 12_000_000) throw new InvalidOperationException("The visual region is too large.");
+        return output.ToArray();
+    }
     internal static byte[] MarkAccessibleControl(byte[] png, System.Windows.Rect rect, System.Drawing.Rectangle desktop)
     {
         if (rect.IsEmpty || double.IsNaN(rect.X) || double.IsNaN(rect.Y) || double.IsInfinity(rect.X) || double.IsInfinity(rect.Y) || rect.Width <= 0 || rect.Height <= 0)
