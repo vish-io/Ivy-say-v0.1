@@ -1543,6 +1543,7 @@ public partial class MainWindow : Window
                     else if (routeKind == "app" && DecisionTaskbarAllowed() && await TryDecisionTaskbarAsync(request, microphone, language, key, token)) return;
                     else if (routeKind == "control" && DecisionControlAllowed() && await TryDecisionControlAsync(request, microphone, language, key, token)) return;
                     else if (routeKind == "typing" && DecisionTypingAllowed() && await TryDecisionTypingAsync(request, microphone, language, key, token)) return;
+                    else if (routeKind == "keyboard" && DecisionKeyboardAllowed() && await TryDecisionKeyboardAsync(request, microphone, language, key, token)) return;
                     else if (routeKind == "window" && DecisionWindowAllowed() && await TryDecisionWindowAsync(request, microphone, language, key, token)) return;
                 }
             }
@@ -1558,7 +1559,7 @@ public partial class MainWindow : Window
             {
                 if (strictAtStart || (readable && currentPlanning.IvyDecisionsOnly))
                 {
-                    const string message = "Decisions-only could not resolve this request. Nothing was done. Check Google permissions and key, or try a supported screen question, window action, named taskbar app, named control or text replacement.";
+                    const string message = "Decisions-only could not resolve this request. Nothing was done. Check Google permissions and key, or try a supported screen question, window action, named taskbar app, named control, text replacement or spoken key.";
                     panel.SetActionStatus(message);
                     try { await WindowsSpeech.SpeakAsync("I couldn't resolve that with Decisions only. Nothing was done.", token); }
                     catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; } catch { }
@@ -1701,6 +1702,75 @@ public partial class MainWindow : Window
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
         catch { if (selected) panel.SetActionStatus("Couldn't complete the window action. Check the window; a request already sent may have finished."); return selected; }
+        finally { panel.ShowVisualPreview(null); }
+    }
+
+    private static bool DecisionKeyboardAllowed() => VisualPermissionAvailable() && GoogleKeyStore.Exists &&
+        Preferences.TryLoad(out var p) && p.IvyDecisionRoutingConsent && p.IvyVisualInputConsent;
+
+    private async Task<bool> TryDecisionKeyboardAsync(string goal, string? microphone, string language, string key, CancellationToken token)
+    {
+        if (garden is not { IsVisible: true } panel || !DecisionKeyboardAllowed() || ActionPlanner.HasCompoundRequest(goal) || actionWindowTarget is not { } window || !window.CanInteract()) return false;
+        var candidates = SpokenKeyboardCandidates.Build(goal);
+        if (candidates.Length == 0) return false;
+        bool selected = false;
+        try
+        {
+            var desktop = Forms.SystemInformation.VirtualScreen;
+            panel.SetActionStatus("Checking the focused app for a key action…");
+            byte[] screenshot = await CaptureForVisualAsync(panel, window, token);
+            token.ThrowIfCancellationRequested();
+            if (!DecisionKeyboardAllowed() || actionsCancelled || wakeLocked || !window.CanInteract() || Forms.SystemInformation.VirtualScreen != desktop) return false;
+            panel.SetActionStatus("Asking Google to identify the spoken key…");
+            int? index;
+            using (var decision = CancellationTokenSource.CreateLinkedTokenSource(token))
+            {
+                decision.CancelAfter(TimeSpan.FromSeconds(6));
+                index = await DecisionKeyboardSelection.SelectAsync(goal, screenshot, candidates, GoogleKeyStore.Load(), decision.Token);
+            }
+            token.ThrowIfCancellationRequested();
+            if (index is not int choice || !DecisionKeyboardAllowed() || actionsCancelled || wakeLocked || !window.CanInteract() || Forms.SystemInformation.VirtualScreen != desktop) return false;
+            selected = true;
+            var candidate = candidates[choice];
+            var chord = KeyboardChord.Decode(candidate.Encoded) ?? throw new InvalidOperationException("Invalid shortcut.");
+            if (chord.Any(k => k.Vk == 0x0D) && !SpokenKeyboardCandidates.ExplicitEnter(goal)) throw new InvalidOperationException("Enter was not explicitly requested.");
+            var action = new VisualClick(0, 0, "", "hotkey", Key: candidate.Encoded, KeyLabel: candidate.Label);
+            var evidence = await ObserveVisualTargetAsync(panel, window, action, desktop, screenshot, token);
+            IntPtr focus = Native.FocusedControl(window.Handle);
+            if (focus == IntPtr.Zero || !DecisionKeyboardAllowed() || actionsCancelled || wakeLocked) throw new InvalidOperationException("Focus or permission changed.");
+            var bounds = evidence.Primary.Rectangle ?? throw new InvalidOperationException("Focused control bounds unavailable.");
+            byte[] marked = await Task.Run(() => ActionScreen.MarkAccessibleControl(screenshot, new System.Windows.Rect(bounds.X, bounds.Y, bounds.Width, bounds.Height), desktop), token);
+            panel.ShowVisualPreview(marked);
+            if (!await ConfirmIvyActionAsync($"press {candidate.Label} in the original app. This may submit or change data", goal, microphone, language, key, token))
+            { panel.SetActionStatus("Not confirmed. No key was sent."); return true; }
+            token.ThrowIfCancellationRequested();
+            if (!DecisionKeyboardAllowed() || actionsCancelled || wakeLocked || !window.CanInteract()) return true;
+            panel.ShowVisualPreview(null); panel.Hide();
+            try
+            {
+                if (!window.ActivateForAction()) throw new InvalidOperationException("The original window changed.");
+                await Task.Delay(300, token);
+                if (!DecisionKeyboardAllowed() || actionsCancelled || wakeLocked || Forms.SystemInformation.VirtualScreen != desktop || Native.GetForegroundWindow() != window.Handle || Native.FocusedControl(window.Handle) != focus) throw new InvalidOperationException("Focus or permission changed.");
+                byte[] current = await Task.Run(ActionScreen.CaptureDesktop, token).WaitAsync(TimeSpan.FromSeconds(5), token);
+                using var execute = CancellationTokenSource.CreateLinkedTokenSource(token);
+                execute.CancelAfter(TimeSpan.FromSeconds(8));
+                await Task.Run(() => {
+                    var now = VisualTargetEvidence.Observe(window, action, desktop, execute.Token);
+                    if (!HybridTargetIdentity.Matches(evidence, now) || ActionScreen.TargetChanged(screenshot, current, desktop, ActionScreen.TargetPoints(action, desktop, now))) throw new InvalidOperationException("The focused target changed.");
+                    if (!DecisionKeyboardAllowed() || actionsCancelled || wakeLocked || Forms.SystemInformation.VirtualScreen != desktop || Native.FocusedControl(window.Handle) != focus || (chord.Any(k => k.Vk == 0x0D) && !SpokenKeyboardCandidates.ExplicitEnter(goal))) throw new InvalidOperationException("Focus or permission changed.");
+                    execute.Token.ThrowIfCancellationRequested();
+                    VisualClickExecutor.Execute(window, action, desktop, focus, execute.Token);
+                }, execute.Token).WaitAsync(execute.Token);
+            }
+            finally { RestoreGardenWithoutActivating(panel); }
+            panel.SetActionStatus("Key input sent. The outcome is not verified.");
+            SetStatus("Check the app", "Key input sent; outcome not verified", PillState.Problem);
+            try { await WindowsSpeech.SpeakAsync("The key input was sent, but I cannot verify the outcome.", token); }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; } catch { }
+            return true;
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+        catch { if (selected) panel.SetActionStatus("Could not complete the key action. Check the app; input already sent may have finished."); return selected; }
         finally { panel.ShowVisualPreview(null); }
     }
 

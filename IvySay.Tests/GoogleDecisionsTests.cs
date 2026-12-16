@@ -35,7 +35,7 @@ public class GoogleDecisionsTests
         Assert.Null(handler.Body);
     }
     private const string ValidRoute = """
-        {"answers":{"route":{"type":"choice","choice":"screen_question","confidence":0.98,"probabilities":{"screen_question":0.96,"app":0.01,"window":0.01,"control":0.01,"typing":0.00,"other":0.01}},"only_question":{"type":"noul","noul":0.98}}}
+        {"answers":{"route":{"type":"choice","choice":"screen_question","confidence":0.98,"probabilities":{"screen_question":0.96,"app":0.01,"window":0.01,"control":0.01,"typing":0.00,"keyboard":0.00,"other":0.01}},"only_question":{"type":"noul","noul":0.98}}}
         """;
     [Fact]
     public void BatchedDecisionRequiresAgreementAndCompleteDistribution()
@@ -72,6 +72,15 @@ public class GoogleDecisionsTests
             .Replace("\"screen_question\":0.96", "\"screen_question\":0.00")
             .Replace("\"typing\":0.00", "\"typing\":0.96");
         Assert.Equal("typing", GoogleDecisions.ParseRoute(typing));
+    }
+    [Fact]
+    public void ConfidentKeyboardRouteRequiresCompleteDistribution()
+    {
+        string keyboard = ValidRoute.Replace("\"choice\":\"screen_question\"", "\"choice\":\"keyboard\"")
+            .Replace("\"screen_question\":0.96", "\"screen_question\":0.00")
+            .Replace("\"keyboard\":0.00", "\"keyboard\":0.96");
+        Assert.Equal("keyboard", GoogleDecisions.ParseRoute(keyboard));
+        Assert.Null(GoogleDecisions.ParseRoute(keyboard.Replace("0.96", "0.30")));
     }
     [Fact]
     public async Task BatchedRouteSendsIndependentQuestionsAndRejectsMalformedResponse()
