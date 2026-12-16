@@ -48,6 +48,7 @@
     <Compile Include="../IvySay/ExpansionPolicy.cs" Link="ExpansionPolicy.cs" />
     <Compile Include="../IvySay/ControlActionLabels.cs" Link="ControlActionLabels.cs" />
     <Compile Include="../IvySay/IvyUiCommands.cs" Link="IvyUiCommands.cs" />
+    <Compile Include="../IvySay/InstalledAppSelection.cs" Link="InstalledAppSelection.cs" />
     <Compile Include="../IvySay/TaskbarNameMatcher.cs" Link="TaskbarNameMatcher.cs" />
     <Compile Include="../IvySay/ActionPlanner.cs" Link="ActionPlanner.cs" />
     <Compile Include="../IvySay/ActionPlanningPolicy.cs" Link="ActionPlanningPolicy.cs" />

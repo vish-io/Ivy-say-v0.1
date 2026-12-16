@@ -157,9 +157,9 @@ public class VisualActionPolicyTests
         Assert.Equal("open settings", VisualActionPolicy.Goal("help me open settings"));
         Assert.Null(VisualActionPolicy.Goal("open settings"));
     }
-    [Fact] public void VisualStepsAreBoundedAndNeedAChangedScreenBeforeContinuing()
+    [Fact] public void VisualStepsAreBoundedAndScreenComparisonDetectsChanges()
     {
-        Assert.Equal(5, VisualActionPolicy.MaximumSteps); Assert.Equal(1, VisualActionPolicy.StepLimit(false)); Assert.Equal(5, VisualActionPolicy.StepLimit(true));
+        Assert.Equal(12, VisualActionPolicy.MaximumSteps); Assert.Equal(1, VisualActionPolicy.StepLimit(false)); Assert.Equal(12, VisualActionPolicy.StepLimit(true));
         Assert.False(VisualActionPolicy.ScreenChanged(new byte[] { 1, 2 }, new byte[] { 1, 2 }));
         Assert.True(VisualActionPolicy.ScreenChanged(new byte[] { 1, 2 }, new byte[] { 1, 3 }));
     }
@@ -232,6 +232,10 @@ public class ExtendedVisualActionTests
     }
     [Fact] public void DragAndScrollRequireValidArguments()
     {
+        Assert.Equal("move", VisualActionPolicy.Parse(Call("move", "{\"x\":10,\"y\":20}"), "move the pointer", true)!.Kind);
+        Assert.Equal("triple_click", VisualActionPolicy.Parse(Call("triple_click", "{\"x\":10,\"y\":20}"), "triple click", true)!.Kind);
+        Assert.Null(VisualActionPolicy.Parse(Call("move", "{\"x\":1000,\"y\":20}"), "move the pointer", true));
+        Assert.Null(VisualActionPolicy.Parse(Call("move", "{\"x\":10,\"y\":20}"), "move the pointer", false));
         Assert.Equal("drag_and_drop", VisualActionPolicy.Parse(Call("drag_and_drop", "{\"start_x\":4,\"start_y\":5,\"end_x\":999,\"end_y\":0}"), "move it", true)!.Kind);
         Assert.Null(VisualActionPolicy.Parse(Call("drag_and_drop", "{\"start_x\":4,\"start_y\":5,\"end_x\":1000,\"end_y\":0}"), "move it", true));
         Assert.Equal("down", VisualActionPolicy.Parse(Call("scroll", "{\"x\":4,\"y\":5,\"direction\":\"down\"}"), "scroll", true)!.Direction);

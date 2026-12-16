@@ -1550,7 +1550,11 @@ public partial class MainWindow : Window
             if (DesktopPermissionAvailable() && Preferences.TryLoad(out var routePermissions) && routePermissions.IvyDecisionRoutingConsent && !wakeLocked && !actionsCancelled)
             {
                 if (routeKind == "screen_question") plan = new ActionPlan("question", null, null, null, Array.Empty<string>());
-                else if (routeKind == "app" && DecisionTaskbarAllowed() && await TryDecisionTaskbarAsync(request, microphone, language, key, token)) return;
+                else if (routeKind == "app")
+                {
+                    if (DecisionTaskbarAllowed() && await TryDecisionTaskbarAsync(request, microphone, language, key, token)) return;
+                    if (DecisionWindowAllowed() && await TryInstalledAppAsync(request, request, microphone, language, key, token, decisionMode: true)) return;
+                }
                 else if (routeKind == "control")
                 {
                     if (DecisionControlAllowed() && await TryDecisionControlAsync(request, microphone, language, key, token)) return;
@@ -2124,6 +2128,7 @@ public partial class MainWindow : Window
         catch
         {
             if (panel.IsLoaded) { panel.Show(); panel.Activate(); }
+            if (await TryInstalledAppAsync(app, heard, microphone, language, key, token)) return;
             if (VisualPermissionAvailable() && GoogleKeyStore.Exists && !actionsCancelled && !wakeLocked)
                 await RunVisualTaskbarAppAsync(app, heard, microphone, language, key, token);
             else panel.SetActionStatus("Couldn't find one named taskbar app. Allow visual assistance to try an unlabeled icon.");
@@ -2162,6 +2167,53 @@ public partial class MainWindow : Window
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
         catch { panel.SetActionStatus("Could not complete the taskbar action. Check the app; a click already sent may have finished."); }
+        finally { panel.ShowVisualPreview(null); }
+    }
+
+    // Use Windows' locally enumerated AppsFolder items when no taskbar item matches.
+    // No executable path or shell command from the model is executed.
+    private async Task<bool> TryInstalledAppAsync(string app, string heard, string? microphone, string language, string key, CancellationToken token, bool decisionMode = false)
+    {
+        bool Allowed() => LocalCaptureAllowed() && (decisionMode ? DecisionWindowAllowed() : GenerativeActionsAllowed());
+        if (garden is not { IsVisible: true } panel || !Allowed()) return false;
+        bool offered = false;
+        try
+        {
+            panel.SetActionStatus("Looking for an installed Windows app…");
+            using var discovery = CancellationTokenSource.CreateLinkedTokenSource(token);
+            discovery.CancelAfter(TimeSpan.FromSeconds(12));
+            var candidate = await Task.Run(() => InstalledApps.Find(app, decisionMode, discovery.Token), discovery.Token).WaitAsync(discovery.Token);
+            token.ThrowIfCancellationRequested();
+            if (candidate == null || !Allowed() || actionsCancelled || wakeLocked) return false;
+            var desktop = Forms.SystemInformation.VirtualScreen;
+            panel.Hide();
+            byte[] image;
+            try
+            {
+                await Task.Delay(300, token);
+                image = await Task.Run(ActionScreen.CaptureDesktop, token).WaitAsync(TimeSpan.FromSeconds(5), token);
+            }
+            finally { if (panel.IsLoaded) { panel.Show(); panel.Activate(); } }
+            panel.ShowVisualPreview(image);
+            offered = true;
+            var approval = await ConfirmIvyActionAsync($"open installed app {candidate.Name} using Windows. The app may change data", heard, microphone, language, key, token);
+            if (approval == null) { panel.SetActionStatus("Not confirmed. The app was not opened."); return true; }
+            token.ThrowIfCancellationRequested();
+            if (!Allowed() || actionsCancelled || wakeLocked || Forms.SystemInformation.VirtualScreen != desktop) return true;
+            panel.ShowVisualPreview(null);
+            using var execute = CancellationTokenSource.CreateLinkedTokenSource(token);
+            execute.CancelAfter(TimeSpan.FromSeconds(15));
+            await ActionExecutionGate.Shared.RunApprovedAsync(actionApprovals, approval, () => {
+                InstalledApps.Open(app, decisionMode, candidate, execute.Token, () => {
+                    if (!Allowed() || actionsCancelled || wakeLocked || Forms.SystemInformation.VirtualScreen != desktop) throw new InvalidOperationException("Permission or desktop changed.");
+                });
+            }, execute.Token).WaitAsync(execute.Token);
+            panel.SetActionStatus("Windows received the app-open request. Check whether the app opened.");
+            SetStatus("Check the app", "App-open request sent; outcome not verified", PillState.Problem);
+            return true;
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+        catch { if (offered) panel.SetActionStatus("Could not complete the app-open request. Check whether the app opened; a request already sent may have finished."); return offered; }
         finally { panel.ShowVisualPreview(null); }
     }
 
@@ -2338,7 +2390,7 @@ public partial class MainWindow : Window
     private async Task<WindowActionTarget?> ObserveNextVisualWindowAsync(WindowActionTarget previous, bool allowedAtStart, CancellationToken token)
     {
         WindowActionTarget? last = null;
-        for (int attempt = 0; attempt < 6; attempt++)
+        for (int attempt = 0; attempt < 40; attempt++)
         {
             token.ThrowIfCancellationRequested();
             bool readable = Preferences.TryLoad(out var p);
@@ -2350,7 +2402,11 @@ public partial class MainWindow : Window
             if (actionsCancelled || wakeLocked || !GenerativeActionsAllowed() || !VisualPermissionAvailable() ||
                 !VisualContinuationPolicy.CrossAppAllowed(allowedAtStart, readable, p.IvyVisualCrossAppConsent, p.IvyVisualSequenceConsent)) return null;
             if (last != null && (last.Handle != previous.Handle || last.ProcessId != previous.ProcessId || last.ProcessStart != previous.ProcessStart)) return last;
-            if (attempt != 5) await Task.Delay(120, token);
+            // A still-valid original window need not wait for the longer launch budget;
+            // the next boundary re-observes again. Missing foreground can be transient
+            // while a slow app starts, so allow up to about five seconds in that case.
+            if (attempt >= 5 && last != null) return last;
+            if (attempt != 39) await Task.Delay(120, token);
         }
         return last;
     }
@@ -2408,6 +2464,8 @@ public partial class MainWindow : Window
                 string label = click.Kind switch {
                     "click" => $"click at screen position {point.X}, {point.Y}",
                     "double_click" => $"double click at screen position {point.X}, {point.Y}",
+                    "triple_click" => $"triple click at screen position {point.X}, {point.Y}",
+                    "move" => $"move the pointer to screen position {point.X}, {point.Y}",
                     "right_click" => $"right click at screen position {point.X}, {point.Y}",
                     "middle_click" => $"middle click at screen position {point.X}, {point.Y}",
                     "drag_and_drop" => $"drag from screen position {point.X}, {point.Y} to {destination.X}, {destination.Y}",
@@ -2417,7 +2475,9 @@ public partial class MainWindow : Window
                     "hotkey" => $"press {click.KeyLabel}",
                     _ => throw new InvalidOperationException("Unsupported visual action.")
                 };
-                label += $" in {window.AppName}. This may submit or change data";
+                bool shellPoint = targetEvidence.Primary.ControlType == "NativeShellHit" || targetEvidence.Destination?.ControlType == "NativeShellHit";
+                label += shellPoint ? ". This includes the Windows desktop or taskbar and may change data" : $" in {window.AppName}. This may submit or change data";
+                if (targetEvidence.Primary.ControlType is "NativeWindowHit" or "NativeShellHit" || targetEvidence.Destination?.ControlType is "NativeWindowHit" or "NativeShellHit") label += ". Windows could not identify the individual control";
                 if (applicable is null || applicable < .85) label += ". Google could not confidently check this suggestion";
                 string description = string.IsNullOrWhiteSpace(click.Intent) ? goal : goal + " — Google's suggestion: " + click.Intent;
                 var approval = await ConfirmIvyActionAsync(label, description, microphone, language, key, token);

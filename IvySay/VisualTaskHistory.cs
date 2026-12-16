@@ -6,7 +6,7 @@ internal static class VisualTaskHistory
 {
     internal const int MaxEntries = VisualActionPolicy.MaximumSteps - 1;
     internal static bool Valid(IReadOnlyList<string> actions) => actions.Count <= MaxEntries &&
-        actions.All(action => action is "click" or "double_click" or "right_click" or "middle_click" or "drag_and_drop" or "scroll" or "type" or "press_key" or "hotkey");
+        actions.All(action => action is "click" or "double_click" or "triple_click" or "move" or "right_click" or "middle_click" or "drag_and_drop" or "scroll" or "type" or "press_key" or "hotkey");
     internal static string Describe(IReadOnlyList<string> actions)
     {
         if (!Valid(actions)) throw new ArgumentException("Invalid visual history.");

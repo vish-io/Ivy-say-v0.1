@@ -15,7 +15,7 @@ internal static class VisualClickExecutor
     [DllImport("user32.dll")] private static extern IntPtr GetAncestor(IntPtr window, uint flags);
     [DllImport("user32.dll")] private static extern bool SetCursorPos(int x, int y);
     [DllImport("user32.dll", SetLastError = true)] private static extern uint SendInput(uint count, INPUT[] inputs, int size);
-    private static bool OnOriginalWindow(WindowActionTarget target, int x, int y) => GetAncestor(WindowFromPoint(new POINT(x, y)), 2) == target.Handle;
+    private static bool OnOriginalWindow(WindowActionTarget target, int x, int y) => VisualSurface.Hit(x, y, target) != IntPtr.Zero;
     private static INPUT Mouse(uint flags, uint data = 0) => new() { type = 0, data = new InputUnion { mouse = new MOUSEINPUT { flags = flags, mouseData = data } } };
     private static INPUT Key(KeyboardChord.Key key, bool up) => new() { type = 1, data = new InputUnion { key = new KEYBDINPUT { vk = key.Vk, flags = (up ? 2u : 0u) | (key.Extended ? 1u : 0u) } } };
     private static void Batch(INPUT[] inputs, INPUT? release = null)
@@ -66,11 +66,11 @@ internal static class VisualClickExecutor
             return;
         }
         var (x, y) = VisualActionPolicy.Point(action, bounds.Left, bounds.Top, bounds.Width, bounds.Height);
-        if (!OnOriginalWindow(target, x, y)) throw new InvalidOperationException("The proposed point is outside the original window.");
+        if (!OnOriginalWindow(target, x, y)) throw new InvalidOperationException("The proposed point is outside the original app and Windows shell.");
         if (action.Kind == "drag_and_drop")
         {
             var end = VisualActionPolicy.Point(action with { X = action.EndX, Y = action.EndY }, bounds.Left, bounds.Top, bounds.Width, bounds.Height);
-            if (!OnOriginalWindow(target, end.X, end.Y)) throw new InvalidOperationException("The drag endpoint is outside the original window.");
+            if (!OnOriginalWindow(target, end.X, end.Y)) throw new InvalidOperationException("The drag endpoint is outside the original app and Windows shell.");
             if (!SetCursorPos(x, y)) throw new InvalidOperationException("Could not move the pointer.");
             ValidateTarget(target, token);
             if (!OnOriginalWindow(target, x, y)) throw new InvalidOperationException("The target changed.");
@@ -91,14 +91,15 @@ internal static class VisualClickExecutor
         }
         if (!SetCursorPos(x, y) || !OnOriginalWindow(target, x, y)) throw new InvalidOperationException("The target changed.");
         ValidateTarget(target, token);
+        if (action.Kind == "move") return;
         if (action.Kind == "scroll")
         {
             int units = Math.Clamp((action.Magnitude + 149) / 150, 1, 6) * 120;
             int delta = action.Direction is "down" or "left" ? -units : units;
             Batch(new[] { Mouse(action.Direction is "left" or "right" ? 0x1000u : 0x0800u, unchecked((uint)delta)) }); return;
         }
-        var (downFlag, upFlag) = action.Kind switch { "click" or "double_click" => (0x0002u, 0x0004u), "right_click" => (0x0008u, 0x0010u), "middle_click" => (0x0020u, 0x0040u), _ => throw new InvalidOperationException("Unsupported pointer action.") };
+        var (downFlag, upFlag) = action.Kind switch { "click" or "double_click" or "triple_click" => (0x0002u, 0x0004u), "right_click" => (0x0008u, 0x0010u), "middle_click" => (0x0020u, 0x0040u), _ => throw new InvalidOperationException("Unsupported pointer action.") };
         var pair = new[] { Mouse(downFlag), Mouse(upFlag) };
-        Batch(action.Kind == "double_click" ? pair.Concat(pair).ToArray() : pair, Mouse(upFlag));
+        Batch(action.Kind == "triple_click" ? pair.Concat(pair).Concat(pair).ToArray() : action.Kind == "double_click" ? pair.Concat(pair).ToArray() : pair, Mouse(upFlag));
     }
 }

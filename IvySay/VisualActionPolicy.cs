@@ -4,11 +4,11 @@ using System.Text.RegularExpressions;
 namespace IvySay;
 internal sealed record VisualClick(int X, int Y, string Intent, string Kind = "click", int EndX = 0, int EndY = 0, string? Direction = null, int Magnitude = 0, string? Text = null, string? Key = null, string? KeyLabel = null)
 {
-    internal bool HasPoint => Kind is "click" or "double_click" or "right_click" or "middle_click" or "scroll" or "drag_and_drop";
+    internal bool HasPoint => Kind is "click" or "double_click" or "triple_click" or "move" or "right_click" or "middle_click" or "scroll" or "drag_and_drop";
 }
 internal static class VisualActionPolicy
 {
-    internal const int MaximumSteps = 5;
+    internal const int MaximumSteps = 12;
     internal static int StepLimit(bool sequenceConsent) => sequenceConsent ? MaximumSteps : 1;
     internal static bool ScreenChanged(byte[] previous, byte[] current) => !System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(System.Security.Cryptography.SHA256.HashData(previous), System.Security.Cryptography.SHA256.HashData(current));
     private static int? Coord(JsonElement args, string key) => args.TryGetProperty(key, out var e) && e.ValueKind == JsonValueKind.Number && e.TryGetInt32(out int n) && n is >= 0 and <= 999 ? n : null;
@@ -28,7 +28,7 @@ internal static class VisualActionPolicy
         if (args.TryGetProperty("safety_decision", out var safety) && (safety.ValueKind != JsonValueKind.Object || !safety.TryGetProperty("decision", out var decision) || decision.ValueKind != JsonValueKind.String || decision.GetString() != "require_confirmation")) return null;
         string intent = String(args, "intent") ?? "";
         if (intent.Length > 120 || intent.Any(char.IsControl)) intent = "";
-        if (kind is "click" or "double_click" or "right_click" or "middle_click" or "scroll" or "drag_and_drop")
+        if (kind is "click" or "double_click" or "triple_click" or "move" or "right_click" or "middle_click" or "scroll" or "drag_and_drop")
         {
             int? x = Coord(args, kind == "drag_and_drop" ? "start_x" : "x"), y = Coord(args, kind == "drag_and_drop" ? "start_y" : "y");
             if (x == null || y == null) return null;

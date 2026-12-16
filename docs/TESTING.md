@@ -382,3 +382,17 @@ phrasings manually. In generative mode, request a window minimize: it must show 
 marked local screenshot, observe UIA identity, and refuse if capture permission,
 window identity, foreground, desktop or approval changes before input. Test with
 real Windows and provider credentials; unit tests do not simulate live input.
+
+### Installed apps, desktop surfaces and native visual fallback
+
+On real Windows, with Actions and appropriate planner/capture permissions, ask to open
+an installed but unpinned app. Verify the local Windows app name and approval, that a
+unique app opens, and that ambiguous or unavailable names do not open an arbitrary
+item. Test packaged and ordinary desktop apps, cancellation and a slow launch. With
+consented visual and cross-app actions, test desktop icons, Start and taskbars on each
+monitor; review every proposed target. Exercise move, triple-click, drag, overlays,
+negative monitor coordinates and mixed DPI. For a custom-drawn control with no usable
+UIA identity, verify the weaker native hit-test warning and check that a moved or
+covered target is not clicked. Test typing separately: it still needs a suitable
+focused accessibility element. Check Stop between steps and during a slow provider.
+Unit/CI tests do not prove these physical Windows interactions work.

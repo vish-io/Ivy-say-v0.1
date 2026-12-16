@@ -30,9 +30,10 @@ internal sealed record WindowActionTarget(IntPtr Handle, uint ProcessId, long Pr
         try
         {
             string cls = Class(window), title = Text(window);
-            if (title.Length == 0 || cls is "Progman" or "WorkerW" or "Shell_TrayWnd" or "Shell_SecondaryTrayWnd") return null;
+            if (title.Length == 0 && !VisualSurface.ShellClass(cls)) return null;
             using var process = Process.GetProcessById(checked((int)pid));
             string name = process.ProcessName;
+            if (VisualSurface.ShellClass(cls) && !string.Equals(name, "explorer", StringComparison.OrdinalIgnoreCase)) return null;
             if (name.Length is < 1 or > 48 || name.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not '-' and not '_')) return null;
             var target = new WindowActionTarget(window, pid, process.StartTime.ToUniversalTime().Ticks, cls, title, name);
             return target.Valid() && Native.GetForegroundWindow() == window ? target : null;

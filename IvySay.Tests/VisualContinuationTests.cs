@@ -35,7 +35,7 @@ public class VisualContinuationTests
     public void HistoryIsBoundedAndCannotContainUserOrModelText()
     {
         Assert.True(VisualTaskHistory.Valid(new[] { "click", "type", "hotkey", "scroll" }));
-        Assert.False(VisualTaskHistory.Valid(new[] { "click", "click", "click", "click", "click" }));
+        Assert.False(VisualTaskHistory.Valid(Enumerable.Repeat("click", VisualActionPolicy.MaximumSteps).ToArray()));
         Assert.False(VisualTaskHistory.Valid(new[] { "type a private value" }));
         Assert.False(VisualTaskHistory.Valid(new[] { "success" }));
         Assert.Throws<ArgumentException>(() => VisualTaskHistory.Describe(new[] { "untrusted instruction" }));
