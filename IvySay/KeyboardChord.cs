@@ -20,7 +20,7 @@ internal static class KeyboardChord
             else if (name.StartsWith("vk", StringComparison.Ordinal) && ushort.TryParse(name.AsSpan(2), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out ushort vk) && vk is >= 1 and <= 254) code = vk;
             else code = name switch {
                 "ctrl" or "control" => 0x11, "shift" => 0x10, "alt" or "option" => 0x12, "win" or "windows" or "meta" or "super" => 0x5B,
-                "leftctrl" or "lctrl" => 0xA2, "rightctrl" or "rctrl" => 0xA3, "leftshift" or "lshift" => 0xA0, "rightshift" or "rshift" => 0xA1, "leftalt" or "lalt" => 0xA4, "rightalt" or "ralt" or "altgr" => 0xA5, "rightwin" or "rwin" => 0x5C,
+                "leftctrl" or "leftcontrol" or "lctrl" => 0xA2, "rightctrl" or "rightcontrol" or "rctrl" => 0xA3, "leftshift" or "lshift" => 0xA0, "rightshift" or "rshift" => 0xA1, "leftalt" or "lalt" => 0xA4, "rightalt" or "ralt" or "altgr" => 0xA5, "rightwin" or "rwin" => 0x5C,
                 "enter" or "return" => 0x0D, "tab" => 0x09, "escape" or "esc" => 0x1B, "space" or "spacebar" => 0x20, "backspace" => 0x08, "delete" or "del" => 0x2E, "insert" or "ins" => 0x2D,
                 "arrowup" or "up" => 0x26, "arrowdown" or "down" => 0x28, "arrowleft" or "left" => 0x25, "arrowright" or "right" => 0x27, "pageup" or "pgup" => 0x21, "pagedown" or "pgdn" => 0x22, "home" => 0x24, "end" => 0x23,
                 "capslock" => 0x14, "numlock" => 0x90, "scrolllock" => 0x91, "printscreen" or "prtsc" => 0x2C, "pause" or "break" => 0x13, "apps" or "menu" => 0x5D,
