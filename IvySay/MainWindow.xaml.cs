@@ -1599,7 +1599,10 @@ public partial class MainWindow : Window
             if (!await ConfirmIvyActionAsync(label, request, microphone, language, key, token)) { panel.SetActionStatus("Not confirmed. Nothing was changed."); return; }
             token.ThrowIfCancellationRequested();
             if (actionsCancelled || wakeLocked || !Preferences.TryLoad(out permissions) || !permissions.IvyActionsEnabled || !permissions.IvyControlConsent) return;
-            bool verified = await window.ExecuteAsync(action, token);
+            bool verified = await ActionExecutionGate.Shared.RunAsync(async ct => {
+                if (actionsCancelled || wakeLocked || !Preferences.TryLoad(out var current) || !current.IvyActionsEnabled || !current.IvyControlConsent) throw new InvalidOperationException("Permission changed.");
+                return await window.ExecuteAsync(action, ct);
+            }, token);
             string message = verified ? "Window state verified." : "Windows received the request, but Ivy could not verify the result.";
             panel.SetActionStatus(message);
             SetStatus(verified ? "Done" : "Check the window", message, verified ? PillState.Done : PillState.Problem);
@@ -1694,7 +1697,10 @@ public partial class MainWindow : Window
                 if (!HybridTargetIdentity.Matches(identity, currentIdentity) || ActionScreen.TargetChanged(screenshot, current, desktop, ActionScreen.Center(bounds))) throw new InvalidOperationException("The window changed after approval.");
                 if (!DecisionWindowAllowed() || actionsCancelled || wakeLocked || Forms.SystemInformation.VirtualScreen != desktop || Native.GetForegroundWindow() != window.Handle || !window.CanExecute(action)) throw new InvalidOperationException("Window or permission changed.");
                 token.ThrowIfCancellationRequested();
-                verified = await window.ExecuteAsync(action, token);
+                verified = await ActionExecutionGate.Shared.RunAsync(async ct => {
+                    if (!DecisionWindowAllowed() || actionsCancelled || wakeLocked || Forms.SystemInformation.VirtualScreen != desktop || Native.GetForegroundWindow() != window.Handle) throw new InvalidOperationException("Window or permission changed.");
+                    return await window.ExecuteAsync(action, ct);
+                }, token);
             }
             finally { RestoreGardenWithoutActivating(panel); }
             string message = verified ? "Window state verified." : "Windows received the request, but Ivy could not verify the result.";
@@ -1758,7 +1764,7 @@ public partial class MainWindow : Window
                 byte[] current = await Task.Run(ActionScreen.CaptureDesktop, token).WaitAsync(TimeSpan.FromSeconds(5), token);
                 using var execute = CancellationTokenSource.CreateLinkedTokenSource(token);
                 execute.CancelAfter(TimeSpan.FromSeconds(8));
-                await Task.Run(() => {
+                await ActionExecutionGate.Shared.RunAsync(() => {
                     var now = VisualTargetEvidence.Observe(window, action, desktop, execute.Token);
                     if (!HybridTargetIdentity.Matches(evidence, now) || ActionScreen.TargetChanged(screenshot, current, desktop, ActionScreen.TargetPoints(action, desktop, now))) throw new InvalidOperationException("The focused target changed.");
                     if (!DecisionKeyboardAllowed() || actionsCancelled || wakeLocked || Forms.SystemInformation.VirtualScreen != desktop || Native.FocusedControl(window.Handle) != focus || (chord.Any(k => k.Vk == 0x0D) && !SpokenKeyboardCandidates.ExplicitEnter(goal))) throw new InvalidOperationException("Focus or permission changed.");
@@ -1914,7 +1920,7 @@ public partial class MainWindow : Window
                 byte[] current = await Task.Run(ActionScreen.CaptureDesktop, token).WaitAsync(TimeSpan.FromSeconds(5), token);
                 using var execute = CancellationTokenSource.CreateLinkedTokenSource(token);
                 execute.CancelAfter(TimeSpan.FromSeconds(8));
-                await Task.Run(() => {
+                await ActionExecutionGate.Shared.RunAsync(() => {
                     var latest = VisualTargetEvidence.Observe(window, action, desktop, execute.Token);
                     if (ActionScreen.TargetChanged(screenshot, current, desktop, ActionScreen.TargetPoints(action, desktop, latest)) || !HybridTargetIdentity.Matches(evidence, latest)) throw new InvalidOperationException("The target changed after approval.");
                     if (!DecisionKeyboardAllowed() || actionsCancelled || wakeLocked || Forms.SystemInformation.VirtualScreen != desktop) throw new InvalidOperationException("Permission or desktop changed.");
@@ -1993,7 +1999,7 @@ public partial class MainWindow : Window
                 await Task.Delay(300, token);
                 using var execute = CancellationTokenSource.CreateLinkedTokenSource(token);
                 execute.CancelAfter(TimeSpan.FromSeconds(8));
-                await Task.Run(() => {
+                await ActionExecutionGate.Shared.RunAsync(() => {
                     execute.Token.ThrowIfCancellationRequested();
                     if (!DecisionTaskbarAllowed() || actionsCancelled || wakeLocked || Forms.SystemInformation.VirtualScreen != desktop) throw new InvalidOperationException();
                     byte[] current = ActionScreen.CaptureDesktop();
@@ -2075,7 +2081,7 @@ public partial class MainWindow : Window
                 if (Forms.SystemInformation.VirtualScreen != desktop) throw new InvalidOperationException("Desktop changed.");
                 using var execute = CancellationTokenSource.CreateLinkedTokenSource(token);
                 execute.CancelAfter(TimeSpan.FromSeconds(8));
-                await Task.Run(() => {
+                await ActionExecutionGate.Shared.RunAsync(() => {
                     execute.Token.ThrowIfCancellationRequested();
                     byte[] now = ActionScreen.CaptureDesktop();
                     if (ActionScreen.TargetChanged(screenshot, now, desktop, ActionScreen.Center(candidate.Bounds))) throw new InvalidOperationException("The taskbar item changed visually.");
@@ -2147,7 +2153,7 @@ public partial class MainWindow : Window
                 await Task.Delay(300, token);
                 using var execute = CancellationTokenSource.CreateLinkedTokenSource(token);
                 execute.CancelAfter(TimeSpan.FromSeconds(8));
-                await Task.Run(() => {
+                await ActionExecutionGate.Shared.RunAsync(() => {
                     if (!VisualPermissionAvailable() || wakeLocked || actionsCancelled || Forms.SystemInformation.VirtualScreen != desktop) throw new InvalidOperationException("Permission or desktop changed.");
                     var now = ActionScreen.CaptureDesktop();
                     if (ActionScreen.TargetChanged(screenshot, now, desktop, point)) throw new InvalidOperationException("The taskbar changed.");
@@ -2332,7 +2338,7 @@ public partial class MainWindow : Window
                     if (actionsCancelled || !VisualPermissionAvailable() || wakeLocked || (click.Kind != "click" && (!Preferences.TryLoad(out var latestInputPermissions) || !latestInputPermissions.IvyVisualInputConsent))) return;
                     using var inputTimeout = CancellationTokenSource.CreateLinkedTokenSource(token);
                     inputTimeout.CancelAfter(TimeSpan.FromSeconds(8));
-                    await Task.Run(() => {
+                    await ActionExecutionGate.Shared.RunAsync(() => {
                         var latestEvidence = VisualTargetEvidence.Observe(window, click, bounds, inputTimeout.Token);
                         if (ActionScreen.TargetChanged(screenshot, current, bounds, ActionScreen.TargetPoints(click, bounds, latestEvidence))) throw new InvalidOperationException("The target appearance changed after approval.");
                         if (!VisualPermissionAvailable() || wakeLocked || actionsCancelled || (click.Kind != "click" && (!Preferences.TryLoad(out var currentInput) || !currentInput.IvyVisualInputConsent))) throw new InvalidOperationException("Permission changed.");
@@ -2421,7 +2427,7 @@ public partial class MainWindow : Window
             if (await Task.Run(() => ActionScreen.TargetChanged(controlScreenshot, current, desktopBounds, ActionScreen.Center(candidateBounds)), token).WaitAsync(TimeSpan.FromSeconds(5), token)) throw new InvalidOperationException("The target appearance changed after approval.");
             using var execute = CancellationTokenSource.CreateLinkedTokenSource(token);
             execute.CancelAfter(TimeSpan.FromSeconds(8));
-            var result = await Task.Run(() => {
+            var result = await ActionExecutionGate.Shared.RunAsync(() => {
                 if (actionsCancelled || wakeLocked || !LocalCaptureAllowed() || !Preferences.TryLoad(out var latest) || !latest.IvyControlConsent || (decisionTarget != null && !DecisionControlAllowed()) || (request.Kind == UiActionKind.Type && !latest.IvyTypingConsent)) throw new InvalidOperationException("Permission changed.");
                 return AccessibleControlActions.Execute(window, candidate, execute.Token);
             }, execute.Token).WaitAsync(execute.Token);
