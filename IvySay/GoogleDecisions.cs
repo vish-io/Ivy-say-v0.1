@@ -22,9 +22,9 @@ internal static class GoogleDecisions
     // One request carries independent routing questions. The only route that can skip
     // the existing planner is a narrowly scoped yes/no screen question; other classes
     // are advisory until dynamic action candidates and safety enforcement exist.
-    internal static async Task<bool> IsUnambiguousScreenQuestionAsync(string text, string key, CancellationToken token, HttpClient? client = null)
+    internal static async Task<string?> ClassifyRequestAsync(string text, string key, CancellationToken token, HttpClient? client = null)
     {
-        if (text.Length is < 1 or > 200 || text.Any(char.IsControl)) return false;
+        if (text.Length is < 1 or > 200 || text.Any(char.IsControl)) return null;
         var body = new {
             model = "gemini-decision-1",
             input = new object[] { new { type = "text", text } },
@@ -44,37 +44,40 @@ internal static class GoogleDecisions
         request.Content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json");
         using var response = await (client ?? Client).SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
         if (!response.IsSuccessStatusCode) throw new InvalidOperationException("Google could not classify the request.");
-        if (response.Content.Headers.ContentLength is > 65536) return false;
+        if (response.Content.Headers.ContentLength is > 65536) return null;
         using var stream = await response.Content.ReadAsStreamAsync(token);
         using var reader = new System.IO.StreamReader(stream);
         char[] buffer = new char[65537]; int total = 0, count;
         while (total < buffer.Length && (count = await reader.ReadAsync(buffer.AsMemory(total), token)) > 0) total += count;
-        if (total > 65536) return false;
-        try { return ScreenQuestionDecision(new string(buffer, 0, total)); }
-        catch (JsonException) { return false; }
+        if (total > 65536) return null;
+        try { return ParseRoute(new string(buffer, 0, total)); }
+        catch (JsonException) { return null; }
     }
 
-    internal static bool ScreenQuestionDecision(string json)
+    internal static bool ScreenQuestionDecision(string json) => ParseRoute(json) == "screen_question";
+
+    internal static string? ParseRoute(string json)
     {
         using var doc = JsonDocument.Parse(json);
         var root = doc.RootElement;
         if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("answers", out var answers) || answers.ValueKind != JsonValueKind.Object ||
             !answers.TryGetProperty("route", out var route) || route.ValueKind != JsonValueKind.Object ||
-            !route.TryGetProperty("choice", out var choice) || choice.ValueKind != JsonValueKind.String || choice.GetString() != "screen_question" ||
+            !route.TryGetProperty("choice", out var choice) || choice.ValueKind != JsonValueKind.String ||
             !route.TryGetProperty("confidence", out var confidence) || !Probability(confidence, out var c) || c < .95 ||
-            !route.TryGetProperty("probabilities", out var probabilities) || probabilities.ValueKind != JsonValueKind.Object ||
-            !probabilities.TryGetProperty("screen_question", out var selected) || !Probability(selected, out var p) || p < .95 ||
-            !answers.TryGetProperty("only_question", out var only) || only.ValueKind != JsonValueKind.Object ||
-            !only.TryGetProperty("noul", out var binary) || !Probability(binary, out var b) || b < .95) return false;
-        // Reject contradictory or incomplete distributions rather than trusting only the top ID.
+            !route.TryGetProperty("probabilities", out var probabilities) || probabilities.ValueKind != JsonValueKind.Object) return null;
+        string? selectedId = choice.GetString();
+        if (selectedId is not ("screen_question" or "app")) return null;
+        if (!probabilities.TryGetProperty(selectedId, out var selected) || !Probability(selected, out var p) || p < .95) return null;
+        if (selectedId == "screen_question" && (!answers.TryGetProperty("only_question", out var only) || only.ValueKind != JsonValueKind.Object ||
+            !only.TryGetProperty("noul", out var binary) || !Probability(binary, out var b) || b < .95)) return null;
         double sum = 0;
         foreach (string id in new[] { "screen_question", "app", "window", "control", "other" })
         {
-            if (!probabilities.TryGetProperty(id, out var value) || !Probability(value, out double v)) return false;
-            if (id != "screen_question" && v >= p) return false;
+            if (!probabilities.TryGetProperty(id, out var value) || !Probability(value, out double v)) return null;
+            if (id != selectedId && v >= p) return null;
             sum += v;
         }
-        return sum >= .98 && sum <= 1.02;
+        return sum >= .98 && sum <= 1.02 ? selectedId : null;
     }
 
     private static bool Probability(JsonElement value, out double probability)

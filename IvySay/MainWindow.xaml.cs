@@ -1534,14 +1534,19 @@ public partial class MainWindow : Window
             {
                 using var route = CancellationTokenSource.CreateLinkedTokenSource(token);
                 route.CancelAfter(TimeSpan.FromSeconds(3));
-                bool screenQuestion = await GoogleDecisions.IsUnambiguousScreenQuestionAsync(request, GoogleKeyStore.Load(), route.Token);
+                string? routeKind = await GoogleDecisions.ClassifyRequestAsync(request, GoogleKeyStore.Load(), route.Token);
                 token.ThrowIfCancellationRequested();
-                if (screenQuestion && DesktopPermissionAvailable() && Preferences.TryLoad(out var routePermissions) && routePermissions.IvyDecisionRoutingConsent && !wakeLocked && !actionsCancelled)
-                    plan = new ActionPlan("question", null, null, null, Array.Empty<string>());
+                if (DesktopPermissionAvailable() && Preferences.TryLoad(out var routePermissions) && routePermissions.IvyDecisionRoutingConsent && !wakeLocked && !actionsCancelled)
+                {
+                    if (routeKind == "screen_question") plan = new ActionPlan("question", null, null, null, Array.Empty<string>());
+                    else if (routeKind == "app" && DecisionTaskbarAllowed() && await TryDecisionTaskbarAsync(request, microphone, language, key, token)) return;
+                }
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
             catch { /* Fall back to planning; no input is sent based on an uncertain classification. */ }
         }
+        token.ThrowIfCancellationRequested();
+        if (actionsCancelled || wakeLocked || !Preferences.TryLoad(out permissions) || !permissions.IvyActionsEnabled || !permissions.IvyControlConsent) return;
         try { plan ??= await ActionPlanner.PlanAsync(request, key, token); }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
         catch { panel.SetActionStatus("AI planning is unavailable. Nothing was done."); return; }
@@ -1598,6 +1603,87 @@ public partial class MainWindow : Window
         panel.ShowActionRoadmap(plan.Roadmap);
         string goal = VisualActionPolicy.Goal(request) ?? request;
         await RunVisualAssistanceAsync(goal, microphone, language, key, token);
+    }
+
+    private static bool DecisionTaskbarAllowed() => VisualPermissionAvailable() && GoogleKeyStore.Exists &&
+        Preferences.TryLoad(out var p) && p.IvyDecisionRoutingConsent && p.IvyTaskbarCandidateConsent;
+
+    // Returns true once a proposed action has been presented; never fall through to a
+    // different action after a refusal or an execution attempt.
+    private async Task<bool> TryDecisionTaskbarAsync(string request, string? microphone, string language, string key, CancellationToken token)
+    {
+        if (garden is not { IsVisible: true } panel || !DecisionTaskbarAllowed()) return false;
+        bool proposed = false;
+        var desktop = Forms.SystemInformation.VirtualScreen;
+        try
+        {
+            panel.SetActionStatus("Checking taskbar candidates…");
+            byte[] screenshot; List<TaskbarPinnedActions.Candidate> candidates;
+            panel.Hide();
+            try
+            {
+                await Task.Delay(300, token);
+                using var observe = CancellationTokenSource.CreateLinkedTokenSource(token);
+                observe.CancelAfter(TimeSpan.FromSeconds(6));
+                (screenshot, candidates) = await Task.Run(() => {
+                    observe.Token.ThrowIfCancellationRequested();
+                    if (!DecisionTaskbarAllowed() || actionsCancelled || wakeLocked || Forms.SystemInformation.VirtualScreen != desktop) throw new InvalidOperationException();
+                    byte[] image = ActionScreen.CaptureDesktop();
+                    var items = TaskbarPinnedActions.Enumerate(observe.Token);
+                    return (image, items);
+                }, observe.Token).WaitAsync(observe.Token);
+            }
+            finally { if (panel.IsLoaded) { panel.Show(); panel.Activate(); } }
+            token.ThrowIfCancellationRequested();
+            if (!DecisionTaskbarAllowed() || actionsCancelled || wakeLocked || Forms.SystemInformation.VirtualScreen != desktop || candidates.Count == 0) return false;
+            var options = candidates.Select(c => { var center = ActionScreen.Center(c.Bounds); return new DecisionTaskbarSelection.Option(c.Name, center.X, center.Y); }).ToArray();
+            panel.SetActionStatus("Asking Google to identify a taskbar app…");
+            int? index;
+            using (var decision = CancellationTokenSource.CreateLinkedTokenSource(token))
+            {
+                decision.CancelAfter(TimeSpan.FromSeconds(6));
+                index = await DecisionTaskbarSelection.SelectAsync(request, screenshot, options, GoogleKeyStore.Load(), decision.Token);
+            }
+            token.ThrowIfCancellationRequested();
+            if (index is not int selected || !DecisionTaskbarAllowed() || actionsCancelled || wakeLocked || Forms.SystemInformation.VirtualScreen != desktop) return false;
+            var candidate = candidates[selected];
+            var point = ActionScreen.Center(candidate.Bounds);
+            var identity = candidate with { Name = "" };
+            var b = candidate.Bounds;
+            var preview = await Task.Run(() => ActionScreen.MarkAccessibleControl(screenshot, new System.Windows.Rect(b.X, b.Y, b.Width, b.Height), desktop), token);
+            panel.ShowVisualPreview(preview);
+            proposed = true;
+            if (!await ConfirmIvyActionAsync($"select {candidate.Name} on the taskbar. This may open, switch to, or minimize the app", request, microphone, language, key, token))
+            { panel.SetActionStatus("Not confirmed. The taskbar was not clicked."); return true; }
+            token.ThrowIfCancellationRequested();
+            if (!DecisionTaskbarAllowed() || actionsCancelled || wakeLocked) return true;
+            panel.ShowVisualPreview(null); panel.Hide();
+            try
+            {
+                await Task.Delay(300, token);
+                using var execute = CancellationTokenSource.CreateLinkedTokenSource(token);
+                execute.CancelAfter(TimeSpan.FromSeconds(8));
+                await Task.Run(() => {
+                    execute.Token.ThrowIfCancellationRequested();
+                    if (!DecisionTaskbarAllowed() || actionsCancelled || wakeLocked || Forms.SystemInformation.VirtualScreen != desktop) throw new InvalidOperationException();
+                    byte[] current = ActionScreen.CaptureDesktop();
+                    if (ActionScreen.TargetChanged(screenshot, current, desktop, point)) throw new InvalidOperationException("The taskbar changed.");
+                    TaskbarPinnedActions.ExecuteVisual(identity, point.X, point.Y, execute.Token, () => {
+                        if (!DecisionTaskbarAllowed() || actionsCancelled || wakeLocked || Forms.SystemInformation.VirtualScreen != desktop) throw new InvalidOperationException();
+                    });
+                }, execute.Token).WaitAsync(execute.Token);
+            }
+            finally { RestoreGardenWithoutActivating(panel); }
+            await ReportTaskbarResultAsync(panel, candidate.Name, token);
+            return true;
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+        catch
+        {
+            if (proposed) panel.SetActionStatus("Could not complete the taskbar action. Check the app; input already sent may have finished.");
+            return proposed;
+        }
+        finally { panel.ShowVisualPreview(null); }
     }
 
     private static void RestoreGardenWithoutActivating(GardenWindow panel)

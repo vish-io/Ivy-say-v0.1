@@ -4,8 +4,8 @@ using System.Windows.Automation;
 
 namespace IvySay;
 
-// Only local Windows accessibility data is read; neither labels nor app identity are sent to
-// a provider. A taskbar button can launch an app or switch/minimize an existing window.
+// The local matcher keeps names local. The separate Decisions candidate route shares names only
+// with explicit consent. A taskbar button can launch, switch to or minimize an app.
 internal static class TaskbarPinnedActions
 {
     internal sealed record Candidate(IntPtr Taskbar, uint ProcessId, string Name, int[] RuntimeId, HybridTargetIdentity.Bounds Bounds);
@@ -34,6 +34,14 @@ internal static class TaskbarPinnedActions
     }
     internal static Candidate Observe(string spokenName, CancellationToken token)
     {
+        var candidates = Enumerate(token, false).Where(c => TaskbarNameMatcher.Matches(spokenName, c.Name)).ToList();
+        token.ThrowIfCancellationRequested();
+        if (candidates.Count != 1) throw new InvalidOperationException(candidates.Count == 0 ? "No matching visible taskbar app was found." : "More than one taskbar app matches; nothing was selected.");
+        return candidates[0];
+    }
+    // Never silently truncate: the model must see the full eligible set or decline.
+    internal static List<Candidate> Enumerate(CancellationToken token, bool bounded = true)
+    {
         var candidates = new List<Candidate>();
         foreach (var handle in Taskbars())
         {
@@ -49,17 +57,17 @@ internal static class TaskbarPinnedActions
                 var c = item.Current;
                 string name = c.Name ?? "";
                 // Never speak untrusted content that could be interpreted as a voice approval.
-                if (c.ProcessId != pid || !c.IsEnabled || c.IsOffscreen || c.IsPassword || name.Length is < 1 or > 120 || name.Any(char.IsControl) || System.Text.RegularExpressions.Regex.IsMatch(name, @"\b(yes|confirm)\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant) || !TaskbarNameMatcher.Matches(spokenName, name)) continue;
+                if (c.ProcessId != pid || !c.IsEnabled || c.IsOffscreen || c.IsPassword || name.Length is < 1 or > 120 || name.Any(char.IsControl) || System.Text.RegularExpressions.Regex.IsMatch(name, @"\b(yes|confirm)\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant)) continue;
                 var rect = c.BoundingRectangle;
                 var bounds = new HybridTargetIdentity.Bounds(rect.X, rect.Y, rect.Width, rect.Height);
                 int[] id = item.GetRuntimeId();
                 if (!bounds.Valid || id.Length == 0) continue;
                 candidates.Add(new(handle, pid, name, id, bounds));
+                if (bounded && candidates.Count > 40) throw new InvalidOperationException("Too many taskbar candidates for a complete decision.");
             }
         }
         token.ThrowIfCancellationRequested();
-        if (candidates.Count != 1) throw new InvalidOperationException(candidates.Count == 0 ? "No matching visible taskbar app was found." : "More than one taskbar app matches; nothing was selected.");
-        return candidates[0];
+        return candidates;
     }
     // For an icon without an accessibility label, Google may suggest the point; the point
     // still has to hit an enabled taskbar button with a stable Windows accessibility identity.

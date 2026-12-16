@@ -52,7 +52,7 @@ public class GoogleDecisionsTests
     {
         var handler = new Handler();
         using var client = new HttpClient(handler);
-        Assert.False(await GoogleDecisions.IsUnambiguousScreenQuestionAsync("Is the window open?", "key", CancellationToken.None, client));
+        Assert.Null(await GoogleDecisions.ClassifyRequestAsync("Is the window open?", "key", CancellationToken.None, client));
         Assert.Contains("only_question", handler.Body);
         Assert.Contains("screen_question", handler.Body);
         Assert.Contains("\"choice\"", handler.Body);
