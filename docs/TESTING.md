@@ -441,3 +441,16 @@ success and refusal with an instrumented test app. A sent key's effect is not
 verified; no retry is automatic. Also test quoted or negated requests and requests
 without an explicit Enter: they must not send Enter. These require real-device
 verification; CI alone does not prove UIA provider behavior.
+
+### Initial Actions visual context
+
+With capture permission, an Actions recording starts with a bounded, in-memory
+screenshot and visible-window UIA metadata (no values or password controls). No
+captured context is sent during recording. After transcription, a consented
+non-Decisions-only visual route can send the initial image and request to Google;
+control names/types/positions are included only with control-name sharing consent.
+If the observation times out or the target changes, the prior route remains in use.
+Each proposed step still requires approval and fresh target checks. UIA can hang and
+a busy lane can prevent an initial snapshot. Test on real Windows with multiple
+monitors, overlays, dynamic controls, a changed foreground window, revoked consent,
+and requests that complete or fail; CI does not prove any of these interactions.

@@ -337,3 +337,15 @@ The Windows wake recognizer is still used while idle, but fixed-grammar recognit
 is not used to interrupt recording or processing. Stop/shortcut remains available;
 exact stop phrases are interpreted only after transcription, before planning.
 Live interruption and fully local streaming transcription remain PRD goals.
+
+### Initial visual-context implementation
+
+When capture is permitted, a bounded local recording-start snapshot retains the
+whole desktop image and selected visible UIA metadata in memory. The initial context
+is not uploaded while recording. After the Whisper transcript returns, an eligible
+consented generative visual path can send the request and image to Google, plus UIA
+names/types/positions if control-name sharing is enabled. It still requests approval
+and rechecks target evidence before input; later steps use fresh observations. The
+snapshot can fail or become stale; Decisions-only and unavailable visual paths keep
+their existing bounded routing. This does not provide arbitrary Windows actions,
+instant execution, guaranteed task completion, or full PRD coverage.

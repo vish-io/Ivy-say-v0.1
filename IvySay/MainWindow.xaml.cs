@@ -649,8 +649,13 @@ public partial class MainWindow : Window
                 recorder = new AudioRecorder(settingsSnapshot.Microphone, microphoneKeeper);
                 SetStatus("Getting your mic…", "Wait for Listening before speaking", PillState.Working);
                 await recorder.StartAsync(lifetime.Token);
-                if (actionsRecording && settingsSnapshot.IvyDesktopCaptureConsent)
-                    actionPreparation = ActionPreparation.Start(actionWindowTarget, LocalCaptureAllowed, actionLatencyMetrics, recordingCancellation!.Token);
+                if (actionsRecording && settingsSnapshot.IvyDesktopCaptureConsent && garden is { IsVisible: true } capturePanel)
+                {
+                    actionPreparation = CaptureInitialActionContextAsync(capturePanel, actionWindowTarget, recordingCancellation!.Token);
+                    // Finish the bounded local capture before the listening cue. No captured
+                    // image or accessibility data is uploaded during recording.
+                    await actionPreparation;
+                }
                 recordingTimer.Start();
                 if (!actionsRecording) chunkTimer.Start(); // Accidental Actions audio stays local until recording ends.
                 CancellationToken token = lifetime.Token;
@@ -1560,6 +1565,17 @@ public partial class MainWindow : Window
             else panel.SetActionStatus("The sequence stopped. Enter was not sent; check whether the text changed.");
             return;
         }
+        // A consented visual task can begin with the locally captured recording-start
+        // snapshot. This runs only after the full transcript exists. The visual path
+        // rechecks Windows identity and image evidence before any approved input.
+        if (!strictAtStart && fallbackAtStart && VisualPermissionAvailable() && GoogleKeyStore.Exists &&
+            actionPreparation is { IsCompletedSuccessfully: true } preparedTask && preparedTask.Result is { WindowIdentity: not null } prepared &&
+            actionWindowTarget is { } preparedWindow && prepared.Window == preparedWindow.Handle &&
+            prepared.Desktop == Forms.SystemInformation.VirtualScreen && preparedWindow.CanInteract() && GenerativeActionsAllowed())
+        {
+            await RunVisualAssistanceAsync(request, microphone, language, key, token);
+            return;
+        }
         // Classification errors may fall back, but execution errors must not trigger a
         // second planner after an input might already have been sent.
         if (request.Length <= 200 && ActionPlanner.SingleStepEligible(request) && DesktopPermissionAvailable() && permissions.IvyDecisionRoutingConsent && GoogleKeyStore.Exists)
@@ -2391,6 +2407,20 @@ public partial class MainWindow : Window
     // Capture permission is separate from Google sharing. The local preview is not sent;
     // the separate Decisions control route may share an earlier image with explicit consent.
     private static bool LocalCaptureAllowed() => Preferences.TryLoad(out var p) && p.IvyActionsEnabled && p.IvyDesktopCaptureConsent;
+    private async Task<ActionPreparation.Snapshot?> CaptureInitialActionContextAsync(GardenWindow panel, WindowActionTarget? target, CancellationToken token)
+    {
+        if (!LocalCaptureAllowed() || target == null || !target.CanInteract()) return null;
+        panel.Hide();
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+        timeout.CancelAfter(TimeSpan.FromSeconds(3));
+        try
+        {
+            await Task.Delay(100, timeout.Token);
+            return await ActionPreparation.Start(target, LocalCaptureAllowed, actionLatencyMetrics, timeout.Token).WaitAsync(timeout.Token);
+        }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested) { return null; }
+        finally { RestoreGardenWithoutActivating(panel); }
+    }
     private async Task<byte[]> CaptureForLocalControlAsync(GardenWindow panel, WindowActionTarget window, CancellationToken token)
     {
         if (!LocalCaptureAllowed() || wakeLocked || !window.CanInteract()) throw new InvalidOperationException("Desktop capture permission or target changed.");
@@ -2478,7 +2508,9 @@ public partial class MainWindow : Window
                         (crossAppAtStart && !VisualContinuationPolicy.CrossAppAllowed(crossAppAtStart, readable, currentVisualPreferences.IvyVisualCrossAppConsent, currentVisualPreferences.IvyVisualSequenceConsent))) return;
                 }
                 panel.SetActionStatus($"Capturing the desktop for suggestion {step + 1}…");
-                byte[] screenshot = await CaptureForVisualAsync(panel, window, token);
+                ActionPreparation.Snapshot? initial = step == 0 && actionPreparation is { IsCompletedSuccessfully: true } ready ? ready.Result : null;
+                bool useInitial = initial is { WindowIdentity: not null } && initial.Window == window.Handle && initial.Desktop == bounds && initial.Image.Length is > 0 and <= 12_000_000;
+                byte[] screenshot = useInitial ? initial!.Image : await CaptureForVisualAsync(panel, window, token);
                 token.ThrowIfCancellationRequested();
                 if (!VisualPermissionAvailable() || !GoogleKeyStore.Exists || Forms.SystemInformation.VirtualScreen != bounds) return;
                 panel.SetActionStatus($"Asking Google for suggestion {step + 1}…");
@@ -2486,7 +2518,8 @@ public partial class MainWindow : Window
                 bool allowExtended = visualInputPreferences.IvyVisualInputConsent;
                 IntPtr originalFocus = Native.FocusedControl(window.Handle);
                 if (!GenerativeActionsAllowed()) return;
-                var click = await GoogleVisualPlanner.ProposeAsync(goal, screenshot, GoogleKeyStore.Load(), token, extended: allowExtended, history: history);
+                string? controls = useInitial && visualInputPreferences.IvyControlCandidateConsent ? initial!.Controls : null;
+                var click = await GoogleVisualPlanner.ProposeAsync(goal, screenshot, GoogleKeyStore.Load(), token, extended: allowExtended, history: history, visibleControls: controls);
                 token.ThrowIfCancellationRequested();
                 if (!GenerativeActionsAllowed()) return;
                 if (click == null) { panel.SetActionStatus("No further supported suggestion. Task completion is not verified."); return; }

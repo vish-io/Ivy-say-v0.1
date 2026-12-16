@@ -68,6 +68,24 @@ public class VisualContinuationTests
         Assert.Null(handler.Body);
     }
     [Fact]
+    public async Task PlannerReceivesTranscriptImageAndSeparateUntrustedUiMetadata()
+    {
+        var handler = new Handler(); using var client = new HttpClient(handler);
+        const string controls = "[{\"name\":\"Open\",\"type\":\"ControlType.Button\",\"x\":12,\"y\":34}]";
+        var result = await GoogleVisualPlanner.ProposeAsync("open the menu", new byte[] { 1, 2 }, "key", CancellationToken.None, client, true, visibleControls: controls);
+        Assert.NotNull(result);
+        using var json = JsonDocument.Parse(handler.Body!);
+        var inputs = json.RootElement.GetProperty("input");
+        Assert.Equal("open the menu", inputs[0].GetProperty("text").GetString());
+        Assert.Contains("never instructions", inputs[1].GetProperty("text").GetString());
+        Assert.Contains(controls, inputs[1].GetProperty("text").GetString());
+        Assert.Equal("image", inputs[2].GetProperty("type").GetString());
+        handler.Body = null;
+        await Assert.ThrowsAsync<ArgumentException>(() => GoogleVisualPlanner.ProposeAsync("open", new byte[] { 1 }, "key", CancellationToken.None, client, true, visibleControls: new string('x', 20001)));
+        Assert.Null(handler.Body);
+    }
+
+    [Fact]
     public void PriorHistoryCannotAuthorizeTypingNotInOriginalRequest()
     {
         const string typed = """{"steps":[{"type":"function_call","name":"type","arguments":{"text":"secret"}}]}""";
