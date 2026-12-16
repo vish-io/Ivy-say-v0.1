@@ -33,6 +33,8 @@ public class DecisionKeyboardSelectionTests
         Assert.Empty(SpokenKeyboardCandidates.Build("press\nenter"));
         Assert.NotEmpty(SpokenKeyboardCandidates.Build("press enter"));
         Assert.DoesNotContain(SpokenKeyboardCandidates.Build("do not press enter"), option => option.Encoded.Split('|').Contains("0D"));
+        Assert.False(SpokenKeyboardCandidates.ExplicitEnter("type \"press enter\" into the field"));
+        Assert.False(SpokenKeyboardCandidates.ExplicitEnter("don't press enter"));
     }
     private sealed class Handler : HttpMessageHandler
     {

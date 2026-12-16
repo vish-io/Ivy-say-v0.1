@@ -68,7 +68,7 @@ internal static class VisualActionPolicy
             var chord = KeyboardChord.Parse(names);
             if (chord == null) return null;
             // Enter is never sent merely because the model inferred submission.
-            if (chord.Any(k => k.Vk == 0x0D) && !Regex.IsMatch(goal, @"\b(?:press|send|hit)\s+(?:(?:ctrl|control|alt|shift|windows|win)\s*(?:\+|plus\s+|and\s+|\s+))*enter\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)) return null;
+            if (chord.Any(k => k.Vk == 0x0D) && !SpokenKeyboardCandidates.ExplicitEnter(goal)) return null;
             return new(0, 0, intent, kind, Key: KeyboardChord.Encode(chord), KeyLabel: KeyboardChord.Label(chord));
         }
         return null;

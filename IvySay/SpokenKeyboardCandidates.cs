@@ -9,6 +9,7 @@ internal static class SpokenKeyboardCandidates
 {
     internal sealed record Candidate(string Source, string Encoded, string Label);
     internal static bool ExplicitEnter(string request) =>
+        request.IndexOfAny(new[] { '"', '\'', '“', '”', '‘', '’' }) < 0 &&
         !Regex.IsMatch(request, @"\b(?:not|never|dont|don't|without|avoid)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant) &&
         Regex.IsMatch(request,
             @"\b(?:press|hit|send)\s+(?:(?:the|a)\s+)?(?:(?:ctrl|control|alt|shift|windows|win|option|meta)\s*(?:\+|plus\s+|and\s+|\s+))*(?:enter|return)\b",
