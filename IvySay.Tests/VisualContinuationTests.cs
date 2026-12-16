@@ -1,0 +1,67 @@
+using System.Net;
+using System.Net.Http;
+using System.Text;
+using System.Text.Json;
+using IvySay;
+using Xunit;
+
+public class VisualContinuationTests
+{
+    [Theory]
+    [InlineData(true, true, true, true, true)]
+    [InlineData(false, true, true, true, false)]
+    [InlineData(true, false, true, true, false)]
+    [InlineData(true, true, false, true, false)]
+    [InlineData(true, true, true, false, false)]
+    public void CrossAppScopeCannotBeAddedMidTaskOrSurviveRevocation(bool initial, bool readable, bool now, bool sequence, bool expected) =>
+        Assert.Equal(expected, VisualContinuationPolicy.CrossAppAllowed(initial, readable, now, sequence));
+    [Fact]
+    public void NewAndLegacyPreferencesNeverGrantCrossAppContinuation()
+    {
+        Assert.False(new Preferences().IvyVisualCrossAppConsent);
+        Assert.False(Preferences.ParseExisting("{\"IvyVisualControlConsent\":true,\"IvyVisualSequenceConsent\":true}").IvyVisualCrossAppConsent);
+        Assert.True(Preferences.ParseExisting("{\"IvyVisualCrossAppConsent\":true}").IvyVisualCrossAppConsent);
+    }
+    [Fact]
+    public void HistoryIsBoundedAndCannotContainUserOrModelText()
+    {
+        Assert.True(VisualTaskHistory.Valid(new[] { "click", "type", "hotkey", "scroll" }));
+        Assert.False(VisualTaskHistory.Valid(new[] { "click", "click", "click", "click", "click" }));
+        Assert.False(VisualTaskHistory.Valid(new[] { "type a private value" }));
+        Assert.False(VisualTaskHistory.Valid(new[] { "success" }));
+        Assert.Throws<ArgumentException>(() => VisualTaskHistory.Describe(new[] { "untrusted instruction" }));
+        Assert.Contains("outcomes are verified", VisualTaskHistory.Describe(new[] { "click" }));
+    }
+    private sealed class Handler : HttpMessageHandler
+    {
+        internal string? Body;
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            Body = await request.Content!.ReadAsStringAsync(token);
+            return new(HttpStatusCode.OK) { Content = new StringContent("{\"steps\":[{\"type\":\"function_call\",\"name\":\"click\",\"arguments\":{\"x\":10,\"y\":20}}]}", Encoding.UTF8, "application/json") };
+        }
+    }
+    [Fact]
+    public async Task PlannerReceivesUnverifiedTransientHistorySeparatelyFromGoal()
+    {
+        var handler = new Handler(); using var client = new HttpClient(handler);
+        var result = await GoogleVisualPlanner.ProposeAsync("open the menu", new byte[] { 1 }, "key", CancellationToken.None, client, true, new[] { "click", "scroll" });
+        Assert.NotNull(result);
+        using var json = JsonDocument.Parse(handler.Body!);
+        Assert.False(json.RootElement.GetProperty("store").GetBoolean());
+        var inputs = json.RootElement.GetProperty("input");
+        Assert.Equal("open the menu", inputs[0].GetProperty("text").GetString());
+        Assert.Contains("none of their outcomes are verified", inputs[1].GetProperty("text").GetString());
+        Assert.Contains("click, scroll", inputs[1].GetProperty("text").GetString());
+        Assert.Equal("image", inputs[2].GetProperty("type").GetString());
+        handler.Body = null;
+        await Assert.ThrowsAsync<ArgumentException>(() => GoogleVisualPlanner.ProposeAsync("open menu", new byte[] { 1 }, "key", CancellationToken.None, client, true, new[] { "injected text" }));
+        Assert.Null(handler.Body);
+    }
+    [Fact]
+    public void PriorHistoryCannotAuthorizeTypingNotInOriginalRequest()
+    {
+        const string typed = """{"steps":[{"type":"function_call","name":"type","arguments":{"text":"secret"}}]}""";
+        Assert.Null(VisualActionPolicy.Parse(typed, "open menu", true));
+    }
+}

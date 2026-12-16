@@ -14,11 +14,13 @@ internal sealed class ActionSetupDialog : Window
     private readonly CheckBox decisionsOnly;
     private readonly CheckBox generative;
     private readonly CheckBox controlCandidates;
+    private readonly CheckBox crossApp;
     internal bool CaptureConsent => capture.IsChecked == true;
     internal bool ShareConsent => share.IsChecked == true;
     internal bool ControlCandidateConsent => controlCandidates.IsChecked == true;
     internal bool DecisionsOnly => decisionsOnly.IsChecked == true;
     internal bool GenerativeConsent => generative.IsChecked == true;
+    internal bool CrossAppConsent => crossApp.IsChecked == true;
     internal bool CandidateConsent => candidates.IsChecked == true;
     internal bool RoutingConsent => routing.IsChecked == true;
     internal bool VisualConsent => visual.IsChecked == true;
@@ -41,16 +43,22 @@ internal sealed class ActionSetupDialog : Window
         candidates = new CheckBox { Content = "Allow taskbar app names to be sent to Google", Margin = new Thickness(0, 4, 0, 10) };
         controlCandidates = new CheckBox { Content = "Allow visible app control names to be sent to Google", Margin = new Thickness(0, 4, 0, 10) };
         generative = new CheckBox { Content = "Allow generative planning when Decisions cannot resolve a request", Margin = new Thickness(0, 4, 0, 10) };
+        crossApp = new CheckBox { Content = "Allow visual tasks to continue in another foreground app", Margin = new Thickness(0, 4, 0, 10) };
         decisionsOnly = new CheckBox { Content = "Decisions-only action planning (experimental)", Margin = new Thickness(0, 4, 0, 10) };
-        content.Children.Add(capture); content.Children.Add(share); content.Children.Add(visual); content.Children.Add(routing); content.Children.Add(candidates); content.Children.Add(controlCandidates); content.Children.Add(generative); content.Children.Add(decisionsOnly);
+        content.Children.Add(capture); content.Children.Add(share); content.Children.Add(visual); content.Children.Add(routing); content.Children.Add(candidates); content.Children.Add(controlCandidates); content.Children.Add(generative); content.Children.Add(crossApp); content.Children.Add(decisionsOnly);
         content.Children.Add(new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 10), Text = "Generative planning is optional and stays off unless selected; it may send the request to Groq and, with visual permissions, images and requests to Google. Decisions-only takes precedence even when generative planning is allowed. Decisions-only currently supports yes/no screen questions, window actions, named taskbar apps, some named app controls, text-field replacements and explicitly spoken keys. Other requests stop without a generative planner. Speech and spoken approvals still go to Groq. Requires desktop capture, Google sharing and routing; taskbar apps also require visual input and taskbar-name sharing; app controls and text fields need control-name sharing. Text replacement overwrites the field and may be spoken aloud; it does not send Enter. Key actions need visual input permission and may send Enter only when explicitly spoken." });
-        content.Children.Add(new TextBlock { TextWrapping = TextWrapping.Wrap, Text = "With routing enabled, Ivy may send each Actions request to Google for routing, in addition to Groq. With taskbar names allowed, Ivy may send visible taskbar button names and positions to Google along with the request and screenshot. Names can reveal running apps and window titles. If control-name sharing is allowed, names, actions and positions of visible controls in the focused app may also be sent and can contain sensitive information. For dense screens Ivy may send the same desktop image and request up to four times in parallel with separate groups of controls. Visual assistance also repeatedly sends the whole desktop, marked previews and requests to Google for suggestions and checks. Decisions visual clicks may additionally send magnified numbered regions and the desktop several times. Google suggests mouse, keyboard and typing actions; Ivy also checks the target with Windows accessibility and you approve each action. Screen content may be sensitive or misleading. Ivy cannot guarantee the result. Visual assistance needs both screen permissions above and a Google key." });
+        content.Children.Add(new TextBlock { TextWrapping = TextWrapping.Wrap, Text = "With routing enabled, Ivy may send each Actions request to Google for routing, in addition to Groq. With taskbar names allowed, Ivy may send visible taskbar button names and positions to Google along with the request and screenshot. Names can reveal running apps and window titles. If control-name sharing is allowed, names, actions and positions of visible controls in the focused app may also be sent and can contain sensitive information. For dense screens Ivy may send the same desktop image and request up to four times in parallel with separate groups of controls. Visual assistance also repeatedly sends the whole desktop, marked previews and requests to Google for suggestions and checks. Decisions visual clicks may additionally send magnified numbered regions and the desktop several times. If cross-app continuation is allowed, Ivy may continue in another eligible foreground application after an input. The new app may contain sensitive information; each step still needs a preview and approval. Google also receives a short, transient history of action types, not the text typed. Google suggests mouse, keyboard and typing actions; Ivy also checks the target with Windows accessibility and you approve each action. Screen content may be sensitive or misleading. Ivy cannot guarantee the result. Visual assistance needs both screen permissions above and a Google key." });
         content.Children.Add(new TextBlock { TextWrapping = TextWrapping.Wrap, Text = "Accessible app controls also need desktop capture: Ivy shows a local marked screenshot before acting. Accessible control previews are not sent to Google unless visual assistance is used. Typing replaces the whole field and Ivy may speak the text aloud. Controls may submit or change data. Ivy cannot determine every consequence; confirm only actions you understand." });
         content.Children.Add(new TextBlock { TextWrapping = TextWrapping.Wrap, Text = "Both screen choices are needed for screen questions, along with a Google key. Existing window-only permissions do not grant desktop access. Other actions still ask for confirmation." });
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 16, 0, 0) };
         var cancel = new Button { Content = "Cancel", MinWidth = 85, Margin = new Thickness(0, 0, 8, 0), IsCancel = true };
         var enable = new Button { Content = "Turn on Actions", MinWidth = 115, IsDefault = true };
         enable.Click += (_, _) => {
+            if (CrossAppConsent && (!VisualConsent || !CaptureConsent || !ShareConsent || !GenerativeConsent || DecisionsOnly))
+            {
+                IvyDialog.Show("Cross-app visual tasks require generative planning, visual input, desktop capture and Google sharing, with Decisions-only off.", "Ivy Actions");
+                return;
+            }
             if (DecisionsOnly && (!CaptureConsent || !ShareConsent || !RoutingConsent))
             {
                 IvyDialog.Show("Decisions-only planning needs desktop capture, Google sharing and request routing. Select those permissions or turn off Decisions-only planning.", "Ivy Actions");

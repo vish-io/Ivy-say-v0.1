@@ -2275,6 +2275,28 @@ public partial class MainWindow : Window
         }
         finally { if (panel.IsLoaded) { panel.Show(); panel.Activate(); } }
     }
+    // Observe an eligible foreground window only after an input was sent and before
+    // Ivy brings its own panel forward. This is evidence, not proof of causation.
+    private async Task<WindowActionTarget?> ObserveNextVisualWindowAsync(WindowActionTarget previous, bool allowedAtStart, CancellationToken token)
+    {
+        WindowActionTarget? last = null;
+        for (int attempt = 0; attempt < 6; attempt++)
+        {
+            token.ThrowIfCancellationRequested();
+            bool readable = Preferences.TryLoad(out var p);
+            if (actionsCancelled || wakeLocked || !GenerativeActionsAllowed() || !VisualPermissionAvailable() ||
+                !VisualContinuationPolicy.CrossAppAllowed(allowedAtStart, readable, p.IvyVisualCrossAppConsent, p.IvyVisualSequenceConsent)) return null;
+            last = await Task.Run(WindowActionTarget.CaptureForeground, token).WaitAsync(TimeSpan.FromSeconds(3), token);
+            token.ThrowIfCancellationRequested();
+            readable = Preferences.TryLoad(out p);
+            if (actionsCancelled || wakeLocked || !GenerativeActionsAllowed() || !VisualPermissionAvailable() ||
+                !VisualContinuationPolicy.CrossAppAllowed(allowedAtStart, readable, p.IvyVisualCrossAppConsent, p.IvyVisualSequenceConsent)) return null;
+            if (last != null && (last.Handle != previous.Handle || last.ProcessId != previous.ProcessId || last.ProcessStart != previous.ProcessStart)) return last;
+            if (attempt != 5) await Task.Delay(120, token);
+        }
+        return last;
+    }
+
     private async Task RunVisualAssistanceAsync(string goal, string? microphone, string language, string key, CancellationToken token)
     {
         if (garden is not { IsVisible: true } panel) return;
@@ -2288,12 +2310,20 @@ public partial class MainWindow : Window
         {
             if (!Preferences.TryLoad(out var initialVisualPreferences)) return;
             int maxSteps = VisualActionPolicy.StepLimit(initialVisualPreferences.IvyVisualSequenceConsent);
+            bool crossAppAtStart = initialVisualPreferences.IvyVisualCrossAppConsent;
+            var history = new List<string>();
             var bounds = Forms.SystemInformation.VirtualScreen;
             for (int step = 0; step < maxSteps; step++)
             {
                 token.ThrowIfCancellationRequested();
-                if (actionsCancelled || !VisualPermissionAvailable() || !GoogleKeyStore.Exists || Forms.SystemInformation.VirtualScreen != bounds || !window.CanInteract()) return;
-                if (step > 0 && (!Preferences.TryLoad(out var currentVisualPreferences) || !currentVisualPreferences.IvyVisualSequenceConsent)) return;
+                if (actionsCancelled || !VisualPermissionAvailable() || !GoogleKeyStore.Exists || Forms.SystemInformation.VirtualScreen != bounds || !window.CanInteract())
+                { panel.SetActionStatus("The foreground app, permissions or desktop changed. No new input was sent."); return; }
+                if (step > 0)
+                {
+                    bool readable = Preferences.TryLoad(out var currentVisualPreferences);
+                    if (!readable || !currentVisualPreferences.IvyVisualSequenceConsent ||
+                        (crossAppAtStart && !VisualContinuationPolicy.CrossAppAllowed(crossAppAtStart, readable, currentVisualPreferences.IvyVisualCrossAppConsent, currentVisualPreferences.IvyVisualSequenceConsent))) return;
+                }
                 panel.SetActionStatus($"Capturing the desktop for suggestion {step + 1}…");
                 byte[] screenshot = await CaptureForVisualAsync(panel, window, token);
                 token.ThrowIfCancellationRequested();
@@ -2303,7 +2333,7 @@ public partial class MainWindow : Window
                 bool allowExtended = visualInputPreferences.IvyVisualInputConsent;
                 IntPtr originalFocus = Native.FocusedControl(window.Handle);
                 if (!GenerativeActionsAllowed()) return;
-                var click = await GoogleVisualPlanner.ProposeAsync(goal, screenshot, GoogleKeyStore.Load(), token, extended: allowExtended);
+                var click = await GoogleVisualPlanner.ProposeAsync(goal, screenshot, GoogleKeyStore.Load(), token, extended: allowExtended, history: history);
                 token.ThrowIfCancellationRequested();
                 if (!GenerativeActionsAllowed()) return;
                 if (click == null) { panel.SetActionStatus("No further supported suggestion. Task completion is not verified."); return; }
@@ -2329,7 +2359,7 @@ public partial class MainWindow : Window
                     "hotkey" => $"press {click.KeyLabel}",
                     _ => throw new InvalidOperationException("Unsupported visual action.")
                 };
-                label += " in the original app. This may submit or change data";
+                label += $" in {window.AppName}. This may submit or change data";
                 if (applicable is null || applicable < .85) label += ". Google could not confidently check this suggestion";
                 string description = string.IsNullOrWhiteSpace(click.Intent) ? goal : goal + " — Google's suggestion: " + click.Intent;
                 if (!await ConfirmIvyActionAsync(label, description, microphone, language, key, token))
@@ -2338,6 +2368,7 @@ public partial class MainWindow : Window
                 if (actionsCancelled || !VisualPermissionAvailable() || wakeLocked || !window.CanInteract() || (click.Kind != "click" && (!Preferences.TryLoad(out var inputPermissions) || !inputPermissions.IvyVisualInputConsent))) return;
                 panel.ShowVisualPreview(null);
                 panel.Hide();
+                WindowActionTarget? nextWindow = null;
                 try
                 {
                     if (!window.ActivateForAction()) throw new InvalidOperationException("The original window changed.");
@@ -2355,8 +2386,17 @@ public partial class MainWindow : Window
                         if (!HybridTargetIdentity.Matches(targetEvidence, latestEvidence)) throw new InvalidOperationException("The accessible target changed after approval.");
                         VisualClickExecutor.Execute(window, click, bounds, originalFocus, inputTimeout.Token);
                     }, inputTimeout.Token).WaitAsync(inputTimeout.Token);
+                    if (crossAppAtStart && step + 1 < maxSteps)
+                        nextWindow = await ObserveNextVisualWindowAsync(window, crossAppAtStart, token);
                 }
-                finally { if (panel.IsLoaded) { panel.Show(); panel.Activate(); } }
+                finally { RestoreGardenWithoutActivating(panel); }
+                history.Add(click.Kind);
+                if (crossAppAtStart && step + 1 < maxSteps)
+                {
+                    if (nextWindow == null)
+                    { panel.SetActionStatus("Input was sent, but the next app or permission could not be verified. The task stopped."); return; }
+                    window = nextWindow;
+                }
                 panel.SetActionStatus("Input sent. The outcome is not verified.");
                 SetStatus("Check the app", "Visual input sent; outcome not verified", PillState.Problem);
                 if (step == maxSteps - 1) { panel.SetActionStatus("Step limit reached. Task completion is not verified."); return; }

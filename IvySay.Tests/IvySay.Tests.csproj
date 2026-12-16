@@ -67,6 +67,8 @@
     <Compile Include="../IvySay/HybridTargetIdentity.cs" Link="HybridTargetIdentity.cs" />
     <Compile Include="../IvySay/TargetImagePolicy.cs" Link="TargetImagePolicy.cs" />
     <Compile Include="../IvySay/KeyboardChord.cs" Link="KeyboardChord.cs" />
+    <Compile Include="../IvySay/VisualContinuationPolicy.cs" Link="VisualContinuationPolicy.cs" />
+    <Compile Include="../IvySay/VisualTaskHistory.cs" Link="VisualTaskHistory.cs" />
     <Compile Include="../IvySay/VisualActionPolicy.cs" Link="VisualActionPolicy.cs" />
     <Compile Include="../IvySay/GoogleVisualPlanner.cs" Link="GoogleVisualPlanner.cs" />
     <Compile Include="../IvySay/IvyReactions.cs" Link="IvyReactions.cs" />

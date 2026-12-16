@@ -80,6 +80,8 @@ internal sealed class Preferences
     public bool IvyVisualControlConsent { get; set; }
     // Separate versioned consent for repeated screen capture and transmission.
     public bool IvyVisualSequenceConsent { get; set; }
+    // Explicitly permits continuing visual tasks in another foreground app.
+    public bool IvyVisualCrossAppConsent { get; set; }
     public bool IvyVisualInputConsent { get; set; }
     public bool IvyTypingConsent { get; set; }
     public int ActionsShortcutKey { get; set; }
