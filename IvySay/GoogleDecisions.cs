@@ -66,7 +66,7 @@ internal static class GoogleDecisions
             !route.TryGetProperty("confidence", out var confidence) || !Probability(confidence, out var c) || c < .95 ||
             !route.TryGetProperty("probabilities", out var probabilities) || probabilities.ValueKind != JsonValueKind.Object) return null;
         string? selectedId = choice.GetString();
-        if (selectedId is not ("screen_question" or "app" or "control")) return null;
+        if (selectedId is not ("screen_question" or "app" or "control" or "window")) return null;
         if (!probabilities.TryGetProperty(selectedId, out var selected) || !Probability(selected, out var p) || p < .95) return null;
         if (selectedId == "screen_question" && (!answers.TryGetProperty("only_question", out var only) || only.ValueKind != JsonValueKind.Object ||
             !only.TryGetProperty("noul", out var binary) || !Probability(binary, out var b) || b < .95)) return null;

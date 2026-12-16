@@ -57,6 +57,15 @@ public class GoogleDecisionsTests
         Assert.Null(GoogleDecisions.ParseRoute(control.Replace("0.96", "0.30")));
     }
     [Fact]
+    public void ConfidentWindowRouteRequiresCompleteDistribution()
+    {
+        string window = ValidRoute.Replace("\"choice\":\"screen_question\"", "\"choice\":\"window\"")
+            .Replace("\"screen_question\":0.96", "\"screen_question\":0.01")
+            .Replace("\"window\":0.01", "\"window\":0.96");
+        Assert.Equal("window", GoogleDecisions.ParseRoute(window));
+        Assert.Null(GoogleDecisions.ParseRoute(window.Replace("0.96", "0.30")));
+    }
+    [Fact]
     public async Task BatchedRouteSendsIndependentQuestionsAndRejectsMalformedResponse()
     {
         var handler = new Handler();

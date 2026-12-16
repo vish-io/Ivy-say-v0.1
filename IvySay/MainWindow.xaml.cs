@@ -1542,6 +1542,7 @@ public partial class MainWindow : Window
                     if (routeKind == "screen_question") plan = new ActionPlan("question", null, null, null, Array.Empty<string>());
                     else if (routeKind == "app" && DecisionTaskbarAllowed() && await TryDecisionTaskbarAsync(request, microphone, language, key, token)) return;
                     else if (routeKind == "control" && DecisionControlAllowed() && await TryDecisionControlAsync(request, microphone, language, key, token)) return;
+                    else if (routeKind == "window" && DecisionWindowAllowed() && await TryDecisionWindowAsync(request, microphone, language, key, token)) return;
                 }
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
@@ -1556,7 +1557,7 @@ public partial class MainWindow : Window
             {
                 if (strictAtStart || (readable && currentPlanning.IvyDecisionsOnly))
                 {
-                    const string message = "Decisions-only could not resolve this request. Nothing was done. Check Google permissions and key, or try a supported screen question, named taskbar app or named control.";
+                    const string message = "Decisions-only could not resolve this request. Nothing was done. Check Google permissions and key, or try a supported screen question, window action, named taskbar app or named control.";
                     panel.SetActionStatus(message);
                     try { await WindowsSpeech.SpeakAsync("I couldn't resolve that with Decisions only. Nothing was done.", token); }
                     catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; } catch { }
@@ -1629,6 +1630,77 @@ public partial class MainWindow : Window
     {
         bool readable = Preferences.TryLoad(out var p);
         return ActionPlanningPolicy.MayUseGenerative(strictAtStart, readable, p.IvyActionsEnabled, p.IvyControlConsent, p.IvyDecisionsOnly);
+    }
+
+    private static bool DecisionWindowAllowed() => DesktopPermissionAvailable() && GoogleKeyStore.Exists &&
+        Preferences.TryLoad(out var p) && p.IvyControlConsent && p.IvyDecisionRoutingConsent;
+
+    private async Task<bool> TryDecisionWindowAsync(string goal, string? microphone, string language, string key, CancellationToken token)
+    {
+        if (garden is not { IsVisible: true } panel || !DecisionWindowAllowed() || ActionPlanner.HasCompoundRequest(goal) || actionWindowTarget is not { } window || !window.CanInteract()) return false;
+        bool selected = false;
+        try
+        {
+            var operations = new[] { (Name: "minimize", Kind: IvyActionKind.MinimizeWindow), (Name: "maximize", Kind: IvyActionKind.MaximizeWindow), (Name: "restore", Kind: IvyActionKind.RestoreWindow) }
+                .Where(x => window.CanExecute(x.Kind)).ToArray();
+            if (operations.Length == 0) return false;
+            var desktop = Forms.SystemInformation.VirtualScreen;
+            panel.SetActionStatus("Checking the original window…");
+            byte[] screenshot = await CaptureForLocalControlAsync(panel, window, token);
+            HybridTargetIdentity.Element identity;
+            using (var observe = CancellationTokenSource.CreateLinkedTokenSource(token))
+            {
+                observe.CancelAfter(TimeSpan.FromSeconds(6));
+                identity = await Task.Run(() => WindowVisualIdentity.Observe(window, observe.Token), observe.Token).WaitAsync(observe.Token);
+            }
+            token.ThrowIfCancellationRequested();
+            if (!DecisionWindowAllowed() || actionsCancelled || wakeLocked || !window.CanInteract() || Forms.SystemInformation.VirtualScreen != desktop) return false;
+            panel.SetActionStatus("Asking Google to select a window action…");
+            int? index;
+            using (var decide = CancellationTokenSource.CreateLinkedTokenSource(token))
+            {
+                decide.CancelAfter(TimeSpan.FromSeconds(6));
+                index = await DecisionWindowSelection.SelectAsync(goal, screenshot, operations.Select(x => x.Name).ToArray(), GoogleKeyStore.Load(), decide.Token);
+            }
+            token.ThrowIfCancellationRequested();
+            if (index is not int choice || !DecisionWindowAllowed() || actionsCancelled || wakeLocked || !window.CanInteract() || Forms.SystemInformation.VirtualScreen != desktop) return false;
+            selected = true;
+            var bounds = identity.Rectangle ?? throw new InvalidOperationException("Window bounds unavailable.");
+            byte[] marked = await Task.Run(() => ActionScreen.MarkAccessibleControl(screenshot, new System.Windows.Rect(bounds.X, bounds.Y, bounds.Width, bounds.Height), desktop), token);
+            panel.ShowVisualPreview(marked);
+            var action = operations[choice].Kind;
+            if (!await ConfirmIvyActionAsync(IvyActionPolicy.Label(action), goal, microphone, language, key, token))
+            { panel.SetActionStatus("Not confirmed. Nothing was changed."); return true; }
+            token.ThrowIfCancellationRequested();
+            if (!DecisionWindowAllowed() || actionsCancelled || wakeLocked || !window.CanInteract()) return true;
+            panel.ShowVisualPreview(null); panel.Hide();
+            bool verified;
+            try
+            {
+                if (!window.ActivateForAction()) throw new InvalidOperationException("The original window changed.");
+                await Task.Delay(300, token);
+                if (!DecisionWindowAllowed() || actionsCancelled || wakeLocked || Forms.SystemInformation.VirtualScreen != desktop || Native.GetForegroundWindow() != window.Handle) throw new InvalidOperationException("Window or permission changed.");
+                byte[] current = await Task.Run(ActionScreen.CaptureDesktop, token).WaitAsync(TimeSpan.FromSeconds(5), token);
+                using var check = CancellationTokenSource.CreateLinkedTokenSource(token);
+                check.CancelAfter(TimeSpan.FromSeconds(6));
+                var currentIdentity = await Task.Run(() => WindowVisualIdentity.Observe(window, check.Token), check.Token).WaitAsync(check.Token);
+                token.ThrowIfCancellationRequested();
+                if (!HybridTargetIdentity.Matches(identity, currentIdentity) || ActionScreen.TargetChanged(screenshot, current, desktop, ActionScreen.Center(bounds))) throw new InvalidOperationException("The window changed after approval.");
+                if (!DecisionWindowAllowed() || actionsCancelled || wakeLocked || Forms.SystemInformation.VirtualScreen != desktop || Native.GetForegroundWindow() != window.Handle || !window.CanExecute(action)) throw new InvalidOperationException("Window or permission changed.");
+                token.ThrowIfCancellationRequested();
+                verified = await window.ExecuteAsync(action, token);
+            }
+            finally { RestoreGardenWithoutActivating(panel); }
+            string message = verified ? "Window state verified." : "Windows received the request, but Ivy could not verify the result.";
+            panel.SetActionStatus(message);
+            SetStatus(verified ? "Done" : "Check the window", message, verified ? PillState.Done : PillState.Problem);
+            try { await WindowsSpeech.SpeakAsync(message, token); }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; } catch { }
+            return true;
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+        catch { if (selected) panel.SetActionStatus("Couldn't complete the window action. Check the window; a request already sent may have finished."); return selected; }
+        finally { panel.ShowVisualPreview(null); }
     }
 
     private static bool DecisionControlAllowed() => DesktopPermissionAvailable() && GoogleKeyStore.Exists &&
