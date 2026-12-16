@@ -415,7 +415,7 @@ its current target. A slow UIA provider can occupy the preparation lane. In a cr
 visual task, verify foreground-change events, delayed launches, cancellation, shell
 transitions, and the bounded fallback when no event arrives.
 
-The Garden Actions page has a Latency button showing in-memory p50/p95/p99 and sample
+The Garden Actions page has a Timing button showing in-memory p50/p95/p99 and sample
 counts. These samples contain timing values only and reset on exit. Task end-to-end
 includes human speaking and approval time; dispatch is the start of a dispatch attempt,
 not proof Windows accepted input. Measure representative low/mid/high PCs and networks,

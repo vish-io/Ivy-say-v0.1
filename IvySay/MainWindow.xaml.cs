@@ -766,7 +766,7 @@ public partial class MainWindow : Window
             TranscriptPreview.SetPreview(raw);
             transcriptAvailable = !string.IsNullOrWhiteSpace(raw);
             if (transcriptAvailable) SetStatus("Working…", "Showing your transcription", PillState.Working);
-            if (chunkSession.UsedFullRecordingFallback) SetStatus("Heard you", "Full recording retry used", PillState.Working);
+            if (chunkSession?.UsedFullRecordingFallback == true) SetStatus("Heard you", "Full recording retry used", PillState.Working);
             transcriptionTimer.Stop();
             TimeSpan? formattingTime = null;
             TimeSpan? firstDeltaTime = null;
