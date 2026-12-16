@@ -30,12 +30,12 @@ public class SoundCueTests
         int replyCue = source.IndexOf("StatusSounds.PlayStartAsync(", replyMethod, StringComparison.Ordinal);
         int replyReady = source.IndexOf("Listening now:", replyMethod, StringComparison.Ordinal);
         Assert.True(replyMethod > 0 && replyMic > replyMethod && replyCue > replyMic && replyReady > replyCue, "The reply cue must follow microphone startup and precede the listening status");
-        // Local Actions waits for its cue and excludes it before starting speech timing.
+        // Actions waits for its cue and excludes it before starting speech timing.
         int mic = source.IndexOf("await recorder.StartAsync(lifetime.Token);", StringComparison.Ordinal);
         int localCue = source.IndexOf("StatusSounds.PlayStartAsync(settingsSnapshot.StatusSounds", mic, StringComparison.Ordinal);
-        int localOffset = source.IndexOf("localActionSpeech!.BeginAt(", localCue, StringComparison.Ordinal);
+        int localOffset = source.IndexOf("actionAudioOffset = recorder!.CapturedBytes", localCue, StringComparison.Ordinal);
         int start = source.IndexOf("listeningStartedAt = Stopwatch.StartNew();", localOffset, StringComparison.Ordinal);
-        Assert.True(mic > 0 && localCue > mic && localOffset > localCue && start > localOffset, "Local Actions must exclude the start cue");
+        Assert.True(mic > 0 && localCue > mic && localOffset > localCue && start > localOffset, "Actions must exclude the start cue");
     }
 
     [Fact]

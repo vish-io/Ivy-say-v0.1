@@ -160,7 +160,7 @@ public partial class GardenWindow : Window
             {
                 var setup = new ActionSetupDialog(this);
                 if (setup.ShowDialog() != true) { RefreshGarden(); return; }
-                p.IvyActionsEnabled = true; p.IvyWakeEnabled = true; p.IvyActionsLocalSpeech = setup.LocalSpeech;
+                p.IvyActionsEnabled = true; p.IvyWakeEnabled = true; p.IvyActionsLocalSpeech = false;
                 p.IvyDesktopCaptureConsent = setup.CaptureConsent;
                 p.IvyDesktopGoogleConsent = setup.ShareConsent;
                 p.IvyDecisionRoutingConsent = setup.RoutingConsent;

@@ -277,11 +277,11 @@ On real Windows, enable Actions, choose an installed Windows SAPI voice, and req
 - Enable the separate visual creature setup consent alongside desktop capture and Google sharing; add a Google key. From a disposable app, say “help me ...”. Verify the whole desktop is sent, each Google click is shown with a marked preview, and confirmation is required. Test unknown, blocked, multiple and malformed function calls; none may execute. Ensure screenshots are not saved locally and API credentials do not appear in logs.
 - Check multi-monitor negative coordinates, screen DPI changes, obscuring windows, a point outside the original app, elevated windows, foreground/title/process changes, moving/blinking desktop content, lock, timeout and permission revocation. No click should occur on a changed desktop; a click already sent cannot be recalled. Confirm that the result is reported unverified. This strict screenshot match can reject harmless animation; it is not evidence that a target is safe.
 
-### Accidental wake and voice stop (interactive audio required)
-- With another person talking continuously nearby, wake Actions accidentally. Confirm Actions recording stops after 20 seconds without sending its recording to Groq, and wake listening pauses for one minute. Silence with no speech stops after 10 seconds. After the cooldown, verify wake resumes only if still enabled and Windows is unlocked. Dictation retains its normal two-minute behavior and chunking.
-- During recording say “Ivy stop” and “cancel Ivy”; verify cancellation discards audio and executes no action. Say “Ivy done” or “Ivy finish” at the end of an allowed request; only a transcript with a matching suffix may proceed, with normal confirmation. Say “Ivy go quiet” while wake listening is idle and during recording; verify cancellation when recording and that wake stays disabled across restart until Actions setup is re-enabled. Check microphone-keep-ready separately.
-- Test “Ivy stop” during transcription and Google network waits using the Windows default microphone. During confirmation and between-step prompts, say “no” or “stop” after the prompt. Test denied microphone permissions, no English recognizer, audio-device contention, removal, background voices, loudspeaker echo, cancellation races and stale recognition callbacks. These controls are not speaker identification; recognition or microphone startup may fail, and Stop/shortcut remains the fallback. Verify no new operation starts after stop and that already-sent requests are never claimed to be undone.
-- Test up to five visual proposals with consent and a fake or test provider. Each click needs separate confirmation; continue only with explicit approval even if screenshot is unchanged; stop on denied/unclear approval, unsupported/blocked suggestion, lost permission, target/focus changes, and step limit. Continue/pause/stop should work between steps. A changed screenshot must not be called verified task completion.
+### Accidental wake and stop (interactive audio required)
+
+- Verify unrelated speech never cancels through the former fixed-grammar listener. Use the Stop button or shortcut while recording, transcribing and planning; no new action may begin after cancellation.
+- A completed Whisper transcript exactly matching “Ivy stop”, “cancel Ivy” or “Ivy go quiet” stops before planning; this is not an immediate interrupt, and audio has already gone to Groq. Test background speech, false positives and wake disable while idle.
+- During confirmation and between-step prompts, test spoken no/stop and manual buttons; check denied microphone permissions, audio-device contention, cancellation races and stale callbacks. Already-sent input cannot be undone.
 
 ### Expanded visual input (interactive Windows and live Google required)
 - Re-enable Actions and explicitly allow visual input. In a disposable app ask for left, double, right and middle click, scroll in all directions and drag between two points. Check marked preview, exact spoken confirmation, same-window point/focus checks, cancellation, partial input and pointer/button release. Test mixed DPI, multiple monitors, moving windows and overlays.
@@ -397,16 +397,15 @@ covered target is not clicked. Test typing separately: it still needs a suitable
 focused accessibility element. Check Stop between steps and during a slow provider.
 Unit/CI tests do not prove these physical Windows interactions work.
 
-### Actions local streaming speech and latency
+### Actions Whisper speech and latency
 
-In Actions setup, select local Windows speech. Install an English Windows SAPI
-recognizer with dictation grammar; Ivy reports failure rather than silently uploading
-audio if it is unavailable. On a real microphone, try short and long requests,
-multiple phrases, spoken approvals/declines, pause/resume, background speech, stop,
-and silence. Verify the chime is excluded and speech after it is not clipped. Compare
-recognition with reference transcripts and the previous Groq option, including accents
-and noise. Groq speech remains selectable; ordinary dictation is unchanged. A Groq key
-is still needed when using generative planning.
+Actions setup discloses that requests and spoken replies are sent to Groq Whisper.
+Existing users who selected local speech must turn Actions off and set it up again;
+verify no audio is recorded or sent before this consent. Test the key-missing path,
+the wake-to-recording handoff, ordinary requests, accents, approvals and refusal with a
+real microphone. Verify the start chime is excluded, words after it are not clipped,
+and unrelated speech cannot trigger a Windows fixed-grammar stop. Wake detection still
+uses the Windows recognizer. Groq network failure must not silently change providers.
 
 With desktop capture allowed, Actions starts a local screenshot/window/UIA preparation
 while recording and attempts another observation after recording. These are speculative:

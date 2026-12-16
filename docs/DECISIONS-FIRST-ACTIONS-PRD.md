@@ -328,3 +328,12 @@ compound sequences are not decomposed by this path. Refusal, focus/value changes
 permission changes, uncertainty, or cancellation stop the sequence. No Enter is
 inferred from typing. Live app/provider behavior and resulting submission are not
 verified by CI.
+
+### Current implementation: Actions transcription and interruption
+
+Actions requests and spoken replies use Groq Whisper, not local Windows dictation.
+Existing local-speech users must re-enable Actions after reviewing the Groq disclosure.
+The Windows wake recognizer is still used while idle, but fixed-grammar recognition
+is not used to interrupt recording or processing. Stop/shortcut remains available;
+exact stop phrases are interpreted only after transcription, before planning.
+Live interruption and fully local streaming transcription remain PRD goals.

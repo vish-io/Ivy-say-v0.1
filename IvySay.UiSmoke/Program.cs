@@ -289,7 +289,7 @@ internal static class Program
                     var setup = Application.Current.Windows.Cast<Window>().First(w => w.Title == "Set up Ivy Actions");
                     var content = (StackPanel)((System.Windows.Controls.ScrollViewer)setup.Content).Content;
                     var choices = content.Children.OfType<CheckBox>().ToArray();
-                    if (choices.Length != 10 || choices.Count(c => c.IsChecked == true) != 1 || choices.First(c => (string)c.Content == "Use local Windows speech for Actions and approvals").IsChecked != true) throw new Exception("Only local Actions speech should start selected; all sharing permissions start off");
+                    if (choices.Length != 9 || choices.Any(c => c.IsChecked == true)) throw new Exception("All optional Actions permissions must start off");
                     choices.First(c => (string)c.Content == "Allow generative planning when Decisions cannot resolve a request").IsChecked = true;
                     var buttons = content.Children.OfType<StackPanel>().Last();
                     buttons.Children.OfType<Button>().First(b => (string)b.Content == "Turn on Actions").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

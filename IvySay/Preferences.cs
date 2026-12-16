@@ -66,7 +66,7 @@ internal sealed class Preferences
     public bool ShowVine { get; set; } = true;
     public bool IvyActionsEnabled { get; set; }
     public bool IvyWakeEnabled { get; set; }
-    // Legacy settings retain Groq speech until the user chooses local speech in setup.
+    // Legacy marker: when true, Actions must be set up again before audio is sent to Groq.
     public bool IvyActionsLocalSpeech { get; set; }
     // New desktop-wide, ongoing permissions; never inferred from legacy window-only choices.
     public bool IvyDesktopCaptureConsent { get; set; }
