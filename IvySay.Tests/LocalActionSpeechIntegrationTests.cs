@@ -25,7 +25,7 @@ public class LocalActionSpeechIntegrationTests
         var opening = Task.Run(() => new LocalActionSpeech());
         LocalActionSpeech local;
         try { local = await opening.WaitAsync(TimeSpan.FromSeconds(10)); }
-        catch (Exception ex) { _ = opening.ContinueWith(t => { if (t.IsCompletedSuccessfully) t.Result.Dispose(); }); throw new InvalidOperationException("error local startup: " + ex, ex); }
+        catch (Exception ex) { _ = opening.ContinueWith(t => { if (t.IsCompletedSuccessfully) t.Result.Dispose(); }); throw new InvalidOperationException("error local startup: " + ex.ToString().Replace("\r", " ").Replace("\n", " | "), ex); }
         using (local)
         {
             byte[] silence = new byte[32000];
@@ -35,7 +35,7 @@ public class LocalActionSpeechIntegrationTests
                 string text = await local.FinishAsync(silence, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(15));
                 Assert.NotNull(text);
             }
-            catch (Exception ex) { throw new InvalidOperationException("error local finish: " + ex, ex); }
+            catch (Exception ex) { throw new InvalidOperationException("error local finish: " + ex.ToString().Replace("\r", " ").Replace("\n", " | "), ex); }
         }
     }
 }
