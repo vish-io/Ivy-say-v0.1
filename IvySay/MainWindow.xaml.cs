@@ -1561,10 +1561,25 @@ public partial class MainWindow : Window
         bool fallbackAtStart = permissions.IvyGenerativePlanningConsent;
         bool generativePlan = false;
         string request = raw.Trim();
-        if (request.Length is < 1 or > 300 || request.Any(char.IsControl))
+        if (request.Length is < 1 or > 300 || request.Any(c => char.IsControl(c) && c is not ('\r' or '\n' or '\t')))
         { panel.SetActionStatus("The request is too long or invalid. Nothing was done."); return; }
         panel.SetActionStatus(strictAtStart ? "Planning with Decisions only…" : "Planning your request…");
         ActionPlan? plan = null;
+        // Only a locally recognized explicit sequence can bypass the single-step router.
+        // Each step has its own approval. Never continue after refusal or uncertain typing.
+        if (ActionTypeThenEnter.TypingPart(request) is { } typingPart)
+        {
+            AccessibleControlActions.Candidate? typed = null;
+            if (DecisionTypingAllowed() && DecisionKeyboardAllowed())
+                await TryDecisionTypingAsync(typingPart, microphone, language, key, token, c => typed = c, focusAfterTyping: true);
+            if (typed != null && !actionsCancelled && !wakeLocked && !token.IsCancellationRequested)
+            {
+                if (!await TryDecisionKeyboardAsync("press enter", microphone, language, key, token, typed))
+                    panel.SetActionStatus("Text was entered, but Enter was not sent. Check the field and try again.");
+            }
+            else panel.SetActionStatus("The sequence stopped. Enter was not sent; check whether the text changed.");
+            return;
+        }
         // Classification errors may fall back, but execution errors must not trigger a
         // second planner after an input might already have been sent.
         if (request.Length <= 200 && ActionPlanner.SingleStepEligible(request) && DesktopPermissionAvailable() && permissions.IvyDecisionRoutingConsent && GoogleKeyStore.Exists)
@@ -1822,9 +1837,9 @@ public partial class MainWindow : Window
     private static bool DecisionKeyboardAllowed() => VisualPermissionAvailable() && GoogleKeyStore.Exists &&
         Preferences.TryLoad(out var p) && p.IvyDecisionRoutingConsent && p.IvyVisualInputConsent;
 
-    private async Task<bool> TryDecisionKeyboardAsync(string goal, string? microphone, string language, string key, CancellationToken token)
+    private async Task<bool> TryDecisionKeyboardAsync(string goal, string? microphone, string language, string key, CancellationToken token, AccessibleControlActions.Candidate? requiredField = null)
     {
-        if (garden is not { IsVisible: true } panel || !DecisionKeyboardAllowed() || ActionPlanner.HasCompoundRequest(goal) || actionWindowTarget is not { } window || !window.CanInteract()) return false;
+        if (garden is not { IsVisible: true } panel || !DecisionKeyboardAllowed() || !ActionPlanner.SingleStepEligible(goal) || actionWindowTarget is not { } window || !window.CanInteract()) return false;
         var candidates = SpokenKeyboardCandidates.Build(goal);
         if (candidates.Length == 0) return false;
         bool selected = false;
@@ -1874,6 +1889,7 @@ public partial class MainWindow : Window
                     var now = VisualTargetEvidence.Observe(window, action, desktop, execute.Token);
                     if (!HybridTargetIdentity.Matches(evidence, now) || ActionScreen.TargetChanged(screenshot, current, desktop, ActionScreen.TargetPoints(action, desktop, now))) throw new InvalidOperationException("The focused target changed.");
                     if (!DecisionKeyboardAllowed() || actionsCancelled || wakeLocked || Forms.SystemInformation.VirtualScreen != desktop || Native.FocusedControl(window.Handle) != focus || (chord.Any(k => k.Vk == 0x0D) && !SpokenKeyboardCandidates.ExplicitEnter(goal))) throw new InvalidOperationException("Focus or permission changed.");
+                    if (requiredField != null && (!DecisionTypingAllowed() || !AccessibleControlActions.IsFocusedField(window, requiredField, execute.Token))) throw new InvalidOperationException("The typed field is no longer focused.");
                     execute.Token.ThrowIfCancellationRequested();
                     VisualClickExecutor.Execute(window, action, desktop, focus, execute.Token);
                 }, execute.Token).WaitAsync(execute.Token);
@@ -1892,7 +1908,7 @@ public partial class MainWindow : Window
 
     private static bool DecisionTypingAllowed() => DecisionControlAllowed() && Preferences.TryLoad(out var p) && p.IvyTypingConsent;
 
-    private async Task<bool> TryDecisionTypingAsync(string goal, string? microphone, string language, string key, CancellationToken token)
+    private async Task<bool> TryDecisionTypingAsync(string goal, string? microphone, string language, string key, CancellationToken token, Action<AccessibleControlActions.Candidate>? onVerified = null, bool focusAfterTyping = false)
     {
         if (garden is not { IsVisible: true } panel || !DecisionTypingAllowed() || ActionPlanner.HasCompoundRequest(goal) || actionWindowTarget is not { } window || !window.CanInteract()) return false;
         if (SpokenTextCandidates.Build(goal).Length == 0) return false;
@@ -1923,7 +1939,7 @@ public partial class MainWindow : Window
             string text = picked.Text;
             var target = fields[picked.FieldIndex] with { Text = text };
             selected = true;
-            await RunAccessibleControlAsync(new UiActionRequest(UiActionKind.Type, target.Name, text), goal, microphone, language, key, token, target, image, desktop);
+            await RunAccessibleControlAsync(new UiActionRequest(UiActionKind.Type, target.Name, text), goal, microphone, language, key, token, target, image, desktop, onVerified: onVerified, focusAfterTyping: focusAfterTyping);
             return true;
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
@@ -1975,7 +1991,7 @@ public partial class MainWindow : Window
     // use the existing UIA hit-test, marked preview, approval and final rechecks.
     private async Task<bool> TryDecisionVisualClickAsync(string goal, string? microphone, string language, string key, CancellationToken token)
     {
-        if (garden is not { IsVisible: true } panel || goal.Length > 150 || !DecisionKeyboardAllowed() || ActionPlanner.HasCompoundRequest(goal) || actionWindowTarget is not { } window || !window.CanInteract()) return false;
+        if (garden is not { IsVisible: true } panel || goal.Length > 150 || !DecisionKeyboardAllowed() || !ActionPlanner.SingleStepEligible(goal) || actionWindowTarget is not { } window || !window.CanInteract()) return false;
         bool offered = false;
         try
         {
@@ -2592,7 +2608,7 @@ public partial class MainWindow : Window
         finally { panel.ShowVisualPreview(null); }
     }
 
-    private async Task RunAccessibleControlAsync(UiActionRequest request, string heard, string? microphone, string language, string key, CancellationToken token, AccessibleControlActions.Candidate? decisionTarget = null, byte[]? decisionImage = null, System.Drawing.Rectangle? decisionDesktop = null, bool requiresGenerative = false)
+    private async Task RunAccessibleControlAsync(UiActionRequest request, string heard, string? microphone, string language, string key, CancellationToken token, AccessibleControlActions.Candidate? decisionTarget = null, byte[]? decisionImage = null, System.Drawing.Rectangle? decisionDesktop = null, bool requiresGenerative = false, Action<AccessibleControlActions.Candidate>? onVerified = null, bool focusAfterTyping = false)
     {
         if (garden is not { IsVisible: true } panel) return;
         if (!Preferences.TryLoad(out var permission) || !permission.IvyActionsEnabled || !permission.IvyControlConsent || (decisionTarget != null && !DecisionControlAllowed()) || (request.Kind == UiActionKind.Type && !permission.IvyTypingConsent))
@@ -2662,8 +2678,9 @@ public partial class MainWindow : Window
             actionLatency?.Dispatch();
             var result = await ActionExecutionGate.Shared.RunApprovedAsync(actionApprovals, approval, () => {
                 if (actionsCancelled || wakeLocked || (requiresGenerative && !GenerativeActionsAllowed()) || !LocalCaptureAllowed() || !Preferences.TryLoad(out var latest) || !latest.IvyControlConsent || (decisionTarget != null && !DecisionControlAllowed()) || (request.Kind == UiActionKind.Type && !latest.IvyTypingConsent)) throw new InvalidOperationException("Permission changed.");
-                return AccessibleControlActions.Execute(window, candidate, execute.Token);
+                return AccessibleControlActions.Execute(window, candidate, execute.Token, focusAfterTyping);
             }, execute.Token).WaitAsync(execute.Token);
+            if (result == AccessibleControlActions.Outcome.Verified) onVerified?.Invoke(candidate);
             if (panel.IsLoaded) { panel.Show(); panel.Activate(); }
             string message = result switch { AccessibleControlActions.Outcome.Verified => "The control state was verified.", AccessibleControlActions.Outcome.AlreadyDone => "The control was already in that state.", _ => "The app received the action, but Ivy cannot verify its outcome." };
             panel.SetActionStatus(message);

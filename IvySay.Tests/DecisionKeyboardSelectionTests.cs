@@ -13,8 +13,16 @@ public class DecisionKeyboardSelectionTests
     [InlineData("press vk_ad", "AD")]
     [InlineData("press enter", "0D")]
     [InlineData("press control plus enter", "11|0D")]
+    [InlineData("hold left control and press page down", "A2|22")]
+    [InlineData("press shift and F 12", "10|7B")]
+    [InlineData("press control and press s", "11|53")]
     public void CandidatesAreBuiltFromExplicitKeyWords(string request, string encoded) =>
         Assert.Contains(SpokenKeyboardCandidates.Build(request), option => option.Encoded == encoded);
+
+    [Theory]
+    [InlineData("hold left control and press page down")]
+    [InlineData("press control and press s")]
+    public void ModifierHoldAndPressIsOneChord(string request) => Assert.True(ActionPlanner.SingleStepEligible(request));
 
     [Fact]
     public void EnterIsNotInferredAndLimitsAreFailClosed()
@@ -24,6 +32,7 @@ public class DecisionKeyboardSelectionTests
         Assert.Empty(SpokenKeyboardCandidates.Build(new string('a', 201)));
         Assert.Empty(SpokenKeyboardCandidates.Build("press\nenter"));
         Assert.NotEmpty(SpokenKeyboardCandidates.Build("press enter"));
+        Assert.DoesNotContain(SpokenKeyboardCandidates.Build("do not press enter"), option => option.Encoded.Split('|').Contains("0D"));
     }
     private sealed class Handler : HttpMessageHandler
     {

@@ -10,7 +10,7 @@ internal static class SpokenTextCandidates
     internal static bool HasSubmitRequest(string request) => Regex.IsMatch(request, @"\b(?:press|hit|send)\s+(?:(?:the|an?)\s+)?(?:enter|return)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     internal static Boundary[] Build(string request)
     {
-        if (request.Length is < 1 or > 200 || request.Any(char.IsControl) || HasSubmitRequest(request)) return Array.Empty<Boundary>();
+        if (request.Length is < 1 or > 200 || request.Any(c => char.IsControl(c) && c is not ('\r' or '\n' or '\t')) || HasSubmitRequest(request)) return Array.Empty<Boundary>();
         var words = Regex.Matches(request, @"\S+", RegexOptions.CultureInvariant).Cast<Match>().ToArray();
         if (words.Length is < 1 or > 100) return Array.Empty<Boundary>();
         return words.Select(m => new Boundary(m.Index, m.Index + m.Length, m.Value)).ToArray();

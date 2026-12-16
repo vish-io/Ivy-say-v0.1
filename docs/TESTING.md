@@ -423,3 +423,22 @@ record Windows version, DPI, microphone, model/provider, mode, workload and samp
 and separately time human and provider delays. Compare against PRD section 9 targets;
 small samples and CI runners are not representative. No real-device benchmark has yet
 been performed or target validated.
+
+### Actions text and explicit Enter
+
+On a real Windows desktop, with an ordinary writable multiline UIA field and the
+required Decisions, typing, visual-input and capture permissions, test text with
+embedded tabs and line breaks (where the recognizer supplies them). Check the
+actual field contents, including whitespace. UIA ValuePattern replaces the whole
+plain-text value; it does not preserve rich-text styling, insert at the caret, or
+promise that the destination retains line breaks or tabs. Avoid testing with a
+terminal, password field, or consequential form.
+
+For `type hello into the <field> then press Enter`, verify that Ivy offers two
+separate approvals and only offers the second after the value is verified and the
+same field is focused. Refuse either approval, change focus or the field value,
+revoke permissions, or cancel between steps: Enter must not be sent. Check both
+success and refusal with an instrumented test app. A sent key's effect is not
+verified; no retry is automatic. Also test quoted or negated requests and requests
+without an explicit Enter: they must not send Enter. These require real-device
+verification; CI alone does not prove UIA provider behavior.

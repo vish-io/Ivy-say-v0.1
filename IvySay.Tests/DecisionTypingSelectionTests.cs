@@ -17,7 +17,10 @@ public class DecisionTypingSelectionTests
         Assert.Null(SpokenTextCandidates.Extract(request, words, 7, 1));
         Assert.Null(SpokenTextCandidates.Extract(request, words, 0, words.Length));
         Assert.Null(SpokenTextCandidates.Extract("different text", words, 0, 1));
-        Assert.Empty(SpokenTextCandidates.Build("type hello\nworld"));
+        var multiline = "type hello\nworld\tgoodbye into title";
+        var multiWords = SpokenTextCandidates.Build(multiline);
+        Assert.Equal("hello\nworld\tgoodbye", SpokenTextCandidates.Extract(multiline, multiWords, 1, 3));
+        Assert.Empty(SpokenTextCandidates.Build("type hello\0world"));
         Assert.Empty(SpokenTextCandidates.Build("type hello into title press enter"));
         Assert.Empty(SpokenTextCandidates.Build(new string('a', 201)));
         var confirmation = SpokenTextCandidates.Build("type yes into title");

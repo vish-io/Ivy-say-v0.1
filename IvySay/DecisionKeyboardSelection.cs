@@ -12,7 +12,7 @@ internal static class DecisionKeyboardSelection
     internal static async Task<int?> SelectAsync(string goal, byte[] screenshot, IReadOnlyList<SpokenKeyboardCandidates.Candidate> candidates, string key, CancellationToken token, HttpClient? client = null)
     {
         var allowed = SpokenKeyboardCandidates.Build(goal);
-        if (ActionPlanner.HasCompoundRequest(goal) || screenshot.Length is < 1 or > 12_000_000 || candidates.Count is < 1 or > 40 || !allowed.SequenceEqual(candidates)) return null;
+        if (!ActionPlanner.SingleStepEligible(goal) || screenshot.Length is < 1 or > 12_000_000 || candidates.Count is < 1 or > 40 || !allowed.SequenceEqual(candidates)) return null;
         var criteria = new Dictionary<string, string> { ["none"] = "No candidate is the exact requested key or chord, or the request is ambiguous or contains other actions." };
         for (int i = 0; i < candidates.Count; i++)
             criteria.Add("item" + i, JsonSerializer.Serialize(new { spoken_words = candidates[i].Source, keys = candidates[i].Label }));

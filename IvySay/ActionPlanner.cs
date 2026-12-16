@@ -25,7 +25,7 @@ internal static class ActionPlanner
     internal static bool HasCompoundRequest(string request) => Regex.IsMatch(request, @"\b(?:then|after that|and (?:open|close|click|press|type|select|check|uncheck|minimi[sz]e|maximi[sz]e|restore|scroll|drag))\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     // Only single-step routes may dispatch directly. This heuristic cannot prove that a
     // request is simple, but detected sequences must not be silently truncated.
-    internal static bool SingleStepEligible(string request) => !HasCompoundRequest(request);
+    internal static bool SingleStepEligible(string request) => !HasCompoundRequest(request) || SpokenKeyboardCandidates.IsExplicitChordPhrase(request);
 
     // When the language planner returns no usable plan for a detected sequence, the
     // consented visual agent can still re-observe and propose one approved step at a time.

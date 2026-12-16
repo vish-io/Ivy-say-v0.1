@@ -24,7 +24,7 @@ internal static class GoogleDecisions
     // are advisory until dynamic action candidates and safety enforcement exist.
     internal static async Task<string?> ClassifyRequestAsync(string text, string key, CancellationToken token, HttpClient? client = null)
     {
-        if (text.Length is < 1 or > 200 || text.Any(char.IsControl)) return null;
+        if (text.Length is < 1 or > 200 || text.Any(c => char.IsControl(c) && c is not ('\r' or '\n' or '\t'))) return null;
         var body = new {
             model = "gemini-decision-1",
             input = new object[] { new { type = "text", text } },

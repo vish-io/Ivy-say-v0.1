@@ -123,7 +123,16 @@ internal static class AccessibleControlActions
         token.ThrowIfCancellationRequested();
         return new Candidate(element.Current.Name, request.Kind, element.GetRuntimeId(), request.Text, element.Current.BoundingRectangle);
     }
-    internal static Outcome Execute(WindowActionTarget window, Candidate candidate, CancellationToken token)
+    internal static bool IsFocusedField(WindowActionTarget window, Candidate candidate, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (candidate.Kind != UiActionKind.Type || Native.GetForegroundWindow() != window.Handle) return false;
+        var focused = AutomationElement.FocusedElement;
+        return focused != null && focused.Current.ProcessId == window.ProcessId && focused.GetRuntimeId().SequenceEqual(candidate.RuntimeId) &&
+            focused.TryGetCurrentPattern(ValuePattern.Pattern, out object pattern) &&
+            !((ValuePattern)pattern).Current.IsReadOnly && ((ValuePattern)pattern).Current.Value == candidate.Text;
+    }
+    internal static Outcome Execute(WindowActionTarget window, Candidate candidate, CancellationToken token, bool focusAfterTyping = false)
     {
         var element = Find(window, new UiActionRequest(candidate.Kind, candidate.Name, candidate.Text), token, candidate.RuntimeId);
         var currentBounds = element.Current.BoundingRectangle;
@@ -138,7 +147,18 @@ internal static class AccessibleControlActions
             var value = (ValuePattern)valueObject;
             if (value.Current.IsReadOnly || element.Current.IsPassword) throw new InvalidOperationException("This field is protected or read-only.");
             token.ThrowIfCancellationRequested(); value.SetValue(candidate.Text);
-            try { return value.Current.Value == candidate.Text ? Outcome.Verified : Outcome.Unverified; } catch { return Outcome.Unverified; }
+            try
+            {
+                if (value.Current.Value != candidate.Text) return Outcome.Unverified;
+                if (focusAfterTyping)
+                {
+                    token.ThrowIfCancellationRequested();
+                    element.SetFocus();
+                    if (!IsFocusedField(window, candidate, token)) return Outcome.Unverified;
+                }
+                return Outcome.Verified;
+            }
+            catch { return Outcome.Unverified; }
         }
         if (candidate.Kind is UiActionKind.Press or UiActionKind.OpenLink)
         {
