@@ -45,6 +45,7 @@
     <Compile Include="../IvySay/ActionVoiceConfirmation.cs" Link="ActionVoiceConfirmation.cs" />
     <Compile Include="../IvySay/ActionVoiceControl.cs" Link="ActionVoiceControl.cs" />
     <Compile Include="../IvySay/IvyActions.cs" Link="IvyActions.cs" />
+    <Compile Include="../IvySay/ControlActionLabels.cs" Link="ControlActionLabels.cs" />
     <Compile Include="../IvySay/IvyUiCommands.cs" Link="IvyUiCommands.cs" />
     <Compile Include="../IvySay/TaskbarNameMatcher.cs" Link="TaskbarNameMatcher.cs" />
     <Compile Include="../IvySay/ActionPlanner.cs" Link="ActionPlanner.cs" />

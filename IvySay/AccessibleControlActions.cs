@@ -14,7 +14,7 @@ internal static class AccessibleControlActions
         token.ThrowIfCancellationRequested();
         if (!window.CanInteract()) throw new InvalidOperationException("The original app window changed.");
         var root = AutomationElement.FromHandle(window.Handle) ?? throw new InvalidOperationException("The app does not expose accessible controls.");
-        var kind = request.Kind switch { UiActionKind.Press => ControlType.Button, UiActionKind.Select => ControlType.TabItem, UiActionKind.Type => ControlType.Edit, _ => ControlType.CheckBox };
+        var kind = request.Kind switch { UiActionKind.Press => ControlType.Button, UiActionKind.Select => ControlType.TabItem, UiActionKind.OpenLink => ControlType.Hyperlink, UiActionKind.SelectItem => ControlType.ListItem, UiActionKind.Type => ControlType.Edit, _ => ControlType.CheckBox };
         var condition = new AndCondition(new PropertyCondition(AutomationElement.NameProperty, request.Name, PropertyConditionFlags.IgnoreCase), new PropertyCondition(AutomationElement.ControlTypeProperty, kind));
         var found = root.FindAll(TreeScope.Descendants, condition);
         token.ThrowIfCancellationRequested();
@@ -38,7 +38,9 @@ internal static class AccessibleControlActions
         var root = AutomationElement.FromHandle(window.Handle) ?? throw new InvalidOperationException("The app does not expose controls.");
         var types = new OrCondition(new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button),
             new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.TabItem),
-            new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.CheckBox));
+            new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.CheckBox),
+            new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Hyperlink),
+            new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.ListItem));
         var found = root.FindAll(TreeScope.Descendants, types);
         var result = new List<Candidate>();
         foreach (AutomationElement element in found)
@@ -53,6 +55,8 @@ internal static class AccessibleControlActions
             if (!bounds.Valid || id.Length == 0) continue;
             if (info.ControlType == ControlType.Button && element.TryGetCurrentPattern(InvokePattern.Pattern, out _)) result.Add(new(name, UiActionKind.Press, id, null, rect));
             else if (info.ControlType == ControlType.TabItem && element.TryGetCurrentPattern(SelectionItemPattern.Pattern, out _)) result.Add(new(name, UiActionKind.Select, id, null, rect));
+            else if (info.ControlType == ControlType.Hyperlink && element.TryGetCurrentPattern(InvokePattern.Pattern, out _)) result.Add(new(name, UiActionKind.OpenLink, id, null, rect));
+            else if (info.ControlType == ControlType.ListItem && element.TryGetCurrentPattern(SelectionItemPattern.Pattern, out _)) result.Add(new(name, UiActionKind.SelectItem, id, null, rect));
             else if (info.ControlType == ControlType.CheckBox && element.TryGetCurrentPattern(TogglePattern.Pattern, out _))
             {
                 result.Add(new(name, UiActionKind.Check, id, null, rect));
@@ -98,8 +102,8 @@ internal static class AccessibleControlActions
     {
         var element = Find(window, request, token);
         bool supported = request.Kind switch {
-            UiActionKind.Press => element.TryGetCurrentPattern(InvokePattern.Pattern, out _),
-            UiActionKind.Select => element.TryGetCurrentPattern(SelectionItemPattern.Pattern, out _),
+            UiActionKind.Press or UiActionKind.OpenLink => element.TryGetCurrentPattern(InvokePattern.Pattern, out _),
+            UiActionKind.Select or UiActionKind.SelectItem => element.TryGetCurrentPattern(SelectionItemPattern.Pattern, out _),
             UiActionKind.Type => element.TryGetCurrentPattern(ValuePattern.Pattern, out object value) && !((ValuePattern)value).Current.IsReadOnly,
             _ => element.TryGetCurrentPattern(TogglePattern.Pattern, out _)
         };
@@ -124,14 +128,14 @@ internal static class AccessibleControlActions
             token.ThrowIfCancellationRequested(); value.SetValue(candidate.Text);
             try { return value.Current.Value == candidate.Text ? Outcome.Verified : Outcome.Unverified; } catch { return Outcome.Unverified; }
         }
-        if (candidate.Kind == UiActionKind.Press)
+        if (candidate.Kind is UiActionKind.Press or UiActionKind.OpenLink)
         {
             if (!element.TryGetCurrentPattern(InvokePattern.Pattern, out object pattern)) throw new InvalidOperationException("The button changed.");
             token.ThrowIfCancellationRequested();
             ((InvokePattern)pattern).Invoke();
             return Outcome.Unverified; // Returning from Invoke does not prove the application's outcome.
         }
-        if (candidate.Kind == UiActionKind.Select)
+        if (candidate.Kind is UiActionKind.Select or UiActionKind.SelectItem)
         {
             if (!element.TryGetCurrentPattern(SelectionItemPattern.Pattern, out object pattern)) throw new InvalidOperationException("The tab changed.");
             var selection = (SelectionItemPattern)pattern;

@@ -42,3 +42,57 @@ public class DecisionControlSelectionTests
         Assert.Contains("none", handler.Body);
     }
 }
+
+public class ExpandedControlActionTests
+{
+    [Theory]
+    [InlineData(5, "open_link", "open", "link")]
+    [InlineData(6, "select_list_item", "select", "list item")]
+    [InlineData(0, "press", "press", "button")]
+    [InlineData(1, "select", "select", "tab")]
+    [InlineData(2, "check", "check", "checkbox")]
+    [InlineData(3, "uncheck", "uncheck", "checkbox")]
+    public void LocalKindsBindDecisionAndApprovalLabels(int value, string action, string verb, string type)
+    {
+        var kind = (UiActionKind)value;
+        Assert.Equal(action, ControlActionLabels.DecisionAction(kind));
+        Assert.Equal(verb, ControlActionLabels.Verb(kind));
+        Assert.Equal(type, ControlActionLabels.Type(kind));
+    }
+    [Fact]
+    public void TypingAndUnknownActionsCannotBecomeControlCandidates()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() => ControlActionLabels.DecisionAction(UiActionKind.Type));
+        Assert.Throws<ArgumentOutOfRangeException>(() => ControlActionLabels.DecisionAction((UiActionKind)999));
+    }
+    private sealed class Handler : HttpMessageHandler
+    {
+        internal string? Body;
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            Body = await request.Content!.ReadAsStringAsync(token);
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""
+                {"answers":{"candidate":{"choice":"item0","confidence":0.99,"probabilities":{"item0":0.97,"item1":0.02,"none":0.01}},"scope":{"noul":0.99}}}
+                """, Encoding.UTF8, "application/json") };
+        }
+    }
+    [Fact]
+    public async Task NewKindsAreTransmittedAsBoundedOptionsNotProviderCommands()
+    {
+        var handler = new Handler();
+        using var client = new HttpClient(handler);
+        var options = new[] {
+            new DecisionControlSelection.Option("Details", ControlActionLabels.DecisionAction(UiActionKind.OpenLink), 30, 60),
+            new DecisionControlSelection.Option("Project", ControlActionLabels.DecisionAction(UiActionKind.SelectItem), 50, 80)
+        };
+        Assert.Equal(0, await DecisionControlSelection.SelectAsync("open the Details link", new byte[] { 1 }, options, "key", CancellationToken.None, client));
+        Assert.Contains("open_link", handler.Body);
+        Assert.Contains("select_list_item", handler.Body);
+        Assert.Contains("scope", handler.Body);
+        Assert.Contains("none", handler.Body);
+        handler.Body = null;
+        var invalid = new[] { new DecisionControlSelection.Option("Details", "run_command", 1, 1) };
+        Assert.Null(await DecisionControlSelection.SelectAsync("open Details", new byte[] { 1 }, invalid, "key", CancellationToken.None, client));
+        Assert.Null(handler.Body);
+    }
+}

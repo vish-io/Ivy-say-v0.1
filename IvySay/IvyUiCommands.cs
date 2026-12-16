@@ -1,7 +1,7 @@
 using System.Text.RegularExpressions;
 namespace IvySay;
 
-internal enum UiActionKind { Press, Select, Check, Uncheck, Type }
+internal enum UiActionKind { Press, Select, Check, Uncheck, Type, OpenLink, SelectItem }
 internal sealed record UiActionRequest(UiActionKind Kind, string Name, string? Text = null);
 
 // These are user requests, not UI instructions or model output. Never execute a supported

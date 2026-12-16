@@ -1835,7 +1835,7 @@ public partial class MainWindow : Window
             if (!DecisionControlAllowed() || actionsCancelled || wakeLocked || !window.CanInteract() || Forms.SystemInformation.VirtualScreen != desktop || candidates.Count == 0) return false;
             var options = candidates.Select(c => {
                 var center = ActionScreen.Center(new HybridTargetIdentity.Bounds(c.Bounds.X, c.Bounds.Y, c.Bounds.Width, c.Bounds.Height));
-                return new DecisionControlSelection.Option(c.Name, c.Kind.ToString().ToLowerInvariant(), center.X, center.Y);
+                return new DecisionControlSelection.Option(c.Name, ControlActionLabels.DecisionAction(c.Kind), center.X, center.Y);
             }).ToArray();
             panel.SetActionStatus("Asking Google to identify the control…");
             int? index;
@@ -2318,8 +2318,8 @@ public partial class MainWindow : Window
         catch { panel.SetActionStatus("Couldn't visually check that control. Nothing was changed."); return; }
         try
         {
-        string verb = request.Kind switch { UiActionKind.Press => "press", UiActionKind.Select => "select", UiActionKind.Check => "check", UiActionKind.Type => "replace the contents of", _ => "uncheck" };
-        string type = request.Kind switch { UiActionKind.Press => "button", UiActionKind.Select => "tab", UiActionKind.Type => "text field", _ => "checkbox" };
+        string verb = ControlActionLabels.Verb(request.Kind);
+        string type = ControlActionLabels.Type(request.Kind);
         string label = request.Kind == UiActionKind.Type
             ? $"{verb} the {candidate.Name} {type} with {candidate.Text} in the original app"
             : $"{verb} the {candidate.Name} {type} in the original app. This may submit or change data";
@@ -2346,7 +2346,7 @@ public partial class MainWindow : Window
                 return AccessibleControlActions.Execute(window, candidate, execute.Token);
             }, execute.Token).WaitAsync(execute.Token);
             if (panel.IsLoaded) { panel.Show(); panel.Activate(); }
-            string message = result switch { AccessibleControlActions.Outcome.Verified => "The control state was verified.", AccessibleControlActions.Outcome.AlreadyDone => "The control was already in that state.", _ => "The app received the press, but Ivy cannot verify its outcome." };
+            string message = result switch { AccessibleControlActions.Outcome.Verified => "The control state was verified.", AccessibleControlActions.Outcome.AlreadyDone => "The control was already in that state.", _ => "The app received the action, but Ivy cannot verify its outcome." };
             panel.SetActionStatus(message);
             SetStatus(result == AccessibleControlActions.Outcome.Unverified ? "Check the app" : "Done", message, result == AccessibleControlActions.Outcome.Unverified ? PillState.Problem : PillState.Done);
             try { await WindowsSpeech.SpeakAsync(message, token); }
