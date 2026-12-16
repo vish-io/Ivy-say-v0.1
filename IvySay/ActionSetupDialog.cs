@@ -64,6 +64,12 @@ internal sealed class ActionSetupDialog : Window
                 IvyDialog.Show("Decisions-only planning needs desktop capture, Google sharing and request routing. Select those permissions or turn off Decisions-only planning.", "Ivy Actions");
                 return;
             }
+            // Require a selected planning path, but never opt the user in automatically.
+            if (!ActionPlanningPolicy.HasPlanner(DecisionsOnly, GenerativeConsent, CaptureConsent, ShareConsent, RoutingConsent, true))
+            {
+                IvyDialog.Show("Choose a planning path: allow generative planning, or allow desktop capture, Google sharing and request routing. Google routing also needs a Google key in Settings.", "Ivy Actions");
+                return;
+            }
             DialogResult = true;
         };
         buttons.Children.Add(cancel); buttons.Children.Add(enable); content.Children.Add(buttons);

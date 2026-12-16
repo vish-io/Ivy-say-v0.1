@@ -352,3 +352,21 @@ On real Windows, enable Actions, choose an installed Windows SAPI voice, and req
 - In disposable, non-sensitive test apps, enable the separately disclosed cross-app option along with generative planning, capture, sharing and visual input. Ask for a task whose first app opens a second foreground app. Approve each proposed step by voice, and verify the new app name and marked preview before approval.
 - Repeat with cross-app permission disabled or revoked, with the user switching to another app during a prompt, and with a protected/elevated window. Verify no input reaches a different app without a new preview and approval. Turn off Actions and verify the opt-in is cleared.
 - Test slow app startup, stop during observation, pause/resume, topology changes and network failures. A foreground transition is not proof that the earlier step succeeded; inspect each outcome yourself. Screenshots can contain private data.
+
+### Actions planner and Garden target regression
+
+On Windows, configure a Groq key and explicitly choose either generative planning or
+Google routing (desktop capture, Google sharing, routing consent and a Google key).
+Existing installations without a planning path should show an actionable setup message
+instead of starting a recording. Setup must not silently select sharing permissions.
+With an eligible external app focused, open Garden and use Speak an action to request
+"minimize the window"; check the preview and approve by voice. The original app, not
+Garden, should minimize. Switch to another app before requesting and check that the
+new foreground app is targeted; an ineligible foreground must not reuse the older app.
+Lock/unlock must clear the remembered target. Also test the Actions shortcut and wake.
+For "open VS Code", pin or expose its taskbar button and grant the necessary capture,
+visual and (for Decisions) taskbar-name permissions. Check the preview and approve;
+the taskbar selection can switch to or minimize an already running app. Exercise a
+missing key, routing timeout, denied permission and a changed target: none should
+silently produce an input or retry an action that might already have been sent.
+These require real Windows, microphone, provider keys and interactive testing.

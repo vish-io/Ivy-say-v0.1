@@ -290,6 +290,7 @@ internal static class Program
                     var content = (StackPanel)((System.Windows.Controls.ScrollViewer)setup.Content).Content;
                     var choices = content.Children.OfType<CheckBox>().ToArray();
                     if (choices.Length != 9 || choices.Any(c => c.IsChecked != false)) throw new Exception("Desktop capture, sharing, visual control, request routing, taskbar-name sharing, generative planning, cross-app continuation and Decisions-only mode start off");
+                    choices.First(c => (string)c.Content == "Allow generative planning when Decisions cannot resolve a request").IsChecked = true;
                     var buttons = content.Children.OfType<StackPanel>().Last();
                     buttons.Children.OfType<Button>().First(b => (string)b.Content == "Turn on Actions").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 }));

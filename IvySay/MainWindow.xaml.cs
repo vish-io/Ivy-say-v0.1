@@ -19,6 +19,7 @@ public partial class MainWindow : Window
     private readonly GroqDictationProvider provider;
     private readonly SessionCoordinator session;
     private readonly CancellationTokenSource lifetime = new();
+    private ForegroundActionTracker? foregroundActions;
     private AudioRecorder? recorder;
     private ChunkedTranscription? chunkSession;
     private CancellationTokenSource? recordingCancellation;
@@ -248,7 +249,7 @@ public partial class MainWindow : Window
             // the bottom of the screen instead, and StartsExpanded (above) still shows the version first.
             else ScheduleIdleHide();
         };
-        Closed += (_, _) => { IvyVoice.Stop(); IvyVoice.IsBlocked = null; updateCheckTimer.Stop(); updateInstallTimer.Stop(); if (stagedUpdate != null) AutomaticUpdates.DeleteStage(stagedUpdate.Directory); updater.Dispose(); levelTimer.Stop(); keeperTimer.Stop(); microphoneKeeper.Dispose(); notificationArea?.Dispose(); holdShortcut?.Dispose(); idleHideTimer.Stop(); StopMorph(); hoverTimer.Stop(); lifeTimer.Stop(); actionSilenceTimer.Stop(); recordingTimer.Stop(); chunkTimer.Stop(); historyCleanupTimer.Stop(); DictationHistory.Invalidate(); lifetime.Cancel(); recordingCancellation?.Cancel(); recorder?.Dispose(); if (hotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, hotkeyId); if (undoHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, undoHotkeyId); if (menuHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, menuHotkeyId); if (commandHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, commandHotkeyId); if (actionsHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, actionsHotkeyId); SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged; SystemEvents.SessionSwitch -= OnSessionSwitch; _ = StopWakeAsync(); source?.RemoveHook(Hook); provider.Dispose(); lifetime.Dispose(); };
+        Closed += (_, _) => { foregroundActions?.Dispose(); IvyVoice.Stop(); IvyVoice.IsBlocked = null; updateCheckTimer.Stop(); updateInstallTimer.Stop(); if (stagedUpdate != null) AutomaticUpdates.DeleteStage(stagedUpdate.Directory); updater.Dispose(); levelTimer.Stop(); keeperTimer.Stop(); microphoneKeeper.Dispose(); notificationArea?.Dispose(); holdShortcut?.Dispose(); idleHideTimer.Stop(); StopMorph(); hoverTimer.Stop(); lifeTimer.Stop(); actionSilenceTimer.Stop(); recordingTimer.Stop(); chunkTimer.Stop(); historyCleanupTimer.Stop(); DictationHistory.Invalidate(); lifetime.Cancel(); recordingCancellation?.Cancel(); recorder?.Dispose(); if (hotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, hotkeyId); if (undoHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, undoHotkeyId); if (menuHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, menuHotkeyId); if (commandHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, commandHotkeyId); if (actionsHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, actionsHotkeyId); SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged; SystemEvents.SessionSwitch -= OnSessionSwitch; _ = StopWakeAsync(); source?.RemoveHook(Hook); provider.Dispose(); lifetime.Dispose(); };
     }
     // See UpdateSchedule: the interval widens while nothing changes and retries quickly after a
     // transient failure.
@@ -392,6 +393,7 @@ public partial class MainWindow : Window
         else if (startupRegistrationFailed) SetStatus("Startup blocked", "Windows blocked starting with Windows; see Settings", PillState.Problem);
         else SetStatus("Ready", shortcutLabel, PillState.Idle);
         EnsurePillReachable();
+        foregroundActions = new ForegroundActionTracker();
         SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
         SystemEvents.SessionSwitch += OnSessionSwitch;
     }
@@ -515,7 +517,7 @@ public partial class MainWindow : Window
             }
             else if (!busy && (recorder == null || actionsRecording) && Preferences.Load().IvyActionsEnabled)
             {
-                var actionTarget = recorder == null ? WindowActionTarget.CaptureForeground() : null;
+                var actionTarget = recorder == null ? (foregroundActions?.ForGarden() ?? WindowActionTarget.CaptureForeground()) : null;
                 if (garden?.IsVisible != true) ShowGarden();
                 if (garden != null) garden.StartPage = 3;
                 _ = ToggleIvyActionAsync(actionTarget);
@@ -1530,31 +1532,33 @@ public partial class MainWindow : Window
         { panel.SetActionStatus("The request is too long or invalid. Nothing was done."); return; }
         panel.SetActionStatus(strictAtStart ? "Planning with Decisions only…" : "Planning your request…");
         ActionPlan? plan = null;
-        // Google sharing is optional. If unavailable, ambiguous or slow, retain the existing planner.
+        // Classification errors may fall back, but execution errors must not trigger a
+        // second planner after an input might already have been sent.
         if (request.Length <= 200 && DesktopPermissionAvailable() && permissions.IvyDecisionRoutingConsent && GoogleKeyStore.Exists)
         {
+            string? routeKind = null;
             try
             {
                 using var route = CancellationTokenSource.CreateLinkedTokenSource(token);
-                route.CancelAfter(TimeSpan.FromSeconds(3));
-                string? routeKind = await GoogleDecisions.ClassifyRequestAsync(request, GoogleKeyStore.Load(), route.Token);
-                token.ThrowIfCancellationRequested();
-                if (DesktopPermissionAvailable() && Preferences.TryLoad(out var routePermissions) && routePermissions.IvyDecisionRoutingConsent && !wakeLocked && !actionsCancelled)
-                {
-                    if (routeKind == "screen_question") plan = new ActionPlan("question", null, null, null, Array.Empty<string>());
-                    else if (routeKind == "app" && DecisionTaskbarAllowed() && await TryDecisionTaskbarAsync(request, microphone, language, key, token)) return;
-                    else if (routeKind == "control")
-                    {
-                        if (DecisionControlAllowed() && await TryDecisionControlAsync(request, microphone, language, key, token)) return;
-                        if (DecisionKeyboardAllowed() && await TryDecisionVisualClickAsync(request, microphone, language, key, token)) return;
-                    }
-                    else if (routeKind == "typing" && DecisionTypingAllowed() && await TryDecisionTypingAsync(request, microphone, language, key, token)) return;
-                    else if (routeKind == "keyboard" && DecisionKeyboardAllowed() && await TryDecisionKeyboardAsync(request, microphone, language, key, token)) return;
-                    else if (routeKind == "window" && DecisionWindowAllowed() && await TryDecisionWindowAsync(request, microphone, language, key, token)) return;
-                }
+                route.CancelAfter(TimeSpan.FromSeconds(8));
+                routeKind = await GoogleDecisions.ClassifyRequestAsync(request, GoogleKeyStore.Load(), route.Token);
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
-            catch { /* Fall back to planning; no input is sent based on an uncertain classification. */ }
+            catch { /* No input is sent for a failed or uncertain classification. */ }
+            token.ThrowIfCancellationRequested();
+            if (DesktopPermissionAvailable() && Preferences.TryLoad(out var routePermissions) && routePermissions.IvyDecisionRoutingConsent && !wakeLocked && !actionsCancelled)
+            {
+                if (routeKind == "screen_question") plan = new ActionPlan("question", null, null, null, Array.Empty<string>());
+                else if (routeKind == "app" && DecisionTaskbarAllowed() && await TryDecisionTaskbarAsync(request, microphone, language, key, token)) return;
+                else if (routeKind == "control")
+                {
+                    if (DecisionControlAllowed() && await TryDecisionControlAsync(request, microphone, language, key, token)) return;
+                    if (DecisionKeyboardAllowed() && await TryDecisionVisualClickAsync(request, microphone, language, key, token)) return;
+                }
+                else if (routeKind == "typing" && DecisionTypingAllowed() && await TryDecisionTypingAsync(request, microphone, language, key, token)) return;
+                else if (routeKind == "keyboard" && DecisionKeyboardAllowed() && await TryDecisionKeyboardAsync(request, microphone, language, key, token)) return;
+                else if (routeKind == "window" && DecisionWindowAllowed() && await TryDecisionWindowAsync(request, microphone, language, key, token)) return;
+            }
         }
         token.ThrowIfCancellationRequested();
         if (actionsCancelled || wakeLocked || !Preferences.TryLoad(out permissions) || !permissions.IvyActionsEnabled || !permissions.IvyControlConsent) return;
@@ -2744,7 +2748,7 @@ public partial class MainWindow : Window
     {
         if (waking || wakeListener == null || wakeLocked || busy || recorder != null || actionsRecording) return;
         waking = true;
-        var actionTarget = WindowActionTarget.CaptureForeground();
+        var actionTarget = foregroundActions?.ForGarden() ?? WindowActionTarget.CaptureForeground();
         try
         {
             await StopWakeAsync().WaitAsync(TimeSpan.FromSeconds(6), lifetime.Token);
@@ -2754,11 +2758,11 @@ public partial class MainWindow : Window
             await ToggleIvyActionAsync(actionTarget);
         }
         catch { SetWakeStatus("Wake listening stopped. Use the Actions shortcut and check microphone permissions.", false); }
-        finally { waking = false; }
+        finally { waking = false; if (!actionsRecording && recorder == null && !busy) _ = StartWakeAsync(); }
     }
     private void OnSessionSwitch(object sender, SessionSwitchEventArgs e)
     {
-        if (e.Reason == SessionSwitchReason.SessionLock) { wakeLocked = true; _ = StopWakeAsync(); _ = StopIvyActionAsync(); }
+        if (e.Reason == SessionSwitchReason.SessionLock) { foregroundActions?.Clear(); wakeLocked = true; _ = StopWakeAsync(); _ = StopIvyActionAsync(); }
         else if (e.Reason == SessionSwitchReason.SessionUnlock) { wakeLocked = false; _ = StartWakeAsync(); }
     }
 
@@ -2855,6 +2859,13 @@ public partial class MainWindow : Window
         if (!Preferences.Load().IvyActionsEnabled) { garden?.SetActionStatus("Enable Ivy Actions with its Garden creature first."); return; }
         if (actionsRecording && recorder != null && !busy) { garden?.SetActionStatus("Transcribing…"); await ToggleAsync(); return; }
         if (recorder != null || busy || actionsRecording) { garden?.SetActionStatus("Finish the current recording or task first."); return; }
+        if (!Preferences.TryLoad(out var actionSettings)) { garden?.SetActionStatus("Could not read Actions settings. Nothing was started."); return; }
+        if (!ActionPlanningPolicy.HasPlanner(actionSettings.IvyDecisionsOnly, actionSettings.IvyGenerativePlanningConsent, actionSettings.IvyDesktopCaptureConsent, actionSettings.IvyDesktopGoogleConsent, actionSettings.IvyDecisionRoutingConsent, GoogleKeyStore.Exists))
+        {
+            garden?.SetActionStatus("No Actions planner is available. Turn Actions off and set it up again: allow generative planning or enable desktop capture, Google sharing and routing, and add a Google key in Settings.");
+            try { await WindowsSpeech.SpeakAsync("Actions needs a planner. Please review Actions setup in the Garden.", lifetime.Token); } catch { }
+            return;
+        }
         actionsRecording = true; actionsCancelled = false; actionSessionVersion++;
         actionWindowTarget = windowTarget;
         garden?.SetActionBusy(true);
@@ -3117,7 +3128,7 @@ public partial class MainWindow : Window
             {
                 garden = new GardenWindow();
                 garden.WakeSettingsChanged += async (_, _) => { await StopWakeAsync(); await StartWakeAsync(); };
-                garden.ActionRequested += async (_, _) => await ToggleIvyActionAsync();
+                garden.ActionRequested += async (_, _) => await ToggleIvyActionAsync(foregroundActions?.ForGarden());
                 garden.ActionStopRequested += async (_, _) => await StopIvyActionAsync();
                 garden.DictationRequested += async (_, action) =>
                 {
