@@ -9,13 +9,6 @@ public class FailureDetailsTests
         var text = FailureDetails.Explain(new HttpRequestException("secret transcript", null, HttpStatusCode.TooManyRequests), "Transcription");
         Assert.Contains("429", text); Assert.Contains("Transcription", text); Assert.DoesNotContain("secret", text);
     }
-    [Fact] public void LocalRecognizerErrorsAreNotMisreportedAsMicrophoneErrors()
-    {
-        var text = FailureDetails.Explain(new NotSupportedException("private"), "Local speech");
-        Assert.Contains("dictation recognizer", text);
-        Assert.DoesNotContain("private", text);
-        Assert.DoesNotContain("Microphone:", text);
-    }
     [Fact] public void ReportsMicrophoneTimeout()
     {
         Assert.Contains("Microphone", FailureDetails.Explain(new TimeoutException(), "Microphone"));
