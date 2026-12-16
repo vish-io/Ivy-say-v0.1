@@ -48,7 +48,14 @@ internal sealed class StreamingPcmBuffer : Stream
     }
     protected override void Dispose(bool disposing) { Complete(); base.Dispose(disposing); }
     public override void Flush() { }
-    public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+    // SAPI probes the current position through IStream.Seek before it starts.
+    // No movement is allowed: this is still a single-consumer live stream.
+    public override long Seek(long offset, SeekOrigin origin)
+    {
+        long currentPosition = Position;
+        if ((origin == SeekOrigin.Current && offset == 0) || (origin == SeekOrigin.Begin && offset == currentPosition)) return currentPosition;
+        throw new NotSupportedException($"Live audio cannot seek: {origin}, {offset}, at {currentPosition}.");
+    }
     public override void SetLength(long value) => throw new NotSupportedException();
     public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
 }

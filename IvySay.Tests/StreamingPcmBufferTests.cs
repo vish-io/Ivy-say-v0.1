@@ -27,6 +27,9 @@ public class StreamingPcmBufferTests
             type.GetMethod("Read")!.Invoke(wrapper, new object[] { output, 2, IntPtr.Zero });
             Assert.Equal(new byte[] { 1, 2 }, output);
             Assert.Equal(2, stream.Position);
+            Assert.Equal(2, stream.Seek(0, SeekOrigin.Current));
+            Assert.Equal(2, stream.Seek(2, SeekOrigin.Begin));
+            Assert.Throws<NotSupportedException>(() => stream.Seek(0, SeekOrigin.Begin));
             stream.Complete();
         }
         finally { ((IDisposable)wrapper).Dispose(); }
