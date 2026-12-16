@@ -25,13 +25,17 @@ public class LocalActionSpeechIntegrationTests
         var opening = Task.Run(() => new LocalActionSpeech());
         LocalActionSpeech local;
         try { local = await opening.WaitAsync(TimeSpan.FromSeconds(10)); }
-        catch { _ = opening.ContinueWith(t => { if (t.IsCompletedSuccessfully) t.Result.Dispose(); }); throw; }
+        catch (Exception ex) { _ = opening.ContinueWith(t => { if (t.IsCompletedSuccessfully) t.Result.Dispose(); }); throw new InvalidOperationException("error local startup: " + ex, ex); }
         using (local)
         {
             byte[] silence = new byte[32000];
             local.Feed(silence);
-            string text = await local.FinishAsync(silence, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(15));
-            Assert.NotNull(text);
+            try
+            {
+                string text = await local.FinishAsync(silence, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(15));
+                Assert.NotNull(text);
+            }
+            catch (Exception ex) { throw new InvalidOperationException("error local finish: " + ex, ex); }
         }
     }
 }
