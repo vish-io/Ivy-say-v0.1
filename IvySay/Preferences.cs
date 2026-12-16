@@ -73,6 +73,7 @@ internal sealed class Preferences
     // Restricts action planning only. Speech transcription still uses Groq.
     public bool IvyDecisionsOnly { get; set; }
     public bool IvyTaskbarCandidateConsent { get; set; }
+    public bool IvyControlCandidateConsent { get; set; }
     public bool IvyControlConsent { get; set; }
     public bool IvyVisualControlConsent { get; set; }
     // Separate versioned consent for repeated screen capture and transmission.

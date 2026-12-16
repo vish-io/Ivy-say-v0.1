@@ -1541,6 +1541,7 @@ public partial class MainWindow : Window
                 {
                     if (routeKind == "screen_question") plan = new ActionPlan("question", null, null, null, Array.Empty<string>());
                     else if (routeKind == "app" && DecisionTaskbarAllowed() && await TryDecisionTaskbarAsync(request, microphone, language, key, token)) return;
+                    else if (routeKind == "control" && DecisionControlAllowed() && await TryDecisionControlAsync(request, microphone, language, key, token)) return;
                 }
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
@@ -1555,7 +1556,7 @@ public partial class MainWindow : Window
             {
                 if (strictAtStart || (readable && currentPlanning.IvyDecisionsOnly))
                 {
-                    const string message = "Decisions-only could not resolve this request. Nothing was done. Check Google permissions and key, or try a supported screen question or named taskbar app.";
+                    const string message = "Decisions-only could not resolve this request. Nothing was done. Check Google permissions and key, or try a supported screen question, named taskbar app or named control.";
                     panel.SetActionStatus(message);
                     try { await WindowsSpeech.SpeakAsync("I couldn't resolve that with Decisions only. Nothing was done.", token); }
                     catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; } catch { }
@@ -1628,6 +1629,47 @@ public partial class MainWindow : Window
     {
         bool readable = Preferences.TryLoad(out var p);
         return ActionPlanningPolicy.MayUseGenerative(strictAtStart, readable, p.IvyActionsEnabled, p.IvyControlConsent, p.IvyDecisionsOnly);
+    }
+
+    private static bool DecisionControlAllowed() => DesktopPermissionAvailable() && GoogleKeyStore.Exists &&
+        Preferences.TryLoad(out var p) && p.IvyControlConsent && p.IvyDecisionRoutingConsent && p.IvyControlCandidateConsent;
+
+    // Returns true once the user has been offered the selected action, so refusal can
+    // never fall through to a different planner and execute a different action.
+    private async Task<bool> TryDecisionControlAsync(string goal, string? microphone, string language, string key, CancellationToken token)
+    {
+        if (garden is not { IsVisible: true } panel || !DecisionControlAllowed() || ActionPlanner.HasCompoundRequest(goal) || actionWindowTarget is not { } window || !window.CanInteract()) return false;
+        bool selected = false;
+        try
+        {
+            var desktop = Forms.SystemInformation.VirtualScreen;
+            panel.SetActionStatus("Checking visible app controls…");
+            byte[] image = await CaptureForLocalControlAsync(panel, window, token);
+            using var observe = CancellationTokenSource.CreateLinkedTokenSource(token);
+            observe.CancelAfter(TimeSpan.FromSeconds(6));
+            var candidates = await Task.Run(() => AccessibleControlActions.EnumerateCandidates(window, observe.Token), observe.Token).WaitAsync(observe.Token);
+            token.ThrowIfCancellationRequested();
+            if (!DecisionControlAllowed() || actionsCancelled || wakeLocked || !window.CanInteract() || Forms.SystemInformation.VirtualScreen != desktop || candidates.Count == 0) return false;
+            var options = candidates.Select(c => {
+                var center = ActionScreen.Center(new HybridTargetIdentity.Bounds(c.Bounds.X, c.Bounds.Y, c.Bounds.Width, c.Bounds.Height));
+                return new DecisionControlSelection.Option(c.Name, c.Kind.ToString().ToLowerInvariant(), center.X, center.Y);
+            }).ToArray();
+            panel.SetActionStatus("Asking Google to identify the control…");
+            int? index;
+            using (var decision = CancellationTokenSource.CreateLinkedTokenSource(token))
+            {
+                decision.CancelAfter(TimeSpan.FromSeconds(6));
+                index = await DecisionControlSelection.SelectAsync(goal, image, options, GoogleKeyStore.Load(), decision.Token);
+            }
+            token.ThrowIfCancellationRequested();
+            if (index is not int choice || !DecisionControlAllowed() || actionsCancelled || wakeLocked || !window.CanInteract() || Forms.SystemInformation.VirtualScreen != desktop) return false;
+            var target = candidates[choice];
+            selected = true;
+            await RunAccessibleControlAsync(new UiActionRequest(target.Kind, target.Name), goal, microphone, language, key, token, target, image, desktop);
+            return true;
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+        catch { if (selected) panel.SetActionStatus("Couldn't verify the selected control. Check whether anything changed."); return selected; }
     }
 
     private static bool DecisionTaskbarAllowed() => VisualPermissionAvailable() && GoogleKeyStore.Exists &&
@@ -1918,7 +1960,8 @@ public partial class MainWindow : Window
         }
         finally { if (panel.IsLoaded) { panel.Show(); panel.Activate(); } }
     }
-    // Capture permission is separate from Google sharing. A local control preview is never sent.
+    // Capture permission is separate from Google sharing. The local preview is not sent;
+    // the separate Decisions control route may share an earlier image with explicit consent.
     private static bool LocalCaptureAllowed() => Preferences.TryLoad(out var p) && p.IvyActionsEnabled && p.IvyDesktopCaptureConsent;
     private async Task<byte[]> CaptureForLocalControlAsync(GardenWindow panel, WindowActionTarget window, CancellationToken token)
     {
@@ -2049,10 +2092,10 @@ public partial class MainWindow : Window
         finally { panel.ShowVisualPreview(null); }
     }
 
-    private async Task RunAccessibleControlAsync(UiActionRequest request, string heard, string? microphone, string language, string key, CancellationToken token)
+    private async Task RunAccessibleControlAsync(UiActionRequest request, string heard, string? microphone, string language, string key, CancellationToken token, AccessibleControlActions.Candidate? decisionTarget = null, byte[]? decisionImage = null, System.Drawing.Rectangle? decisionDesktop = null)
     {
         if (garden is not { IsVisible: true } panel) return;
-        if (!Preferences.TryLoad(out var permission) || !permission.IvyActionsEnabled || !permission.IvyControlConsent || (request.Kind == UiActionKind.Type && !permission.IvyTypingConsent))
+        if (!Preferences.TryLoad(out var permission) || !permission.IvyActionsEnabled || !permission.IvyControlConsent || (decisionTarget != null && !DecisionControlAllowed()) || (request.Kind == UiActionKind.Type && !permission.IvyTypingConsent))
         { panel.SetActionStatus("Turn Actions off and on to allow confirmed app controls and typing."); return; }
         var window = actionWindowTarget;
         if (window == null || !window.CanInteract())
@@ -2064,6 +2107,7 @@ public partial class MainWindow : Window
             using var observe = CancellationTokenSource.CreateLinkedTokenSource(token);
             observe.CancelAfter(TimeSpan.FromSeconds(8));
             candidate = await Task.Run(() => AccessibleControlActions.Observe(window, request, observe.Token), observe.Token).WaitAsync(observe.Token);
+            if (decisionTarget != null && !AccessibleControlActions.SameCandidate(decisionTarget, candidate)) throw new InvalidOperationException("The selected control changed.");
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
         catch { panel.SetActionStatus("Couldn't find one available matching control. Nothing was changed."); return; }
@@ -2077,7 +2121,13 @@ public partial class MainWindow : Window
         {
             panel.SetActionStatus("Checking the control on the desktop…");
             controlScreenshot = await CaptureForLocalControlAsync(panel, window, token);
-            if (Forms.SystemInformation.VirtualScreen != desktopBounds || !LocalCaptureAllowed()) return;
+            if (Forms.SystemInformation.VirtualScreen != desktopBounds || !LocalCaptureAllowed() || (decisionTarget != null && !DecisionControlAllowed())) return;
+            if (decisionTarget != null)
+            {
+                if (decisionImage == null || decisionDesktop != desktopBounds) throw new InvalidOperationException("The decision screenshot is unavailable.");
+                var b = new HybridTargetIdentity.Bounds(candidate.Bounds.X, candidate.Bounds.Y, candidate.Bounds.Width, candidate.Bounds.Height);
+                if (ActionScreen.TargetChanged(decisionImage, controlScreenshot, desktopBounds, ActionScreen.Center(b))) throw new InvalidOperationException("The control appearance changed.");
+            }
             byte[] marked = await Task.Run(() => ActionScreen.MarkAccessibleControl(controlScreenshot, candidate.Bounds, desktopBounds), token);
             panel.ShowVisualPreview(marked);
         }
@@ -2093,7 +2143,7 @@ public partial class MainWindow : Window
         if (!await ConfirmIvyActionAsync(label, heard, microphone, language, key, token))
         { panel.SetActionStatus("Not confirmed. Nothing was changed."); return; }
         token.ThrowIfCancellationRequested();
-        if (actionsCancelled || !Preferences.TryLoad(out permission) || !permission.IvyActionsEnabled || !permission.IvyControlConsent || (request.Kind == UiActionKind.Type && !permission.IvyTypingConsent) || !window.CanInteract())
+        if (actionsCancelled || wakeLocked || !Preferences.TryLoad(out permission) || !permission.IvyActionsEnabled || !permission.IvyControlConsent || (decisionTarget != null && !DecisionControlAllowed()) || (request.Kind == UiActionKind.Type && !permission.IvyTypingConsent) || !window.CanInteract())
         { panel.SetActionStatus("The app or permission changed. Nothing was sent."); return; }
         panel.SetActionStatus("Sending the confirmed control action…");
         try
@@ -2109,7 +2159,7 @@ public partial class MainWindow : Window
             using var execute = CancellationTokenSource.CreateLinkedTokenSource(token);
             execute.CancelAfter(TimeSpan.FromSeconds(8));
             var result = await Task.Run(() => {
-                if (!LocalCaptureAllowed() || !Preferences.TryLoad(out var latest) || !latest.IvyControlConsent || (request.Kind == UiActionKind.Type && !latest.IvyTypingConsent)) throw new InvalidOperationException("Permission changed.");
+                if (actionsCancelled || wakeLocked || !LocalCaptureAllowed() || !Preferences.TryLoad(out var latest) || !latest.IvyControlConsent || (decisionTarget != null && !DecisionControlAllowed()) || (request.Kind == UiActionKind.Type && !latest.IvyTypingConsent)) throw new InvalidOperationException("Permission changed.");
                 return AccessibleControlActions.Execute(window, candidate, execute.Token);
             }, execute.Token).WaitAsync(execute.Token);
             if (panel.IsLoaded) { panel.Show(); panel.Activate(); }

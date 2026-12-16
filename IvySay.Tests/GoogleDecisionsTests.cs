@@ -48,6 +48,15 @@ public class GoogleDecisionsTests
         Assert.False(GoogleDecisions.ScreenQuestionDecision("{}"));
     }
     [Fact]
+    public void ConfidentControlRouteRequiresCompleteDistribution()
+    {
+        string control = ValidRoute.Replace("\"choice\":\"screen_question\"", "\"choice\":\"control\"")
+            .Replace("\"screen_question\":0.96", "\"screen_question\":0.01")
+            .Replace("\"control\":0.01", "\"control\":0.96");
+        Assert.Equal("control", GoogleDecisions.ParseRoute(control));
+        Assert.Null(GoogleDecisions.ParseRoute(control.Replace("0.96", "0.30")));
+    }
+    [Fact]
     public async Task BatchedRouteSendsIndependentQuestionsAndRejectsMalformedResponse()
     {
         var handler = new Handler();

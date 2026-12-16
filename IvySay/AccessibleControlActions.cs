@@ -29,6 +29,45 @@ internal static class AccessibleControlActions
         }
         return selected ?? throw new InvalidOperationException("I couldn't find one enabled, visible matching control in the original app.");
     }
+    // Candidate metadata is not shared unless the user separately permits it.
+    // This intentionally excludes editable fields; no text is read or generated here.
+    internal static List<Candidate> EnumerateCandidates(WindowActionTarget window, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (!window.CanInteract()) throw new InvalidOperationException("The original app window changed.");
+        var root = AutomationElement.FromHandle(window.Handle) ?? throw new InvalidOperationException("The app does not expose controls.");
+        var types = new OrCondition(new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button),
+            new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.TabItem),
+            new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.CheckBox));
+        var found = root.FindAll(TreeScope.Descendants, types);
+        var result = new List<Candidate>();
+        foreach (AutomationElement element in found)
+        {
+            token.ThrowIfCancellationRequested();
+            var info = element.Current; string name = info.Name ?? "";
+            if (info.ProcessId != window.ProcessId || !info.IsEnabled || info.IsOffscreen || info.IsPassword || name.Length is < 1 or > 60 || name.Any(char.IsControl) ||
+                System.Text.RegularExpressions.Regex.IsMatch(name, @"\b(yes|confirm)\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant)) continue;
+            var rect = info.BoundingRectangle;
+            var bounds = new HybridTargetIdentity.Bounds(rect.X, rect.Y, rect.Width, rect.Height);
+            var id = element.GetRuntimeId();
+            if (!bounds.Valid || id.Length == 0) continue;
+            if (info.ControlType == ControlType.Button && element.TryGetCurrentPattern(InvokePattern.Pattern, out _)) result.Add(new(name, UiActionKind.Press, id, null, rect));
+            else if (info.ControlType == ControlType.TabItem && element.TryGetCurrentPattern(SelectionItemPattern.Pattern, out _)) result.Add(new(name, UiActionKind.Select, id, null, rect));
+            else if (info.ControlType == ControlType.CheckBox && element.TryGetCurrentPattern(TogglePattern.Pattern, out _))
+            {
+                result.Add(new(name, UiActionKind.Check, id, null, rect));
+                result.Add(new(name, UiActionKind.Uncheck, id, null, rect));
+            }
+            if (result.Count > 40) throw new InvalidOperationException("Too many eligible controls for a complete decision.");
+        }
+        token.ThrowIfCancellationRequested();
+        if (!window.CanInteract()) throw new InvalidOperationException("The original app changed.");
+        return result;
+    }
+    internal static bool SameCandidate(Candidate a, Candidate b) => a.Kind == b.Kind && string.Equals(a.Name, b.Name, StringComparison.Ordinal) &&
+        a.RuntimeId.SequenceEqual(b.RuntimeId) && new HybridTargetIdentity.Bounds(a.Bounds.X, a.Bounds.Y, a.Bounds.Width, a.Bounds.Height)
+        .Near(new HybridTargetIdentity.Bounds(b.Bounds.X, b.Bounds.Y, b.Bounds.Width, b.Bounds.Height));
+
     internal static Candidate Observe(WindowActionTarget window, UiActionRequest request, CancellationToken token)
     {
         var element = Find(window, request, token);
