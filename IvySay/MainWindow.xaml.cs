@@ -754,7 +754,12 @@ public partial class MainWindow : Window
             TimeSpan? formattingTime = null;
             TimeSpan? firstDeltaTime = null;
             string? polishedText = null;
-            if (raw.Length == 0) { SetStatus("Didn't catch that", "Try speaking a little louder", PillState.Problem); return; }
+            if (string.IsNullOrWhiteSpace(raw))
+            {
+                SetStatus("Didn't catch that", "Try speaking a little louder", PillState.Problem);
+                if (actionsRecording) garden?.SetActionStatus("No words were transcribed. Try again, speaking after the cue.");
+                return;
+            }
             if (actionsRecording)
             {
                 sessionToken.ThrowIfCancellationRequested();
@@ -2415,7 +2420,11 @@ public partial class MainWindow : Window
         timeout.CancelAfter(TimeSpan.FromSeconds(3));
         try
         {
+            // Hiding Ivy can expose a different external foreground window. Do not
+            // capture a screenshot of that window as the original target's context.
+            if (!target.ActivateForAction()) return null;
             await Task.Delay(100, timeout.Token);
+            if (Native.GetForegroundWindow() != target.Handle) return null;
             return await ActionPreparation.Start(target, LocalCaptureAllowed, actionLatencyMetrics, timeout.Token).WaitAsync(timeout.Token);
         }
         catch (OperationCanceledException) when (!token.IsCancellationRequested) { return null; }
@@ -2489,9 +2498,10 @@ public partial class MainWindow : Window
         var window = actionWindowTarget;
         if (window == null || !window.CanInteract())
         { panel.SetActionStatus("Focus the app, then invoke Hey Ivy or the Actions shortcut."); return; }
+        string visualStage = "preparing the visual request";
         try
         {
-            if (!Preferences.TryLoad(out var initialVisualPreferences)) return;
+            if (!Preferences.TryLoad(out var initialVisualPreferences)) { panel.SetActionStatus("Couldn't read Actions settings. No input was sent."); return; }
             int maxSteps = VisualActionPolicy.StepLimit(initialVisualPreferences.IvyVisualSequenceConsent);
             bool crossAppAtStart = initialVisualPreferences.IvyVisualCrossAppConsent;
             var history = new List<string>();
@@ -2513,6 +2523,7 @@ public partial class MainWindow : Window
                 byte[] screenshot = useInitial ? initial!.Image : await CaptureForVisualAsync(panel, window, token);
                 token.ThrowIfCancellationRequested();
                 if (!VisualPermissionAvailable() || !GoogleKeyStore.Exists || Forms.SystemInformation.VirtualScreen != bounds) return;
+                visualStage = "asking Google for a suggestion (check the Google key, model access and quota)";
                 panel.SetActionStatus($"Asking Google for suggestion {step + 1}…");
                 if (!Preferences.TryLoad(out var visualInputPreferences)) return;
                 bool allowExtended = visualInputPreferences.IvyVisualInputConsent;
@@ -2523,10 +2534,12 @@ public partial class MainWindow : Window
                 token.ThrowIfCancellationRequested();
                 if (!GenerativeActionsAllowed()) return;
                 if (click == null) { panel.SetActionStatus("No further supported suggestion. Task completion is not verified."); return; }
+                visualStage = "checking the proposed target with Windows accessibility";
                 panel.SetActionStatus("Checking the proposed target with Windows accessibility…");
                 var targetEvidence = await ObserveVisualTargetAsync(panel, window, click, bounds, screenshot, token);
                 byte[] preview = await Task.Run(() => ActionScreen.MarkClick(screenshot, click), token);
                 panel.ShowVisualPreview(preview);
+                visualStage = "checking the suggestion with Google Decisions";
                 panel.SetActionStatus("Checking the suggestion with Google Decisions…");
                 double? applicable = await CheckVisualDecisionAsync(preview, $"Is the proposed {click.Kind} action on the marked screen appropriate for the goal: " + (goal.Length > 100 ? goal[..100] : goal), token);
                 if (!VisualPermissionAvailable() || actionsCancelled || wakeLocked) return;
@@ -2552,6 +2565,7 @@ public partial class MainWindow : Window
                 if (targetEvidence.Primary.ControlType is "NativeWindowHit" or "NativeShellHit" || targetEvidence.Destination?.ControlType is "NativeWindowHit" or "NativeShellHit") label += ". Windows could not identify the individual control";
                 if (applicable is null || applicable < .85) label += ". Google could not confidently check this suggestion";
                 string description = string.IsNullOrWhiteSpace(click.Intent) ? goal : goal + " — Google's suggestion: " + click.Intent;
+                visualStage = "requesting approval";
                 var approval = await ConfirmIvyActionAsync(label, description, microphone, language, key, token);
                 if (approval == null)
                 { panel.SetActionStatus("Not confirmed. This input was not sent; earlier steps may have completed."); return; }
@@ -2570,6 +2584,7 @@ public partial class MainWindow : Window
                     if (actionsCancelled || !VisualPermissionAvailable() || wakeLocked || (click.Kind != "click" && (!Preferences.TryLoad(out var latestInputPermissions) || !latestInputPermissions.IvyVisualInputConsent))) return;
                     using var inputTimeout = CancellationTokenSource.CreateLinkedTokenSource(token);
                     inputTimeout.CancelAfter(TimeSpan.FromSeconds(8));
+                    visualStage = "sending the approved input";
                     actionLatency?.Dispatch();
                     await ActionExecutionGate.Shared.RunApprovedAsync(actionApprovals, approval, () => {
                         var latestEvidence = VisualTargetEvidence.Observe(window, click, bounds, inputTimeout.Token);
@@ -2617,7 +2632,11 @@ public partial class MainWindow : Window
             }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
-        catch { panel.SetActionStatus("Visual assistance stopped. Check the app; input already sent may have finished."); }
+        catch (Exception)
+        {
+            panel.SetActionStatus($"Visual assistance stopped while {visualStage}. Check the app; any earlier input may have finished.");
+            SetStatus("Action stopped", "See the Actions panel for the failing step", PillState.Problem);
+        }
         finally { panel.ShowVisualPreview(null); }
     }
 

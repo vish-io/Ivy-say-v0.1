@@ -17,5 +17,9 @@ public class ActionContextFlowTests
         Assert.DoesNotContain("HttpClient", preparation);
         Assert.DoesNotContain("GoogleVisualPlanner", preparation);
         Assert.Contains("IvyControlCandidateConsent ? initial!.Controls : null", source);
+        Assert.Contains("if (!target.ActivateForAction()) return null;", source);
+        Assert.Contains("if (Native.GetForegroundWindow() != target.Handle) return null;", source);
+        Assert.Contains("No words were transcribed. Try again", source);
+        Assert.Contains("Visual assistance stopped while {visualStage}", source);
     }
 }
