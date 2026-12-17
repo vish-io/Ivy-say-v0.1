@@ -132,6 +132,31 @@ internal static class AccessibleControlActions
             focused.TryGetCurrentPattern(ValuePattern.Pattern, out object pattern) &&
             !((ValuePattern)pattern).Current.IsReadOnly && ((ValuePattern)pattern).Current.Value == candidate.Text;
     }
+    // Focus and insert without replacing the entire field. Never submit or send shortcuts.
+    internal static void InsertIntoField(WindowActionTarget window, Candidate candidate, Func<bool> enabled, CancellationToken token)
+    {
+        if (candidate.Kind != UiActionKind.Type || string.IsNullOrEmpty(candidate.Text)) throw new InvalidOperationException("Missing text or field.");
+        var field = Find(window, new UiActionRequest(UiActionKind.Type, candidate.Name, candidate.Text), token, candidate.RuntimeId);
+        var bounds = field.Current.BoundingRectangle;
+        if (!new HybridTargetIdentity.Bounds(candidate.Bounds.X, candidate.Bounds.Y, candidate.Bounds.Width, candidate.Bounds.Height)
+            .Near(new HybridTargetIdentity.Bounds(bounds.X, bounds.Y, bounds.Width, bounds.Height)) ||
+            !field.TryGetCurrentPattern(ValuePattern.Pattern, out object obj) || ((ValuePattern)obj).Current.IsReadOnly)
+            throw new InvalidOperationException("The field changed.");
+        if (!enabled() || Native.GetForegroundWindow() != window.Handle) throw new InvalidOperationException("The original app changed.");
+        field.SetFocus();
+        void Validate()
+        {
+            token.ThrowIfCancellationRequested();
+            var focused = AutomationElement.FocusedElement;
+            if (!enabled() || !window.CanInteract() || Native.GetForegroundWindow() != window.Handle || focused == null ||
+                focused.Current.IsPassword || !focused.Current.IsEnabled || focused.Current.IsOffscreen || focused.Current.ProcessId != window.ProcessId ||
+                !focused.GetRuntimeId().SequenceEqual(candidate.RuntimeId))
+                throw new InvalidOperationException("The field or focus changed; some text may have been inserted.");
+        }
+        Validate();
+        Native.TypeText(candidate.Text, window.Handle, IntPtr.Zero, validateTarget: Validate);
+    }
+
     internal static Outcome Execute(WindowActionTarget window, Candidate candidate, CancellationToken token, bool focusAfterTyping = false)
     {
         var element = Find(window, new UiActionRequest(candidate.Kind, candidate.Name, candidate.Text), token, candidate.RuntimeId);

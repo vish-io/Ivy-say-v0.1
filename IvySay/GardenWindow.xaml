@@ -413,7 +413,7 @@
               <Border Style="{StaticResource Card}" Padding="16" Margin="0,20,0,0">
                 <StackPanel>
                   <WrapPanel>
-                    <ToggleButton x:Name="ActionsCreature" Style="{StaticResource GardenCreature}" Background="#F2D35E" Click="CreatureChanged" Tag="actions" ToolTip="Set up or turn off hands-free Ivy Actions" AutomationProperties.Name="Enable Ivy Actions"/>
+                    <ToggleButton x:Name="ActionsCreature" Style="{StaticResource GardenCreature}" Background="#F2D35E" Click="CreatureChanged" Tag="actions" ToolTip="Set up or turn off hands-free typing" AutomationProperties.Name="Enable hands-free typing"/>
                     <ToggleButton x:Name="VoiceCreature" Style="{StaticResource GardenCreature}" Background="#FFB454" Click="CreatureChanged" Tag="voice" ToolTip="Ivy voice on or off" AutomationProperties.Name="Ivy voice" AutomationProperties.HelpText="Turn Ivy's companion voice on or off"/>
                     <ToggleButton x:Name="InteractionCreature" Style="{StaticResource GardenCreature}" Background="#F2D35E" Click="CreatureChanged" Tag="interaction" ToolTip="Ivy interaction sounds" AutomationProperties.Name="Ivy interaction sounds"/>
                     <ToggleButton x:Name="HoverCreature" Style="{StaticResource GardenCreature}" Background="#A6A9B0" Click="CreatureChanged" Tag="hover" ToolTip="Ivy cursor approach sounds" AutomationProperties.Name="Ivy cursor approach sounds"/>
@@ -423,8 +423,8 @@
                   </WrapPanel>
                   <Border Style="{StaticResource Card}" Padding="12" Margin="4,8,4,8">
                     <StackPanel>
-                      <TextBlock Text="Ivy Actions" Style="{StaticResource SectionTitle}"/>
-                      <TextBlock x:Name="ActionsStatus" Text="Turn on Actions to get started." TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" Style="{StaticResource Body}" Margin="0,4,0,0"/>
+                      <TextBlock Text="Hands-free typing" Style="{StaticResource SectionTitle}"/>
+                      <TextBlock x:Name="ActionsStatus" Text="Turn on hands-free typing to get started." TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" Style="{StaticResource Body}" Margin="0,4,0,0"/>
                       <TextBlock x:Name="WakeStatus" Text="Wake listening is off." TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" Style="{StaticResource HintText}" Visibility="Collapsed"/>
                       <TextBlock x:Name="ActionsRoadmap" TextWrapping="Wrap" Visibility="Collapsed" Style="{StaticResource Body}" Margin="0,6,0,4" AutomationProperties.Name="Tentative action roadmap"/>
                       <Image x:Name="VisualPreview" MaxHeight="240" Stretch="Uniform" Visibility="Collapsed" AutomationProperties.Name="Desktop with proposed click marked"/>
@@ -433,11 +433,11 @@
                         <Button Content="No, cancel" Click="DenyAction" Style="{StaticResource SecondaryButton}" AutomationProperties.Name="Deny this action"/>
                       </WrapPanel>
                       <WrapPanel Margin="0,8,0,0">
-                        <Button x:Name="ActionsSetup" Content="Set up Actions" Click="SetupActions" Style="{StaticResource PrimaryButton}" Margin="0,0,6,0"/>
-                        <Button x:Name="ActionsListen" Content="Speak an action" Click="StartAction" Style="{StaticResource PrimaryButton}" Margin="0,0,6,0" Visibility="Collapsed" AutomationProperties.Name="Start or finish spoken action"/>
-                        <Button x:Name="ActionsStop" Content="Stop" Click="StopAction" Style="{StaticResource SecondaryButton}" Margin="0,0,6,0" Visibility="Collapsed" AutomationProperties.Name="Stop Ivy Actions"/>
-                        <Button Content="Timing" Click="ShowActionLatency" Style="{StaticResource QuietButton}" Margin="0,0,6,0" AutomationProperties.Name="Show Actions timing statistics"/>
-                        <Button x:Name="ActionsOff" Content="Turn off Actions" Click="DisableActions" Style="{StaticResource QuietButton}" Visibility="Collapsed"/>
+                        <Button x:Name="ActionsSetup" Content="Set up hands-free typing" Click="SetupActions" Style="{StaticResource PrimaryButton}" Margin="0,0,6,0"/>
+                        <Button x:Name="ActionsListen" Content="Speak a typing request" Click="StartAction" Style="{StaticResource PrimaryButton}" Margin="0,0,6,0" Visibility="Collapsed" AutomationProperties.Name="Start or finish typing request"/>
+                        <Button x:Name="ActionsStop" Content="Stop" Click="StopAction" Style="{StaticResource SecondaryButton}" Margin="0,0,6,0" Visibility="Collapsed" AutomationProperties.Name="Stop hands-free typing"/>
+                        <Button Visibility="Collapsed" Content="Timing" Click="ShowActionLatency" Style="{StaticResource QuietButton}" Margin="0,0,6,0" AutomationProperties.Name="Show Actions timing statistics"/>
+                        <Button x:Name="ActionsOff" Content="Turn off hands-free typing" Click="DisableActions" Style="{StaticResource QuietButton}" Visibility="Collapsed"/>
                       </WrapPanel>
                     </StackPanel>
                   </Border>

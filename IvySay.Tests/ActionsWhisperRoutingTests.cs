@@ -22,14 +22,11 @@ public class ActionsWhisperRoutingTests
     }
 
     [Fact]
-    public void FormerLocalUsersMustOptInBeforeWhisperCanStart()
+    public void PriorActionsSettingsDoNotEnableHandsFreeTyping()
     {
-        string source = Source("MainWindow.xaml.cs");
-        int guard = source.IndexOf("if (actionSettings.IvyActionsLocalSpeech)", StringComparison.Ordinal);
-        int start = source.IndexOf("actionsRecording = true;", guard, StringComparison.Ordinal);
-        Assert.True(guard >= 0 && start > guard);
-        Assert.Contains("return;", source[guard..start]);
-        Assert.Contains("p.IvyActionsLocalSpeech = false", Source("GardenWindow.xaml.cs"));
-        Assert.Contains("sent to Groq Whisper", Source("ActionSetupDialog.cs"));
+        var old = IvySay.Preferences.ParseExisting("{\"IvyActionsEnabled\":true,\"IvyWakeEnabled\":true}");
+        Assert.False(old.IvyHandsFreeTypingEnabled);
+        Assert.Contains("p.IvyHandsFreeTypingEnabled = true", Source("GardenWindow.xaml.cs"));
+        Assert.Contains("Groq transcribes your request", Source("ActionSetupDialog.cs"));
     }
 }

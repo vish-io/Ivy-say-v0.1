@@ -384,7 +384,7 @@ public partial class MainWindow : Window
         commandShortcut = new ShortcutBinding(preferences.CommandShortcutKey, preferences.CommandShortcutModifiers, false);
         commandHotkeyRegistered = commandShortcut.Valid && Native.RegisterHotKey(source.Handle, commandHotkeyId, commandShortcut.Modifiers | Native.MOD_NOREPEAT, (uint)commandShortcut.Key);
         actionsShortcut = new ShortcutBinding(preferences.ActionsShortcutKey, preferences.ActionsShortcutModifiers, false);
-        actionsHotkeyRegistered = actionsShortcut.Valid && Native.RegisterHotKey(source.Handle, actionsHotkeyId, actionsShortcut.Modifiers | Native.MOD_NOREPEAT, (uint)actionsShortcut.Key);
+        actionsHotkeyRegistered = false; // The former Actions shortcut has been retired.
         currentShortcut = ShortcutBinding.From(preferences);
         string? error = ConfigureShortcut(currentShortcut, true);
         if (!currentShortcut.Valid)
@@ -649,13 +649,6 @@ public partial class MainWindow : Window
                 recorder = new AudioRecorder(settingsSnapshot.Microphone, microphoneKeeper);
                 SetStatus("Getting your mic…", "Wait for Listening before speaking", PillState.Working);
                 await recorder.StartAsync(lifetime.Token);
-                if (actionsRecording && settingsSnapshot.IvyDesktopCaptureConsent && garden is { IsVisible: true } capturePanel)
-                {
-                    actionPreparation = CaptureInitialActionContextAsync(capturePanel, actionWindowTarget, recordingCancellation!.Token);
-                    // Finish the bounded local capture before the listening cue. No captured
-                    // image or accessibility data is uploaded during recording.
-                    await actionPreparation;
-                }
                 recordingTimer.Start();
                 if (!actionsRecording) chunkTimer.Start(); // Accidental Actions audio stays local until recording ends.
                 CancellationToken token = lifetime.Token;
@@ -721,10 +714,6 @@ public partial class MainWindow : Window
                 return;
             }
             if (actionsRecording && actionsCancelled) { garden?.SetActionStatus("Stopped. No action was performed."); return; }
-            // Begin a second read-only observation while transcription finishes. It is
-            // diagnostic only; every proposed input still captures and revalidates anew.
-            Task<ActionPreparation.Snapshot?>? freshPreparation = actionsRecording && recordingPreferences?.IvyDesktopCaptureConsent == true
-                ? ActionPreparation.Start(actionWindowTarget, LocalCaptureAllowed, actionLatencyMetrics, sessionToken) : null;
             // Audio is 16 kHz, mono, 16-bit PCM with a 44-byte WAV header.
             TimeSpan recordingDuration = TimeSpan.FromSeconds((wav.Length - 44) / 32000d);
             var preferences = recordingPreferences!;
@@ -744,8 +733,6 @@ public partial class MainWindow : Window
             chunkSession!.Update(transcriptionAudio[44..]);
             string raw = await chunkSession.FinishAsync(transcriptionAudio);
             if (actionsRecording) actionLatency?.TranscriptReady();
-            if (actionsRecording && actionPreparation is { IsCompletedSuccessfully: true } prior && freshPreparation is { IsCompletedSuccessfully: true } fresh && prior.Result is { } before && fresh.Result is { } after && ActionPreparation.MateriallyDifferent(before, after))
-                garden?.SetActionStatus("The window or desktop changed while listening; checking the current screen.");
             TranscriptPreview.SetPreview(raw);
             transcriptAvailable = !string.IsNullOrWhiteSpace(raw);
             if (transcriptAvailable) SetStatus("Working…", "Showing your transcription", PillState.Working);
@@ -771,7 +758,7 @@ public partial class MainWindow : Window
                 if (voiceControl == ActionVoiceControl.Command.Finish)
                 { garden?.SetActionStatus("No request was heard. Nothing was done."); return; }
                 raw = ActionVoiceControl.RemoveFinish(raw) ?? raw;
-                if (actionsCancelled || !Preferences.Load().IvyActionsEnabled) { garden?.SetActionStatus("Stopped. No action was performed."); return; }
+                if (actionsCancelled || !Preferences.Load().IvyHandsFreeTypingEnabled) { garden?.SetActionStatus("Stopped. No text was sent."); return; }
                 await RunAiActionAsync(raw, preferences.Microphone, preferences.Language, key, sessionToken);
                 return;
             }
@@ -1544,156 +1531,52 @@ public partial class MainWindow : Window
     // planning; it does not claim local or Google-only speech transcription.
     private async Task RunAiActionAsync(string raw, string? microphone, string language, string key, CancellationToken token)
     {
-        if (garden is not { IsVisible: true } panel) return;
-        panel.ShowActionRoadmap(null);
-        if (!Preferences.TryLoad(out var permissions) || !permissions.IvyActionsEnabled || !permissions.IvyControlConsent) return;
-        bool strictAtStart = permissions.IvyDecisionsOnly;
-        bool fallbackAtStart = permissions.IvyGenerativePlanningConsent;
-        bool generativePlan = false;
-        string request = raw.Trim();
-        if (request.Length is < 1 or > 300 || request.Any(c => char.IsControl(c) && c is not ('\r' or '\n' or '\t')))
-        { panel.SetActionStatus("The request is too long or invalid. Nothing was done."); return; }
-        panel.SetActionStatus(strictAtStart ? "Planning with Decisions only…" : "Planning your request…");
-        ActionPlan? plan = null;
-        // Only a locally recognized explicit sequence can bypass the single-step router.
-        // Each step has its own approval. Never continue after refusal or uncertain typing.
-        if (ActionTypeThenEnter.TypingPart(request) is { } typingPart)
+        if (garden is not { IsVisible: true } panel) { SetStatus("Typing stopped", "Open Garden to see the result", PillState.Problem); return; }
+        bool Enabled() => Preferences.TryLoad(out var p) && p.IvyHandsFreeTypingEnabled && !actionsCancelled && !wakeLocked;
+        if (!Enabled()) { panel.SetActionStatus("Hands-free typing is off. No text was sent."); return; }
+        if (!GoogleKeyStore.Exists) { panel.SetActionStatus("Add a Google key in Settings to select a field."); return; }
+        var window = actionWindowTarget;
+        if (window == null || !window.CanInteract()) { panel.SetActionStatus("Focus the app containing the text box, then say Hey Ivy."); return; }
+        if (SpokenTextCandidates.Build(raw).Length == 0) { panel.SetActionStatus("Say the text and the field in one request; submission and Enter are not supported."); return; }
+        bool inputStarted = false;
+        try
         {
-            AccessibleControlActions.Candidate? typed = null;
-            if (DecisionTypingAllowed() && DecisionKeyboardAllowed())
-                await TryDecisionTypingAsync(typingPart, microphone, language, key, token, c => typed = c, focusAfterTyping: true);
-            if (typed != null && !actionsCancelled && !wakeLocked && !token.IsCancellationRequested)
-            {
-                if (!await TryDecisionKeyboardAsync("press enter", microphone, language, key, token, typed))
-                    panel.SetActionStatus("Text was entered, but Enter was not sent. Check the field and try again.");
-            }
-            else panel.SetActionStatus("The sequence stopped. Enter was not sent; check whether the text changed.");
-            return;
-        }
-        // A consented visual task can begin with the locally captured recording-start
-        // snapshot. This runs only after the full transcript exists. The visual path
-        // rechecks Windows identity and image evidence before any approved input.
-        if (!strictAtStart && fallbackAtStart && VisualPermissionAvailable() && GoogleKeyStore.Exists &&
-            actionPreparation is { IsCompletedSuccessfully: true } preparedTask && preparedTask.Result is { WindowIdentity: not null } prepared &&
-            actionWindowTarget is { } preparedWindow && prepared.Window == preparedWindow.Handle &&
-            prepared.Desktop == Forms.SystemInformation.VirtualScreen && preparedWindow.CanInteract() && GenerativeActionsAllowed())
-        {
-            await RunVisualAssistanceAsync(request, microphone, language, key, token);
-            return;
-        }
-        // Classification errors may fall back, but execution errors must not trigger a
-        // second planner after an input might already have been sent.
-        if (request.Length <= 200 && ActionPlanner.SingleStepEligible(request) && DesktopPermissionAvailable() && permissions.IvyDecisionRoutingConsent && GoogleKeyStore.Exists)
-        {
-            string? routeKind = null;
+            panel.SetActionStatus("Finding visible text boxes…");
+            var desktop = Forms.SystemInformation.VirtualScreen;
+            panel.Hide();
             try
             {
-                using var route = CancellationTokenSource.CreateLinkedTokenSource(token);
-                route.CancelAfter(TimeSpan.FromSeconds(8));
-                var routeWatch = Stopwatch.StartNew();
-                try { routeKind = await GoogleDecisions.ClassifyRequestAsync(request, GoogleKeyStore.Load(), route.Token); }
-                finally { actionLatencyMetrics.Add("Google routing call", routeWatch.Elapsed.TotalMilliseconds); }
+                if (!window.ActivateForAction()) throw new InvalidOperationException("The original app changed.");
+                await Task.Delay(250, token);
+                using var observation = CancellationTokenSource.CreateLinkedTokenSource(token);
+                observation.CancelAfter(TimeSpan.FromSeconds(8));
+                var fields = await Task.Run(() => AccessibleControlActions.EnumerateTextFields(window, observation.Token), observation.Token).WaitAsync(observation.Token);
+                if (fields.Count == 0) { panel.SetActionStatus("No supported named text boxes found in the focused app."); return; }
+                var image = await Task.Run(ActionScreen.CaptureDesktop, observation.Token).WaitAsync(observation.Token);
+                if (!Enabled() || !window.CanInteract() || Forms.SystemInformation.VirtualScreen != desktop) throw new InvalidOperationException("The original app changed.");
+                var options = fields.Select(f => { var center = ActionScreen.Center(new HybridTargetIdentity.Bounds(f.Bounds.X, f.Bounds.Y, f.Bounds.Width, f.Bounds.Height)); return new DecisionTypingSelection.Field(f.Name, center.X, center.Y); }).ToArray();
+                panel.SetActionStatus("Choosing the text box with Google…");
+                var selected = await DecisionTypingSelection.SelectAsync(raw, image, options, GoogleKeyStore.Load(), token);
+                token.ThrowIfCancellationRequested();
+                if (selected is not { } choice) { panel.SetActionStatus("Couldn't confidently identify the text box and text. Try naming the field more precisely."); return; }
+                if (!Enabled() || !window.CanInteract() || Forms.SystemInformation.VirtualScreen != desktop) throw new InvalidOperationException("The original app changed.");
+                var field = fields[choice.FieldIndex] with { Text = choice.Text };
+                panel.SetActionStatus("Typing into the selected field…");
+                using var execution = CancellationTokenSource.CreateLinkedTokenSource(token);
+                execution.CancelAfter(TimeSpan.FromSeconds(12));
+                inputStarted = true;
+                await ActionExecutionGate.Shared.RunAsync(() => AccessibleControlActions.InsertIntoField(window, field, Enabled, execution.Token), execution.Token).WaitAsync(execution.Token);
+                panel.SetActionStatus("Text sent. Check the field.");
+                SetStatus("Text sent", "Check the selected field", PillState.Done);
             }
-            catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
-            catch { /* No input is sent for a failed or uncertain classification. */ }
-            token.ThrowIfCancellationRequested();
-            if (DesktopPermissionAvailable() && Preferences.TryLoad(out var routePermissions) && routePermissions.IvyDecisionRoutingConsent && !wakeLocked && !actionsCancelled)
-            {
-                if (routeKind == "screen_question") plan = new ActionPlan("question", null, null, null, Array.Empty<string>());
-                else if (routeKind == "app")
-                {
-                    if (DecisionTaskbarAllowed() && await TryDecisionTaskbarAsync(request, microphone, language, key, token)) return;
-                    if (DecisionWindowAllowed() && await TryInstalledAppAsync(request, request, microphone, language, key, token, decisionMode: true)) return;
-                }
-                else if (routeKind == "control")
-                {
-                    if (DecisionControlAllowed() && await TryDecisionControlAsync(request, microphone, language, key, token)) return;
-                    if (DecisionKeyboardAllowed() && await TryDecisionVisualClickAsync(request, microphone, language, key, token)) return;
-                }
-                else if (routeKind == "typing" && DecisionTypingAllowed() && await TryDecisionTypingAsync(request, microphone, language, key, token)) return;
-                else if (routeKind == "keyboard" && DecisionKeyboardAllowed() && await TryDecisionKeyboardAsync(request, microphone, language, key, token)) return;
-                else if (routeKind == "window" && DecisionWindowAllowed() && await TryDecisionWindowAsync(request, microphone, language, key, token)) return;
-            }
+            finally { RestoreGardenWithoutActivating(panel); }
         }
-        token.ThrowIfCancellationRequested();
-        if (actionsCancelled || wakeLocked || !Preferences.TryLoad(out permissions) || !permissions.IvyActionsEnabled || !permissions.IvyControlConsent) return;
-        if (plan == null)
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+        catch
         {
-            bool readable = Preferences.TryLoad(out var currentPlanning);
-            if (!ActionPlanningPolicy.MayUseGenerative(strictAtStart, fallbackAtStart, readable, currentPlanning.IvyActionsEnabled, currentPlanning.IvyControlConsent, currentPlanning.IvyDecisionsOnly, currentPlanning.IvyGenerativePlanningConsent))
-            {
-                if (strictAtStart || (readable && currentPlanning.IvyDecisionsOnly))
-                {
-                    const string message = "Decisions-only could not resolve this request. Nothing was done. Check Google permissions and key, or try a supported screen question, window action, named taskbar app, named control, text replacement or spoken key.";
-                    panel.SetActionStatus(message);
-                    try { await WindowsSpeech.SpeakAsync("I couldn't resolve that with Decisions only. Nothing was done.", token); }
-                    catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; } catch { }
-                }
-                else
-                {
-                    panel.SetActionStatus("Generative planning is off. Turn Actions off and set it up again to allow it, or try a supported Decisions request.");
-                    try { await WindowsSpeech.SpeakAsync("I could not resolve that request. Generative planning is off.", token); }
-                    catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; } catch { }
-                }
-                return;
-            }
-            if (string.IsNullOrWhiteSpace(key)) { panel.SetActionStatus("Add a Groq key in Settings for generative planning, or enable Decisions routing."); return; }
-            try { plan = await ActionPlanner.PlanAsync(request, key, token); }
-            catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
-            catch { panel.SetActionStatus("AI planning is unavailable. Nothing was done."); return; }
-            token.ThrowIfCancellationRequested();
-            // Mode or fallback consent may become stricter while the provider call is in flight.
-            if (!GenerativeActionsAllowed(strictAtStart, fallbackAtStart)) return;
-            // A malformed or partial plan cannot become a direct action. For a detected
-            // sequence only, offer the consented visual loop the original request instead.
-            plan ??= ActionPlanner.SequenceFallback(request);
-            generativePlan = true;
+            string message = inputStarted ? "Typing stopped. Some text may have been inserted; check the field." : "Could not select the text box. Check the app and Google connection; no text was sent.";
+            panel.SetActionStatus(message); SetStatus("Typing stopped", message, PillState.Problem);
         }
-        token.ThrowIfCancellationRequested();
-        if (actionsCancelled || wakeLocked || !Preferences.TryLoad(out permissions) || !permissions.IvyActionsEnabled || !permissions.IvyControlConsent) return;
-        if (generativePlan && !GenerativeActionsAllowed(strictAtStart, fallbackAtStart)) return;
-        if (plan == null) { panel.SetActionStatus("I couldn't make a safe plan. Nothing was done."); return; }
-        if (plan.Kind == "question")
-        {
-            if (request.Length > 200) { panel.SetActionStatus("The screen question is too long."); return; }
-            await InspectDesktopAsync(request, token); return;
-        }
-        if (plan.Kind == "launch")
-        {
-            await RunTaskbarAppAsync(plan.Name!, request, microphone, language, key, token);
-            return;
-        }
-        if (plan.Kind == "window")
-        {
-            var action = plan.Action switch { "minimize" => IvyActionKind.MinimizeWindow, "maximize" => IvyActionKind.MaximizeWindow, "restore" => IvyActionKind.RestoreWindow, _ => throw new InvalidOperationException("Unsupported window action.") };
-            await RunGenerativeWindowAsync(action, request, microphone, language, key, strictAtStart, fallbackAtStart, token);
-            return;
-        }
-        if (plan.Kind == "control")
-        {
-            var kind = plan.Action switch { "press" => UiActionKind.Press, "select" => UiActionKind.Select, "check" => UiActionKind.Check, "uncheck" => UiActionKind.Uncheck, "type" => UiActionKind.Type, _ => throw new InvalidOperationException("Unsupported control action.") };
-            var control = new UiActionRequest(kind, plan.Name!, plan.Text);
-            var window = actionWindowTarget;
-            bool found = false;
-            if (window != null && window.CanInteract())
-            {
-                try
-                {
-                    using var observe = CancellationTokenSource.CreateLinkedTokenSource(token);
-                    observe.CancelAfter(TimeSpan.FromSeconds(8));
-                    await Task.Run(() => AccessibleControlActions.Observe(window, control, observe.Token), observe.Token).WaitAsync(observe.Token);
-                    found = true;
-                }
-                catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
-                catch { /* An unavailable direct target can be attempted visually, with consent. */ }
-            }
-            if (found) { await RunAccessibleControlAsync(control, request, microphone, language, key, token, requiresGenerative: true); return; }
-            panel.ShowActionRoadmap(new[] { "Find the requested control on screen", "Review and perform the suggested action" });
-            await RunVisualAssistanceAsync(request, microphone, language, key, token); return;
-        }
-        panel.ShowActionRoadmap(plan.Roadmap);
-        string goal = VisualActionPolicy.Goal(request) ?? request;
-        await RunVisualAssistanceAsync(goal, microphone, language, key, token);
     }
 
     private static bool GenerativeActionsAllowed(bool strictAtStart = false, bool fallbackAtStart = true)
@@ -2914,7 +2797,7 @@ public partial class MainWindow : Window
     {
         if (DateTime.UtcNow < wakeCooldownUntil) { SetWakeStatus("Wake listening is paused for one minute after a long recording.", false); return; }
         if (!IsLoaded || wakeLocked || wakeListener != null || wakeStartup != null || busy || recorder != null || actionsRecording) return;
-        if (!Preferences.TryLoad(out var p) || !p.IvyActionsEnabled || !p.IvyWakeEnabled) return;
+        if (!Preferences.TryLoad(out var p) || !p.IvyHandsFreeTypingEnabled || !p.IvyWakeEnabled) return;
         if (!KeyStore.Exists) { SetWakeStatus("Add a Groq key in Settings to start wake listening.", false); return; }
         int generation = ++wakeGeneration;
         microphoneKeeper.Stop();
@@ -2924,7 +2807,7 @@ public partial class MainWindow : Window
             try
             {
                 var listener = await Task.Run(() => new ActionWakeListener((string phrase) => Dispatcher.BeginInvoke(new Action(() => _ = OnWakePhraseAsync(phrase, generation))), "hey ivy", "ivy listen", "ivy go quiet"));
-                if (generation != wakeGeneration || wakeLocked || !IsLoaded || busy || recorder != null || !Preferences.TryLoad(out var saved) || !saved.IvyWakeEnabled || !saved.IvyActionsEnabled)
+                if (generation != wakeGeneration || wakeLocked || !IsLoaded || busy || recorder != null || !Preferences.TryLoad(out var saved) || !saved.IvyWakeEnabled || !saved.IvyHandsFreeTypingEnabled)
                 { await Task.Run(listener.Dispose); return; }
                 wakeListener = listener;
                 SetWakeStatus("Wake listening is active on the Windows default microphone. Say Hey Ivy.", true);
@@ -2958,7 +2841,7 @@ public partial class MainWindow : Window
     }
     private async Task OnWakePhraseAsync(string phrase, int generation)
     {
-        if (generation != wakeGeneration || wakeListener == null || wakeLocked || !Preferences.TryLoad(out var preferences) || !preferences.IvyActionsEnabled || !preferences.IvyWakeEnabled) return;
+        if (generation != wakeGeneration || wakeListener == null || wakeLocked || !Preferences.TryLoad(out var preferences) || !preferences.IvyHandsFreeTypingEnabled || !preferences.IvyWakeEnabled) return;
         if (ActionVoiceControl.Parse(phrase) != ActionVoiceControl.Command.DisableWake) { await OnWakeAsync(); return; }
         try
         {
@@ -2978,7 +2861,7 @@ public partial class MainWindow : Window
         try
         {
             await StopWakeAsync().WaitAsync(TimeSpan.FromSeconds(6), lifetime.Token);
-            if (!Preferences.TryLoad(out var p) || !p.IvyWakeEnabled || !p.IvyActionsEnabled || busy || recorder != null) return;
+            if (!Preferences.TryLoad(out var p) || !p.IvyWakeEnabled || !p.IvyHandsFreeTypingEnabled || busy || recorder != null) return;
             if (garden?.IsVisible != true) ShowGarden();
             if (garden != null) garden.StartPage = 3;
             await ToggleIvyActionAsync(actionTarget);
@@ -3009,21 +2892,12 @@ public partial class MainWindow : Window
 
     private async Task ToggleIvyActionAsync(WindowActionTarget? windowTarget = null)
     {
-        if (!Preferences.Load().IvyActionsEnabled) { garden?.SetActionStatus("Enable Ivy Actions with its Garden creature first."); return; }
+        if (!Preferences.Load().IvyHandsFreeTypingEnabled) { garden?.SetActionStatus("Enable hands-free typing in Garden first."); return; }
         if (actionsRecording && recorder != null && !busy) { garden?.SetActionStatus("Transcribing…"); await ToggleAsync(); return; }
         if (recorder != null || busy || actionsRecording) { garden?.SetActionStatus("Finish the current recording or task first."); return; }
-        if (!Preferences.TryLoad(out var actionSettings)) { garden?.SetActionStatus("Could not read Actions settings. Nothing was started."); return; }
-        // Do not silently send recordings from an installation that previously chose local speech.
-        if (actionSettings.IvyActionsLocalSpeech)
-        { garden?.SetActionStatus("Actions now uses Groq Whisper. Turn Actions off and set it up again to allow audio to be sent to Groq."); return; }
-        if (!KeyStore.Exists)
-        { garden?.SetActionStatus("Add a Groq key in Settings to transcribe Actions requests and replies."); return; }
-        if (!ActionPlanningPolicy.HasPlanner(actionSettings.IvyDecisionsOnly, actionSettings.IvyGenerativePlanningConsent, actionSettings.IvyDesktopCaptureConsent, actionSettings.IvyDesktopGoogleConsent, actionSettings.IvyDecisionRoutingConsent, GoogleKeyStore.Exists))
-        {
-            garden?.SetActionStatus("No Actions planner is available. Turn Actions off and set it up again: allow generative planning or enable desktop capture, Google sharing and routing, and add a Google key in Settings.");
-            try { await WindowsSpeech.SpeakAsync("Actions needs a planner. Please review Actions setup in the Garden.", lifetime.Token); } catch { }
-            return;
-        }
+        if (!Preferences.TryLoad(out var actionSettings)) { garden?.SetActionStatus("Could not read hands-free typing settings. Nothing was started."); return; }
+        if (!KeyStore.Exists || !GoogleKeyStore.Exists)
+        { garden?.SetActionStatus("Add Groq and Google keys in Settings for hands-free typing."); return; }
         actionApprovals.Start();
         actionLatency = new ActionLatencySession(actionLatencyMetrics);
         actionsRecording = true; actionsCancelled = false;
@@ -3032,14 +2906,14 @@ public partial class MainWindow : Window
         garden?.SetActionStatus("Listening after the cue. Pause when finished; use Stop to cancel.", listening: true);
         await ToggleAsync();
         if (!actionsRecording) { actionLatency = null; actionApprovals.Invalidate(); actionWindowTarget = null; garden?.SetActionBusy(false); }
-        if (!actionsRecording && recorder == null && !busy && garden != null && !KeyStore.Exists) garden.SetActionStatus("Add a Groq key to transcribe Actions.");
+        if (!actionsRecording && recorder == null && !busy && garden != null && !KeyStore.Exists) garden.SetActionStatus("Add a Groq key for hands-free typing.");
     }
     private async Task StopIvyActionAsync()
     {
         if (!actionsRecording) return;
         actionApprovals.Invalidate();
         actionsCancelled = true; recordingCancellation?.Cancel();
-        garden?.SetActionStatus("Stopping. An action already sent may still finish.");
+        garden?.SetActionStatus("Stopping. Text already sent may still appear.");
         if (recorder != null && !busy) await ToggleAsync();
     }
 

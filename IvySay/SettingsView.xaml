@@ -61,7 +61,7 @@
                   <Button x:Name="CommandShortcutCapture" Grid.Column="1" Click="CaptureCommandShortcut" PreviewKeyDown="ShortcutKeyDown" LostKeyboardFocus="ShortcutCaptureLostFocus" Style="{StaticResource SecondaryButton}" FontFamily="{StaticResource MonoFont}"/>
                 </Grid>
               </Border>
-              <Border Style="{StaticResource SettingsRow}">
+              <Border Visibility="Collapsed" Style="{StaticResource SettingsRow}">
                 <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                   <StackPanel><TextBlock Text="Ivy Actions shortcut" Style="{StaticResource RowLabel}"/><TextBlock Text="Choose a key to start and finish an action." Style="{StaticResource HintText}"/></StackPanel>
                   <Button x:Name="ActionsShortcutCapture" Grid.Column="1" Click="CaptureActionsShortcut" PreviewKeyDown="ShortcutKeyDown" LostKeyboardFocus="ShortcutCaptureLostFocus" Style="{StaticResource SecondaryButton}" FontFamily="{StaticResource MonoFont}" AutomationProperties.Name="Ivy Actions shortcut"/>

@@ -286,13 +286,10 @@ internal static class Program
                 if (actionsCreature.IsChecked != false || listenButton.IsEnabled || listenButton.Visibility != Visibility.Collapsed || setupButton.Visibility != Visibility.Visible || stopButton.Visibility != Visibility.Collapsed)
                     throw new Exception("Actions must start off with a visible setup button and no inactive controls");
                 garden.Dispatcher.BeginInvoke(new Action(() => {
-                    var setup = Application.Current.Windows.Cast<Window>().First(w => w.Title == "Set up Ivy Actions");
-                    var content = (StackPanel)((System.Windows.Controls.ScrollViewer)setup.Content).Content;
-                    var choices = content.Children.OfType<CheckBox>().ToArray();
-                    if (choices.Length != 9 || choices.Any(c => c.IsChecked == true)) throw new Exception("All optional Actions permissions must start off");
-                    choices.First(c => (string)c.Content == "Allow generative planning when Decisions cannot resolve a request").IsChecked = true;
+                    var setup = Application.Current.Windows.Cast<Window>().First(w => w.Title == "Hands-free typing");
+                    var content = (StackPanel)setup.Content;
                     var buttons = content.Children.OfType<StackPanel>().Last();
-                    buttons.Children.OfType<Button>().First(b => (string)b.Content == "Turn on Actions").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    buttons.Children.OfType<Button>().First(b => (string)b.Content == "Turn on").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 }));
                 setupButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 garden.RefreshGarden();

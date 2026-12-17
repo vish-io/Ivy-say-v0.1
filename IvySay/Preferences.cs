@@ -64,6 +64,7 @@ internal sealed class Preferences
     // and hideable because somebody who finds a plant in their settings strange should not have
     // to keep it.
     public bool ShowVine { get; set; } = true;
+    public bool IvyHandsFreeTypingEnabled { get; set; }
     public bool IvyActionsEnabled { get; set; }
     public bool IvyWakeEnabled { get; set; }
     // Legacy marker: when true, Actions must be set up again before audio is sent to Groq.

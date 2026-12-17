@@ -119,14 +119,14 @@ public partial class GardenWindow : Window
     {
         var preferences = SafeLoadPreferences();
         loadingCreatures = true;
-        ActionsCreature.IsChecked = preferences.IvyActionsEnabled;
-        ActionsSetup.Visibility = preferences.IvyActionsEnabled ? Visibility.Collapsed : Visibility.Visible;
-        ActionsListen.Visibility = preferences.IvyActionsEnabled ? Visibility.Visible : Visibility.Collapsed;
-        ActionsListen.IsEnabled = preferences.IvyActionsEnabled && (!actionBusy || actionListening);
-        ActionsOff.Visibility = preferences.IvyActionsEnabled ? Visibility.Visible : Visibility.Collapsed;
-        WakeStatus.Visibility = preferences.IvyActionsEnabled ? Visibility.Visible : Visibility.Collapsed;
-        if (!preferences.IvyActionsEnabled) { ActionsStatus.Text = "Turn on Actions to get started."; ActionsStop.Visibility = Visibility.Collapsed; }
-        else if (ActionsStatus.Text == "Turn on Actions to get started.") ActionsStatus.Text = "Ready. Say Hey Ivy, or speak an action.";
+        ActionsCreature.IsChecked = preferences.IvyHandsFreeTypingEnabled;
+        ActionsSetup.Visibility = preferences.IvyHandsFreeTypingEnabled ? Visibility.Collapsed : Visibility.Visible;
+        ActionsListen.Visibility = preferences.IvyHandsFreeTypingEnabled ? Visibility.Visible : Visibility.Collapsed;
+        ActionsListen.IsEnabled = preferences.IvyHandsFreeTypingEnabled && (!actionBusy || actionListening);
+        ActionsOff.Visibility = preferences.IvyHandsFreeTypingEnabled ? Visibility.Visible : Visibility.Collapsed;
+        WakeStatus.Visibility = preferences.IvyHandsFreeTypingEnabled ? Visibility.Visible : Visibility.Collapsed;
+        if (!preferences.IvyHandsFreeTypingEnabled) { ActionsStatus.Text = "Turn on hands-free typing to get started."; ActionsStop.Visibility = Visibility.Collapsed; }
+        else if (ActionsStatus.Text == "Turn on hands-free typing to get started.") ActionsStatus.Text = "Ready. Say Hey Ivy, then name the text box and what to type.";
         VoiceCreature.IsChecked = preferences.IvyVoiceEnabled;
         InteractionCreature.IsChecked = preferences.IvyVoiceInteractions;
         HoverCreature.IsChecked = preferences.IvyVoiceHover;
@@ -160,19 +160,12 @@ public partial class GardenWindow : Window
             {
                 var setup = new ActionSetupDialog(this);
                 if (setup.ShowDialog() != true) { RefreshGarden(); return; }
-                p.IvyActionsEnabled = true; p.IvyWakeEnabled = true; p.IvyActionsLocalSpeech = false;
-                p.IvyDesktopCaptureConsent = setup.CaptureConsent;
-                p.IvyDesktopGoogleConsent = setup.ShareConsent;
-                p.IvyDecisionRoutingConsent = setup.RoutingConsent;
-                p.IvyDecisionsOnly = setup.DecisionsOnly;
-                p.IvyGenerativePlanningConsent = setup.GenerativeConsent;
-                p.IvyVisualCrossAppConsent = setup.CrossAppConsent;
-                p.IvyTaskbarCandidateConsent = setup.CandidateConsent;
-                p.IvyControlCandidateConsent = setup.ControlCandidateConsent;
-                p.IvyControlConsent = setup.ControlConsent; p.IvyVisualControlConsent = setup.VisualConsent; p.IvyVisualSequenceConsent = setup.VisualConsent; p.IvyVisualInputConsent = setup.VisualConsent; p.IvyTypingConsent = true;
+                p.IvyHandsFreeTypingEnabled = true;
+                p.IvyActionsEnabled = false; p.IvyWakeEnabled = true;
             }
             else
             {
+                p.IvyHandsFreeTypingEnabled = false;
                 p.IvyActionsEnabled = false; p.IvyWakeEnabled = false; p.IvyActionsLocalSpeech = false;
                 p.IvyDesktopCaptureConsent = false; p.IvyDesktopGoogleConsent = false; p.IvyDecisionRoutingConsent = false; p.IvyDecisionsOnly = false; p.IvyGenerativePlanningConsent = false; p.IvyTaskbarCandidateConsent = false; p.IvyControlCandidateConsent = false; p.IvyControlConsent = false; p.IvyVisualControlConsent = false; p.IvyVisualSequenceConsent = false; p.IvyVisualCrossAppConsent = false; p.IvyVisualInputConsent = false; p.IvyTypingConsent = false;
             }
@@ -195,7 +188,7 @@ public partial class GardenWindow : Window
     {
         actionBusy = busy;
         if (!busy) actionListening = false;
-        bool enabled = SafeLoadPreferences().IvyActionsEnabled;
+        bool enabled = SafeLoadPreferences().IvyHandsFreeTypingEnabled;
         ActionsStop.Visibility = busy && enabled ? Visibility.Visible : Visibility.Collapsed;
         ActionsListen.IsEnabled = enabled && (!busy || actionListening);
     }
@@ -243,8 +236,8 @@ public partial class GardenWindow : Window
     {
         ActionsStatus.Text = status;
         actionListening = listening;
-        ActionsListen.IsEnabled = SafeLoadPreferences().IvyActionsEnabled && (!actionBusy || listening);
-        ActionsListen.Content = listening ? "Finish speaking" : "Speak an action";
+        ActionsListen.IsEnabled = SafeLoadPreferences().IvyHandsFreeTypingEnabled && (!actionBusy || listening);
+        ActionsListen.Content = listening ? "Finish speaking" : "Speak a typing request";
     }
     internal event EventHandler? ActionRequested;
     internal event EventHandler? ActionStopRequested;
