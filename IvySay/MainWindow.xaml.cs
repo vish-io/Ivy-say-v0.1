@@ -1532,13 +1532,14 @@ public partial class MainWindow : Window
     private async Task RunAiActionAsync(string raw, string? microphone, string language, string key, CancellationToken token)
     {
         if (garden is not { IsVisible: true } panel) { SetStatus("Typing stopped", "Open Garden to see the result", PillState.Problem); return; }
+        void Problem(string title, string detail) { panel.SetActionStatus(detail); SetStatus(title, detail, PillState.Problem); }
         bool Enabled() => Preferences.TryLoad(out var p) && p.IvyHandsFreeTypingEnabled && !actionsCancelled && !wakeLocked;
-        if (!Enabled()) { panel.SetActionStatus("Hands-free typing is off. No text was sent."); return; }
-        if (!GoogleKeyStore.Exists) { panel.SetActionStatus("Add a Google key in Settings to select a field."); return; }
+        if (!Enabled()) { Problem("Typing is off", "Hands-free typing is off. No text was sent."); return; }
+        if (!GoogleKeyStore.Exists) { Problem("Google key needed", "Add a Google key in Settings to select a field."); return; }
         var window = actionWindowTarget;
-        if (window == null || !window.CanInteract()) { panel.SetActionStatus("Focus the app containing the text box, then say Hey Ivy."); return; }
-        if (SpokenTextCandidates.Build(raw).Length == 0) { panel.SetActionStatus("Say the text and the field in one request; submission and Enter are not supported."); return; }
-        bool inputStarted = false;
+        if (window == null || !window.CanInteract()) { Problem("Focus an app", "Focus the app containing the text box, then say Hey Ivy. Windows taskbar search is not supported."); return; }
+        if (SpokenTextCandidates.Build(raw).Length == 0) { Problem("Request unclear", "Say the text and the field in one request; submission and Enter are not supported."); return; }
+        var failureStage = HandsFreeTypingStatus.Stage.Target;
         try
         {
             panel.SetActionStatus("Finding visible text boxes…");
@@ -1548,23 +1549,27 @@ public partial class MainWindow : Window
             {
                 if (!window.ActivateForAction()) throw new InvalidOperationException("The original app changed.");
                 await Task.Delay(250, token);
+                failureStage = HandsFreeTypingStatus.Stage.Fields;
                 using var observation = CancellationTokenSource.CreateLinkedTokenSource(token);
                 observation.CancelAfter(TimeSpan.FromSeconds(8));
                 var fields = await Task.Run(() => AccessibleControlActions.EnumerateTextFields(window, observation.Token), observation.Token).WaitAsync(observation.Token);
-                if (fields.Count == 0) { panel.SetActionStatus("No supported named text boxes found in the focused app."); return; }
+                if (fields.Count == 0) { Problem("No text boxes", "No supported named text boxes found in the focused app. Windows taskbar search is not supported."); return; }
+                failureStage = HandsFreeTypingStatus.Stage.Screenshot;
                 var image = await Task.Run(ActionScreen.CaptureDesktop, observation.Token).WaitAsync(observation.Token);
                 if (!Enabled() || !window.CanInteract() || Forms.SystemInformation.VirtualScreen != desktop) throw new InvalidOperationException("The original app changed.");
                 var options = fields.Select(f => { var center = ActionScreen.Center(new HybridTargetIdentity.Bounds(f.Bounds.X, f.Bounds.Y, f.Bounds.Width, f.Bounds.Height)); return new DecisionTypingSelection.Field(f.Name, center.X, center.Y); }).ToArray();
                 panel.SetActionStatus("Choosing the text box with Google…");
+                failureStage = HandsFreeTypingStatus.Stage.Google;
                 var selected = await DecisionTypingSelection.SelectAsync(raw, image, options, GoogleKeyStore.Load(), token);
                 token.ThrowIfCancellationRequested();
-                if (selected is not { } choice) { panel.SetActionStatus("Couldn't confidently identify the text box and text. Try naming the field more precisely."); return; }
+                if (selected is not { } choice) { Problem("Box unclear", "Google couldn't confidently identify the text box and text. Try naming the field more precisely; no text was sent."); return; }
+                failureStage = HandsFreeTypingStatus.Stage.Target;
                 if (!Enabled() || !window.CanInteract() || Forms.SystemInformation.VirtualScreen != desktop) throw new InvalidOperationException("The original app changed.");
                 var field = fields[choice.FieldIndex] with { Text = choice.Text };
                 panel.SetActionStatus("Typing into the selected field…");
                 using var execution = CancellationTokenSource.CreateLinkedTokenSource(token);
                 execution.CancelAfter(TimeSpan.FromSeconds(12));
-                inputStarted = true;
+                failureStage = HandsFreeTypingStatus.Stage.Input;
                 await ActionExecutionGate.Shared.RunAsync(() => AccessibleControlActions.InsertIntoField(window, field, Enabled, execution.Token), execution.Token).WaitAsync(execution.Token);
                 panel.SetActionStatus("Text sent. Check the field.");
                 SetStatus("Text sent", "Check the selected field", PillState.Done);
@@ -1574,8 +1579,8 @@ public partial class MainWindow : Window
         catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
         catch
         {
-            string message = inputStarted ? "Typing stopped. Some text may have been inserted; check the field." : "Could not select the text box. Check the app and Google connection; no text was sent.";
-            panel.SetActionStatus(message); SetStatus("Typing stopped", message, PillState.Problem);
+            var failure = HandsFreeTypingStatus.Failure(failureStage);
+            Problem(failure.Title, failure.Detail);
         }
     }
 
