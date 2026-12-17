@@ -18,7 +18,7 @@ internal static class VisualActionPolicy
     internal static VisualClick? Parse(string json, string goal = "", bool extended = false)
     {
         using var doc = JsonDocument.Parse(json);
-        if (doc.RootElement.TryGetProperty("status", out var status) && (status.ValueKind != JsonValueKind.String || status.GetString() != "completed")) return null;
+        if (doc.RootElement.TryGetProperty("status", out var status) && (status.ValueKind != JsonValueKind.String || status.GetString() is not ("completed" or "requires_action"))) return null;
         if (!doc.RootElement.TryGetProperty("steps", out var steps) || steps.ValueKind != JsonValueKind.Array) return null;
         if (steps.EnumerateArray().Any(s => s.ValueKind != JsonValueKind.Object || !s.TryGetProperty("type", out var t) || t.ValueKind != JsonValueKind.String || t.GetString() is not ("function_call" or "model_output" or "thought"))) return null;
         var calls = steps.EnumerateArray().Where(s => s.GetProperty("type").GetString() == "function_call").ToArray();

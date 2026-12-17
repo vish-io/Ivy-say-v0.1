@@ -47,7 +47,7 @@ public class VisualContinuationTests
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
             Body = await request.Content!.ReadAsStringAsync(token);
-            return new(HttpStatusCode.OK) { Content = new StringContent("{\"steps\":[{\"type\":\"function_call\",\"name\":\"click\",\"arguments\":{\"x\":10,\"y\":20}}]}", Encoding.UTF8, "application/json") };
+            return new(HttpStatusCode.OK) { Content = new StringContent("{\"status\":\"requires_action\",\"steps\":[{\"type\":\"function_call\",\"name\":\"click\",\"arguments\":{\"x\":10,\"y\":20}}]}", Encoding.UTF8, "application/json") };
         }
     }
     [Fact]
@@ -83,6 +83,27 @@ public class VisualContinuationTests
         handler.Body = null;
         await Assert.ThrowsAsync<ArgumentException>(() => GoogleVisualPlanner.ProposeAsync("open", new byte[] { 1 }, "key", CancellationToken.None, client, true, visibleControls: new string('x', 20001)));
         Assert.Null(handler.Body);
+    }
+
+    [Theory]
+    [InlineData("requires_action", true)]
+    [InlineData("completed", true)]
+    [InlineData("in_progress", false)]
+    [InlineData("failed", false)]
+    [InlineData("cancelled", false)]
+    public void OnlyFinishedOrPendingClientActionStatusesAreAccepted(string status, bool accepted)
+    {
+        string json = "{\"status\":\"" + status + "\",\"steps\":[{\"type\":\"function_call\",\"name\":\"click\",\"arguments\":{\"x\":10,\"y\":20}}]}";
+        Assert.Equal(accepted, VisualActionPolicy.Parse(json) != null);
+    }
+
+    [Fact]
+    public void RequiresActionDoesNotBypassSafetyOrSingleActionChecks()
+    {
+        const string unsafeAction = """{"status":"requires_action","steps":[{"type":"function_call","name":"click","arguments":{"x":1,"y":2,"safety_decision":{"decision":"block"}}}]}""";
+        const string multiple = """{"status":"requires_action","steps":[{"type":"function_call","name":"click","arguments":{"x":1,"y":2}},{"type":"function_call","name":"click","arguments":{"x":3,"y":4}}]}""";
+        Assert.Null(VisualActionPolicy.Parse(unsafeAction));
+        Assert.Null(VisualActionPolicy.Parse(multiple));
     }
 
     [Fact]
