@@ -1291,7 +1291,7 @@ public partial class MainWindow : Window
         PillSurface.Background = Palette.Brush(Palette.BudSurface);
         // A finished dictation gets one small breath outward and back. It is the difference between
         // "the text was typed" and "the app noticed and is pleased about it".
-        if (done && !problem) Breathe();
+        if (done && !problem && stateChanged) Breathe();
         if (listening && SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast) levelTimer.Start(); else { levelTimer.Stop(); InputMeter.Level = 0; Bud.Level = 0; }
         // The elapsed time is read from the recorder's own start, so the chip can never drift
         // from the audio it is describing.

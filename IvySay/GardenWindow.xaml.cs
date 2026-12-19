@@ -128,6 +128,7 @@ public partial class GardenWindow : Window
             labels[i].Foreground = (Brush)FindResource(selected ? "foreground" : "mutedForeground");
             labels[i].FontWeight = selected ? FontWeights.SemiBold : FontWeights.Normal;
         }
+        Lively.MoveIndicator(NavIndicatorShift, index * 38, pageChanged && IsLoaded);
         // Only one scroll region is live at a time: the shared page scroller for the five pages,
         // or the tabs' own scroller inside Settings. Leaving both visible lets the page scroller
         // steal the wheel over Settings once a tab is at its end.

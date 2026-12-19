@@ -55,12 +55,20 @@ internal static class Lively
     public static void Panel(UIElement element) { Fade(element, .9, MotionSpec.DialogMs); Shift(element, 0, MotionSpec.PanelDistance, MotionSpec.DialogMs); }
     public static void Menu(UIElement element) { Fade(element, .9, MotionSpec.MenuMs); Shift(element, 0, -MotionSpec.PanelDistance, MotionSpec.MenuMs); }
     public static void State(UIElement element) { Fade(element, .78, MotionSpec.StateMs); Shift(element, 0, 3, MotionSpec.StateMs); }
+    public static void MoveIndicator(TranslateTransform shift, double target, bool animate)
+    {
+        double from = shift.Y;
+        shift.BeginAnimation(TranslateTransform.YProperty, null);
+        shift.Y = target;
+        if (animate && MotionAllowed && Math.Abs(from - target) > .01)
+            shift.BeginAnimation(TranslateTransform.YProperty, Tween(from, target, MotionSpec.PageMs));
+    }
     public static void Dialog(UIElement element)
     {
         Fade(element, .9, MotionSpec.DialogMs);
         Shift(element, 0, MotionSpec.PanelDistance, MotionSpec.DialogMs);
     }
-    public static void PressScale(UIElement element, double to = MotionSpec.PressScale) => Scale(element, to, MotionSpec.PressMs);
+    public static void PressScale(UIElement element, double to = MotionSpec.PressScale) => Scale(element, MotionAllowed ? to : 1, MotionSpec.PressMs);
     public static void ReleaseScale(UIElement element) => Scale(element, 1, MotionSpec.ReleaseMs);
     private static void Scale(UIElement element, double target, int duration)
     {

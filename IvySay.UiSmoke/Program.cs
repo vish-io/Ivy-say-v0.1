@@ -412,6 +412,8 @@ internal static class Program
                     navs[0].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                     navs[3].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                     var activeGarden = (FrameworkElement)garden.FindName("PageGarden");
+                    if (garden.FindName("NavIndicatorShift") is not TranslateTransform marker || marker.Y != 3 * 38)
+                        throw new Exception("Reduced-motion navigation marker did not settle on the selected destination");
                     if (activeGarden.Visibility != Visibility.Visible || activeGarden.Opacity != 1 || !garden.StartPageName.Equals("Garden"))
                         throw new Exception("Rapid reduced-motion navigation did not settle on the selected page");
                 }

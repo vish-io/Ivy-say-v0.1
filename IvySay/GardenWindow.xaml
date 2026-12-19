@@ -32,7 +32,8 @@
             <Button x:Name="CloseButton" Grid.Column="2" Content="✕" Style="{StaticResource IconButton}" Width="24" Height="24" FontSize="11" Click="CloseGarden" ToolTip="Close (Esc)" AutomationProperties.Name="Close Ivy Say"/>
           </Grid>
 
-          <StackPanel Grid.Row="1">
+          <Grid Grid.Row="1">
+          <StackPanel>
             <!-- Six destinations. The selected one is a raised row with an amber glyph and a
                  semibold label; nothing else on the row is coloured, so "where am I" reads by
                  shape and weight before it reads by hue. -->
@@ -67,6 +68,11 @@
                 <TextBlock x:Name="NavSettingsLabel" Grid.Column="1" Text="Settings" Style="{StaticResource NavLabel}"/></Grid>
             </Button>
           </StackPanel>
+          <!-- The small leaf-coloured marker travels to the selected destination. -->
+          <Border x:Name="NavIndicator" Width="3" Height="18" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="0,9,0,0" CornerRadius="2" Background="{StaticResource leaf}" IsHitTestVisible="False">
+            <Border.RenderTransform><TranslateTransform x:Name="NavIndicatorShift"/></Border.RenderTransform>
+          </Border>
+          </Grid>
 
           <!-- Plan footer. Ivy Say is free and has no quota to sell, so this states what is true:
                how many words you have written, not how many you have left. -->
