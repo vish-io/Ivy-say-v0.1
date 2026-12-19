@@ -117,13 +117,13 @@
                 <StackPanel>
                   <Grid>
                     <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                    <TextBlock Text="Groq API key" Style="{StaticResource SectionTitle}"/>
+                    <TextBlock Text="Groq key" Style="{StaticResource SectionTitle}"/>
                     <Button x:Name="HomeKeyChange" Grid.Column="1" Content="Change key" Click="ChangeHomeKey" Style="{StaticResource SecondaryButton}" AutomationProperties.Name="Change Groq key"/>
                   </Grid>
                   <StackPanel x:Name="HomeKeyPanel" Margin="0,10,0,0">
                     <Grid>
                       <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                      <PasswordBox x:Name="HomeKey" MaxLength="512" KeyDown="HomeKeyKeyDown" ToolTip="Paste your Groq API key" AutomationProperties.Name="Groq API key" Margin="0,0,8,0"/>
+                      <PasswordBox x:Name="HomeKey" MaxLength="512" KeyDown="HomeKeyKeyDown" ToolTip="Paste your Groq key" AutomationProperties.Name="Groq key" Margin="0,0,8,0"/>
                       <Button x:Name="HomeSaveKey" Grid.Column="1" Content="Save key" Click="SaveHomeKey" Style="{StaticResource PrimaryButton}" AutomationProperties.Name="Save Groq key"/>
                     </Grid>
                   </StackPanel>
@@ -167,7 +167,7 @@
                       </StackPanel>
                     </Button>
                   </Grid>
-                  <TextBlock Text="Press Try it to start and Stop when you are done. Your audio is sent to Groq for transcription." Style="{StaticResource HintText}" TextWrapping="Wrap" Margin="0,10,0,0"/>
+                  <TextBlock Text="Press Try it, speak, then press Stop. Your audio is sent to Groq." Style="{StaticResource HintText}" TextWrapping="Wrap" Margin="0,10,0,0"/>
                   <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
                     <TextBlock Text="Style:" Style="{StaticResource HintText}" VerticalAlignment="Center" Margin="0,0,8,0"/>
                     <Button Content="Clean" Tag="clean" Click="ChooseTone" Style="{StaticResource SecondaryButton}" Margin="0,0,6,0"/>
