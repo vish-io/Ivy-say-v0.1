@@ -275,8 +275,17 @@ internal static class Program
                     if (thumb == null || thumb.X != 20) throw new Exception("Reduced-motion switch did not settle on");
                     diagnosticsSwitch.IsChecked = false;
                     if (thumb.X != 0) throw new Exception("Reduced-motion switch did not settle off");
-                    diagnosticsSwitch.IsChecked = true; diagnosticsSwitch.IsChecked = false;
+                    motionOverride.SetValue(null, true);
+                    diagnosticsSwitch.IsChecked = true; diagnosticsSwitch.IsChecked = false; diagnosticsSwitch.IsChecked = true;
+                    motionOverride.SetValue(null, false);
+                    diagnosticsSwitch.IsChecked = false;
                     if (thumb.X != 0) throw new Exception("Rapid switch changes left a stale thumb");
+                    // The animation layer must compose with, not replace, an existing transform.
+                    var originalTransform = new RotateTransform(12);
+                    var motionTarget = new Border { RenderTransform = originalTransform };
+                    lively.GetMethod("PressScale", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public)!.Invoke(null, new object[] { motionTarget, .975 });
+                    if (motionTarget.RenderTransform is not TransformGroup group || !group.Children.Contains(originalTransform) || group.Children.OfType<ScaleTransform>().Single().ScaleX != 1)
+                        throw new Exception("Reduced-motion press changed the hit surface or replaced its transform");
                 }
                 finally { diagnosticsSwitch.IsChecked = false; motionOverride.SetValue(null, null); }
 
