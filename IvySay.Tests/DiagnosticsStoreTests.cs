@@ -36,6 +36,8 @@ public class DiagnosticsStoreTests
             store.Record(new DiagnosticEvent(DateTime.UtcNow, DiagnosticKind.Crash, ExceptionTypes: "secret-path"));
             store.Record(new DiagnosticEvent(DateTime.UtcNow, DiagnosticKind.Crash, StackHash: "private data"));
             store.Record(new DiagnosticEvent(DateTime.UtcNow, DiagnosticKind.Crash, AppVersion: "C:\\private\\file"));
+            store.Record(new DiagnosticEvent(DateTime.UtcNow, DiagnosticKind.Crash, Build: "gsk_abc"));
+            store.Record(new DiagnosticEvent(DateTime.UtcNow, DiagnosticKind.Crash, Architecture: "private"));
             Assert.Empty(store.Read());
             Assert.False(Directory.Exists(dir));
         }

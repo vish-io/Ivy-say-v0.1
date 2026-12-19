@@ -36,9 +36,11 @@ internal sealed class DiagnosticsStore : IDiagnosticsSink
     internal DiagnosticsStore(string directory) => this.directory = directory;
     private string FilePath => Path.Combine(directory, "events.jsonl");
     private static readonly JsonSerializerOptions Json = new() { Converters = { new JsonStringEnumConverter() } };
-    private static bool SafeVersion(string? value) => value == null || (value.Length <= 64 && value.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '-' or '_'));
+    private static bool SafeVersion(string? value) => value == null || (value.Length is > 0 and <= 32 && value.All(c => char.IsAsciiDigit(c) || c == '.'));
+    private static bool SafeBuild(string? value) => value == null || (value.Length <= 8 && value.All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f' or >= 'A' and <= 'F'));
+    private static bool SafeArchitecture(string? value) => value == null || (Enum.TryParse<System.Runtime.InteropServices.Architecture>(value, out var architecture) && Enum.IsDefined(architecture) && architecture.ToString() == value);
     private static readonly HashSet<string> ExceptionNames = new(StringComparer.Ordinal) { "Exception", "OtherException", "InvalidOperationException", "ArgumentException", "ArgumentNullException", "IOException", "UnauthorizedAccessException", "TimeoutException", "OperationCanceledException", "TaskCanceledException", "HttpRequestException", "JsonException", "InvalidDataException", "AudioCaptureException", "COMException", "ObjectDisposedException", "NotSupportedException", "NullReferenceException", "OutOfMemoryException" };
-    private static bool Valid(DiagnosticEvent e) => SafeVersion(e.AppVersion) && SafeVersion(e.Build) && SafeVersion(e.Windows) && SafeVersion(e.Architecture) && e.TimestampUtc.Year is >= 2000 and <= 9999 &&
+    private static bool Valid(DiagnosticEvent e) => SafeVersion(e.AppVersion) && SafeBuild(e.Build) && SafeVersion(e.Windows) && SafeArchitecture(e.Architecture) && e.TimestampUtc.Year is >= 2000 and <= 9999 &&
         Enum.IsDefined(e.Kind) && Enum.IsDefined(e.Stage) && Enum.IsDefined(e.Error) && Enum.IsDefined(e.Model) && Enum.IsDefined(e.MicrophoneFault) &&
         (e.HttpStatus == null || e.HttpStatus is >= 100 and <= 599) &&
         (e.DurationMs == null || e.DurationMs is >= 0 and <= 3600000) &&
