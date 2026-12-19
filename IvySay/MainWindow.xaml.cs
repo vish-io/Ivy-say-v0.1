@@ -446,6 +446,7 @@ public partial class MainWindow : Window
         {
             if (source != null && hotkeyRegistered && !currentShortcut.Hold) Native.UnregisterHotKey(source.Handle, hotkeyId);
             holdShortcut?.Dispose(); holdShortcut = null; hotkeyRegistered = false;
+            settings?.ReportRegistration(hotkeyRegistered, undoHotkeyRegistered);
         }
         else if (ConfigureShortcut(currentShortcut, true) != null)
         {
@@ -480,6 +481,7 @@ public partial class MainWindow : Window
     private async void HoldPressed((IntPtr Window, uint ProcessId) captured)
     {
         if (shortcutCapture || busy || recorder != null || holdSession || commandRecording) return;
+        if (onboarding && garden is { AwaitingShortcutTest: true }) { garden.ShortcutTested(); return; }
         holdSession = true; holdReleased = false;
         await ToggleAsync(captured);
         if (holdReleased && recorder != null && !busy) { holdSession = false; await ToggleAsync(); }

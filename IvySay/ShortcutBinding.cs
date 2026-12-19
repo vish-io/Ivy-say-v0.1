@@ -3,9 +3,8 @@
 // Windows virtual key and RegisterHotKey modifier flags. Legacy options map here unchanged.
 internal readonly record struct ShortcutBinding(int Key, uint Modifiers, bool Hold)
 {
-    // The shipped shortcuts. Undo is the key above Tab (Oem3); dictation starts unbound, because
-    // a key nobody chose is a key somebody else may already be using. Modifier bits are Alt = 1,
-    // Control = 2, Shift = 4, Win = 8 in RegisterHotKey's own numbering.
+    // Undo uses a modified key; onboarding tries a modified dictation shortcut and reports
+    // registration conflicts. Modifier bits: Alt = 1, Control = 2, Shift = 4, Win = 8.
     public const int DefaultKey = 0x5A; // Z
     public const uint DefaultModifiers = 3; // Ctrl + Alt
     public static ShortcutBinding OnboardingDefault => new(0x20, 9, false); // Win + Alt + Space

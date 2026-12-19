@@ -71,6 +71,10 @@ dotnet publish IvySay/IvySay.csproj -c Release -r win-x64 --self-contained false
 
 Enter the key in settings, focus a text field, and use the shortcut. The settings window can stay open while you dictate in another app or an editable Ivy Say settings text box; dictation into the API key field is not supported. Wait for the pill to say “Listening” before speaking; the microphone must deliver its first buffer before the app reports it ready. If Windows reports that the shortcut is unavailable, close the other application using it or choose and save a different shortcut in settings. Quit from settings. On first use, grant Windows microphone access. Recording automatically stops after 115 seconds, with a hard two-minute memory limit. Text insertion requires the target to remain foreground throughout processing and injection; elevated apps may reject input from a non-elevated Ivy Say. Some applications do not accept Unicode `SendInput` and line breaks may behave differently.
 
+### First-run setup
+
+A new installation opens Home with three steps: save your Groq key, test the registered dictation shortcut, and try a practice dictation. The initial dictation shortcut is **Win + Alt + Space**; if Windows cannot register it, choose another in Settings. Undo defaults to **Ctrl + Alt + Z**. Existing bare-backtick undo bindings are migrated to the safer modified default. The practice step needs a working microphone, network connection, and valid Groq key.
+
 ## Start with Windows
 
 Ivy Say is set to start with Windows by default. Open **Settings → Start here → Start with Windows** to turn it on or off. The choice applies to your Windows account and is saved for later launches. Turning it off does not quit a running instance.

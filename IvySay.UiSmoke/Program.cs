@@ -51,6 +51,10 @@ internal static class Program
                 var title = (TextBlock)garden.FindName("OnboardingTitle");
                 if (!title.Text.Contains("Step 1 of 3")) throw new Exception("Clean startup did not enter key step");
                 if (!File.Exists(Path.Combine(root, "onboarding.pending"))) throw new Exception("Missing pending marker");
+                var firstRun = typeof(GardenWindow).Assembly.GetType("IvySay.FirstRunSession")!;
+                if (!(bool)firstRun.GetMethod("Prepare")!.Invoke(null, null)!) throw new Exception("Interrupted setup did not resume");
+                using (var prefs = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(root, "preferences.json"))))
+                    if (prefs.RootElement.GetProperty("ShortcutKey").GetInt32() != 32 || prefs.RootElement.GetProperty("ShortcutModifiers").GetUInt32() != 9) throw new Exception("First-run default shortcut was not saved");
                 ((PasswordBox)garden.FindName("HomeKey")).Password = "gsk_first_run_test_key";
                 ((Button)garden.FindName("HomeSaveKey")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 if (!title.Text.Contains("Step 2 of 3")) throw new Exception("Saving the key did not enter shortcut step");
@@ -67,7 +71,6 @@ internal static class Program
                 if (finish.Visibility != Visibility.Visible) throw new Exception("Practice did not offer completion");
                 finish.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 if (File.Exists(Path.Combine(root, "onboarding.pending"))) throw new Exception("Completion did not clear marker");
-                var firstRun = typeof(GardenWindow).Assembly.GetType("IvySay.FirstRunSession")!;
                 if ((bool)firstRun.GetMethod("Prepare")!.Invoke(null, null)!) throw new Exception("Completed setup would repeat");
                 result = 0;
             }

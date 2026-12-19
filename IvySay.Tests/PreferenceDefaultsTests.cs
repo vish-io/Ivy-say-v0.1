@@ -12,7 +12,7 @@ public class PreferenceDefaultsTests
         // seconds box left Settings, so these are the product's values, not somebody's file.
         Assert.True(Preferences.TranscribeWhileSpeaking); Assert.Equal(14, Preferences.TranscribeAfterSeconds);
         Assert.True(p.SmartFormatterRouting); Assert.Equal(33, p.FormatterWordThreshold); Assert.True(p.Polish);
-        // Dictation starts unbound: the user picks the key. Undo ships on Oem3.
+        // Standalone defaults start unbound; first-run setup binds a modified dictation shortcut.
         Assert.False(shortcut.Valid);
         Assert.Equal(0x5A, p.UndoShortcutKey); Assert.Equal(3u, p.UndoShortcutModifiers);
         Assert.Equal("Guarded", p.SecurityLevel); Assert.True(p.UseAppContext); Assert.True(p.StatusSounds);
@@ -148,7 +148,11 @@ public class RemovedOptionsCannotBeRestoredFromDiskTests
         Assert.Equal(0x5A, none.UndoShortcutKey);
         var modifier = Preferences.ParseExisting("""{"UndoShortcutKey":17,"UndoShortcutModifiers":2}""");
         Assert.Equal(0x5A, modifier.UndoShortcutKey);
-        // A real choice is kept exactly.
+        // The old global bare backtick is migrated; a modified custom binding is retained.
+        var legacy = Preferences.ParseExisting("""{"UndoShortcutKey":192,"UndoShortcutModifiers":0}""");
+        Assert.Equal(0x5A, legacy.UndoShortcutKey); Assert.Equal(3u, legacy.UndoShortcutModifiers);
+        var custom = Preferences.ParseExisting("""{"UndoShortcutKey":192,"UndoShortcutModifiers":2}""");
+        Assert.Equal(0xC0, custom.UndoShortcutKey); Assert.Equal(2u, custom.UndoShortcutModifiers);
         var chosen = Preferences.ParseExisting("""{"UndoShortcutKey":90,"UndoShortcutModifiers":3}""");
         Assert.Equal(90, chosen.UndoShortcutKey); Assert.Equal(3u, chosen.UndoShortcutModifiers);
     }
