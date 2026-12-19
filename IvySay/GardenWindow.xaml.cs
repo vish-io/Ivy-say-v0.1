@@ -28,6 +28,9 @@ public partial class GardenWindow : Window
     private const int SettingsIndex = 5;
     private int currentPage;
     private string? editingCorrection;
+    private bool editingHomeKey;
+    private string? homeKeyMessage;
+    private bool? lastHomeKeyExists;
 
     public GardenWindow()
     {
@@ -39,6 +42,7 @@ public partial class GardenWindow : Window
             // Reaching the window is a deliberate act, so this is one of the two places allowed to
             // take focus. The pages themselves never do.
             Activate();
+            if (!KeyStore.Exists) FocusKey();
         };
         foreach (var button in NavButtons) Lively.MakeTactile(button);
         PreviewKeyDown += OnPreviewKey;
@@ -124,11 +128,19 @@ public partial class GardenWindow : Window
 
     private void FillHome(Preferences preferences, DateTime now)
     {
+        bool hasKey = KeyStore.Exists;
+        if (lastHomeKeyExists is bool previous && previous != hasKey) homeKeyMessage = null;
+        lastHomeKeyExists = hasKey;
+        HomeKeyPanel.Visibility = !hasKey || editingHomeKey ? Visibility.Visible : Visibility.Collapsed;
+        HomeKeyChange.Visibility = hasKey && !editingHomeKey ? Visibility.Visible : Visibility.Collapsed;
+        HomeKeyStatus.Text = homeKeyMessage ?? (hasKey ? "Key saved on this PC. It has not been checked with Groq." : "Paste your Groq key. It is encrypted on this PC; audio is sent to Groq.");
         bool listening = CurrentState == PillState.Listening;
         bool working = CurrentState == PillState.Working;
         StatusLine.Text = LastProblem is { Length: > 0 } problem ? "Needs you. " + problem
             : listening ? "Listening. Speak normally."
             : working ? "Working. Tidying what you said."
+            : !hasKey ? "Add your Groq key to get started."
+            : !ShortcutBinding.From(preferences).Valid ? "Ready. Try dictation below; choose a shortcut in Settings."
             : "Ready. Press " + ShortcutKey(preferences) + " anywhere.";
         string microphone = "your microphone";
         try
@@ -621,6 +633,58 @@ public partial class GardenWindow : Window
     {
         var binding = ShortcutBinding.From(preferences);
         return binding.Valid ? SettingsView.ShortcutLabel(binding) : "your key";
+    }
+
+    internal void FocusKey()
+    {
+        if (currentPage != 0) ShowPage(0);
+        editingHomeKey = true;
+        RefreshStatus();
+        HomeKey.BringIntoView();
+        HomeKey.Focus();
+    }
+
+    private void ChangeHomeKey(object sender, RoutedEventArgs e) => FocusKey();
+    private void HomeKeyKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter) { SaveHomeKey(sender, e); e.Handled = true; }
+    }
+    private void SaveHomeKey(object sender, RoutedEventArgs e)
+    {
+        string key = HomeKey.Password.Trim();
+        if (!key.StartsWith("gsk_", StringComparison.Ordinal) || key.Length < 10 || key.Length > 512 || key.Any(char.IsWhiteSpace) || key.Any(char.IsControl))
+        {
+            homeKeyMessage = "Enter a Groq key starting with gsk_, without spaces.";
+            RefreshStatus();
+            HomeKey.Focus();
+            return;
+        }
+        try { KeyStore.Save(key); }
+        catch
+        {
+            homeKeyMessage = "Couldn't save the key for this Windows account. Try again.";
+            RefreshStatus();
+            return;
+        }
+        HomeKey.Clear();
+        editingHomeKey = false;
+        lastHomeKeyExists = true;
+        homeKeyMessage = "Key saved securely. It has not been checked with Groq. Try dictation below.";
+        RefreshStatus();
+        FocusPractice();
+    }
+    internal void FocusPractice()
+    {
+        PracticeText.BringIntoView();
+        PracticeText.Focus();
+    }
+    internal bool IsPracticeFocused => currentPage == 0 && IsVisible && PracticeText.IsKeyboardFocusWithin;
+    internal void InsertPracticeText(string text)
+    {
+        // Never redirect into some other window if the practice view disappears mid-recording.
+        if (!IsLoaded || !IsVisible) throw new InvalidOperationException("The practice window is no longer open.");
+        PracticeText.SelectedText = text;
+        PracticeText.CaretIndex = PracticeText.SelectionStart;
     }
 
     private void StartDictation(object sender, RoutedEventArgs e) => DictationRequested?.Invoke(this, CurrentState == PillState.Listening ? "stop" : "start");

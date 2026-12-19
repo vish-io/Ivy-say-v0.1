@@ -247,6 +247,26 @@ internal static class Program
                 }
                 if (((TextBlock)garden.FindName("StatusLine")).Text.Length == 0) throw new Exception("The Home status line is empty");
                 if (((TextBlock)garden.FindName("GreetingLine")).Text.Length == 0) throw new Exception("Home has no greeting");
+                // First run: add a key directly on Home, without opening Settings or a welcome wizard.
+                var homeKey = (PasswordBox)garden.FindName("HomeKey");
+                var homeKeyPanel = (FrameworkElement)garden.FindName("HomeKeyPanel");
+                var saveHomeKey = (Button)garden.FindName("HomeSaveKey");
+                var practice = (TextBox)garden.FindName("PracticeText");
+                if (homeKeyPanel.Visibility != Visibility.Visible) throw new Exception("Home must show key entry when no key exists");
+                homeKey.Password = "bad";
+                saveHomeKey.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                if (!((TextBlock)garden.FindName("HomeKeyStatus")).Text.Contains("gsk_")) throw new Exception("Home must explain an invalid key");
+                homeKey.Password = "gsk_example_key_for_smoke_test";
+                saveHomeKey.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                if (homeKey.Password.Length != 0 || homeKeyPanel.Visibility != Visibility.Collapsed) throw new Exception("Saving a key must clear and close the editor");
+                if (!((TextBlock)garden.FindName("HomeKeyStatus")).Text.Contains("not been checked")) throw new Exception("Home must not claim the key was verified");
+                var keyStore = typeof(GardenWindow).Assembly.GetType("IvySay.KeyStore")!;
+                keyStore.GetMethod("Delete")!.Invoke(null, null);
+                garden.RefreshGarden();
+                if (homeKeyPanel.Visibility != Visibility.Visible) throw new Exception("Home must offer key entry again after removal");
+                typeof(GardenWindow).GetMethod("InsertPracticeText", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(garden, new object[] { "Hello there" });
+                if (practice.Text != "Hello there") throw new Exception("Practice insertion did not reach the home editor");
+                practice.Clear();
                 // The vine sprig is drawn, and it says how many leaves the words have earned.
                 var sprig = (VineSprig)garden.FindName("HomeSprig");
                 if (sprig == null || sprig.ActualWidth < 20) throw new Exception("The Home vine sprig did not lay out");

@@ -33,6 +33,7 @@ public partial class MainWindow : Window
     // Set while dictating into the notes window: the finished text is written into the note that
     // is open, at the caret, instead of being pasted into another application.
     private Action<string>? noteInsertTarget;
+    private bool practiceInsert;
     private readonly DispatcherTimer levelTimer = new() { Interval = TimeSpan.FromMilliseconds(80) };
     private readonly DispatcherTimer chunkTimer = new() { Interval = TimeSpan.FromSeconds(1) };
     private IntPtr target;
@@ -177,7 +178,7 @@ public partial class MainWindow : Window
             // Shortcut registration happens in OnSourceInitialized; settle the shape after it.
             Dispatcher.BeginInvoke(new Action(() => UpdateIslandShape(animate: false)), DispatcherPriority.Loaded);
             if (updater.Enabled) { updateCheckTimer.Start(); updateInstallTimer.Start(); _ = CheckForUpdatesAsync(); }
-            if (!KeyStore.Exists) ShowSettings();
+            if (!KeyStore.Exists) ShowGarden();
             else if (startupRegistrationFailed) ShowPill();
             // A sign-in launch used to hide the bar, on the theory that nobody wants a new
             // window after logging in. Hiding it was removed as an option, so leaving it hidden
@@ -492,8 +493,8 @@ public partial class MainWindow : Window
         {
             LearningFeedback.Cancel("Learning check stopped because a new dictation started.");
             learningGeneration++; // A new dictation invalidates any pending edit observation.
-            if (!KeyStore.Exists) { commandRecording = false; ShowPill(); ShowSettings(); return; }
-            if (!session.TryBegin()) { commandRecording = false; return; }
+            if (!KeyStore.Exists) { commandRecording = false; noteInsertTarget = null; practiceInsert = false; ShowPill(); ShowGarden(); garden?.FocusKey(); return; }
+            if (!session.TryBegin()) { commandRecording = false; noteInsertTarget = null; practiceInsert = false; return; }
             string startStage = "Setup";
             try
             {
@@ -524,7 +525,14 @@ public partial class MainWindow : Window
                         throw new InvalidOperationException("Click an editable text box before starting dictation. The API key field cannot be used for dictation.");
                     settingsTargetElement = editor;
                 }
-                if (!commandRecording && notesWindow is { IsVisible: true })
+                if (garden is { IsActive: true } && new WindowInteropHelper(garden).Handle == target && Keyboard.FocusedElement is PasswordBox)
+                    throw new InvalidOperationException("The API key field cannot be used for dictation. Click the practice box first.");
+                if (!commandRecording && noteInsertTarget == null && garden is { IsPracticeFocused: true } practiceGarden && new WindowInteropHelper(practiceGarden).Handle == target)
+                {
+                    noteInsertTarget = practiceGarden.InsertPracticeText;
+                    practiceInsert = true;
+                }
+                if (!commandRecording && notesWindow is { IsVisible: true } && noteInsertTarget == null)
                 {
                     // Notes is open, so a dictation belongs to the note even after the user looks
                     // away: reading something in a browser with a note open and pressing the
@@ -588,7 +596,7 @@ public partial class MainWindow : Window
             }
             catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
             catch (Exception ex) { recordingCancellation?.Cancel(); recordingCancellation?.Dispose(); recordingCancellation = null; chunkSession = null; recordingPreferences = null; recordingPersonal = null; recordingKey = null; recordingAppName = null; recordingNearby = null; recordingHistoryTarget = null; settingsTargetElement = null; recorder?.Dispose(); recorder = null; ShowPill(); ShowError(ex, startStage); }
-            finally { session.Prepared(recorder != null); if (recorder == null) { commandRecording = false; commandSelection = null; ScheduleIdleHide(); ResumeMicrophoneKeeper(); } }
+            finally { session.Prepared(recorder != null); if (recorder == null) { noteInsertTarget = null; practiceInsert = false; commandRecording = false; commandSelection = null; ScheduleIdleHide(); ResumeMicrophoneKeeper(); } }
             return;
         }
         recordingTimer.Stop();
@@ -763,7 +771,7 @@ public partial class MainWindow : Window
             if (preferences.Polish && !isSnippet && !localFormatting && !preferences.EditBasedFormatting)
             {
                 SetStatus("One moment…", "Tidying your words", PillState.Working);
-                bool direct = !Native.AssessTarget(target).risky && spokenCommand == null && !smartEnabled && NearbyContext.CanStreamDirect(preferences.StreamDirect, allowUnsafeCopy, guardedQuestion, sharedNearby);
+                bool direct = noteInsertTarget == null && !Native.AssessTarget(target).risky && spokenCommand == null && !smartEnabled && NearbyContext.CanStreamDirect(preferences.StreamDirect, allowUnsafeCopy, guardedQuestion, sharedNearby);
                 bool directAttempted = false;
                 var streamed = new StringBuilder();
                 try
@@ -928,7 +936,7 @@ public partial class MainWindow : Window
             {
                 noteInsertTarget(insertedText);
                 noteInsertTarget = null;
-                SetStatus("Note updated", "Saved automatically", PillState.Done);
+                SetStatus(practiceInsert ? "Practice text ready" : "Note updated", practiceInsert ? "Try another style or sentence" : "Saved automatically", PillState.Done);
                 return;
             }
             session.Insert(insertedText, target, targetControl, polishedText != null && firstWordTimer != null ? firstWordTimer.Observe : null, ValidateSettingsTarget);
@@ -970,7 +978,7 @@ public partial class MainWindow : Window
             }
             else ShowError(ex, stage);
         }
-        finally { commandRecording = false; commandSelection = null; listeningStartedAt = null; ResumeMicrophoneKeeper(); recordingCancellation?.Cancel(); recordingCancellation?.Dispose(); recordingCancellation = null; chunkSession = null; recordingPreferences = null; recordingPersonal = null; recordingKey = null; recordingAppName = null; recordingNearby = null; recordingHistoryTarget = null; settingsTargetElement = null; current.Dispose(); session.Complete(); ScheduleIdleHide(); }
+        finally { commandRecording = false; commandSelection = null; listeningStartedAt = null; ResumeMicrophoneKeeper(); recordingCancellation?.Cancel(); recordingCancellation?.Dispose(); recordingCancellation = null; chunkSession = null; recordingPreferences = null; recordingPersonal = null; recordingKey = null; recordingAppName = null; recordingNearby = null; recordingHistoryTarget = null; settingsTargetElement = null; noteInsertTarget = null; practiceInsert = false; current.Dispose(); session.Complete(); ScheduleIdleHide(); }
     }
 
     private void SaveRecovery(string text, string explanation, bool allowUnsafeCopy)
@@ -1570,7 +1578,16 @@ public partial class MainWindow : Window
                     ShowPill();
                     idleHideTimer.Stop();
                     if (action == "stop") { if (recorder != null && !busy) await ToggleAsync(); }
-                    else if (recorder == null && !busy) await ToggleAsync();
+                    else if (recorder == null && !busy)
+                    {
+                        if (!KeyStore.Exists) { garden?.FocusKey(); return; }
+                        var practice = garden;
+                        if (practice == null) return;
+                        practice.FocusPractice();
+                        noteInsertTarget = practice.InsertPracticeText;
+                        practiceInsert = true;
+                        await ToggleAsync(Native.CaptureForeground());
+                    }
                     RefreshGarden();
                 };
                 garden.RecoveryRequested += (_, _) => RecoverLast();
