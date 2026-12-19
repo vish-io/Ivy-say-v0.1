@@ -74,7 +74,12 @@ internal static class Program
             catch (Exception ex) { Console.Error.WriteLine(ex); }
             finally { app.Shutdown(); }
         };
-        timer.Start(); app.Run(); return result;
+        timer.Start(); app.Run();
+        // The Windows known-folder API may ignore LOCALAPPDATA overrides. This directory was
+        // confirmed absent before the test, so remove only the data created by this process.
+        try { if (Directory.Exists(root)) Directory.Delete(root, true); }
+        catch (Exception ex) { Console.Error.WriteLine("Could not clean first-run test data: " + ex.Message); result = 1; }
+        return result;
     }
 
     private static int Run()
