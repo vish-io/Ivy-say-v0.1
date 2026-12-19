@@ -274,7 +274,7 @@ internal sealed class AudioRecorder : IDisposable
     }
     public void Dispose()
     {
-        if (borrowed != null) return; // The keeper keeps its handle; nothing here to release.
+        if (borrowed != null) { borrowed.DiscardCapture(); return; } // Keep the handle, discard samples.
         // The handle may already be gone after a failed reopen; disposal must not throw while
         // the failure path is unwinding.
         try { input.Dispose(); } catch { /* Already released. */ }

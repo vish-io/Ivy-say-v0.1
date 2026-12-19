@@ -56,6 +56,7 @@ internal sealed class Preferences
     public bool ComparisonSettingMigrated { get; set; }
     // Test-only surfaces stay hidden for ordinary users unless they opt in.
     public bool ShowTestingTools { get; set; }
+    public bool DiagnosticsEnabled { get; set; }
     public bool HistoryEnabled { get; set; }
     public bool HistoryAudioEnabled { get; set; }
     public int HistoryDays { get; set; } = 30;

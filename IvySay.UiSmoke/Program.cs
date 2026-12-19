@@ -251,6 +251,18 @@ internal static class Program
                 phase = 13; tabs.SelectedIndex = 4;
                 window.UpdateLayout();
                 Check(window.Page, "Advanced");
+                var diagnosticsSwitch = (CheckBox)window.Page.FindName("DiagnosticsEnabled");
+                if (diagnosticsSwitch.IsChecked != false) throw new Exception("Diagnostics history must default off");
+                if (window.Page.FindName("CopyDiagnosticsButton") is not Button || window.Page.FindName("ClearDiagnosticsButton") is not Button || window.Page.FindName("TestMicrophoneButton") is not Button) throw new Exception("Diagnostics actions missing");
+                diagnosticsSwitch.IsChecked = true;
+                save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                if (((CheckBox)new SettingsView().FindName("DiagnosticsEnabled")).IsChecked != true) throw new Exception("Diagnostics opt-in did not persist");
+                diagnosticsSwitch.IsChecked = false;
+                save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                if (((CheckBox)new SettingsView().FindName("DiagnosticsEnabled")).IsChecked != false) throw new Exception("Diagnostics opt-out did not persist");
+                var report = typeof(SettingsView).GetMethod("DiagnosticsReport", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+                string copied = (string)report.Invoke(window.Page, new object[] { false })!;
+                if (!copied.Contains("Nothing is uploaded automatically") || !copied.Contains("Ivy Say")) throw new Exception("Sanitized report missing status");
                 // On the tab it lives on, the comparison switch must be reachable while the
                 // testing panel is still closed: it used to be inside that panel, which is how a
                 // saved true kept opening the window with no way to turn it off.

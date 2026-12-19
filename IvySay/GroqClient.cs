@@ -123,9 +123,15 @@ internal sealed class GroqClient : IDisposable
         var order = ModelOrder(null);
         for (int attempt = 0; ; attempt++)
         {
-            try { return await TranscribeOnceAsync(audio, opus, order[attempt], key, language, spellingHints, cancellationToken); }
+            try
+            {
+                string result = await TranscribeOnceAsync(audio, opus, order[attempt], key, language, spellingHints, cancellationToken);
+                Diagnostics.Record(DiagnosticKind.TranscriptionComplete, DiagnosticStage.Transcription, model: order[attempt] == DefaultModel ? DiagnosticModel.WhisperTurbo : DiagnosticModel.WhisperLarge);
+                return result;
+            }
             catch (Exception ex) when (attempt == 0 && RetryOnAnotherModel(ex, cancellationToken))
             {
+                Diagnostics.Record(DiagnosticKind.TranscriptionFallback, DiagnosticStage.Transcription, ex);
                 // Fall through to large v3. The audio is only re-sent when the other model could
                 // plausibly answer, never on a cancelled dictation, and never for a rejected key.
             }

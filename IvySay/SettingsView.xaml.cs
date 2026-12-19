@@ -238,6 +238,7 @@ public partial class SettingsView : UserControl
         ShowComparison.IsChecked = preferences.ShowComparison;
         ShowTestingTools.IsChecked = preferences.ShowTestingTools;
         ShareNearbyText.IsChecked = preferences.ShareNearbyText;
+        DiagnosticsEnabled.IsChecked = preferences.DiagnosticsEnabled;
         TestingTools.Visibility = preferences.ShowTestingTools ? Visibility.Visible : Visibility.Collapsed;
         chosenNotesFolder = preferences.QuickNotesFolder ?? "";
         ShowNotesFolder(chosenNotesFolder);
@@ -358,6 +359,7 @@ public partial class SettingsView : UserControl
                 existing.ShowComparison = ShowComparison.IsChecked == true;
                 existing.ComparisonSettingMigrated = true;
                 existing.ShowTestingTools = ShowTestingTools.IsChecked == true;
+                existing.DiagnosticsEnabled = DiagnosticsEnabled.IsChecked == true;
                 bool shareNearby = ShareNearbyText.IsChecked == true;
                 if (shareNearby != existing.ShareNearbyText) existing.NearbySharingChoiceMade = true;
                 existing.ShareNearbyText = shareNearby;
@@ -376,10 +378,12 @@ public partial class SettingsView : UserControl
                 IvyDialog.Show(restored ? "Could not save preferences." : "Could not save preferences or restore Windows startup. Check Windows startup settings.", "Ivy Say");
                 return;
             }
+            if (proposed != oldShortcut && proposed.Valid) Diagnostics.Record(DiagnosticKind.ShortcutSet, DiagnosticStage.Setup);
             DictationHistory.Invalidate();
             _ = CleanupHistoryAsync();
             selectedShortcut = proposed;
             RefreshStartupStatus(StartOnLogin.IsChecked == true);
+            RefreshDiagnostics();
             SavedFeedback();
             PreferencesSaved?.Invoke(this, EventArgs.Empty);
 
@@ -479,6 +483,7 @@ public partial class SettingsView : UserControl
     private void SettingsTabChanged(object sender, SelectionChangedEventArgs e)
     {
         if (SettingsTabs == null || GeneralSettingsSave == null || PersonalSettingsSave == null || e.Source != SettingsTabs) return;
+        if (SettingsTabs.SelectedIndex == 4) RefreshDiagnostics();
         // Tabs are Start here · Extras · My words · Updates · Advanced. My words has its
         // own save and delete actions, so the shared Save button stands down there.
         bool wordsTab = SettingsTabs.SelectedIndex == 2;
@@ -757,7 +762,7 @@ public partial class SettingsView : UserControl
     {
         string key = (VisibleApiKey.Visibility == Visibility.Visible ? VisibleApiKey.Text : ApiKey.Password).Trim();
         if (key.Length < 10 || key.Length > 512 || key.Any(char.IsWhiteSpace) || key.Any(char.IsControl)) { IvyDialog.Show("Enter a valid Groq API key without spaces.", "Ivy Say"); return; }
-        try { KeyStore.Save(key); ClearKeyEditors(); RefreshStatus(); ShowKeyPanel(false); IvyDialog.Show("Key saved securely.", "Ivy Say"); }
+        try { KeyStore.Save(key); Diagnostics.Record(DiagnosticKind.KeySaved, DiagnosticStage.Setup); ClearKeyEditors(); RefreshStatus(); ShowKeyPanel(false); IvyDialog.Show("Key saved securely.", "Ivy Say"); }
         catch { IvyDialog.Show("Couldn't save the key for this Windows account.", "Ivy Say"); }
     }
     private void RemoveKey(object sender, RoutedEventArgs e)
@@ -827,6 +832,87 @@ public partial class SettingsView : UserControl
         UpdateStatus.Text = UpdateDescription(updates);
     }
 
+    internal Func<string>? DiagnosticsRuntimeStatus { get; set; }
+    internal Func<Task<string>>? TestMicrophone { get; set; }
+    private string DiagnosticsReport(bool includeDeviceName)
+    {
+        var p = Preferences.Load();
+        var b = new System.Text.StringBuilder();
+        b.AppendLine("Ivy Say " + AppVersion.Stamp);
+        b.AppendLine("Windows " + Environment.OSVersion.Version + " · " + System.Runtime.InteropServices.RuntimeInformation.OSArchitecture);
+        b.AppendLine("Install: " + SupportInstallKind());
+        b.AppendLine("Key: " + (KeyStore.Exists ? "saved" : "not saved"));
+        b.AppendLine(DiagnosticsRuntimeStatus?.Invoke() ?? "Shortcut and update status: unavailable in this window");
+        b.AppendLine("Microphone: " + (includeDeviceName ? (string.IsNullOrWhiteSpace(p.Microphone) ? "Windows default" : p.Microphone) : (string.IsNullOrWhiteSpace(p.Microphone) ? "Windows default" : "custom device (name omitted)")));
+        b.AppendLine("Last microphone: " + DescribeDiagnostic(Diagnostics.LastMicrophone));
+        b.AppendLine("Last dictation: " + DescribeDiagnostic(Diagnostics.LastDictation));
+        var failures = Diagnostics.Recent().Where(e => e.Kind is DiagnosticKind.Crash or DiagnosticKind.DictationFailed or DiagnosticKind.MicrophoneFailed or DiagnosticKind.UpdateFailed).TakeLast(5).ToArray();
+        b.AppendLine("Recent failures: " + (failures.Length == 0 ? "none recorded" : ""));
+        foreach (var item in failures) b.AppendLine("  " + DescribeDiagnostic(item));
+        b.AppendLine("Diagnostic history: " + (p.DiagnosticsEnabled ? "on" : "off") + ". Nothing is uploaded automatically.");
+        if (!includeDeviceName)
+        {
+            b.AppendLine("Local event history (review before sharing):");
+            foreach (var item in Diagnostics.Recent()) b.AppendLine("  " + DescribeDiagnostic(item));
+        }
+        return b.ToString();
+    }
+    private static string DescribeDiagnostic(DiagnosticEvent? e)
+    {
+        if (e == null) return "not recorded";
+        return $"{e.TimestampUtc.ToLocalTime():yyyy-MM-dd HH:mm:ss} · {e.Kind} · {e.Stage} · {e.Error}" +
+            (e.HttpStatus is int code ? $" HTTP {code}" : "") + (e.DurationMs is long duration ? $" · {duration} ms" : "") +
+            (e.Model != DiagnosticModel.Unknown ? " · model " + e.Model : "") + (e.MicrophoneFault != DiagnosticMicrophoneFault.None ? " · microphone " + e.MicrophoneFault : "") +
+            (e.ExceptionTypes != null ? " · " + e.ExceptionTypes : "") + (e.StackHash != null ? " · stack " + e.StackHash : "");
+    }
+    private static string SupportInstallKind()
+    {
+        try
+        {
+            int length = 0;
+            if (GetCurrentPackageFullName(ref length, null) == 122) return "Windows package";
+            string? directory = System.IO.Path.GetDirectoryName(Environment.ProcessPath);
+            return directory != null && System.IO.File.Exists(System.IO.Path.Combine(directory, "unins000.exe")) ? "per-user installer" : "portable or development";
+        }
+        catch { return "unknown"; }
+    }
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    private static extern int GetCurrentPackageFullName(ref int packageFullNameLength, System.Text.StringBuilder? packageFullName);
+    internal void RefreshDiagnostics()
+    {
+        try { DiagnosticsStatus.Text = DiagnosticsReport(includeDeviceName: true); }
+        catch { DiagnosticsStatus.Text = "Status is temporarily unavailable."; }
+    }
+    private void CopyDiagnostics(object sender, RoutedEventArgs e)
+    {
+        try { Clipboard.SetText(DiagnosticsReport(includeDeviceName: false)); DiagnosticsAction.Text = "Copied. Review before sharing."; }
+        catch { DiagnosticsAction.Text = "Could not copy diagnostics."; }
+    }
+    private void OpenDiagnosticsFolder(object sender, RoutedEventArgs e)
+    {
+        try { System.IO.Directory.CreateDirectory(Diagnostics.DirectoryPath); System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Diagnostics.DirectoryPath) { UseShellExecute = true }); }
+        catch { DiagnosticsAction.Text = "Could not open the diagnostics folder."; }
+    }
+    private void ClearDiagnostics(object sender, RoutedEventArgs e)
+    {
+        try { Diagnostics.Clear(); DiagnosticsAction.Text = "Diagnostic history cleared."; RefreshDiagnostics(); }
+        catch { DiagnosticsAction.Text = "Could not clear diagnostic history."; }
+    }
+    private async void TestMicrophoneNow(object sender, RoutedEventArgs e)
+    {
+        if (TestMicrophone == null) { DiagnosticsAction.Text = "Microphone test is unavailable."; return; }
+        TestMicrophoneButton.IsEnabled = false;
+        try { DiagnosticsAction.Text = "Testing microphone…"; DiagnosticsAction.Text = await TestMicrophone(); }
+        catch { DiagnosticsAction.Text = "Microphone test failed."; }
+        finally { TestMicrophoneButton.IsEnabled = true; RefreshDiagnostics(); }
+    }
+    private void CheckUpdatesFromDiagnostics(object sender, RoutedEventArgs e) => CheckForUpdatesNow(sender, e);
+    private void OpenSupportReport(object sender, RoutedEventArgs e)
+    {
+        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://github.com/vish-io/Ivy-say-v0.1/issues/new?template=bug_report.yml") { UseShellExecute = true }); }
+        catch { DiagnosticsAction.Text = "Could not open the support page."; }
+    }
+
     private void StartUpdateCheck()
     {
         if (updateBusy) return;
@@ -860,6 +946,7 @@ public partial class SettingsView : UserControl
             CheckUpdatesButton.IsEnabled = true;
             CheckUpdatesButton.Content = "Check for updates";
             RefreshUpdateStatus();
+            RefreshDiagnostics();
         }
     }
 

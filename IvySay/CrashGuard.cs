@@ -32,6 +32,7 @@ internal static class CrashGuard
 
     public static void Report(Exception exception, string context)
     {
+        Diagnostics.Record(DiagnosticKind.Crash, DiagnosticStage.Application, exception);
         if (Interlocked.Exchange(ref reported, 1) == 1) return;
         try
         {

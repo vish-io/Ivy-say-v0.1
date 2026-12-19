@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using System.IO;
 using System.Windows;
 using System.Windows.Automation;
@@ -39,6 +39,7 @@ public partial class GardenWindow : Window
     internal void BeginOnboarding()
     {
         onboarding = true;
+        Diagnostics.Record(DiagnosticKind.WelcomeShown, DiagnosticStage.Setup);
         onboardingStep = KeyStore.Exists ? 2 : 1;
         RefreshStatus();
     }
@@ -710,6 +711,7 @@ public partial class GardenWindow : Window
             return;
         }
         HomeKey.Clear();
+        Diagnostics.Record(DiagnosticKind.KeySaved, DiagnosticStage.Setup);
         editingHomeKey = false;
         lastHomeKeyExists = true;
         homeKeyMessage = "Key saved securely. It has not been checked with Groq.";

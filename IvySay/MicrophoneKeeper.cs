@@ -157,6 +157,12 @@ internal sealed class MicrophoneKeeper : IDisposable
         }
     }
 
+    // Abandon a borrowed capture without returning or retaining its samples.
+    internal void DiscardCapture()
+    {
+        lock (sync) { capturing = false; captured.SetLength(0); level = 0; }
+    }
+
     // Waits for the first buffer, so "Listening" is only shown once audio is actually flowing.
     public async Task WaitForAudioAsync(CancellationToken token)
     {
