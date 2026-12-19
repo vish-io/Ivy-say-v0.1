@@ -181,6 +181,7 @@
        further down the file resolves to nothing, and an unstyled button paints black text on a
        transparent fill: that is exactly how "Change" once came out as a stray word. -->
   <Style TargetType="Button">
+    <Setter Property="local:MotionButton.Enabled" Value="True"/>
     <Setter Property="Cursor" Value="{x:Static local:AppCursors.Hand}"/>
     <Setter Property="Background" Value="{StaticResource secondary}"/>
     <Setter Property="Foreground" Value="{StaticResource foreground}"/>
@@ -307,6 +308,7 @@
        not a tick in a list of things to do. A checked switch is amber: it is something you chose. -->
   <Style x:Key="SwitchCheckBox" TargetType="CheckBox"><Setter Property="Template" Value="{x:Null}"/></Style>
   <Style TargetType="CheckBox">
+    <Setter Property="local:MotionSwitch.Enabled" Value="True"/>
     <Setter Property="Foreground" Value="{StaticResource foreground}"/>
     <Setter Property="FontSize" Value="14"/>
     <Setter Property="FontFamily" Value="{StaticResource BodyFont}"/>
@@ -327,7 +329,6 @@
           <ControlTemplate.Triggers>
             <Trigger Property="IsChecked" Value="True">
               <Setter TargetName="Track" Property="Background" Value="{StaticResource primary}"/>
-              <Trigger.EnterActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="ThumbShift" Storyboard.TargetProperty="X" To="20" Duration="0:0:0.16"><DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation></Storyboard></BeginStoryboard></Trigger.EnterActions>
             </Trigger>
             <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Track" Property="BorderBrush" Value="{StaticResource ring}"/><Setter TargetName="Track" Property="BorderThickness" Value="1"/></Trigger>
             <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.5"/></Trigger>
@@ -587,6 +588,7 @@
        an amber glyph and a semibold label; the others are muted and warm on hover. Nothing is
        outlined: six outlined boxes would read as six competing buttons. -->
   <Style x:Key="NavButton" TargetType="Button">
+    <Setter Property="local:MotionButton.Enabled" Value="True"/>
     <Setter Property="Cursor" Value="{x:Static local:AppCursors.Hand}"/>
     <Setter Property="Height" Value="36"/>
     <Setter Property="Padding" Value="12,0"/>
@@ -626,6 +628,7 @@
   <!-- A tone card on Style: a whole card is the control, so the tick and the edge must both say
        which one is chosen. 12 px corners, card padding, and a 2 px amber edge when picked. -->
   <Style x:Key="ToneButton" TargetType="Button">
+    <Setter Property="local:MotionButton.Enabled" Value="True"/>
     <Setter Property="Cursor" Value="{x:Static local:AppCursors.Hand}"/>
     <Setter Property="Background" Value="{StaticResource card}"/>
     <Setter Property="BorderBrush" Value="{StaticResource border}"/>

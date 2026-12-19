@@ -21,6 +21,7 @@ public partial class SettingsView : UserControl
 {
     private bool personalizationReadable = true;
     private bool initialized;
+    private int previousSettingsTab = -1;
     private bool settingsDirty, personalDirty;
     private string? editingHeard;
     private bool capturingShortcut, capturingUndo, capturingCommand;
@@ -494,19 +495,10 @@ public partial class SettingsView : UserControl
         // without this, scrolling halfway down Advanced and then opening Start here would land
         // in the middle of a page that has nothing above the fold to explain the offset.
         if (SettingsTabs.Template?.FindName("TabScroll", SettingsTabs) is ScrollViewer tabScroll) tabScroll.ScrollToTop();
-        // Arriving content fades and rises a few pixels. Short and small: a tab switch is a
-        // correction of the user's own click, not an entrance, so it must never make them wait.
+        int selected = SettingsTabs.SelectedIndex;
         if (initialized && SettingsTabs.SelectedContent is FrameworkElement view)
-        {
-            if (Lively.MotionAllowed)
-            {
-                view.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(170)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
-                var shift = new TranslateTransform();
-                view.RenderTransform = shift;
-                shift.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(8, 0, TimeSpan.FromMilliseconds(220)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
-            }
-            else { view.Opacity = 1; view.RenderTransform = Transform.Identity; }
-        }
+            Lively.Page(view, previousSettingsTab >= 0 && selected < previousSettingsTab ? -1 : 1);
+        previousSettingsTab = selected;
     }
     private void RefreshSaveState()
     {

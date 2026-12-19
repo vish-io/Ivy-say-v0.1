@@ -95,10 +95,7 @@ public partial class NotesWindow : Window
             n.Pinned ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed)).ToList();
         // New rows rise a few pixels as they arrive. It is 200 ms and it only runs on a real
         // change, never on every keystroke of a search, so typing stays instant.
-        if (Lively.MotionAllowed && NoteList.Items.Count > 0)
-        {
-            NoteList.BeginAnimation(OpacityProperty, new System.Windows.Media.Animation.DoubleAnimation(0.55, 1, TimeSpan.FromMilliseconds(180)));
-        }
+        if (query.Length == 0 && NoteList.Items.Count > 0) Lively.State(NoteList);
         ListStatus.Text = query.Length == 0
             ? matches.Count == 0 ? "No notes yet — press New note." : ""
             : matches.Count == 0 ? (showingTrash ? "Nothing in Trash matches that." : $"No notes match \u201c{query}\u201d.") : $"{matches.Count} matching";
@@ -126,7 +123,7 @@ public partial class NotesWindow : Window
         dirty = false;
         // A different note fades in for a moment rather than appearing instantly. Done here, not
         // on every keystroke, so it never interferes with typing.
-        if (Lively.MotionAllowed) BodyBox.BeginAnimation(OpacityProperty, new System.Windows.Media.Animation.DoubleAnimation(0.6, 1, TimeSpan.FromMilliseconds(160)));
+        Lively.State(BodyBox);
         var match = (NoteList.ItemsSource as IEnumerable<Row>)?.FirstOrDefault(r => r.Note.Id == note.Id);
         if (match != null) NoteList.SelectedItem = match;
     }

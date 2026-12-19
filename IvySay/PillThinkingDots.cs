@@ -11,10 +11,11 @@ public sealed class PillThinkingDots : FrameworkElement
     public PillThinkingDots()
     {
         IsHitTestVisible = false;
-        Loaded += (_, _) => UpdateAnimation();
-        Unloaded += (_, _) => Stop();
+        Loaded += (_, _) => { SystemParameters.StaticPropertyChanged += AccessibilityChanged; UpdateAnimation(); };
+        Unloaded += (_, _) => { SystemParameters.StaticPropertyChanged -= AccessibilityChanged; Stop(); };
         IsVisibleChanged += (_, _) => UpdateAnimation();
     }
+    private void AccessibilityChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e) => UpdateAnimation();
     private void UpdateAnimation()
     {
         if (IsLoaded && IsVisible && SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast)

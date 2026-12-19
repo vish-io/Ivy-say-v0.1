@@ -27,7 +27,7 @@ public partial class IvyDialog : Window
             Bud.State = IvyBudView.BudState.Knot;
             Bud.Growth = 1;
         }
-        Loaded += (_, _) => { if (confirm) NoButton.Focus(); else OkButton.Focus(); };
+        Loaded += (_, _) => { Lively.Dialog(Surface); if (confirm) NoButton.Focus(); else OkButton.Focus(); };
     }
     public static MessageBoxResult Show(string message, string caption, MessageBoxButton buttons = MessageBoxButton.OK, MessageBoxImage image = MessageBoxImage.None)
     {

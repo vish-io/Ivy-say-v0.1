@@ -263,6 +263,23 @@ internal static class Program
                 var report = typeof(SettingsView).GetMethod("DiagnosticsReport", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
                 string copied = (string)report.Invoke(window.Page, new object[] { false })!;
                 if (!copied.Contains("Nothing is uploaded automatically") || !copied.Contains("Ivy Say")) throw new Exception("Sanitized report missing status");
+                // Both switch directions must settle immediately when motion is disabled.
+                var lively = typeof(SettingsView).Assembly.GetType("IvySay.Lively")!;
+                var motionOverride = lively.GetProperty("MotionOverride", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
+                try
+                {
+                    motionOverride.SetValue(null, false);
+                    diagnosticsSwitch.ApplyTemplate();
+                    diagnosticsSwitch.IsChecked = true;
+                    var thumb = (TranslateTransform)diagnosticsSwitch.Template.FindName("ThumbShift", diagnosticsSwitch);
+                    if (thumb == null || thumb.X != 20) throw new Exception("Reduced-motion switch did not settle on");
+                    diagnosticsSwitch.IsChecked = false;
+                    if (thumb.X != 0) throw new Exception("Reduced-motion switch did not settle off");
+                    diagnosticsSwitch.IsChecked = true; diagnosticsSwitch.IsChecked = false;
+                    if (thumb.X != 0) throw new Exception("Rapid switch changes left a stale thumb");
+                }
+                finally { diagnosticsSwitch.IsChecked = false; motionOverride.SetValue(null, null); }
+
                 var preferencesType = typeof(SettingsView).Assembly.GetType("IvySay.Preferences")!;
                 var preferences = preferencesType.GetMethod("Load")!.Invoke(null, null)!;
                 var microphoneProperty = preferencesType.GetProperty("Microphone")!;
@@ -386,6 +403,19 @@ internal static class Program
                     if (navs[page].Background is not SolidColorBrush marked || marked.Color != ((SolidColorBrush)garden.FindResource("secondary")).Color)
                         throw new Exception($"Sidebar row {page} is not marked as the current page");
                 }
+                var motionType = typeof(GardenWindow).Assembly.GetType("IvySay.Lively")!;
+                var overrideProperty = motionType.GetProperty("MotionOverride", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
+                try
+                {
+                    overrideProperty.SetValue(null, false);
+                    navs[3].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    navs[0].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    navs[3].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    var activeGarden = (FrameworkElement)garden.FindName("PageGarden");
+                    if (activeGarden.Visibility != Visibility.Visible || activeGarden.Opacity != 1 || !garden.StartPageName.Equals("Garden"))
+                        throw new Exception("Rapid reduced-motion navigation did not settle on the selected page");
+                }
+                finally { overrideProperty.SetValue(null, null); }
                 CheckGardenCorrections(garden, navs[1]);
                 navs[0].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 garden.UpdateLayout();

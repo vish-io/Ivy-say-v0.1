@@ -1032,7 +1032,7 @@ public partial class MainWindow : Window
     private void PillMenuOpened(object sender, RoutedEventArgs e)
     {
         // A short entrance is decorative; menu commands are immediately available.
-        Lively.FadeIn(PillMenu, 140);
+        Lively.Menu(PillMenu);
         // The user is here and looking at the pill; if an update is waiting, notice it now.
         WakeUpdateCheck();
         try { CancelProcessingMenu.Visibility = session.State == SessionCoordinator.Phase.Processing ? Visibility.Visible : Visibility.Collapsed; }
@@ -1270,6 +1270,7 @@ public partial class MainWindow : Window
         double budScale = problem || done ? 1.0 : listening ? 0.92 : processing ? 0.7 : 0.55;
         Bud.Width = 22 * budScale; Bud.Height = 22 * budScale;
         StatusTitle.Text = listening ? "Listening" : processing ? "Working" : title;
+        if (stateChanged && !listening) Lively.State(StatusTitle);
         StatusTitle.ToolTip = title + " · " + detail;
         // The mock's listening pill is the tone chip, the amber voice wave, the timer and the
         // stop: it does not repeat "Listening" in words, because the moving wave and the stop

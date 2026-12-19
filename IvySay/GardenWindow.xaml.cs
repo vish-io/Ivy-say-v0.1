@@ -73,7 +73,6 @@ public partial class GardenWindow : Window
             Activate();
             if (!KeyStore.Exists) FocusKey();
         };
-        foreach (var button in NavButtons) Lively.MakeTactile(button);
         PreviewKeyDown += OnPreviewKey;
         Closed += (_, _) => settingsPage = null;
     }
@@ -107,6 +106,7 @@ public partial class GardenWindow : Window
         if (index == SettingsIndex) EnsureSettingsPage();
         else if (leavingSettings) ReleaseSettingsPage();
 
+        int previousPage = currentPage;
         bool pageChanged = currentPage != index;
         currentPage = index;
         // The Garden owns the available page; other pages keep their reading column.
@@ -134,7 +134,7 @@ public partial class GardenWindow : Window
         PageScroll.Visibility = index == SettingsIndex ? Visibility.Collapsed : Visibility.Visible;
         PageScroll.ScrollToTop();
         RefreshGarden();
-        if (pageChanged && IsLoaded) { Lively.FadeIn(pages[index], 200); Lively.RiseIn(pages[index]); }
+        if (pageChanged && IsLoaded) { Lively.Page(pages[index], index > previousPage ? 1 : -1); Lively.State(icons[index]); }
     }
 
     private void ResizeGarden()
@@ -298,8 +298,6 @@ public partial class GardenWindow : Window
             Child = grid,
             Background = Brushes.Transparent,
         };
-        Lively.MakeTactile(edit);
-        Lively.MakeTactile(remove);
         return row;
     }
 
@@ -308,7 +306,7 @@ public partial class GardenWindow : Window
         OpenCorrectionsTab();
         editingCorrection = heard;
         ShowCorrectionDraft(true);
-        Lively.FadeIn(CorrectionDraft); Lively.RiseIn(CorrectionDraft);
+        Lively.Panel(CorrectionDraft);
         HeardInput.Text = heard; WrittenInput.Text = written;
         HeardInput.Focus();
     }
@@ -322,7 +320,7 @@ public partial class GardenWindow : Window
         editingCorrection = null;
         HeardInput.Clear(); WrittenInput.Clear(); CorrectionMessage.Text = "";
         OpenCorrectionsTab(); ShowCorrectionDraft(true);
-        Lively.FadeIn(CorrectionDraft); Lively.RiseIn(CorrectionDraft); HeardInput.Focus();
+        Lively.Panel(CorrectionDraft); HeardInput.Focus();
     }
 
     private void SaveCorrection(object sender, RoutedEventArgs e)
@@ -383,7 +381,7 @@ public partial class GardenWindow : Window
     {
         if (!IsLoaded) return;
         if (WordsTabs.SelectedIndex != 1) { editingCorrection = null; ShowCorrectionDraft(false); }
-        if (WordsTabs.SelectedContent is UIElement content && e.Source == WordsTabs) { Lively.FadeIn(content, 160); Lively.RiseIn(content); }
+        if (WordsTabs.SelectedContent is UIElement content && e.Source == WordsTabs) { Lively.Panel(content); }
     }
 
     private void FillStats()
