@@ -14,18 +14,30 @@ public sealed class GardenBreeze : FrameworkElement
     private bool rendering, hasWords;
     private long words, previousWords;
     private double lastFrame = -1, phase, revealAt;
-    private static readonly Brush Paper = new SolidColorBrush(Color.FromRgb(250, 248, 244));
-    private static readonly Brush Ground = new SolidColorBrush(Color.FromArgb(80, 195, 212, 184));
-    private static readonly Brush Leaf = new SolidColorBrush(Color.FromArgb(175, 106, 149, 102));
-    private static readonly Brush LightLeaf = new SolidColorBrush(Color.FromArgb(150, 155, 184, 141));
-    private static readonly Brush Purple = new SolidColorBrush(Color.FromArgb(190, 135, 105, 164));
-    private static readonly Brush Pink = new SolidColorBrush(Color.FromArgb(160, 195, 143, 174));
-    private static readonly Brush ButterflyBody = new SolidColorBrush(Color.FromRgb(85, 70, 92));
-    private static readonly Pen Stem = new(new SolidColorBrush(Color.FromArgb(160, 92, 126, 87)), 1.4);
-    private static readonly Pen Trellis = new(new SolidColorBrush(Color.FromArgb(85, 155, 153, 128)), 1.3);
+    private static readonly Brush Paper = new LinearGradientBrush(Color.FromRgb(250, 249, 244), Color.FromRgb(241, 245, 235), new Point(0, 0), new Point(1, 1));
+    private static readonly Brush GreenMist = Glow(Color.FromArgb(105, 192, 211, 178));
+    private static readonly Brush LavenderMist = Glow(Color.FromArgb(62, 202, 181, 218));
+    private static readonly Brush DriftingPetal = new SolidColorBrush(Color.FromArgb(105, 166, 130, 181));
+    private static readonly Brush TextMist = MakeTextMist();
+    private static Brush MakeTextMist()
+    {
+        var brush = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(1, 0) };
+        brush.GradientStops.Add(new GradientStop(Color.FromArgb(210, 250, 249, 244), 0));
+        brush.GradientStops.Add(new GradientStop(Color.FromArgb(140, 250, 249, 244), .32));
+        brush.GradientStops.Add(new GradientStop(Color.FromArgb(0, 250, 249, 244), .68));
+        brush.Freeze(); return brush;
+    }
     private static readonly ImageSource Blossom = Load("blossom.png");
     private static readonly ImageSource Sprig = Load("sprig.png");
     private static readonly ImageSource Petals = Load("petals.png");
+    private static readonly ImageSource Foliage = Load("foliage.png");
+    private static readonly ImageSource Wisteria = Load("wisteria.png");
+    private static readonly ImageSource Butterfly = Load("butterfly.png");
+    private static Brush Glow(Color color)
+    {
+        var brush = new RadialGradientBrush(color, Color.FromArgb(0, color.R, color.G, color.B));
+        brush.Freeze(); return brush;
+    }
     private static ImageSource Load(string name) => new BitmapImage(new Uri("pack://application:,,,/IvySay;component/Assets/Garden/" + name, UriKind.Absolute));
 
     public GardenBreeze()
@@ -70,15 +82,15 @@ public sealed class GardenBreeze : FrameworkElement
         if (w <= 0 || h <= 0) return;
         dc.PushClip(new RectangleGeometry(new Rect(0, 0, w, h)));
         dc.DrawRectangle(Paper, null, new Rect(0, 0, w, h));
-        // An airy trellis and a few starter leaves are the garden's permanent frame.
+        // Atmospheric washes and overlapping, connected foliage form the garden's home.
+        // The foundation is decorative; the individual foreground additions below are earned.
         double unit = Math.Min(w, h);
-        double spacing = Math.Max(38, unit * .11);
-        for (double x = 0; x <= w; x += spacing) dc.DrawLine(Trellis, new Point(x, 0), new Point(x, h));
-        for (double y = 0; y <= h; y += spacing) dc.DrawLine(Trellis, new Point(0, y), new Point(w, y));
-        dc.DrawEllipse(Ground, null, new Point(w * .12, h * 1.05), w * .32, h * .18);
-        dc.DrawEllipse(Ground, null, new Point(w * .91, h * 1.06), w * .31, h * .2);
-        DrawVine(dc, w * .035, -5, h * .46, 1, phase);
-        DrawVine(dc, w * .96, -5, h * .40, -1, phase + 1.8);
+        dc.DrawEllipse(GreenMist, null, new Point(w * .91, h * .71), w * .40, h * .62);
+        dc.DrawEllipse(LavenderMist, null, new Point(w * .72, h * .16), w * .35, h * .35);
+        dc.DrawEllipse(GreenMist, null, new Point(w * .36, h * 1.03), w * .48, h * .28);
+        DrawLayer(dc, Foliage, w * 1.01, h * .67, unit * .72, -8 + Math.Sin(phase * .25), .48, false);
+        DrawLayer(dc, Foliage, w * .79, h * 1.08, unit * .62, -58 + Math.Sin(phase * .3), .43, true);
+        DrawLayer(dc, Foliage, w * .99, h * .12, unit * .37, 154 + Math.Sin(phase * .32), .24, true);
         int index = 0, fresh = 0;
         foreach (var item in GardenGrowth.Milestones)
         {
@@ -94,56 +106,59 @@ public sealed class GardenBreeze : FrameworkElement
                 dc.PushTransform(new RotateTransform(item.Angle + sway, x, y));
                 switch (item.Kind)
                 {
-                    case GardenKind.Vine: DrawVine(dc, x, y, unit * .23 * item.Size, index % 2 == 0 ? 1 : -1, phase + index); break;
-                    case GardenKind.Flower: DrawPicture(dc, index % 3 == 0 ? Petals : Blossom, x, y, unit * item.Size, reveal); break;
-                    case GardenKind.Sprig: DrawPicture(dc, Sprig, x, y, unit * item.Size, reveal); break;
+                    case GardenKind.Vine: DrawPicture(dc, Foliage, x, y, unit * item.Size, reveal, index % 2 == 0); break;
+                    case GardenKind.Wisteria: DrawPicture(dc, Wisteria, x, y, unit * item.Size, reveal, index % 2 == 0); break;
+                    case GardenKind.Flower: DrawPicture(dc, index % 3 == 0 ? Petals : Blossom, x, y, unit * item.Size, reveal, index % 2 == 0); break;
+                    case GardenKind.Sprig: DrawPicture(dc, Sprig, x, y, unit * item.Size, reveal, index % 2 == 0); break;
                     case GardenKind.Butterfly: DrawButterfly(dc, x, y, unit * item.Size, phase + index * 2); break;
                 }
                 dc.Pop(); dc.Pop();
             }
             index++;
         }
+        if (words >= 850) DrawDriftingPetals(dc, w, h, phase);
+        // Keep the left-hand copy readable as the garden becomes denser.
+        dc.DrawRectangle(TextMist, null, new Rect(0, 0, w, h));
         dc.Pop();
     }
-    private static void DrawPicture(DrawingContext dc, ImageSource image, double x, double y, double size, double reveal)
+    private static void DrawDriftingPetals(DrawingContext dc, double w, double h, double time)
     {
-        // Rise into place from the stem, instead of appearing as a rectangular image.
-        double height = size * (image.Height / image.Width);
-        dc.PushTransform(new ScaleTransform(reveal, reveal, x, y));
-        dc.DrawImage(image, new Rect(x - size / 2, y - height / 2, size, height));
-        dc.Pop();
-    }
-    private static void DrawVine(DrawingContext dc, double x, double y, double length, int direction, double time)
-    {
-        double sway = Math.Sin(time * .5) * 3;
-        var path = new StreamGeometry();
-        using (var g = path.Open())
-        {
-            g.BeginFigure(new Point(x, y), false, false);
-            g.BezierTo(new Point(x + direction * 16, y + length * .3), new Point(x - direction * 9 + sway, y + length * .7), new Point(x + sway, y + length), true, false);
-        }
-        path.Freeze(); dc.DrawGeometry(null, Stem, path);
+        // A small, bounded number of petals moves with the canopy, without covering the copy.
         for (int i = 0; i < 6; i++)
         {
-            double t = .2 + i * .14, side = i % 2 == 0 ? 1 : -1;
-            double px = x + sway * t + side * 6, py = y + length * t;
-            dc.PushTransform(new RotateTransform(side * 40, px, py));
-            dc.DrawEllipse(i % 3 == 0 ? LightLeaf : Leaf, null, new Point(px, py), Math.Max(3, length * .032), Math.Max(6, length * .065));
+            double travel = (time * .022 + i * .17) % 1;
+            double x = w * (.63 + i * .055) + Math.Sin(time * .45 + i * 2) * 12;
+            double y = h * (.12 + travel * .63);
+            dc.PushTransform(new RotateTransform(time * 14 + i * 41, x, y));
+            dc.DrawEllipse(DriftingPetal, null, new Point(x, y), 2.2, 4);
             dc.Pop();
         }
     }
+    private static void DrawLayer(DrawingContext dc, ImageSource image, double x, double y, double size, double angle, double opacity, bool flip)
+    {
+        dc.PushOpacity(opacity);
+        dc.PushTransform(new RotateTransform(angle, x, y));
+        DrawPicture(dc, image, x, y, size, 1, flip);
+        dc.Pop(); dc.Pop();
+    }
+    private static void DrawPicture(DrawingContext dc, ImageSource image, double x, double y, double size, double reveal, bool flip)
+    {
+        double height = size * (image.Height / image.Width);
+        dc.PushTransform(new ScaleTransform(flip ? -reveal : reveal, reveal, x, y));
+        dc.DrawImage(image, new Rect(x - size / 2, y - height / 2, size, height));
+        dc.Pop();
+    }
     private static void DrawButterfly(DrawingContext dc, double x, double y, double size, double time)
     {
-        // Each butterfly follows a small independent path and opens/closes its wings.
-        x += Math.Sin(time * .37) * size * .7;
-        y += Math.Cos(time * .51) * size * .35;
-        double wing = .55 + .45 * Math.Abs(Math.Sin(time * 3));
-        dc.PushTransform(new RotateTransform(Math.Sin(time * .8) * 9, x, y));
-        dc.DrawEllipse(Purple, null, new Point(x - size * .23 * wing, y - size * .12), size * .23 * wing, size * .25);
-        dc.DrawEllipse(Pink, null, new Point(x - size * .19 * wing, y + size * .14), size * .16 * wing, size * .17);
-        dc.DrawEllipse(Purple, null, new Point(x + size * .23 * wing, y - size * .12), size * .23 * wing, size * .25);
-        dc.DrawEllipse(Pink, null, new Point(x + size * .19 * wing, y + size * .14), size * .16 * wing, size * .17);
-        dc.DrawEllipse(ButterflyBody, null, new Point(x, y), Math.Max(1, size * .035), size * .23);
-        dc.Pop();
+        // The two painted wings fold independently around the body while the insect drifts.
+        x += Math.Sin(time * .37) * size * .55;
+        y += Math.Cos(time * .51) * size * .28;
+        double wing = .62 + .38 * Math.Abs(Math.Sin(time * 2.2));
+        double height = size * Butterfly.Height / Butterfly.Width;
+        var imageRect = new Rect(x - size / 2, y - height / 2, size, height);
+        dc.PushTransform(new RotateTransform(Math.Sin(time * .8) * 8, x, y));
+        dc.PushTransform(new ScaleTransform(wing, 1, x, y));
+        dc.DrawImage(Butterfly, imageRect);
+        dc.Pop(); dc.Pop();
     }
 }

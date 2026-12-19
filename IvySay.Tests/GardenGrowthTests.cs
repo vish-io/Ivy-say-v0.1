@@ -9,6 +9,8 @@ public class GardenGrowthTests
         var milestones = GardenGrowth.Milestones;
         Assert.True(milestones.Length >= 12);
         Assert.Equal(0, GardenGrowth.Unlocked(0));
+        Assert.Equal(0, GardenGrowth.Progress(0));
+        Assert.Equal(.5, GardenGrowth.Progress(50), 6);
         for (int i = 0; i < milestones.Length; i++)
         {
             long at = milestones[i].Words;
@@ -19,6 +21,7 @@ public class GardenGrowthTests
             Assert.InRange(milestones[i].X, 0, 1);
             Assert.InRange(milestones[i].Y, 0, 1);
         }
+        Assert.Equal(1, GardenGrowth.Progress(long.MaxValue));
         Assert.Null(GardenGrowth.Next(long.MaxValue));
         Assert.Equal(milestones.Length, GardenGrowth.Unlocked(long.MaxValue));
         Assert.Equal(0, GardenGrowth.Unlocked(-1));
@@ -32,5 +35,6 @@ public class GardenGrowthTests
         Assert.Contains(GardenKind.Flower, kinds);
         Assert.Contains(GardenKind.Sprig, kinds);
         Assert.Contains(GardenKind.Butterfly, kinds);
+        Assert.Contains(GardenKind.Wisteria, kinds);
     }
 }

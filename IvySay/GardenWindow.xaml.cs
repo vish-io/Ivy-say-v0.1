@@ -449,7 +449,9 @@ public partial class GardenWindow : Window
         GardenWeek.Text = WordCount.Number(thisWeek);
         GardenStreak.Text = streak.ToString(CultureInfo.CurrentCulture);
         GardenBreezeLayer.SetWords(words);
-        GardenMessage.Text = !preferences.ShowVine ? "Garden artwork is turned off in Settings." : words == 0 ? "Your story starts wherever you are." : "Every word helps this garden grow.";
+        GardenMessage.Text = !preferences.ShowVine ? "Garden artwork is turned off in Settings." : words == 0 ? "Your garden starts here." : "Your garden is growing.";
+        GardenProgress.Visibility = preferences.ShowVine ? Visibility.Visible : Visibility.Collapsed;
+        GardenProgressScale.ScaleX = GardenGrowth.Progress(words);
         var next = GardenGrowth.Next(words);
         GardenNext.Text = !preferences.ShowVine ? "" : next is { } milestone
             ? $"{WordCount.Number(milestone.Words - words)} more words until {milestone.Label}."
