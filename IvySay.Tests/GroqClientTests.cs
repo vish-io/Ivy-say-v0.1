@@ -86,6 +86,54 @@ public class GroqClientTests
     }
 
     [Fact]
+    public async Task RateLimitedTurboRetriesLargeWithSameAudioLanguageAndPrompt()
+    {
+        var requests = new List<Dictionary<string, byte[]>>();
+        using var client = new GroqClient(new StubHandler(async (request, token) =>
+        {
+            var parts = Assert.IsType<MultipartFormDataContent>(request.Content);
+            var data = new Dictionary<string, byte[]>();
+            foreach (var part in parts)
+                data.Add(part.Headers.ContentDisposition!.Name!.Trim('"'), await part.ReadAsByteArrayAsync(token));
+            requests.Add(data);
+            return requests.Count == 1
+                ? new HttpResponseMessage(HttpStatusCode.TooManyRequests)
+                : new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{\"text\":\"heard\"}") };
+        }));
+        byte[] audio = { 1, 2, 3, 255 };
+        Assert.Equal("heard", await client.TranscribeAudioAsync(audio, false, "test-key", "en", "Ivy", CancellationToken.None));
+        Assert.Equal(2, requests.Count);
+        Assert.Equal("whisper-large-v3-turbo", Encoding.UTF8.GetString(requests[0]["model"]));
+        Assert.Equal("whisper-large-v3", Encoding.UTF8.GetString(requests[1]["model"]));
+        foreach (var request in requests)
+        {
+            Assert.Equal(audio, request["file"]);
+            Assert.Equal("en", Encoding.UTF8.GetString(request["language"]));
+            Assert.Equal("Ivy", Encoding.UTF8.GetString(request["prompt"]));
+        }
+    }
+
+    [Fact]
+    public async Task RateLimitsOnBothModelsStopAfterTwoAttempts()
+    {
+        int calls = 0;
+        using var client = new GroqClient(new StubHandler((_, _) => { calls++; return Task.FromResult(new HttpResponseMessage(HttpStatusCode.TooManyRequests)); }));
+        var ex = await Assert.ThrowsAsync<HttpRequestException>(() => client.TranscribeAsync(new byte[] { 1 }, "key", "en", "", CancellationToken.None));
+        Assert.Equal(HttpStatusCode.TooManyRequests, ex.StatusCode);
+        Assert.Equal(2, calls);
+    }
+
+    [Fact]
+    public async Task CancellationDuringRateLimitDoesNotUploadAgain()
+    {
+        int calls = 0;
+        using var cts = new CancellationTokenSource();
+        using var client = new GroqClient(new StubHandler((_, _) => { calls++; cts.Cancel(); return Task.FromResult(new HttpResponseMessage(HttpStatusCode.TooManyRequests)); }));
+        await Assert.ThrowsAnyAsync<Exception>(() => client.TranscribeAsync(new byte[] { 1 }, "key", "en", "", cts.Token));
+        Assert.Equal(1, calls);
+    }
+
+    [Fact]
     public async Task AWrongKeyFailsOnceInsteadOfBeingTriedTwice()
     {
         int calls = 0;
