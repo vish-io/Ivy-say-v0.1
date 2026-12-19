@@ -506,8 +506,9 @@ public partial class MainWindow : Window
         {
             LearningFeedback.Cancel("Learning check stopped because a new dictation started.");
             learningGeneration++; // A new dictation invalidates any pending edit observation.
-            if (!KeyStore.Exists) { Diagnostics.Record(DiagnosticKind.DictationFailed, DiagnosticStage.Setup); commandRecording = false; noteInsertTarget = null; practiceInsert = false; ShowPill(); ShowGarden(); garden?.FocusKey(); return; }
+            if (!KeyStore.Exists) { Diagnostics.Record(DiagnosticKind.DictationFailed, DiagnosticStage.Setup, categoryOverride: DiagnosticError.MissingKey); commandRecording = false; noteInsertTarget = null; practiceInsert = false; ShowPill(); ShowGarden(); garden?.FocusKey(); return; }
             if (!session.TryBegin()) { commandRecording = false; noteInsertTarget = null; practiceInsert = false; return; }
+            diagnosticDictationTimer = Stopwatch.StartNew();
             string startStage = "Setup";
             try
             {
@@ -639,7 +640,7 @@ public partial class MainWindow : Window
                 // "Too short" is almost never a microphone fault. Say what actually happened,
                 // using the real elapsed time and captured size.
                 var advice = ShortRecordingGuide.Explain(recordingMs, current.SnapshotPcm().Length);
-                Diagnostics.Record(DiagnosticKind.DictationFailed, DiagnosticStage.Microphone, ex);
+                Diagnostics.Record(DiagnosticKind.DictationFailed, DiagnosticStage.Microphone, ex, durationMs: diagnosticDictationTimer?.ElapsedMilliseconds, categoryOverride: DiagnosticError.NoSpeech);
                 SetStatus("Didn't catch that", advice.Explanation, PillState.Problem);
                 return;
             }
@@ -661,7 +662,7 @@ public partial class MainWindow : Window
             TimeSpan? formattingTime = null;
             TimeSpan? firstDeltaTime = null;
             string? polishedText = null;
-            if (raw.Length == 0) { Diagnostics.Record(DiagnosticKind.DictationFailed, DiagnosticStage.Transcription); SetStatus("Didn't catch that", "Try speaking a little louder", PillState.Problem); return; }
+            if (raw.Length == 0) { Diagnostics.Record(DiagnosticKind.DictationFailed, DiagnosticStage.Transcription, durationMs: diagnosticDictationTimer?.ElapsedMilliseconds, categoryOverride: DiagnosticError.NoSpeech); SetStatus("Didn't catch that", "Try speaking a little louder", PillState.Problem); return; }
             if (commandRecording)
             {
                 var command = CommandInstruction.Parse(raw);
@@ -678,7 +679,7 @@ public partial class MainWindow : Window
                 bool verified = await CorrectionReader.TryAsync(() => CommandSelection.Verify(target, targetProcessId, selection) ? new object() : null).WaitAsync(TimeSpan.FromSeconds(2), sessionToken) != null;
                 if (!verified || Native.GetForegroundWindow() != target || Native.FocusedControl(target) != targetControl || Native.AssessTarget(target).risky)
                 {
-                    Diagnostics.Record(DiagnosticKind.DictationFailed, DiagnosticStage.Insertion);
+                    Diagnostics.Record(DiagnosticKind.DictationFailed, DiagnosticStage.Insertion, durationMs: diagnosticDictationTimer?.ElapsedMilliseconds);
                     if (output.Length > 0) { SaveRecovery(output, "The original target or selection changed. Nothing was inserted; review before copying.", false); recoverableText = null; }
                     else SetStatus("Not sent", "The target or selection changed", PillState.Problem);
                     return;
@@ -692,7 +693,7 @@ public partial class MainWindow : Window
                     Native.SendKey(0x0D);
                 }
                 recoverableText = null;
-                Diagnostics.Record(DiagnosticKind.DictationSucceeded, DiagnosticStage.Insertion, durationMs: (long)recordingDuration.TotalMilliseconds);
+                Diagnostics.Record(DiagnosticKind.DictationSucceeded, DiagnosticStage.Insertion, durationMs: diagnosticDictationTimer?.ElapsedMilliseconds);
                 SetStatus("Done", "Command complete", PillState.Done);
                 return;
             }
@@ -712,7 +713,7 @@ public partial class MainWindow : Window
             var cleaned = SpeechCleanup.Apply(commandSource, preferences.CleanHesitations);
             if (preferences.CleanHesitations && cleaned.RemovedHesitations > 0 && SpeechCleanup.IsEmpty(cleaned.Text))
             {
-                Diagnostics.Record(DiagnosticKind.DictationFailed, DiagnosticStage.Formatting);
+                Diagnostics.Record(DiagnosticKind.DictationFailed, DiagnosticStage.Formatting, durationMs: diagnosticDictationTimer?.ElapsedMilliseconds);
                 SetStatus("Didn't catch that", "Only filler words were captured", PillState.Problem);
                 return;
             }
@@ -899,7 +900,7 @@ public partial class MainWindow : Window
                     model: formattingModel == FormatterRouter.Primary ? DiagnosticModel.FormattingFast : formattingModel == FormatterRouter.Fallback ? DiagnosticModel.FormattingQuality : formattingModel == FormatterRouter.LastResort ? DiagnosticModel.FormattingLastResort : DiagnosticModel.Unknown);
             if (directComplete)
             {
-                Diagnostics.Record(DiagnosticKind.DictationSucceeded, DiagnosticStage.Insertion, durationMs: (long)recordingDuration.TotalMilliseconds);
+                Diagnostics.Record(DiagnosticKind.DictationSucceeded, DiagnosticStage.Insertion, durationMs: diagnosticDictationTimer?.ElapsedMilliseconds);
                 if (preferences.LearnCorrections || preferences.LearnAppStyles) LearningFeedback.Finish("Direct streaming skips learning; choose Wait until the text is ready to learn from edits.");
                 _ = UsageStatistics.Default.RecordAsync(polishedText!, recordingDuration, DateTime.Now);
                 SproutHistory.Default.Record(WordCount.Count(polishedText!), DateTime.Now);
@@ -926,7 +927,7 @@ public partial class MainWindow : Window
             // non-null invariant explicit after the early-return streaming paths.
             if (recoverableText is not string resultText)
             {
-                Diagnostics.Record(DiagnosticKind.DictationFailed, DiagnosticStage.Formatting);
+                Diagnostics.Record(DiagnosticKind.DictationFailed, DiagnosticStage.Formatting, durationMs: diagnosticDictationTimer?.ElapsedMilliseconds);
                 SetStatus("Nothing to type", "There was no finished text", PillState.Problem);
                 return;
             }
@@ -939,7 +940,7 @@ public partial class MainWindow : Window
             string? reviewReason = InsertionGuard.ReviewReason(resultText, riskyTarget);
             if (reviewReason != null)
             {
-                Diagnostics.Record(DiagnosticKind.DictationFailed, DiagnosticStage.Insertion);
+                Diagnostics.Record(DiagnosticKind.DictationFailed, DiagnosticStage.Insertion, durationMs: diagnosticDictationTimer?.ElapsedMilliseconds, categoryOverride: DiagnosticError.ReviewRequired);
                 SetStatus("Check before typing", "Nothing typed automatically", PillState.Problem);
                 if (preferences.LearnCorrections || preferences.LearnAppStyles) LearningFeedback.Finish("Learning skipped because the text was held for security review.");
                 // Console output is shown for manual review/copy only; never offer automatic
@@ -966,13 +967,13 @@ public partial class MainWindow : Window
             if (noteInsertTarget != null)
             {
                 noteInsertTarget(insertedText);
-                Diagnostics.Record(DiagnosticKind.DictationSucceeded, DiagnosticStage.Insertion, durationMs: (long)recordingDuration.TotalMilliseconds);
+                Diagnostics.Record(DiagnosticKind.DictationSucceeded, DiagnosticStage.Insertion, durationMs: diagnosticDictationTimer?.ElapsedMilliseconds);
                 noteInsertTarget = null;
                 SetStatus(practiceInsert ? "Practice text ready" : "Note updated", practiceInsert ? "Try another style or sentence" : "Saved automatically", PillState.Done);
                 return;
             }
             session.Insert(insertedText, target, targetControl, polishedText != null && firstWordTimer != null ? firstWordTimer.Observe : null, ValidateSettingsTarget);
-            Diagnostics.Record(DiagnosticKind.DictationSucceeded, DiagnosticStage.Insertion, durationMs: (long)recordingDuration.TotalMilliseconds);
+            Diagnostics.Record(DiagnosticKind.DictationSucceeded, DiagnosticStage.Insertion, durationMs: diagnosticDictationTimer?.ElapsedMilliseconds);
             // The text is in and the target is unchanged, so this is the one insertion quick undo
             // may take back. Remember the raw words too: undo puts those back verbatim.
             undoBuffer.Remember(target, targetControl, targetProcessId, insertedText, raw);
@@ -998,13 +999,13 @@ public partial class MainWindow : Window
         catch (OperationCanceledException ex) when (lifetime.IsCancellationRequested) { Diagnostics.Record(DiagnosticKind.DictationFailed, DiagnosticStage.Application, ex); }
         catch (Exception ex) when (ex is TimeoutException || (ex is OperationCanceledException && sessionToken.IsCancellationRequested))
         {
-            Diagnostics.Record(DiagnosticKind.DictationFailed, stage == "Microphone" ? DiagnosticStage.Microphone : stage == "Transcription" ? DiagnosticStage.Transcription : stage == "Formatting" ? DiagnosticStage.Formatting : DiagnosticStage.Insertion, ex);
+            Diagnostics.Record(DiagnosticKind.DictationFailed, stage == "Microphone" ? DiagnosticStage.Microphone : stage == "Transcription" ? DiagnosticStage.Transcription : stage == "Formatting" ? DiagnosticStage.Formatting : DiagnosticStage.Insertion, ex, durationMs: diagnosticDictationTimer?.ElapsedMilliseconds);
             if (recoverableText != null) { SaveRecovery(recoverableText, "Processing was cancelled or timed out. Check the target before copying; text may already have been sent.", allowUnsafeCopy); recoverableText = null; }
             else SetStatus("Cancelled", "Stopped", PillState.Idle);
         }
         catch (Exception ex)
         {
-            Diagnostics.Record(DiagnosticKind.DictationFailed, stage == "Microphone" ? DiagnosticStage.Microphone : stage == "Transcription" ? DiagnosticStage.Transcription : stage == "Formatting" ? DiagnosticStage.Formatting : DiagnosticStage.Insertion, ex);
+            Diagnostics.Record(DiagnosticKind.DictationFailed, stage == "Microphone" ? DiagnosticStage.Microphone : stage == "Transcription" ? DiagnosticStage.Transcription : stage == "Formatting" ? DiagnosticStage.Formatting : DiagnosticStage.Insertion, ex, durationMs: diagnosticDictationTimer?.ElapsedMilliseconds);
             if (recoverableText != null)
             {
                 if (recordingPreferences?.LearnCorrections == true || recordingPreferences?.LearnAppStyles == true) LearningFeedback.Finish("Learning skipped because insertion did not complete.");
@@ -1394,6 +1395,7 @@ public partial class MainWindow : Window
     private string lastReportedProblem = "";
     // When the user was told "Listening" — the moment speech (or a chime they can beat) began.
     private Stopwatch? listeningStartedAt;
+    private Stopwatch? diagnosticDictationTimer;
     // m:ss, capped the way the recorder is capped. The chip is monospaced so a 9 -> 10 change
     // does not shift everything beside it.
     private string ElapsedLabel()
@@ -1568,6 +1570,22 @@ public partial class MainWindow : Window
         }
     }
 
+    // Only map the updater's known fixed messages; never copy arbitrary problem text.
+    private string SafeUpdateResult()
+    {
+        if (!updater.Enabled) return "unavailable";
+        if (!hasCompletedUpdateCheck) return "not checked yet";
+        string result = updateCheckProblem == null && updater.LastCheckSucceeded ? "completed" : updater.LastProblem switch
+        {
+            AutomaticUpdates.RetryPausedProblem => "failed (retry paused)",
+            "The update check timed out. Ivy Say keeps working." => "failed (timeout)",
+            "The update service or release assets could not be reached. Check your connection and try again." => "failed (connection)",
+            "The update could not be checked or verified. Ivy Say keeps working; try again later or use the official release." => "failed (check or verification)",
+            _ => "failed"
+        };
+        return result + " at " + lastUpdateCheckUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss");
+    }
+
     private static string StartupRegistrationStatus()
     {
         try { return StartupRegistration.Read().Existed ? "present" : "absent"; }
@@ -1582,7 +1600,7 @@ public partial class MainWindow : Window
             "\nUndo shortcut: " + SettingsView.ShortcutLabel(undoShortcut) + " (" + (undoHotkeyRegistered ? "registered" : "not registered") + ")" +
             "\nCommand shortcut: " + SettingsView.ShortcutLabel(commandShortcut) + " (" + (commandHotkeyRegistered ? "registered" : "not registered") + ")" +
             "\nWindows startup registration: " + StartupRegistrationStatus() +
-            "\nLast update check: " + (!updater.Enabled ? "unavailable" : !hasCompletedUpdateCheck ? "not checked yet" : (updateCheckProblem == null && updater.LastCheckSucceeded ? "completed" : "failed") + " at " + lastUpdateCheckUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss"));
+            "\nLast update check: " + SafeUpdateResult();
         page.TestMicrophone = TestSupportMicrophoneAsync;
         page.RefreshDiagnostics();
         page.CanCaptureShortcut = () => !busy && recorder == null && !holdSession;

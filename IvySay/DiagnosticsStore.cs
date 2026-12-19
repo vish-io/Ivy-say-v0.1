@@ -11,7 +11,7 @@ namespace IvySay;
 // This schema deliberately has no free-text field for user content, paths, or exception messages.
 internal enum DiagnosticKind { WelcomeShown, KeySaved, ShortcutSet, DictationSucceeded, DictationFailed, MicrophoneOpened, MicrophoneFallback, MicrophoneFailed, TranscriptionComplete, TranscriptionFallback, FormattingComplete, FormattingFailed, FormattingFallback, Crash, UpdateSucceeded, UpdateFailed }
 internal enum DiagnosticStage { None, Setup, Microphone, Transcription, Formatting, Insertion, Update, Application }
-internal enum DiagnosticError { None, Network, Http, Timeout, Cancelled, Microphone, InvalidData, Other }
+internal enum DiagnosticError { None, Network, Http, Timeout, Cancelled, Microphone, InvalidData, NoSpeech, MissingKey, ReviewRequired, Other }
 internal enum DiagnosticModel { Unknown, WhisperTurbo, WhisperLarge, FormattingFast, FormattingQuality, FormattingLastResort }
 internal enum DiagnosticMicrophoneFault { None, DeviceRemoved, DeviceBusy, PermissionDenied, UnsupportedFormat, NoDevice, Timeout, Interrupted, Unknown }
 internal sealed record DiagnosticEvent(DateTime TimestampUtc, DiagnosticKind Kind, DiagnosticStage Stage = DiagnosticStage.None,
@@ -93,9 +93,11 @@ internal static class Diagnostics
     internal static string DirectoryPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "IvySay", "diagnostics");
     private static readonly IDiagnosticsSink sink = new OptInDiagnosticsSink(new DiagnosticsStore(DirectoryPath),
         () => Preferences.TryLoad(out var preferences) && preferences.DiagnosticsEnabled);
+    private static readonly object recentGate = new();
+    private static readonly Queue<DiagnosticEvent> sessionFailures = new();
     internal static DiagnosticEvent? LastDictation { get; private set; }
     internal static DiagnosticEvent? LastMicrophone { get; private set; }
-    internal static void Record(DiagnosticKind kind, DiagnosticStage stage = DiagnosticStage.None, Exception? error = null, long? durationMs = null, DiagnosticModel model = DiagnosticModel.Unknown)
+    internal static void Record(DiagnosticKind kind, DiagnosticStage stage = DiagnosticStage.None, Exception? error = null, long? durationMs = null, DiagnosticModel model = DiagnosticModel.Unknown, DiagnosticError? categoryOverride = null)
     {
         try
         {
@@ -104,13 +106,18 @@ internal static class Diagnostics
                 OperationCanceledException => DiagnosticError.Cancelled, AudioCapture.AudioCaptureException => DiagnosticError.Microphone,
                 InvalidDataException or JsonException => DiagnosticError.InvalidData, _ => DiagnosticError.Other };
             int? http = error is HttpRequestException h && h.StatusCode is { } code && (int)code is >= 100 and <= 599 ? (int)code : null;
-            var item = new DiagnosticEvent(DateTime.UtcNow, kind, stage, category, http, durationMs is >= 0 and <= 3600000 ? durationMs : null,
+            var item = new DiagnosticEvent(DateTime.UtcNow, kind, stage, categoryOverride ?? category, http, durationMs is >= 0 and <= 3600000 ? durationMs : null,
                 kind == DiagnosticKind.Crash && error != null ? ExceptionChain(error) : null,
                 kind == DiagnosticKind.Crash && error != null ? StackFingerprint(error) : null,
                 AppVersion.Short, AppVersion.Build, Environment.OSVersion.Version.ToString(), System.Runtime.InteropServices.RuntimeInformation.OSArchitecture.ToString(), model,
                 error is AudioCapture.AudioCaptureException microphone ? (DiagnosticMicrophoneFault)((int)microphone.Verdict.Fault + 1) : DiagnosticMicrophoneFault.None);
             if (kind is DiagnosticKind.DictationSucceeded or DiagnosticKind.DictationFailed) LastDictation = item;
             if (kind is DiagnosticKind.MicrophoneOpened or DiagnosticKind.MicrophoneFallback or DiagnosticKind.MicrophoneFailed) LastMicrophone = item;
+            if (IsFailure(item)) lock (recentGate)
+            {
+                sessionFailures.Enqueue(item);
+                while (sessionFailures.Count > 5) sessionFailures.Dequeue();
+            }
             sink.Record(item);
         }
         catch { /* Diagnostics must never interrupt the app. */ }
@@ -137,6 +144,16 @@ internal static class Diagnostics
         }
         catch { return null; }
     }
+    private static bool IsFailure(DiagnosticEvent e) => e.Kind is DiagnosticKind.Crash or DiagnosticKind.DictationFailed or DiagnosticKind.MicrophoneFailed or DiagnosticKind.FormattingFailed or DiagnosticKind.UpdateFailed;
     internal static IReadOnlyList<DiagnosticEvent> Recent() { try { return sink.Read(); } catch { return Array.Empty<DiagnosticEvent>(); } }
-    internal static void Clear() { sink.Clear(); LastDictation = null; LastMicrophone = null; }
+    internal static IReadOnlyList<DiagnosticEvent> RecentFailures()
+    {
+        lock (recentGate) return Recent().Where(IsFailure).Concat(sessionFailures).Distinct().OrderBy(e => e.TimestampUtc).TakeLast(5).ToArray();
+    }
+    internal static void Clear()
+    {
+        sink.Clear();
+        lock (recentGate) sessionFailures.Clear();
+        LastDictation = null; LastMicrophone = null;
+    }
 }

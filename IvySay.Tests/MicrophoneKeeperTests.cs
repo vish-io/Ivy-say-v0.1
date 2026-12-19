@@ -104,7 +104,8 @@ public class SingleMicrophoneHandleTests
         string recorder = File.ReadAllText(Path.Combine(RepoRoot(), "IvySay", "AudioRecorder.cs"));
         Assert.Contains("AudioRecorder(string? microphone, MicrophoneKeeper? keeper)", recorder);
         // When the keeper lends its handle the recorder must never open or dispose one of its own.
-        Assert.Contains("if (borrowed != null) return; // The keeper keeps its handle", recorder);
+        Assert.Contains("if (borrowed != null) { borrowed.DiscardCapture(); return; }", recorder);
+        Assert.Contains("internal void DiscardCapture()", keeper);
         Assert.Contains("if (borrowed != null) return borrowed.EndCapture();", recorder);
 
         // And the app must construct the recorder with the keeper, not beside it.

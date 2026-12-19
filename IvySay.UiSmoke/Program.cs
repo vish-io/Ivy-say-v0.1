@@ -263,6 +263,19 @@ internal static class Program
                 var report = typeof(SettingsView).GetMethod("DiagnosticsReport", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
                 string copied = (string)report.Invoke(window.Page, new object[] { false })!;
                 if (!copied.Contains("Nothing is uploaded automatically") || !copied.Contains("Ivy Say")) throw new Exception("Sanitized report missing status");
+                var preferencesType = typeof(SettingsView).Assembly.GetType("IvySay.Preferences")!;
+                var preferences = preferencesType.GetMethod("Load")!.Invoke(null, null)!;
+                var microphoneProperty = preferencesType.GetProperty("Microphone")!;
+                object? oldMicrophone = microphoneProperty.GetValue(preferences);
+                try
+                {
+                    microphoneProperty.SetValue(preferences, "private-device-name");
+                    preferencesType.GetMethod("Save")!.Invoke(preferences, null);
+                    string safe = (string)report.Invoke(window.Page, new object[] { false })!;
+                    string local = (string)report.Invoke(window.Page, new object[] { true })!;
+                    if (safe.Contains("private-device-name") || !local.Contains("private-device-name")) throw new Exception("Copied diagnostics must omit the device name");
+                }
+                finally { microphoneProperty.SetValue(preferences, oldMicrophone); preferencesType.GetMethod("Save")!.Invoke(preferences, null); }
                 // On the tab it lives on, the comparison switch must be reachable while the
                 // testing panel is still closed: it used to be inside that panel, which is how a
                 // saved true kept opening the window with no way to turn it off.

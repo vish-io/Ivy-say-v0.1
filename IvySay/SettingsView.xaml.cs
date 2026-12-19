@@ -846,8 +846,8 @@ public partial class SettingsView : UserControl
         b.AppendLine("Microphone: " + (includeDeviceName ? (string.IsNullOrWhiteSpace(p.Microphone) ? "Windows default" : p.Microphone) : (string.IsNullOrWhiteSpace(p.Microphone) ? "Windows default" : "custom device (name omitted)")));
         b.AppendLine("Last microphone: " + DescribeDiagnostic(Diagnostics.LastMicrophone));
         b.AppendLine("Last dictation: " + DescribeDiagnostic(Diagnostics.LastDictation));
-        var failures = Diagnostics.Recent().Where(e => e.Kind is DiagnosticKind.Crash or DiagnosticKind.DictationFailed or DiagnosticKind.MicrophoneFailed or DiagnosticKind.UpdateFailed).TakeLast(5).ToArray();
-        b.AppendLine("Recent failures: " + (failures.Length == 0 ? "none recorded" : ""));
+        var failures = Diagnostics.RecentFailures();
+        b.AppendLine("Recent failures: " + (failures.Count == 0 ? "none recorded" : ""));
         foreach (var item in failures) b.AppendLine("  " + DescribeDiagnostic(item));
         b.AppendLine("Diagnostic history: " + (p.DiagnosticsEnabled ? "on" : "off") + ". Nothing is uploaded automatically.");
         if (!includeDeviceName)
