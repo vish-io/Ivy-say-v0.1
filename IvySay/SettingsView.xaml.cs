@@ -90,12 +90,14 @@ public partial class SettingsView : UserControl
             // Two different actions on one key would mean only one of them ever fires.
             if (!chosenUndo.Valid || chosenUndo == selectedShortcut || chosenUndo == selectedCommandShortcut) return;
             selectedUndoShortcut = chosenUndo;
+            UndoStatus.Text = "Undo shortcut not checked until saved.";
         }
         else
         {
             var chosen = new ShortcutBinding(vk, mask, ShortcutMode.SelectedIndex == 1);
             if (!chosen.Valid || chosen == selectedUndoShortcut || (chosen.Key == selectedCommandShortcut.Key && chosen.Modifiers == selectedCommandShortcut.Modifiers)) return;
             selectedShortcut = chosen;
+            ShortcutStatus.Text = "Shortcut not checked until saved.";
         }
         EndCapture();
         MarkDirty(this, new RoutedEventArgs(Selector.SelectionChangedEvent, ShortcutMode));
@@ -544,6 +546,12 @@ public partial class SettingsView : UserControl
     {
         ShortcutProblem.Text = problem ?? "";
         ShortcutProblem.Visibility = string.IsNullOrEmpty(problem) ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    internal void ReportRegistration(bool dictationRegistered, bool undoRegistered)
+    {
+        ShortcutStatus.Text = dictationRegistered ? "Dictation shortcut registered with Windows." : "Dictation shortcut is not registered.";
+        UndoStatus.Text = undoRegistered ? "Undo shortcut registered with Windows." : "Undo shortcut is not registered; choose another.";
     }
 
     internal void RefreshMicrophones()

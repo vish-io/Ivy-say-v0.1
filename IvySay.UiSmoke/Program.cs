@@ -18,8 +18,9 @@ internal static class Program
     // reading "smoke test failed: 37" says exactly which check to look at.
     private static int phase;
     [STAThread]
-    private static int Main()
+    private static int Main(string[] args)
     {
+        if (args.Contains("--first-run-integration")) return FirstRunIntegration();
         // A crash anywhere — including in a WPF static initialiser or a window constructor, before
         // the timer's own catch exists — still has to name itself. Silent death is what sent the
         // last few runs looking at a log that could not be fetched.
@@ -31,6 +32,51 @@ internal static class Program
             return Math.Max(1, Math.Min(99, phase));
         }
     }
+    // Runs in its own process with a clean LOCALAPPDATA supplied by the workflow.
+    // Recording itself is substituted by a completed result; no CI microphone or Groq key is used.
+    private static int FirstRunIntegration()
+    {
+        string root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "IvySay");
+        if (Directory.Exists(root)) { Console.Error.WriteLine("First-run test requires a clean LOCALAPPDATA."); return 1; }
+        var app = new App(); app.InitializeComponent();
+        int result = 1;
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
+        timer.Tick += (_, _) =>
+        {
+            timer.Stop();
+            try
+            {
+                var main = app.MainWindow ?? throw new Exception("Main window missing");
+                var garden = app.Windows.OfType<GardenWindow>().Single(w => w.IsVisible);
+                var title = (TextBlock)garden.FindName("OnboardingTitle");
+                if (!title.Text.Contains("Step 1 of 3")) throw new Exception("Clean startup did not enter key step");
+                if (!File.Exists(Path.Combine(root, "onboarding.pending"))) throw new Exception("Missing pending marker");
+                ((PasswordBox)garden.FindName("HomeKey")).Password = "gsk_first_run_test_key";
+                ((Button)garden.FindName("HomeSaveKey")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                if (!title.Text.Contains("Step 2 of 3")) throw new Exception("Saving the key did not enter shortcut step");
+                var flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+                if (!(bool)main.GetType().GetField("hotkeyRegistered", flags)!.GetValue(main)!) throw new Exception("Default shortcut was not registered");
+                garden.Activate();
+                int hotkeyId = (int)main.GetType().GetField("hotkeyId", flags)!.GetValue(main)!;
+                object?[] hookArgs = { IntPtr.Zero, 0x0312, new IntPtr(hotkeyId), IntPtr.Zero, false };
+                main.GetType().GetMethod("Hook", flags)!.Invoke(main, hookArgs);
+                if (!title.Text.Contains("Step 3 of 3") || !(bool)hookArgs[4]!) throw new Exception("Registered shortcut did not advance to practice");
+                // Substitute the output of transcription while still exercising the real practice target.
+                typeof(GardenWindow).GetMethod("InsertPracticeText", flags)!.Invoke(garden, new object[] { "Practice result" });
+                var finish = (Button)garden.FindName("OnboardingFinish");
+                if (finish.Visibility != Visibility.Visible) throw new Exception("Practice did not offer completion");
+                finish.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                if (File.Exists(Path.Combine(root, "onboarding.pending"))) throw new Exception("Completion did not clear marker");
+                var firstRun = typeof(GardenWindow).Assembly.GetType("IvySay.FirstRunSession")!;
+                if ((bool)firstRun.GetMethod("Prepare")!.Invoke(null, null)!) throw new Exception("Completed setup would repeat");
+                result = 0;
+            }
+            catch (Exception ex) { Console.Error.WriteLine(ex); }
+            finally { app.Shutdown(); }
+        };
+        timer.Start(); app.Run(); return result;
+    }
+
     private static int Run()
     {
         // Run with a temporary LOCALAPPDATA supplied by CI: never touch a real user's data.
@@ -156,8 +202,8 @@ internal static class Program
                 // An unchosen dictation shortcut must read as an instruction, not a blank button.
                 if (((Button)window.Page.FindName("ShortcutCapture")).Content is not string startLabel || !startLabel.Contains("Not set", StringComparison.OrdinalIgnoreCase))
                     throw new Exception("An unset dictation shortcut must say so");
-                if (((Button)window.Page.FindName("UndoShortcutCapture")).Content is not string undoLabel || undoLabel != "`")
-                    throw new Exception("The undo shortcut must read as the key above Tab, not an OEM code");
+                if (((Button)window.Page.FindName("UndoShortcutCapture")).Content is not string undoLabel || undoLabel != "Ctrl + Alt + Z")
+                    throw new Exception("The undo shortcut must use Ctrl + Alt + Z");
                 phase = 9; tabs.SelectedIndex = 3;
                 window.UpdateLayout();
                 Check(window.Page, "Updates");

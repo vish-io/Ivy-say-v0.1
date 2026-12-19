@@ -112,6 +112,15 @@
                 </Border>
               </Grid>
 
+              <Border x:Name="OnboardingCard" Style="{StaticResource Card}" Margin="0,20,0,0" Visibility="Collapsed">
+                <StackPanel>
+                  <TextBlock x:Name="OnboardingTitle" Style="{StaticResource SectionTitle}"/>
+                  <TextBlock x:Name="OnboardingDetail" Style="{StaticResource HintText}" TextWrapping="Wrap" Margin="0,6,0,0"/>
+                  <Button x:Name="OnboardingChange" Content="Change shortcut" Click="OpenStartSettings" Style="{StaticResource SecondaryButton}" HorizontalAlignment="Left" Margin="0,10,0,0" Visibility="Collapsed"/>
+                  <Button x:Name="OnboardingFinish" Content="Finish setup" Click="FinishOnboarding" Style="{StaticResource PrimaryButton}" HorizontalAlignment="Left" Margin="0,10,0,0" Visibility="Collapsed"/>
+                </StackPanel>
+              </Border>
+
               <!-- The first-run key is available right on Home, with no setup detour. -->
               <Border Style="{StaticResource Card}" Margin="0,20,0,0">
                 <StackPanel>

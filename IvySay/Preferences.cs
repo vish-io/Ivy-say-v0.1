@@ -152,6 +152,8 @@ internal sealed class Preferences
         value.FormatterWordThreshold = ProductDefaults.FormatterWordThreshold;
         if (value.ShortcutKey != 0 && !ShortcutBinding.From(value).Valid) { value.ShortcutKey = 0; value.ShortcutModifiers = 0; value.ShortcutMode = "Toggle"; }
         if (value.CommandShortcutKey != 0 && !new ShortcutBinding(value.CommandShortcutKey, value.CommandShortcutModifiers, false).Valid) { value.CommandShortcutKey = 0; value.CommandShortcutModifiers = 0; }
+        // Migrate the old global bare-backtick undo, including persisted defaults.
+        if (value.UndoShortcutKey == 0xC0 && value.UndoShortcutModifiers == 0) { value.UndoShortcutKey = ShortcutBinding.DefaultKey; value.UndoShortcutModifiers = ShortcutBinding.DefaultModifiers; }
         if (!new ShortcutBinding(value.UndoShortcutKey, value.UndoShortcutModifiers, false).Valid) { value.UndoShortcutKey = ShortcutBinding.DefaultKey; value.UndoShortcutModifiers = ShortcutBinding.DefaultModifiers; }
         return value;
     }

@@ -14,7 +14,7 @@ public class PreferenceDefaultsTests
         Assert.True(p.SmartFormatterRouting); Assert.Equal(33, p.FormatterWordThreshold); Assert.True(p.Polish);
         // Dictation starts unbound: the user picks the key. Undo ships on Oem3.
         Assert.False(shortcut.Valid);
-        Assert.Equal(0xC0, p.UndoShortcutKey); Assert.Equal(0u, p.UndoShortcutModifiers);
+        Assert.Equal(0x5A, p.UndoShortcutKey); Assert.Equal(3u, p.UndoShortcutModifiers);
         Assert.Equal("Guarded", p.SecurityLevel); Assert.True(p.UseAppContext); Assert.True(p.StatusSounds);
         Assert.False(p.StreamDirect);
         Assert.False(p.HistoryEnabled); Assert.False(p.HistoryAudioEnabled); Assert.Equal(30, p.HistoryDays);
@@ -145,9 +145,9 @@ public class RemovedOptionsCannotBeRestoredFromDiskTests
         // Key 0 is "unbound", and a modifier-only key can never be registered. Both must be
         // repaired on load rather than left to fail silently at startup.
         var none = Preferences.ParseExisting("""{"UndoShortcutKey":0,"UndoShortcutModifiers":0}""");
-        Assert.Equal(0xC0, none.UndoShortcutKey);
+        Assert.Equal(0x5A, none.UndoShortcutKey);
         var modifier = Preferences.ParseExisting("""{"UndoShortcutKey":17,"UndoShortcutModifiers":2}""");
-        Assert.Equal(0xC0, modifier.UndoShortcutKey);
+        Assert.Equal(0x5A, modifier.UndoShortcutKey);
         // A real choice is kept exactly.
         var chosen = Preferences.ParseExisting("""{"UndoShortcutKey":90,"UndoShortcutModifiers":3}""");
         Assert.Equal(90, chosen.UndoShortcutKey); Assert.Equal(3u, chosen.UndoShortcutModifiers);

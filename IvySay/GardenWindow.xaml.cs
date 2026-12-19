@@ -31,6 +31,33 @@ public partial class GardenWindow : Window
     private bool editingHomeKey;
     private string? homeKeyMessage;
     private bool? lastHomeKeyExists;
+    private bool onboarding;
+    private int onboardingStep;
+    private bool onboardingPracticeComplete;
+    internal event EventHandler? OnboardingCompleted;
+    internal bool AwaitingShortcutTest => onboarding && onboardingStep == 2 && currentPage == 0 && IsActive;
+    internal void BeginOnboarding()
+    {
+        onboarding = true;
+        onboardingStep = KeyStore.Exists ? 2 : 1;
+        RefreshStatus();
+    }
+    internal void ShortcutTested()
+    {
+        if (!AwaitingShortcutTest) return;
+        onboardingStep = 3;
+        RefreshStatus();
+        FocusPractice();
+    }
+    private void FinishOnboarding(object sender, RoutedEventArgs e)
+    {
+        if (!onboardingPracticeComplete) return;
+        try { FirstRunSession.Complete(); }
+        catch { OnboardingDetail.Text = "Couldn't save setup. Please try again."; return; }
+        onboarding = false;
+        RefreshStatus();
+        OnboardingCompleted?.Invoke(this, EventArgs.Empty);
+    }
 
     public GardenWindow()
     {
@@ -129,6 +156,21 @@ public partial class GardenWindow : Window
     private void FillHome(Preferences preferences, DateTime now)
     {
         bool hasKey = KeyStore.Exists;
+        OnboardingCard.Visibility = onboarding ? Visibility.Visible : Visibility.Collapsed;
+        if (onboarding)
+        {
+            string shortcut = ShortcutKey(preferences);
+            OnboardingTitle.Text = onboardingStep switch { 1 => "Step 1 of 3 · Add your key", 2 => "Step 2 of 3 · Test your shortcut", _ => "Step 3 of 3 · Try dictation" };
+            OnboardingDetail.Text = onboardingStep switch {
+                1 => "Paste and save your Groq key below.",
+                2 when !string.IsNullOrEmpty(ShortcutProblem) => "Shortcut unavailable: " + ShortcutProblem,
+                2 => "Press " + shortcut + " now to test it. No recording will start.",
+                _ when onboardingPracticeComplete => "Your practice text is ready. Finish setup when you are ready.",
+                _ => "Press Try it, speak, then press Stop. Your audio is sent to Groq."
+            };
+            OnboardingChange.Visibility = onboardingStep == 2 ? Visibility.Visible : Visibility.Collapsed;
+            OnboardingFinish.Visibility = onboardingStep == 3 && onboardingPracticeComplete ? Visibility.Visible : Visibility.Collapsed;
+        }
         if (lastHomeKeyExists is bool previous && previous != hasKey) homeKeyMessage = null;
         lastHomeKeyExists = hasKey;
         HomeKeyPanel.Visibility = !hasKey || editingHomeKey ? Visibility.Visible : Visibility.Collapsed;
@@ -140,6 +182,7 @@ public partial class GardenWindow : Window
             : listening ? "Listening. Speak normally."
             : working ? "Working. Tidying what you said."
             : !hasKey ? "Add your Groq key to get started."
+            : !string.IsNullOrEmpty(ShortcutProblem) ? "Shortcut unavailable. Open Settings to choose another."
             : !ShortcutBinding.From(preferences).Valid ? "Ready. Try dictation below; choose a shortcut in Settings."
             : "Ready. Press " + ShortcutKey(preferences) + " anywhere.";
         string microphone = "your microphone";
@@ -669,9 +712,10 @@ public partial class GardenWindow : Window
         HomeKey.Clear();
         editingHomeKey = false;
         lastHomeKeyExists = true;
-        homeKeyMessage = "Key saved securely. It has not been checked with Groq. Try dictation below.";
+        homeKeyMessage = "Key saved securely. It has not been checked with Groq.";
+        if (onboarding) onboardingStep = 2;
         RefreshStatus();
-        FocusPractice();
+        if (onboarding) OnboardingCard.BringIntoView(); else FocusPractice();
     }
     internal void FocusPractice()
     {
@@ -685,9 +729,14 @@ public partial class GardenWindow : Window
         if (!IsLoaded || !IsVisible) throw new InvalidOperationException("The practice window is no longer open.");
         PracticeText.SelectedText = text;
         PracticeText.CaretIndex = PracticeText.SelectionStart;
+        if (onboarding && onboardingStep == 3) { onboardingPracticeComplete = true; RefreshStatus(); OnboardingCard.BringIntoView(); }
     }
 
-    private void StartDictation(object sender, RoutedEventArgs e) => DictationRequested?.Invoke(this, CurrentState == PillState.Listening ? "stop" : "start");
+    private void StartDictation(object sender, RoutedEventArgs e)
+    {
+        if (onboarding && onboardingStep < 3) { OnboardingCard.BringIntoView(); return; }
+        DictationRequested?.Invoke(this, CurrentState == PillState.Listening ? "stop" : "start");
+    }
     private void RecoverLast(object sender, RoutedEventArgs e) => RecoveryRequested?.Invoke(this, EventArgs.Empty);
     private void CloseGarden(object sender, RoutedEventArgs e) => Close();
 

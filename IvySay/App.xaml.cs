@@ -13,7 +13,12 @@ public partial class App : Application
         bool startupLaunch = e.Args.Contains(StartupCommand.Argument, StringComparer.OrdinalIgnoreCase);
         if (!created) { if (!startupLaunch) IvyDialog.Show("Ivy Say is already running.", "Ivy Say"); Shutdown(); return; }
         MainWindow window;
-        try { window = new MainWindow(startupLaunch); }
+        try
+        {
+            // Decide and persist first-run state before MainWindow can write preferences.
+            bool onboarding = FirstRunSession.Prepare();
+            window = new MainWindow(startupLaunch, onboarding);
+        }
         catch (Exception exception)
         {
             CrashGuard.Report(exception, "a startup error");

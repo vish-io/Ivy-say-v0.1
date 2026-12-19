@@ -99,9 +99,13 @@ public partial class MainWindow : Window
     // worst case and would read as "it still never installs".
     private readonly DispatcherTimer updateInstallTimer = new() { Interval = TimeSpan.FromSeconds(5) };
     private readonly DispatcherTimer recordingTimer = new() { Interval = TimeSpan.FromSeconds(115) };
-    public MainWindow(bool startupLaunch = false) : this(startupLaunch, null, null, null) { }
-    internal MainWindow(bool startupLaunch, ITranscriber? transcriber, IFormatter? formatter, ITextInserter? inserter)
+    private bool onboarding;
+    public MainWindow(bool startupLaunch = false) : this(startupLaunch, false, null, null, null) { }
+    internal MainWindow(bool startupLaunch, bool onboarding) : this(startupLaunch, onboarding, null, null, null) { }
+    internal MainWindow(bool startupLaunch, ITranscriber? transcriber, IFormatter? formatter, ITextInserter? inserter) : this(startupLaunch, false, transcriber, formatter, inserter) { }
+    private MainWindow(bool startupLaunch, bool onboarding, ITranscriber? transcriber, IFormatter? formatter, ITextInserter? inserter)
     {
+        this.onboarding = onboarding;
         provider = new GroqDictationProvider();
         session = new SessionCoordinator(transcriber ?? provider, formatter ?? provider, inserter ?? new WindowsTextInserter());
         InitializeComponent();
@@ -178,7 +182,7 @@ public partial class MainWindow : Window
             // Shortcut registration happens in OnSourceInitialized; settle the shape after it.
             Dispatcher.BeginInvoke(new Action(() => UpdateIslandShape(animate: false)), DispatcherPriority.Loaded);
             if (updater.Enabled) { updateCheckTimer.Start(); updateInstallTimer.Start(); _ = CheckForUpdatesAsync(); }
-            if (!KeyStore.Exists) ShowGarden();
+            if (onboarding || !KeyStore.Exists) ShowGarden();
             else if (startupRegistrationFailed) ShowPill();
             // A sign-in launch used to hide the bar, on the theory that nobody wants a new
             // window after logging in. Hiding it was removed as an option, so leaving it hidden
@@ -382,10 +386,12 @@ public partial class MainWindow : Window
         {
             var previous = undoShortcut;
             undoHotkeyRegistered = previous.Valid && Native.RegisterHotKey(source.Handle, undoHotkeyId, previous.Modifiers | Native.MOD_NOREPEAT, (uint)previous.Key);
+            settings?.ReportRegistration(hotkeyRegistered, undoHotkeyRegistered);
             return "Windows could not register the undo shortcut. It may already be in use; choose another.";
         }
         undoHotkeyRegistered = true;
         undoShortcut = next;
+        settings?.ReportRegistration(hotkeyRegistered, undoHotkeyRegistered);
         return null;
     }
     // Why the shortcut is not working, if it is not. This used to exist only in a pill line that
@@ -428,6 +434,8 @@ public partial class MainWindow : Window
         if (hotkeyRegistered && !currentShortcut.Hold) Native.UnregisterHotKey(source.Handle, hotkeyId);
         holdShortcut?.Dispose(); holdShortcut = newHook;
         currentShortcut = next; hotkeyId = nextId; hotkeyRegistered = true;
+        ClearShortcutProblem();
+        settings?.ReportRegistration(hotkeyRegistered, undoHotkeyRegistered);
         shortcutLabel = SettingsView.ShortcutLabel(next);
         return null;
     }
@@ -465,6 +473,7 @@ public partial class MainWindow : Window
             }
             return IntPtr.Zero;
         }
+        if (msg == Native.WM_HOTKEY && wParam.ToInt32() == hotkeyId && !currentShortcut.Hold && !shortcutCapture && !commandRecording && onboarding && garden is { AwaitingShortcutTest: true }) { handled = true; garden.ShortcutTested(); return IntPtr.Zero; }
         if (msg == Native.WM_HOTKEY && wParam.ToInt32() == hotkeyId && !currentShortcut.Hold && !shortcutCapture && !commandRecording) { handled = true; var captured = recorder == null && !busy ? Native.CaptureForeground() : default; _ = ToggleAsync(captured); }
         return IntPtr.Zero;
     }
@@ -1012,7 +1021,7 @@ public partial class MainWindow : Window
     private void RecoverLastClicked(object sender, RoutedEventArgs e) => RecoverLast();
     // The first-run screen is also the clearest explanation of the app anybody has written, so it
     // stays one click away instead of being shown once and lost.
-    private void ShowWelcome(object sender, RoutedEventArgs e) => new WelcomeWindow().Show();
+    private void ShowWelcome(object sender, RoutedEventArgs e) => ShowGarden();
     private void RecoverLast()
     {
         if (pendingRecovery is not { } item) { ShowPill(); SetStatus("Nothing to recover", "There's nothing waiting to recover", PillState.Idle); return; }
@@ -1532,6 +1541,7 @@ public partial class MainWindow : Window
         // Settings shows the same fact the pill does: the key on the button, and one line
         // underneath saying whether Windows actually accepted it.
         page.ReportShortcutProblem(shortcutProblem);
+        page.ReportRegistration(hotkeyRegistered, undoHotkeyRegistered);
         WakeUpdateCheck();
         page.CheckForUpdates = () => CheckForUpdatesFromSettingsAsync();
         page.DownloadLatestUpdate = () => DownloadUpdateFromSettingsAsync();
@@ -1570,6 +1580,8 @@ public partial class MainWindow : Window
             if (garden == null)
             {
                 garden = new GardenWindow();
+                if (onboarding) garden.BeginOnboarding();
+                garden.OnboardingCompleted += (_, _) => onboarding = false;
                 garden.DictationRequested += async (_, action) =>
                 {
                     // The Garden started it, so the Bud has to be visible while it listens: a

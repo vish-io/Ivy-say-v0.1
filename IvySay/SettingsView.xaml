@@ -47,7 +47,8 @@
                   <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                   <StackPanel>
                     <TextBlock Text="Hotkey" Style="{StaticResource RowLabel}"/>
-                    <TextBlock Text="Key above Tab. No conflict detected." Style="{StaticResource HintText}"/>
+                    <TextBlock x:Name="ShortcutStatus" Text="Shortcut status not checked." Style="{StaticResource HintText}" TextWrapping="Wrap"/>
+                    <TextBlock x:Name="UndoStatus" Text="Undo status not checked." Style="{StaticResource HintText}" TextWrapping="Wrap"/>
                   </StackPanel>
                   <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                     <Button x:Name="ShortcutCapture" Click="CaptureShortcut" PreviewKeyDown="ShortcutKeyDown" LostKeyboardFocus="ShortcutCaptureLostFocus" Style="{StaticResource SecondaryButton}" FontFamily="{StaticResource MonoFont}" ToolTip="Click, then press your shortcut"/>

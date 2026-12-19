@@ -40,6 +40,14 @@ jobs:
             Get-Content build-smoke.log | ForEach-Object { Write-Output "::error::$_" }
             exit 1
           }
+          $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP "ivy-first-run-clean"
+          if (Test-Path $env:LOCALAPPDATA) { Remove-Item -Recurse -Force $env:LOCALAPPDATA }
+          New-Item -ItemType Directory -Force $env:LOCALAPPDATA | Out-Null
+          $first = Start-Process dotnet -ArgumentList 'IvySay.UiSmoke/bin/Release/net8.0-windows/IvySay.UiSmoke.dll --first-run-integration' -NoNewWindow -PassThru -RedirectStandardOutput first-run-out.log -RedirectStandardError first-run-err.log
+          if (-not $first.WaitForExit(30000)) { Stop-Process -Id $first.Id -Force; throw 'First-run integration timed out' }
+          Get-Content first-run-out.log -ErrorAction SilentlyContinue
+          Get-Content first-run-err.log -ErrorAction SilentlyContinue
+          if ($first.ExitCode -ne 0) { throw "First-run integration failed: $($first.ExitCode)" }
           $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP "ivy-ui-smoke"
           New-Item -ItemType Directory -Force $env:LOCALAPPDATA | Out-Null
           $proc = Start-Process dotnet -ArgumentList 'IvySay.UiSmoke/bin/Release/net8.0-windows/IvySay.UiSmoke.dll' -NoNewWindow -PassThru -RedirectStandardOutput smoke-out.log -RedirectStandardError smoke-err.log

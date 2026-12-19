@@ -6,8 +6,9 @@ internal readonly record struct ShortcutBinding(int Key, uint Modifiers, bool Ho
     // The shipped shortcuts. Undo is the key above Tab (Oem3); dictation starts unbound, because
     // a key nobody chose is a key somebody else may already be using. Modifier bits are Alt = 1,
     // Control = 2, Shift = 4, Win = 8 in RegisterHotKey's own numbering.
-    public const int DefaultKey = 0xC0;
-    public const uint DefaultModifiers = 0;
+    public const int DefaultKey = 0x5A; // Z
+    public const uint DefaultModifiers = 3; // Ctrl + Alt
+    public static ShortcutBinding OnboardingDefault => new(0x20, 9, false); // Win + Alt + Space
     public static ShortcutBinding Default => new(DefaultKey, DefaultModifiers, false);
     // Key 0 means "not chosen yet". It is not a valid binding, and every path that registers a
     // hotkey checks Valid first, so an unbound shortcut is simply never registered.
@@ -19,7 +20,7 @@ internal readonly record struct ShortcutBinding(int Key, uint Modifiers, bool Ho
         // with no shortcut at all gets None: the user picks their own dictation key.
         : p.Shortcut switch
         {
-            "Oem3" => Default,
+            "Oem3" => new(0xC0, 0, false),
             "AltWinSpace" => new(0x20, 9, false),
             "CtrlWinSpace" => new(0x20, 10, false),
             "CtrlShiftSpace" => new(0x20, 6, false),
