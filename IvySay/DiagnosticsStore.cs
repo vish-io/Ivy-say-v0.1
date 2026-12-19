@@ -97,8 +97,9 @@ internal static class Diagnostics
         () => Preferences.TryLoad(out var preferences) && preferences.DiagnosticsEnabled);
     private static readonly object recentGate = new();
     private static readonly Queue<DiagnosticEvent> sessionFailures = new();
-    internal static DiagnosticEvent? LastDictation { get; private set; }
-    internal static DiagnosticEvent? LastMicrophone { get; private set; }
+    private static DiagnosticEvent? lastDictation, lastMicrophone;
+    internal static DiagnosticEvent? LastDictation => lastDictation ?? Recent().LastOrDefault(e => e.Kind is DiagnosticKind.DictationSucceeded or DiagnosticKind.DictationFailed);
+    internal static DiagnosticEvent? LastMicrophone => lastMicrophone ?? Recent().LastOrDefault(e => e.Kind is DiagnosticKind.MicrophoneOpened or DiagnosticKind.MicrophoneFallback or DiagnosticKind.MicrophoneFailed);
     internal static void Record(DiagnosticKind kind, DiagnosticStage stage = DiagnosticStage.None, Exception? error = null, long? durationMs = null, DiagnosticModel model = DiagnosticModel.Unknown, DiagnosticError? categoryOverride = null)
     {
         try
@@ -113,8 +114,8 @@ internal static class Diagnostics
                 kind == DiagnosticKind.Crash && error != null ? StackFingerprint(error) : null,
                 AppVersion.Short, AppVersion.Build, Environment.OSVersion.Version.ToString(), System.Runtime.InteropServices.RuntimeInformation.OSArchitecture.ToString(), model,
                 error is AudioCapture.AudioCaptureException microphone ? (DiagnosticMicrophoneFault)((int)microphone.Verdict.Fault + 1) : DiagnosticMicrophoneFault.None);
-            if (kind is DiagnosticKind.DictationSucceeded or DiagnosticKind.DictationFailed) LastDictation = item;
-            if (kind is DiagnosticKind.MicrophoneOpened or DiagnosticKind.MicrophoneFallback or DiagnosticKind.MicrophoneFailed) LastMicrophone = item;
+            if (kind is DiagnosticKind.DictationSucceeded or DiagnosticKind.DictationFailed) lastDictation = item;
+            if (kind is DiagnosticKind.MicrophoneOpened or DiagnosticKind.MicrophoneFallback or DiagnosticKind.MicrophoneFailed) lastMicrophone = item;
             if (IsFailure(item)) lock (recentGate)
             {
                 sessionFailures.Enqueue(item);
@@ -156,6 +157,6 @@ internal static class Diagnostics
     {
         sink.Clear();
         lock (recentGate) sessionFailures.Clear();
-        LastDictation = null; LastMicrophone = null;
+        lastDictation = null; lastMicrophone = null;
     }
 }
