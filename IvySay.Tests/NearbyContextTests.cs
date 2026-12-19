@@ -3,17 +3,22 @@ using Xunit;
 
 public class NearbyContextTests
 {
-    [Fact] public void BothPermissionsDefaultOnByRequest()
+    [Fact] public void LocalUseRemainsOnButSharingRequiresAnExplicitNewChoice()
     {
-        // Capitalization matching and sharing are requested defaults. Both remain a single
-        // switch pair in Settings so the user can turn either off, and sharing is still
-        // bounded, skipped on sensitive fields, and never sent when local use is off.
-        Assert.True(new Preferences().UseNearbyText); Assert.True(new Preferences().ShareNearbyText);
-        var old = Preferences.ParseExisting("{}"); Assert.True(old.UseNearbyText); Assert.True(old.ShareNearbyText);
-        // Sharing is disclosed in Settings rather than offered as a switch: a file that turns it
-        // off is ignored, and the excerpt stays bounded, skipped on sensitive fields, and absent
-        // when there is nothing near the cursor to share.
-        Assert.True(Preferences.ParseExisting("{\"UseNearbyText\":false,\"ShareNearbyText\":false}").ShareNearbyText);
+        Assert.True(new Preferences().UseNearbyText);
+        Assert.False(new Preferences().ShareNearbyText);
+        Assert.False(Preferences.ParseExisting("{}").ShareNearbyText);
+        // Old versions wrote true without consent; upgrading must not opt people in.
+        Assert.False(Preferences.ParseExisting("{\"ShareNearbyText\":true}").ShareNearbyText);
+        Assert.False(Preferences.ParseExisting("{\"ShareNearbyText\":true,\"NearbySharingChoiceMade\":false}").ShareNearbyText);
+        Assert.True(Preferences.ParseExisting("{\"ShareNearbyText\":true,\"NearbySharingChoiceMade\":true}").ShareNearbyText);
+        Assert.False(Preferences.ParseExisting("{\"ShareNearbyText\":false,\"NearbySharingChoiceMade\":true}").ShareNearbyText);
+        var enabled = new Preferences { ShareNearbyText = true, NearbySharingChoiceMade = true };
+        var restored = Preferences.ParseExisting(System.Text.Json.JsonSerializer.Serialize(enabled));
+        Assert.Equal("context", NearbyContext.ForSharing(restored.UseNearbyText, restored.ShareNearbyText, "context"));
+        restored.ShareNearbyText = false;
+        var disabled = Preferences.ParseExisting(System.Text.Json.JsonSerializer.Serialize(restored));
+        Assert.Null(NearbyContext.ForSharing(disabled.UseNearbyText, disabled.ShareNearbyText, "context"));
     }
     [Fact] public void SharingRequiresBothConsentsAndBoundedValidText()
     {

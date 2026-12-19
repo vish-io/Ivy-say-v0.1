@@ -42,6 +42,8 @@ internal sealed class Preferences
     public bool UseAppContext { get; set; } = ProductDefaults.UseAppContext;
     public bool UseNearbyText { get; set; } = ProductDefaults.UseNearbyText;
     public bool ShareNearbyText { get; set; } = ProductDefaults.ShareNearbyText;
+    // Earlier versions wrote this setting as true without asking. Never treat that as consent.
+    public bool NearbySharingChoiceMade { get; set; }
     public bool StreamDirect { get; set; } = ProductDefaults.StreamDirect;
     // The pipeline & comparison window is a diagnostic surface, not part of dictating. Off
     // unless asked for; the switch lives in Advanced and is reachable without opening the
@@ -141,7 +143,7 @@ internal sealed class Preferences
         value.HidePillWhenIdle = ProductDefaults.HidePillWhenIdle;
         value.UseAppContext = ProductDefaults.UseAppContext;
         value.UseNearbyText = ProductDefaults.UseNearbyText;
-        value.ShareNearbyText = ProductDefaults.ShareNearbyText;
+        value.ShareNearbyText = value.NearbySharingChoiceMade && value.ShareNearbyText;
         value.Polish = ProductDefaults.Polish;
         value.StatusSounds = ProductDefaults.StatusSounds;
         value.VoiceCommandsEnabled = ProductDefaults.VoiceCommandsEnabled;

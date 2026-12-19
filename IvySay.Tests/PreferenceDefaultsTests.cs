@@ -18,7 +18,7 @@ public class PreferenceDefaultsTests
         Assert.Equal("Guarded", p.SecurityLevel); Assert.True(p.UseAppContext); Assert.True(p.StatusSounds);
         Assert.False(p.StreamDirect);
         Assert.False(p.HistoryEnabled); Assert.False(p.HistoryAudioEnabled); Assert.Equal(30, p.HistoryDays);
-        Assert.True(p.UseNearbyText); Assert.True(p.ShareNearbyText);
+        Assert.True(p.UseNearbyText); Assert.False(p.ShareNearbyText);
         // Fixed behaviour, not preferences: these used to be switches and now have one answer.
         Assert.False(p.EditBasedFormatting); Assert.True(p.CleanHesitations); Assert.False(p.ShowTestingTools);
         Assert.False(p.StreamDirect); Assert.True(p.StartOnLogin); Assert.False(p.HidePillWhenIdle);
@@ -132,7 +132,7 @@ public class RemovedOptionsCannotBeRestoredFromDiskTests
         Assert.False(p.HidePillWhenIdle);
         Assert.True(p.UseAppContext);
         Assert.True(p.UseNearbyText);
-        Assert.True(p.ShareNearbyText);
+        Assert.False(p.ShareNearbyText);
         Assert.True(p.SmartFormatterRouting);
         Assert.Equal(33, p.FormatterWordThreshold);
         Assert.True(p.Polish);

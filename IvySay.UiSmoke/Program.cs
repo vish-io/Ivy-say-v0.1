@@ -124,6 +124,22 @@ internal static class Program
                 if (((StackPanel)window.Page.FindName("TestingTools")).Visibility != Visibility.Collapsed) throw new Exception("Diagnostic controls must start hidden");
                 // The comparison window is a diagnostic surface that used to be reachable only by
                 // first opening the testing panel. It must be off, and switchable on its own.
+                var nearbySharing = (CheckBox)window.Page.FindName("ShareNearbyText");
+                if (nearbySharing.IsChecked != false) throw new Exception("Nearby sharing must be off by default");
+                // Saving on and then off must survive a settings reload, not just repaint a switch.
+                nearbySharing.IsChecked = true;
+                save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                string settingsFile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "IvySay", "preferences.json");
+                using (var saved = System.Text.Json.JsonDocument.Parse(File.ReadAllText(settingsFile)))
+                    if (!saved.RootElement.GetProperty("ShareNearbyText").GetBoolean() || !saved.RootElement.GetProperty("NearbySharingChoiceMade").GetBoolean()) throw new Exception("Nearby sharing opt-in did not save");
+                var reloadedSettings = new SettingsView();
+                if (((CheckBox)reloadedSettings.FindName("ShareNearbyText")).IsChecked != true) throw new Exception("Nearby sharing opt-in did not reload");
+                nearbySharing.IsChecked = false;
+                save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                using (var saved = System.Text.Json.JsonDocument.Parse(File.ReadAllText(settingsFile)))
+                    if (saved.RootElement.GetProperty("ShareNearbyText").GetBoolean()) throw new Exception("Nearby sharing opt-out did not save");
+                var disabledSettings = new SettingsView();
+                if (((CheckBox)disabledSettings.FindName("ShareNearbyText")).IsChecked != false) throw new Exception("Nearby sharing opt-out did not reload");
                 var comparisonSwitch = (CheckBox)window.Page.FindName("ShowComparison");
                 if (comparisonSwitch.IsChecked != false) throw new Exception("The comparison window must be off by default");
                 // Asserted on the Advanced tab (below): IsVisible is false for any element in a
@@ -411,7 +427,7 @@ internal static class Program
                 if (((ComboBox)window.Page.FindName("Compression")).SelectedIndex != 1 || window.Page.FindName("StatusSounds") != null || window.Page.FindName("VoiceCommandsEnabled") != null || window.Page.FindName("VoiceCommandsAutoOpen") != null || window.Page.FindName("VoiceCommandOptions") != null || window.Page.FindName("WarmConnection") != null) throw new Exception("New installation advanced defaults are incorrect");
                 // Six options left the page. A product does not ask these questions, so a
                 // control for any of them would be a regression, not a convenience.
-                foreach (string removed in new[] { "EditBasedFormatting", "CleanHesitations", "SmartFormatterRouting", "FormatterWordThreshold", "StreamingMode", "UseAppContext", "UseNearbyText", "ShareNearbyText", "ThresholdOptions", "NearbyOptions" })
+                foreach (string removed in new[] { "EditBasedFormatting", "CleanHesitations", "SmartFormatterRouting", "FormatterWordThreshold", "StreamingMode", "UseAppContext", "UseNearbyText", "ThresholdOptions", "NearbyOptions" })
                     if (window.Page.FindName(removed) != null) throw new Exception($"Removed option {removed} is still on the page");
                 // The accuracy picker and the streaming-transcription switch are fixed behaviour.
                 // A control for either, or for its seconds box, would ask a question the product

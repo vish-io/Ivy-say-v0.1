@@ -373,6 +373,21 @@
             </StackPanel>
           </Border>
 
+          <TextBlock Text="Nearby text" Style="{StaticResource GroupHeading}"/>
+          <Border Style="{StaticResource CardGroup}">
+            <Border Style="{StaticResource SettingsRow}" BorderThickness="0">
+              <Grid>
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <StackPanel>
+                  <TextBlock Text="Send nearby text to Groq" Style="{StaticResource RowLabel}"/>
+                  <TextBlock Text="May include private text near your cursor. Off by default." Style="{StaticResource HintText}" TextWrapping="Wrap"/>
+                  <TextBlock Text="Save changes before your next dictation. Local reading still happens when off." Style="{StaticResource HintText}" TextWrapping="Wrap"/>
+                </StackPanel>
+                <CheckBox x:Name="ShareNearbyText" Grid.Column="1" VerticalAlignment="Center" AutomationProperties.Name="Send nearby text to Groq"/>
+              </Grid>
+            </Border>
+          </Border>
+
           <TextBlock Text="History on this device" Style="{StaticResource GroupHeading}"/>
           <Border Style="{StaticResource CardGroup}">
             <StackPanel>
@@ -441,9 +456,9 @@
           <Expander Style="{StaticResource Faq}" Margin="0,24,0,0">
             <StackPanel>
               <TextBlock Text="What Ivy Say can see" Style="{StaticResource FaqHead}"/>
-              <TextBlock Text="It knows which app you type in, never what is inside it." Style="{StaticResource FaqLine}"/>
+              <TextBlock Text="It may send the app name to Groq with your words." Style="{StaticResource FaqLine}"/>
               <TextBlock Text="It reads up to 256 characters near your cursor, and skips password boxes." Style="{StaticResource FaqLine}"/>
-              <TextBlock Text="Those nearby characters go to Groq with your words. They may be private." Style="{StaticResource FaqLine}"/>
+              <TextBlock Text="Nearby characters go to Groq only if you enable sharing." Style="{StaticResource FaqLine}"/>
               <TextBlock Text="How your words are tidied" Style="{StaticResource FaqHead}"/>
               <TextBlock Text="It tidies without changing what you mean. Filler like um is removed here." Style="{StaticResource FaqLine}"/>
               <TextBlock Text="Short notes use the fast model, longer ones the sharper one." Style="{StaticResource FaqLine}"/>

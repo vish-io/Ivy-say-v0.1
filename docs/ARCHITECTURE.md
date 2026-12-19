@@ -389,7 +389,7 @@ gone. These were Advanced options and are now properties of the product:
 | start with Windows | always | the app is meant to be there when you sign in |
 | hide the bar when idle | never | hiding was a support surface, not a preference |
 | use the app name | always | makes the text better; disclosed |
-| read nearby text, and send it | always | disclosed in Settings beside what it reads |
+| read nearby text locally | always | disclosed in Settings beside the sharing control |
 
 `Preferences.ParseExisting` pins every one of them, so a `preferences.json` written while the
 switches existed cannot keep a different answer alive.
@@ -406,7 +406,7 @@ switches existed cannot keep a different answer alive.
 | cleaned transcript | Groq `chat/completions` | only if tidy-up is enabled |
 | app name (process name only) | Groq, as `<app>` | always, when tidy-up is on |
 | app-style hint | Groq, as `<app_style>` | if style learning is on (default off) |
-| nearby text (≤256 chars) | Groq, as `<nearby>` | always, whenever one is available (disclosed in Settings; no switch) |
+| nearby text (≤256 chars) | Groq, as `<nearby>` | only when sharing is enabled in Settings and context is available |
 | saved-phrase **titles** + random markers | Groq | only for smart phrase matching |
 | API key | `Authorization: Bearer` | every request |
 
