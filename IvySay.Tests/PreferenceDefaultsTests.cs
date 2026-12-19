@@ -58,11 +58,11 @@ public class PreferenceDefaultsTests
         Assert.DoesNotContain("TranscriptionModel", json);
         Assert.DoesNotContain("EnableChunking", json);
         Assert.DoesNotContain("ChunkThreshold", json);
-        // An old file that turned streaming off is read without complaint and ignored.
+        // Retired settings remain inactive but are retained as unknown fields for forward compatibility.
         var p = Preferences.ParseExisting("""{"EnableChunking":false,"ChunkThresholdSeconds":120,"TranscriptionModel":"whisper-large-v3"}""");
         Assert.True(Preferences.TranscribeWhileSpeaking);
         Assert.Equal(14, Preferences.TranscribeAfterSeconds);
-        Assert.DoesNotContain("TranscriptionModel", JsonSerializer.Serialize(p));
+        Assert.Contains("TranscriptionModel", JsonSerializer.Serialize(p));
     }
 
     [Fact] public void OlderMissingValuesKeepOldDefaults()
