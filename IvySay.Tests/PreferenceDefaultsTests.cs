@@ -168,3 +168,20 @@ public class RemovedOptionsCannotBeRestoredFromDiskTests
         Assert.False(p.KeepMicrophoneReady);
     }
 }
+
+public class ForwardCompatiblePreferencesTests
+{
+    [Fact]
+    public void UnknownFieldsSurviveLoadAndSerialization()
+    {
+        const string json = """{"PillAnchorX":412.5,"ReviewOfferSeen":true,"WelcomeSeen":true,"futureSetting":{"enabled":true,"count":42}}""";
+        var preferences = Preferences.ParseExisting(json);
+        preferences.ShowVine = false;
+        var roundTrip = Preferences.ParseExisting(JsonSerializer.Serialize(preferences));
+        Assert.Equal(412.5, roundTrip.PillAnchorX);
+        Assert.True(roundTrip.ReviewOfferSeen);
+        Assert.True(roundTrip.WelcomeSeen);
+        Assert.False(roundTrip.ShowVine);
+        Assert.Equal(42, roundTrip.AdditionalProperties!["futureSetting"].GetProperty("count").GetInt32());
+    }
+}

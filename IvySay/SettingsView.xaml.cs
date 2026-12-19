@@ -281,7 +281,11 @@ public partial class SettingsView : UserControl
     {
         try
         {
-            var existing = Preferences.Load();
+            if (!Preferences.TryLoad(out var existing))
+            {
+                IvyDialog.Show("Could not read your preferences. Nothing was changed; check file access and try again.", "Ivy Say");
+                return;
+            }
             if (HistoryAudioEnabled.IsChecked == true && HistoryEnabled.IsChecked != true) { IvyDialog.Show("Enable dictation history before saving audio.", "Ivy Say"); return; }
             if (HistoryEnabled.IsChecked == true && !existing.HistoryEnabled && IvyDialog.Show("Save your dictations privately on this device? You can delete them later.", "Ivy Say · History", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
             if (HistoryAudioEnabled.IsChecked == true && !(existing.HistoryEnabled && existing.HistoryAudioEnabled) && IvyDialog.Show("Also save the audio, privately on this device?", "Ivy Say · Audio history", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
@@ -331,7 +335,37 @@ public partial class SettingsView : UserControl
                 }
             }
             DictationHistory.Invalidate();
-            try { new Preferences { ShortcutKey = proposed.Key, ShortcutModifiers = proposed.Modifiers, ShortcutMode = proposed.Hold ? "Hold" : "Toggle", StartOnLogin = StartOnLogin.IsChecked == true, KeepMicrophoneReady = KeepMicrophoneReady.IsChecked == true, SmartFormatterRouting = ProductDefaults.SmartFormatterRouting, FormatterWordThreshold = ProductDefaults.FormatterWordThreshold, CompressionKbps = Compression.SelectedIndex switch { 1 => 24, 2 => 32, 3 => 48, _ => 0 }, StreamDirect = ProductDefaults.StreamDirect, SecurityLevel = ProductDefaults.SecurityLevel, Polish = ProductDefaults.Polish, UsePersonalization = existing.UsePersonalization, LearnCorrections = existing.LearnCorrections, LearnAppStyles = existing.LearnAppStyles, UseSnippets = existing.UseSnippets, SmartSnippets = existing.SmartSnippets, EditBasedFormatting = ProductDefaults.EditBasedFormatting, CleanHesitations = ProductDefaults.CleanHesitations, FormattingMode = existing.FormattingMode, StatusSounds = ProductDefaults.StatusSounds, VoiceCommandsEnabled = ProductDefaults.VoiceCommandsEnabled, VoiceCommandsAutoOpen = ProductDefaults.VoiceCommandsAutoOpen, QuickNotesEnabled = false, QuickNotesFolder = chosenNotesFolder, Language = SpokenLanguage.SelectedIndex switch { 1 => "en", 2 => "hi", 3 => "pa", _ => "auto" }, SpellingHints = SpellingHints.Text.Trim(), Microphone = (Microphone.SelectedItem as MicrophoneOption)?.DeviceName, ShowVine = ShowVine.IsChecked == true, ShowComparison = ShowComparison.IsChecked == true, ComparisonSettingMigrated = true, ShowTestingTools = ShowTestingTools.IsChecked == true, UseAppContext = ProductDefaults.UseAppContext, UseNearbyText = ProductDefaults.UseNearbyText, ShareNearbyText = ShareNearbyText.IsChecked == true, NearbySharingChoiceMade = true, HistoryEnabled = HistoryEnabled.IsChecked == true, HistoryAudioEnabled = HistoryAudioEnabled.IsChecked == true && HistoryEnabled.IsChecked == true, HistoryDays = HistoryDays.SelectedIndex switch { 0 => 7, 2 => 90, _ => 30 }, Shortcut = proposed.Valid ? existing.Shortcut : "", UndoShortcutKey = proposedUndo.Key, UndoShortcutModifiers = proposedUndo.Modifiers, CommandShortcutKey = selectedCommandShortcut.Key, CommandShortcutModifiers = selectedCommandShortcut.Modifiers }.Save(); }
+            try
+            {
+                // Mutate the freshly loaded object. Fields owned by other features (and future
+                // fields) must survive even if they changed while Settings was open.
+                existing.ShortcutKey = proposed.Key;
+                existing.ShortcutModifiers = proposed.Modifiers;
+                existing.ShortcutMode = proposed.Hold ? "Hold" : "Toggle";
+                if (!proposed.Valid) existing.Shortcut = "";
+                existing.UndoShortcutKey = proposedUndo.Key;
+                existing.UndoShortcutModifiers = proposedUndo.Modifiers;
+                existing.CommandShortcutKey = selectedCommandShortcut.Key;
+                existing.CommandShortcutModifiers = selectedCommandShortcut.Modifiers;
+                existing.StartOnLogin = StartOnLogin.IsChecked == true;
+                existing.KeepMicrophoneReady = KeepMicrophoneReady.IsChecked == true;
+                existing.CompressionKbps = Compression.SelectedIndex switch { 1 => 24, 2 => 32, 3 => 48, _ => 0 };
+                existing.QuickNotesFolder = chosenNotesFolder;
+                existing.Language = SpokenLanguage.SelectedIndex switch { 1 => "en", 2 => "hi", 3 => "pa", _ => "auto" };
+                existing.SpellingHints = SpellingHints.Text.Trim();
+                existing.Microphone = (Microphone.SelectedItem as MicrophoneOption)?.DeviceName;
+                existing.ShowVine = ShowVine.IsChecked == true;
+                existing.ShowComparison = ShowComparison.IsChecked == true;
+                existing.ComparisonSettingMigrated = true;
+                existing.ShowTestingTools = ShowTestingTools.IsChecked == true;
+                bool shareNearby = ShareNearbyText.IsChecked == true;
+                if (shareNearby != existing.ShareNearbyText) existing.NearbySharingChoiceMade = true;
+                existing.ShareNearbyText = shareNearby;
+                existing.HistoryEnabled = HistoryEnabled.IsChecked == true;
+                existing.HistoryAudioEnabled = HistoryAudioEnabled.IsChecked == true && existing.HistoryEnabled;
+                existing.HistoryDays = HistoryDays.SelectedIndex switch { 0 => 7, 2 => 90, _ => 30 };
+                existing.Save();
+            }
             catch
             {
                 bool restored = true;

@@ -1,5 +1,6 @@
 ﻿using System.IO;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace IvySay;
 
@@ -89,6 +90,9 @@ internal sealed class Preferences
     public bool SmartFormatterRouting { get; set; } = ProductDefaults.SmartFormatterRouting;
     public int FormatterWordThreshold { get; set; } = ProductDefaults.FormatterWordThreshold;
     public bool Polish { get; set; } = true;
+    // Preserve fields written by newer versions when an older version saves preferences.
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? AdditionalProperties { get; set; }
     private static readonly string FilePath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "IvySay", "preferences.json");
     public static Preferences Load() { TryLoad(out var preferences); return preferences; }
     public static bool TryLoad(out Preferences preferences)

@@ -177,6 +177,7 @@ internal static class Program
                 if (((StackPanel)window.Page.FindName("TestingTools")).Visibility != Visibility.Collapsed) throw new Exception("Diagnostic controls must start hidden");
                 // The comparison window is a diagnostic surface that used to be reachable only by
                 // first opening the testing panel. It must be off, and switchable on its own.
+                CheckPreferenceRoundTrip(window.Page, save);
                 var nearbySharing = (CheckBox)window.Page.FindName("ShareNearbyText");
                 if (nearbySharing.IsChecked != false) throw new Exception("Nearby sharing must be off by default");
                 // Saving on and then off must survive a settings reload, not just repaint a switch.
@@ -529,6 +530,62 @@ internal static class Program
         Dispatcher.Run();
         return result;
     }
+    // Exercise the real Settings save with properties changed after the page was opened. New
+    // properties automatically join this test unless they are intentionally owned by the page.
+    private static void CheckPreferenceRoundTrip(SettingsView page, Button save)
+    {
+        var type = typeof(SettingsView).Assembly.GetType("IvySay.Preferences")!;
+        var properties = type.GetProperties(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public)
+            .Where(p => p.CanRead && p.CanWrite && p.GetIndexParameters().Length == 0).ToArray();
+        var edited = new HashSet<string>(StringComparer.Ordinal) {
+            "ShortcutKey", "ShortcutModifiers", "ShortcutMode", "Shortcut", "UndoShortcutKey", "UndoShortcutModifiers",
+            "CommandShortcutKey", "CommandShortcutModifiers", "StartOnLogin", "KeepMicrophoneReady", "CompressionKbps",
+            "QuickNotesFolder", "Language", "SpellingHints", "Microphone", "ShowVine", "ShowComparison",
+            "ComparisonSettingMigrated", "ShowTestingTools", "ShareNearbyText", "HistoryEnabled", "HistoryAudioEnabled", "HistoryDays"
+        };
+        string path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "IvySay", "preferences.json");
+        byte[]? original = File.Exists(path) ? File.ReadAllBytes(path) : null;
+        var vine = (CheckBox)page.FindName("ShowVine");
+        bool? oldVine = vine.IsChecked;
+        try
+        {
+            object prefs = type.GetMethod("Load")!.Invoke(null, null)!;
+            foreach (var property in properties.Where(p => !edited.Contains(p.Name)))
+            {
+                object? old = property.GetValue(prefs);
+                object value = property.PropertyType == typeof(bool) ? !(bool)old! :
+                    property.PropertyType == typeof(int) ? 71 :
+                    property.PropertyType == typeof(uint) ? 7u :
+                    property.PropertyType == typeof(string) ? "retained preference" :
+                    property.PropertyType == typeof(double?) ? 421.5 :
+                    property.Name == "AdditionalProperties" ? new Dictionary<string, System.Text.Json.JsonElement> {
+                        ["futureSetting"] = System.Text.Json.JsonSerializer.SerializeToElement(new { enabled = true, count = 42 })
+                    } : throw new Exception("Add a round-trip test value for preference type " + property.PropertyType);
+                property.SetValue(prefs, value);
+            }
+            type.GetMethod("Save")!.Invoke(prefs, null);
+            var before = type.GetMethod("Load")!.Invoke(null, null)!; // include normal migrations
+            vine.IsChecked = false; // a real unrelated change through Settings
+            save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var after = type.GetMethod("Load")!.Invoke(null, null)!;
+            foreach (var property in properties.Where(p => !edited.Contains(p.Name)))
+            {
+                string expected = System.Text.Json.JsonSerializer.Serialize(property.GetValue(before), property.PropertyType);
+                string actual = System.Text.Json.JsonSerializer.Serialize(property.GetValue(after), property.PropertyType);
+                if (expected != actual) throw new Exception($"Settings save lost {property.Name}: expected {expected}, got {actual}");
+            }
+            if ((bool)type.GetProperty("ShowVine")!.GetValue(after)!) throw new Exception("Settings change was not saved");
+            using var json = System.Text.Json.JsonDocument.Parse(File.ReadAllText(path));
+            if (json.RootElement.GetProperty("futureSetting").GetProperty("count").GetInt32() != 42) throw new Exception("Unknown future preference was lost");
+        }
+        finally
+        {
+            vine.IsChecked = oldVine;
+            if (original == null) { if (File.Exists(path)) File.Delete(path); }
+            else File.WriteAllBytes(path, original);
+        }
+    }
+
     private static void CheckStartupSetting(SettingsView page, CheckBox toggle, Button save)
     {
         string subkey = @"Software\IvySaySmokeTests\" + Guid.NewGuid().ToString("N");
