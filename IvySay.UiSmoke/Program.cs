@@ -459,28 +459,49 @@ internal static class Program
                 garden.Width = 960; garden.Height = 680;
                 garden.UpdateLayout();
                 Check(garden, "Shell at its design size");
-                // The vine is a chart, so it has to draw: five hundred words is five leaves. It
-                // lives on the Garden page, so look at it there.
+                // The Garden is now an illustrated scene, not the old plant or animal card.
                 navs[3].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 garden.UpdateLayout();
-                var vine = (VineCanvas)garden.FindName("Vine");
-                if (vine == null || vine.ActualWidth < 100) throw new Exception("The vine did not lay out");
-                vine.SetData(500, new (string, int)[] { ("This week", 100), ("1-2 weeks ago", 200), ("2-3 weeks ago", 0) });
-                vine.Measure(new Size(560, 280)); vine.Arrange(new Rect(0, 0, 560, 280));
-                var vineBitmap = new RenderTargetBitmap(560, 280, 96, 96, PixelFormats.Pbgra32);
-                vineBitmap.Render(vine);
-                var vinePixels = new byte[560 * 280 * 4];
-                vineBitmap.CopyPixels(vinePixels, 560 * 4, 0);
-                int vineInk = 0;
-                for (int i = 0; i < vinePixels.Length; i += 4) if (vinePixels[i + 3] > 40) vineInk++;
-                if (vineInk < 400) throw new Exception("The vine rendered nothing");
-                // Render the completed milestone scene too: the entrance animation can otherwise
-                // hide the flower and bird when this synchronous smoke test takes its snapshot.
-                vine.SetData(1000, new (string, int)[] { ("This week", 300), ("Earlier", 200), ("Oldest", 100) });
-                typeof(VineCanvas).GetField("reveal", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.SetValue(vine, 1d);
-                vine.InvalidateVisual();
-                var fullVine = new RenderTargetBitmap(560, 280, 96, 96, PixelFormats.Pbgra32);
-                fullVine.Render(vine);
+                var scene = (Border)garden.FindName("GardenScene");
+                if (scene == null || scene.ActualWidth < 100 || scene.ActualHeight < 200 || scene.Background is not ImageBrush { ImageSource: not null })
+                    throw new Exception("Garden artwork did not lay out");
+                if (garden.FindName("Vine") != null || garden.FindName("VineCard") != null)
+                    throw new Exception("The old garden plant must not return");
+                if (garden.FindName("GardenBreezeLayer") is not GardenBreeze breeze || breeze.IsHitTestVisible)
+                    throw new Exception("Garden motion must be decorative and not intercept input");
+                foreach (string name in new[] { "GardenWords", "GardenWeek", "GardenStreak", "GardenMessage" })
+                    if (((TextBlock)garden.FindName(name)).Text.Length == 0) throw new Exception("Garden status missing: " + name);
+                int sceneWidth = (int)scene.ActualWidth, sceneHeight = (int)scene.ActualHeight;
+                var sceneBitmap = new RenderTargetBitmap(sceneWidth, sceneHeight, 96, 96, PixelFormats.Pbgra32);
+                sceneBitmap.Render(scene);
+                var scenePixels = new byte[sceneWidth * sceneHeight * 4];
+                sceneBitmap.CopyPixels(scenePixels, sceneWidth * 4, 0);
+                int coloured = 0;
+                for (int i = 0; i < scenePixels.Length; i += 4)
+                    if (scenePixels[i + 3] > 0 && scenePixels[i + 1] < 220 && scenePixels[i + 2] < 220) coloured++;
+                if (coloured < 500) throw new Exception("Garden artwork rendered blank");
+                // Switching the existing artwork preference off must stop animation and remove
+                // the entire scene, without hiding the factual usage counts.
+                var prefsType = typeof(GardenWindow).Assembly.GetType("IvySay.Preferences")!;
+                var gardenPrefs = prefsType.GetMethod("Load")!.Invoke(null, null)!;
+                var showVineProperty = prefsType.GetProperty("ShowVine")!;
+                object? showVineBefore = showVineProperty.GetValue(gardenPrefs);
+                try
+                {
+                    showVineProperty.SetValue(gardenPrefs, false);
+                    prefsType.GetMethod("Save")!.Invoke(gardenPrefs, null);
+                    garden.RefreshGarden(); garden.UpdateLayout();
+                    if (scene.Visibility != Visibility.Collapsed || ((Border)garden.FindName("GardenDisabled")).Visibility != Visibility.Visible)
+                        throw new Exception("Turning off garden artwork did not hide it");
+                    if ((bool)typeof(GardenBreeze).GetField("rendering", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(breeze)!)
+                        throw new Exception("Hidden garden animation did not stop");
+                }
+                finally
+                {
+                    showVineProperty.SetValue(gardenPrefs, showVineBefore);
+                    prefsType.GetMethod("Save")!.Invoke(gardenPrefs, null);
+                    garden.RefreshGarden(); garden.UpdateLayout();
+                }
                 foreach (IvyBudView.BudState state in Enum.GetValues<IvyBudView.BudState>())
                 {
                     var bud = new IvyBudView { Width = 40, Height = 40, Growth = 1, State = state };

@@ -293,19 +293,17 @@ public class ThemeTests
     }
 
     [Fact]
-    public void TheVineIsDrawnFromRealUsageNotDecorated()
+    public void GardenArtworkIsDecorativeAndTheNumbersComeFromRealUsage()
     {
-        // A drawn plant is a chart: one leaf per hundred words, a flower at a thousand, and three
-        // weekly branches. If the numbers stopped feeding it, this is decoration pretending to
-        // be information.
-        var canvas = Read("IvySay/VineCanvas.cs");
-        Assert.Contains("lifetime >= 1000", canvas);
-        Assert.Contains("SetData", canvas);
-        // And the numbers come from the app's own counts, not from a drawing of its own.
+        var markup = Read("IvySay/GardenWindow.xaml");
+        Assert.Contains("garden-scene.png", markup);
+        Assert.Contains("GardenBreeze", markup);
+        Assert.DoesNotContain("<local:VineCanvas", markup);
+        Assert.DoesNotContain("SaveVineImage", markup);
         var garden = Read("IvySay/GardenWindow.xaml.cs");
         Assert.Contains("UsageStatistics.Default.WordsThisWeek(now)", garden);
         Assert.Contains("SproutHistory.Default.Read(now)", garden);
-        // And the mark that draws the wordmark is a real drawing, not a glyph.
+        Assert.Contains("weekly.Aggregate(0L", garden);
         var mark = Read("IvySay/IvyMark.cs");
         foreach (var type in new[] { "IvyMark", "VineSprig", "LevelBars" })
             Assert.Contains("class " + type, mark);

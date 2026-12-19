@@ -140,7 +140,8 @@ public partial class GardenWindow : Window
         // A person who turned the vine off should not be shown a vine anywhere.
         var vine = preferences.ShowVine ? Visibility.Visible : Visibility.Collapsed;
         HomeSprigCard.Visibility = vine;
-        VineCard.Visibility = vine;
+        GardenScene.Visibility = vine;
+        GardenDisabled.Visibility = preferences.ShowVine ? Visibility.Collapsed : Visibility.Visible;
         FillHome(preferences, now);
         FillWords(preferences);
         FillStyle(preferences);
@@ -432,41 +433,12 @@ public partial class GardenWindow : Window
     private void FillVine(Preferences preferences, DateTime now)
     {
         var (words, streak) = SproutHistory.Default.Read(now);
-        int leafCount = Leaves(words);
-        int flowers = (int)(words / 1000);
-        VineLeaves.Text = $"{leafCount} {(leafCount == 1 ? "leaf" : "leaves")} · {flowers} {(flowers == 1 ? "flower" : "flowers")}";
-        VineLifetime.Text = $"{WordCount.Number(words)} lifetime {(words == 1 ? "word" : "words")}";
-        VineNext.Text = VineCanvas.NextLeafLabel((int)Math.Min(words, int.MaxValue));
-        VineHint.Text = streak > 0 ? $"{streak}-day streak · hover a branch" : "Hover a branch to inspect that week";
-        var week = UsageStatistics.Default.WordsThisWeek(now);
-        var labels = new List<(string Caption, int Words)>();
-        for (int i = 0; i < 3; i++)
-        {
-            int index = Math.Max(0, week.Count - 1 - i);
-            string caption = i == 0 ? "This week" : i == 1 ? "Last week" : "Two weeks ago";
-            labels.Add((caption, index < week.Count ? week[index] : 0));
-        }
-        Vine.SetData((int)Math.Min(words, int.MaxValue), labels.ToArray());
-    }
-
-    // Save as image: the drawing is already vector, so this renders the same canvas to a PNG the
-    // user can keep. It goes to the desktop, with the count in the name.
-    private void SaveVineImage(object sender, RoutedEventArgs e)
-    {
-        try
-        {
-            Vine.UpdateLayout();
-            if (Vine.ActualWidth < 10 || Vine.ActualHeight < 10) { IvyDialog.Show("The vine is not on screen yet.", "Ivy Say"); return; }
-            var bitmap = new RenderTargetBitmap((int)Vine.ActualWidth, (int)Vine.ActualHeight, 96, 96, PixelFormats.Pbgra32);
-            bitmap.Render(Vine);
-            var encoder = new PngBitmapEncoder();
-            encoder.Frames.Add(BitmapFrame.Create(bitmap));
-            var (words, _) = SproutHistory.Default.Read(DateTime.Now);
-            string path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), $"Ivy Say vine · {Leaves(words)} leaves.png");
-            using (var stream = File.Create(path)) encoder.Save(stream);
-            IvyDialog.Show("Saved to your desktop as “" + Path.GetFileName(path) + "”.", "Ivy Say");
-        }
-        catch (Exception) { IvyDialog.Show("Couldn't save the image. Try a different folder.", "Ivy Say"); }
+        var weekly = UsageStatistics.Default.WordsThisWeek(now);
+        long thisWeek = weekly.Aggregate(0L, (total, value) => total + value);
+        GardenWords.Text = WordCount.Number(words);
+        GardenWeek.Text = WordCount.Number(thisWeek);
+        GardenStreak.Text = streak.ToString(CultureInfo.CurrentCulture);
+        GardenMessage.Text = words == 0 ? "Your story starts wherever you are." : "Every word is a little progress.";
     }
 
     // ---------- History ----------
