@@ -30,6 +30,9 @@ public partial class SettingsView : UserControl
     internal Func<ShortcutBinding, string?>? ApplyCommandShortcut { get; set; }
     internal Action<bool>? ShortcutCaptureChanged { get; set; }
     internal Func<bool>? CanCaptureShortcut { get; set; }
+    // Injectable registry location/executable keep Windows UI tests away from the real Run key.
+    internal string StartupKeyPath { get; set; } = StartupRegistration.RunKey;
+    internal string? StartupExecutable { get; set; }
 
     // One capture routine for both shortcuts. The button pressed decides which one is being
     // changed, so the two cannot get out of step or both listen at once.
@@ -228,6 +231,7 @@ public partial class SettingsView : UserControl
         microphoneSignature = string.Join("|", AudioRecorder.EnumerateDevices().Select(d => d.Name));
         KeepMicrophoneReady.IsChecked = preferences.KeepMicrophoneReady;
         ShowVine.IsChecked = preferences.ShowVine;
+        StartOnLogin.IsChecked = preferences.StartOnLogin;
         RefreshStartupStatus(preferences.StartOnLogin);
         ShowComparison.IsChecked = preferences.ShowComparison;
         ShowTestingTools.IsChecked = preferences.ShowTestingTools;
@@ -305,35 +309,54 @@ public partial class SettingsView : UserControl
                 if (proposedUndo != oldUndo) ApplyUndoShortcut?.Invoke(oldUndo);
                 IvyDialog.Show(commandError, "Ivy Say · Command shortcut"); return;
             }
+            StartupRegistration.Previous? previousStartup = null;
+            bool startupChanged = (StartOnLogin.IsChecked == true) != existing.StartOnLogin;
+            if (startupChanged)
+            {
+                try
+                {
+                    previousStartup = StartupRegistration.Read(StartupKeyPath);
+                    StartupRegistration.Set(StartOnLogin.IsChecked == true, StartupExecutable, StartupKeyPath);
+                }
+                catch
+                {
+                    if (previousStartup != null) { try { StartupRegistration.Restore(previousStartup, StartupKeyPath); } catch { } }
+                    if (proposed != oldShortcut) ApplyShortcut?.Invoke(oldShortcut);
+                    if (selectedCommandShortcut != oldCommand) ApplyCommandShortcut?.Invoke(oldCommand);
+                    if (proposedUndo != oldUndo) ApplyUndoShortcut?.Invoke(oldUndo);
+                    IvyDialog.Show("Could not change Windows startup. Check Windows permissions and try again.", "Ivy Say · Startup");
+                    return;
+                }
+            }
             DictationHistory.Invalidate();
-            try { new Preferences { ShortcutKey = proposed.Key, ShortcutModifiers = proposed.Modifiers, ShortcutMode = proposed.Hold ? "Hold" : "Toggle", KeepMicrophoneReady = KeepMicrophoneReady.IsChecked == true, SmartFormatterRouting = ProductDefaults.SmartFormatterRouting, FormatterWordThreshold = ProductDefaults.FormatterWordThreshold, CompressionKbps = Compression.SelectedIndex switch { 1 => 24, 2 => 32, 3 => 48, _ => 0 }, StreamDirect = ProductDefaults.StreamDirect, SecurityLevel = ProductDefaults.SecurityLevel, Polish = ProductDefaults.Polish, UsePersonalization = existing.UsePersonalization, LearnCorrections = existing.LearnCorrections, LearnAppStyles = existing.LearnAppStyles, UseSnippets = existing.UseSnippets, SmartSnippets = existing.SmartSnippets, EditBasedFormatting = ProductDefaults.EditBasedFormatting, CleanHesitations = ProductDefaults.CleanHesitations, FormattingMode = existing.FormattingMode, StatusSounds = ProductDefaults.StatusSounds, VoiceCommandsEnabled = ProductDefaults.VoiceCommandsEnabled, VoiceCommandsAutoOpen = ProductDefaults.VoiceCommandsAutoOpen, QuickNotesEnabled = false, QuickNotesFolder = chosenNotesFolder, Language = SpokenLanguage.SelectedIndex switch { 1 => "en", 2 => "hi", 3 => "pa", _ => "auto" }, SpellingHints = SpellingHints.Text.Trim(), Microphone = (Microphone.SelectedItem as MicrophoneOption)?.DeviceName, ShowVine = ShowVine.IsChecked == true, ShowComparison = ShowComparison.IsChecked == true, ComparisonSettingMigrated = true, ShowTestingTools = ShowTestingTools.IsChecked == true, UseAppContext = ProductDefaults.UseAppContext, UseNearbyText = ProductDefaults.UseNearbyText, ShareNearbyText = ShareNearbyText.IsChecked == true, NearbySharingChoiceMade = true, HistoryEnabled = HistoryEnabled.IsChecked == true, HistoryAudioEnabled = HistoryAudioEnabled.IsChecked == true && HistoryEnabled.IsChecked == true, HistoryDays = HistoryDays.SelectedIndex switch { 0 => 7, 2 => 90, _ => 30 }, Shortcut = proposed.Valid ? existing.Shortcut : "", UndoShortcutKey = proposedUndo.Key, UndoShortcutModifiers = proposedUndo.Modifiers, CommandShortcutKey = selectedCommandShortcut.Key, CommandShortcutModifiers = selectedCommandShortcut.Modifiers }.Save(); }
+            try { new Preferences { ShortcutKey = proposed.Key, ShortcutModifiers = proposed.Modifiers, ShortcutMode = proposed.Hold ? "Hold" : "Toggle", StartOnLogin = StartOnLogin.IsChecked == true, KeepMicrophoneReady = KeepMicrophoneReady.IsChecked == true, SmartFormatterRouting = ProductDefaults.SmartFormatterRouting, FormatterWordThreshold = ProductDefaults.FormatterWordThreshold, CompressionKbps = Compression.SelectedIndex switch { 1 => 24, 2 => 32, 3 => 48, _ => 0 }, StreamDirect = ProductDefaults.StreamDirect, SecurityLevel = ProductDefaults.SecurityLevel, Polish = ProductDefaults.Polish, UsePersonalization = existing.UsePersonalization, LearnCorrections = existing.LearnCorrections, LearnAppStyles = existing.LearnAppStyles, UseSnippets = existing.UseSnippets, SmartSnippets = existing.SmartSnippets, EditBasedFormatting = ProductDefaults.EditBasedFormatting, CleanHesitations = ProductDefaults.CleanHesitations, FormattingMode = existing.FormattingMode, StatusSounds = ProductDefaults.StatusSounds, VoiceCommandsEnabled = ProductDefaults.VoiceCommandsEnabled, VoiceCommandsAutoOpen = ProductDefaults.VoiceCommandsAutoOpen, QuickNotesEnabled = false, QuickNotesFolder = chosenNotesFolder, Language = SpokenLanguage.SelectedIndex switch { 1 => "en", 2 => "hi", 3 => "pa", _ => "auto" }, SpellingHints = SpellingHints.Text.Trim(), Microphone = (Microphone.SelectedItem as MicrophoneOption)?.DeviceName, ShowVine = ShowVine.IsChecked == true, ShowComparison = ShowComparison.IsChecked == true, ComparisonSettingMigrated = true, ShowTestingTools = ShowTestingTools.IsChecked == true, UseAppContext = ProductDefaults.UseAppContext, UseNearbyText = ProductDefaults.UseNearbyText, ShareNearbyText = ShareNearbyText.IsChecked == true, NearbySharingChoiceMade = true, HistoryEnabled = HistoryEnabled.IsChecked == true, HistoryAudioEnabled = HistoryAudioEnabled.IsChecked == true && HistoryEnabled.IsChecked == true, HistoryDays = HistoryDays.SelectedIndex switch { 0 => 7, 2 => 90, _ => 30 }, Shortcut = proposed.Valid ? existing.Shortcut : "", UndoShortcutKey = proposedUndo.Key, UndoShortcutModifiers = proposedUndo.Modifiers, CommandShortcutKey = selectedCommandShortcut.Key, CommandShortcutModifiers = selectedCommandShortcut.Modifiers }.Save(); }
             catch
             {
+                bool restored = true;
+                if (previousStartup != null) { try { StartupRegistration.Restore(previousStartup, StartupKeyPath); } catch { restored = false; } }
                 if (proposed != oldShortcut) ApplyShortcut?.Invoke(oldShortcut);
                 if (selectedCommandShortcut != oldCommand) ApplyCommandShortcut?.Invoke(oldCommand);
                 if (proposedUndo != oldUndo) ApplyUndoShortcut?.Invoke(oldUndo);
-                IvyDialog.Show("Could not save preferences.", "Ivy Say");
+                IvyDialog.Show(restored ? "Could not save preferences." : "Could not save preferences or restore Windows startup. Check Windows startup settings.", "Ivy Say");
                 return;
             }
             DictationHistory.Invalidate();
             _ = CleanupHistoryAsync();
             selectedShortcut = proposed;
-            RefreshStartupStatus(existing.StartOnLogin);
+            RefreshStartupStatus(StartOnLogin.IsChecked == true);
             SavedFeedback();
             PreferencesSaved?.Invoke(this, EventArgs.Empty);
 
         }
         catch { IvyDialog.Show("Could not save preferences.", "Ivy Say"); }
     }
-    // Startup is not a choice any more, so this only ever reports how it is going. If Windows
-    // has blocked it, saying so plainly is the useful half of the feature that is left.
     private void RefreshStartupStatus(bool enabled)
     {
-        if (!enabled) { StartupStatus.Text = "Not starting with Windows. Turn it back on in Task Manager, Startup apps."; return; }
+        if (!enabled) { StartupStatus.Text = "Ivy Say is set not to start with Windows."; return; }
         try
         {
-            var saved = StartupRegistration.Read();
-            string? expected = StartupCommand.ForExecutable(Environment.ProcessPath);
+            var saved = StartupRegistration.Read(StartupKeyPath);
+            string? expected = StartupCommand.ForExecutable(StartupExecutable ?? Environment.ProcessPath);
             StartupStatus.Text = expected != null && saved.Existed && saved.Value is string value && string.Equals(value, expected, StringComparison.OrdinalIgnoreCase)
                 ? "Set for this account. Windows may also turn it off in its settings."
                 : "Not set yet. Start Ivy Say from its normal install location once.";

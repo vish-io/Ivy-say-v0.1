@@ -186,6 +186,20 @@
             </StackPanel>
           </Border>
 
+          <TextBlock Text="Windows startup" Style="{StaticResource GroupHeading}"/>
+          <Border Style="{StaticResource CardGroup}">
+            <Border Style="{StaticResource SettingsRow}" BorderThickness="0">
+              <Grid>
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <StackPanel>
+                  <TextBlock Text="Start with Windows" Style="{StaticResource RowLabel}"/>
+                  <TextBlock Text="Open Ivy Say when you sign in. On by default." Style="{StaticResource HintText}" TextWrapping="Wrap"/>
+                </StackPanel>
+                <CheckBox x:Name="StartOnLogin" Grid.Column="1" VerticalAlignment="Center" AutomationProperties.Name="Start with Windows"/>
+              </Grid>
+            </Border>
+          </Border>
+
           <TextBlock Text="If the bar misbehaves" Style="{StaticResource GroupHeading}"/>
           <Border Style="{StaticResource Card}">
             <StackPanel>
@@ -199,7 +213,7 @@
           <Expander Style="{StaticResource Faq}" Margin="0,24,0,0">
             <StackPanel>
               <TextBlock Text="Where the bar lives" Style="{StaticResource FaqHead}"/>
-              <TextBlock Text="Ivy Say starts when you sign in and sits at the top of the screen." Style="{StaticResource FaqLine}"/>
+              <TextBlock Text="Ivy Say can start when you sign in and rests at the screen edge." Style="{StaticResource FaqLine}"/>
               <TextBlock Text="Drag the bar to move it. Double-click to centre it." Style="{StaticResource FaqLine}"/>
               <TextBlock Text="Still stuck? Quit from the tray icon and start Ivy Say again." Style="{StaticResource FaqLine}"/>
               <TextBlock Text="Notes" Style="{StaticResource FaqHead}"/>

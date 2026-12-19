@@ -336,9 +336,8 @@ public partial class MainWindow : Window
         // user's own combination or a button, because a key nobody chose is a key that may collide.
         menuHotkeyRegistered = Native.RegisterHotKey(source.Handle, menuHotkeyId, RecoveryAccess.MenuModifiers, RecoveryAccess.MenuKey);
         bool preferencesReadable = Preferences.TryLoad(out var preferences);
-        // Startup is fixed behaviour now: every signed-in launch is registered, and a Windows
-        // block is reported rather than silently accepted.
-        if (preferencesReadable) { try { StartupRegistration.Set(ProductDefaults.StartOnLogin); } catch { startupRegistrationFailed = true; } }
+        // Respect the saved choice on every launch, including deliberate launches after opting out.
+        if (preferencesReadable) { try { StartupRegistration.Set(preferences.StartOnLogin); } catch { startupRegistrationFailed = true; } }
         else startupRegistrationFailed = true;
         undoShortcut = new ShortcutBinding(preferences.UndoShortcutKey, preferences.UndoShortcutModifiers, false);
         undoHotkeyRegistered = undoShortcut.Valid && Native.RegisterHotKey(source.Handle, undoHotkeyId, undoShortcut.Modifiers | Native.MOD_NOREPEAT, (uint)undoShortcut.Key);

@@ -7,9 +7,10 @@ public class StartupCommandTests
     {
         Assert.True(new Preferences().StartOnLogin);
         Assert.True(Preferences.ParseExisting("{}").StartOnLogin);
-        // No longer a preference: a file that says false is ignored, because the app is meant
-        // to be there when somebody signs in.
-        Assert.True(Preferences.ParseExisting("{\"StartOnLogin\":false}").StartOnLogin);
+        Assert.False(Preferences.ParseExisting("{\"StartOnLogin\":false}").StartOnLogin);
+        var saved = System.Text.Json.JsonSerializer.Serialize(new Preferences { StartOnLogin = false });
+        Assert.False(Preferences.ParseExisting(saved).StartOnLogin);
+        Assert.True(Preferences.ParseExisting("{\"StartOnLogin\":true}").StartOnLogin);
     }
     [Fact] public void QuotesAbsoluteExecutableAndUsesOnlyStartupArgument()
     {

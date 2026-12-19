@@ -139,7 +139,6 @@ internal sealed class Preferences
         value.EditBasedFormatting = ProductDefaults.EditBasedFormatting;
         value.CleanHesitations = ProductDefaults.CleanHesitations;
         value.StreamDirect = ProductDefaults.StreamDirect;
-        value.StartOnLogin = ProductDefaults.StartOnLogin;
         value.HidePillWhenIdle = ProductDefaults.HidePillWhenIdle;
         value.UseAppContext = ProductDefaults.UseAppContext;
         value.UseNearbyText = ProductDefaults.UseNearbyText;

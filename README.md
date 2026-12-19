@@ -73,9 +73,9 @@ Enter the key in settings, focus a text field, and use the shortcut. The setting
 
 ## Start with Windows
 
-Ivy Say always starts when you sign in to Windows. There is no switch: open the published app once from its permanent location to configure startup. After you sign in next time, Windows launches it for your account; when the shortcut and tray icon are ready, Ivy Say starts with the bar resting at the top of the screen and the shortcut works without opening anything. A saved Groq key and microphone permission are still needed. If startup or the shortcut cannot be configured, the pill stays visible and reports a problem.
+Ivy Say is set to start with Windows by default. Open **Settings → Start here → Start with Windows** to turn it on or off. The choice applies to your Windows account and is saved for later launches. Turning it off does not quit a running instance.
 
-To stop it starting, turn Ivy Say off under Task Manager → Startup apps; the app adds its own per-user Windows Run entry back the next time you start it deliberately, so this is a deliberate override and Settings does not need a control for it. Removing it does not quit a running instance. Windows startup settings or organizational policies can also disable startup, and startup is not available before you sign in. If you move or delete the executable, open it once from its new permanent location to update the entry. A `dotnet run` development session cannot register the .NET host as Ivy Say. Quitting Ivy Say stops shortcut handling until the app runs again.
+Windows startup settings or organizational policies can also block startup. Open the published app once from its permanent location to register it; if the executable moves, opening it from the new location updates the entry when startup is enabled. A `dotnet run` development session cannot register the .NET host as Ivy Say. A saved Groq key and microphone permission are still needed. Quitting Ivy Say stops shortcut handling until the app runs again.
 
 ## Formatter fallback
 

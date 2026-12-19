@@ -386,13 +386,11 @@ gone. These were Advanced options and are now properties of the product:
 | type while words appear | never | half-written text in somebody's document is not a trade a product offers |
 | tidy-up (polish) | always | it also carries the negation and retraction checks, so it is not a cosmetic choice |
 | insertion safety level | always guarded | a product cannot let a preference file decide whether typed text reaches a shell |
-| start with Windows | always | the app is meant to be there when you sign in |
 | hide the bar when idle | never | hiding was a support surface, not a preference |
 | use the app name | always | makes the text better; disclosed |
 | read nearby text locally | always | disclosed in Settings beside the sharing control |
 
-`Preferences.ParseExisting` pins every one of them, so a `preferences.json` written while the
-switches existed cannot keep a different answer alive.
+`Preferences.ParseExisting` pins these fixed behaviours. Start with Windows is a separate setting, on by default, and its saved value is respected.
 
 ---
 

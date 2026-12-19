@@ -128,7 +128,7 @@ public class RemovedOptionsCannotBeRestoredFromDiskTests
         Assert.False(p.EditBasedFormatting);
         Assert.True(p.CleanHesitations);
         Assert.False(p.StreamDirect);
-        Assert.True(p.StartOnLogin);
+        Assert.False(p.StartOnLogin);
         Assert.False(p.HidePillWhenIdle);
         Assert.True(p.UseAppContext);
         Assert.True(p.UseNearbyText);

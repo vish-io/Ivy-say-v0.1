@@ -75,10 +75,9 @@ internal static class Program
                 // sentence, and every card on it holds a control. A card that is only prose is a
                 // paragraph pretending to be a setting, so it belongs in "About this page".
                 CheckSettingsStory(window);
-                // Startup and the bar are no longer switches; the labels that replaced them
-                // must exist, and the switches must be gone.
-                phase = 2; if (window.Page.FindName("StartOnLogin") != null || window.Page.FindName("HidePillWhenIdle") != null)
-                    throw new Exception("Removed startup switches are still on the page");
+                // Startup is a user choice again; the retired hide-the-bar option stays gone.
+                phase = 2; if (window.Page.FindName("StartOnLogin") is not CheckBox startupSwitch || startupSwitch.IsChecked != true || window.Page.FindName("HidePillWhenIdle") != null)
+                    throw new Exception("Startup must default on; the retired hide switch must remain absent");
                 if (window.Page.FindName("StartupStatus") == null) throw new Exception("Startup status is missing");
                 phase = 3; CheckStartupRegistration();
                 phase = 4; if (((ComboBox)window.Page.FindName("SpokenLanguage")).SelectedIndex != 1) throw new Exception("New installation general defaults are incorrect");
@@ -140,6 +139,8 @@ internal static class Program
                     if (saved.RootElement.GetProperty("ShareNearbyText").GetBoolean()) throw new Exception("Nearby sharing opt-out did not save");
                 var disabledSettings = new SettingsView();
                 if (((CheckBox)disabledSettings.FindName("ShareNearbyText")).IsChecked != false) throw new Exception("Nearby sharing opt-out did not reload");
+                CheckStartupSetting(window.Page, startupSwitch, save);
+
                 var comparisonSwitch = (CheckBox)window.Page.FindName("ShowComparison");
                 if (comparisonSwitch.IsChecked != false) throw new Exception("The comparison window must be off by default");
                 // Asserted on the Advanced tab (below): IsVisible is false for any element in a
@@ -473,6 +474,41 @@ internal static class Program
         timer.Start();
         Dispatcher.Run();
         return result;
+    }
+    private static void CheckStartupSetting(SettingsView page, CheckBox toggle, Button save)
+    {
+        string subkey = @"Software\IvySaySmokeTests\" + Guid.NewGuid().ToString("N");
+        string temp = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "startup-setting-smoke");
+        Directory.CreateDirectory(temp);
+        string app = Path.Combine(temp, "IvySay.exe");
+        File.WriteAllText(app, "test file");
+        var flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        var keyPath = typeof(SettingsView).GetProperty("StartupKeyPath", flags)!;
+        var executable = typeof(SettingsView).GetProperty("StartupExecutable", flags)!;
+        string oldKeyPath = (string)keyPath.GetValue(page)!;
+        try
+        {
+            keyPath.SetValue(page, subkey); executable.SetValue(page, app);
+            using (var key = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(subkey, true)) key.SetValue("IvySay", "old entry");
+            toggle.IsChecked = false;
+            save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            using (var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(subkey))
+                if (key!.GetValue("IvySay") != null) throw new Exception("Turning startup off must remove its Run entry");
+            var reloaded = new SettingsView();
+            if (((CheckBox)reloaded.FindName("StartOnLogin")).IsChecked != false) throw new Exception("Startup off did not survive reload");
+            toggle.IsChecked = true;
+            save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            using (var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(subkey))
+                if ((string?)key!.GetValue("IvySay") != "\"" + app + "\" --startup") throw new Exception("Turning startup on must set the Run entry");
+            var enabled = new SettingsView();
+            if (((CheckBox)enabled.FindName("StartOnLogin")).IsChecked != true) throw new Exception("Startup on did not survive reload");
+        }
+        finally
+        {
+            keyPath.SetValue(page, oldKeyPath); executable.SetValue(page, null);
+            Microsoft.Win32.Registry.CurrentUser.DeleteSubKeyTree(subkey, false);
+            Directory.Delete(temp, true);
+        }
     }
     private static void CheckStartupRegistration()
     {
