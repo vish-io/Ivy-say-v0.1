@@ -44,8 +44,8 @@ public class UpdateScheduleTests
         // A machine that slept two hours is due immediately on wake, not one interval later.
         var last = DateTime.UtcNow.AddHours(-2);
         Assert.True(UpdateSchedule.Due(last, DateTime.UtcNow, TimeSpan.FromMinutes(30)));
-        // And a clock that moves backwards cannot make it check forever.
-        Assert.False(UpdateSchedule.Due(DateTime.UtcNow, DateTime.UtcNow.AddMinutes(-5), TimeSpan.FromMinutes(3)));
+        // A clock that moves backwards must not postpone checks until it catches up.
+        Assert.True(UpdateSchedule.Due(DateTime.UtcNow, DateTime.UtcNow.AddMinutes(-5), TimeSpan.FromMinutes(3)));
     }
 
     [Fact]

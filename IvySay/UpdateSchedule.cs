@@ -26,7 +26,7 @@ internal static class UpdateSchedule
     // Elapsed-time comparison rather than a countdown: a machine that slept for six hours is due
     // immediately on wake, instead of sleeping through the interval it missed.
     public static bool Due(DateTime lastCheckUtc, DateTime nowUtc, TimeSpan interval) =>
-        nowUtc - lastCheckUtc >= interval;
+        nowUtc < lastCheckUtc || nowUtc - lastCheckUtc >= interval;
 
     // The next quiet-check index: unchanged when a check found something, incremented when it did
     // not, so a long-idle machine polls less and a release is still noticed within half an hour.

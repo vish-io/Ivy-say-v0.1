@@ -335,7 +335,7 @@
               <TextBlock Text="How updates work" Style="{StaticResource FaqHead}"/>
               <TextBlock Text="Ivy Say checks quietly and tells you when a new version exists." Style="{StaticResource FaqLine}"/>
               <TextBlock Text="If this copy can't update itself, it points at the official release." Style="{StaticResource FaqLine}"/>
-              <TextBlock Text="Nothing is installed unless you press the button." Style="{StaticResource FaqLine}"/>
+              <TextBlock Text="A verified update installs automatically when Ivy and your PC are idle." Style="{StaticResource FaqLine}"/>
             </StackPanel>
           </Expander>
         </StackPanel>

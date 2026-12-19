@@ -742,7 +742,7 @@ public partial class SettingsView : UserControl
         sb.Append("Version ").Append(AppVersion.Stamp).Append(". ");
         sb.Append(updates.Enabled
             ? "Updates install themselves after a short pause. Your key and dictations are never sent."
-            : "This copy can't update itself. Install the official release to get updates.");
+            : updates.DisabledReason);
         sb.Append(" Last checked: ").Append(lastUpdateCheck.HasValue ? lastUpdateCheck.Value.ToString("t", System.Globalization.CultureInfo.CurrentCulture) : "on startup").Append('.');
         if (DownloadUpdateButton.Visibility == Visibility.Visible)
             sb.Append(" An update is ready. Close this and leave Ivy Say alone a moment.");
@@ -751,7 +751,7 @@ public partial class SettingsView : UserControl
         if (LastUpdateProblem?.Invoke() is { Length: > 0 } problem) sb.Append(" Last check: ").Append(problem);
         // An install that fails is different from a check that finds nothing, and the old text
         // conflated the two: the failure was swallowed and the app simply kept running.
-        if (LastInstallProblem?.Invoke() is { Length: > 0 } install) sb.Append(" Install: ").Append(install).Append(" It retries on its own. If it keeps failing, reinstall from the release page.");
+        if (LastInstallProblem?.Invoke() is { Length: > 0 } install) sb.Append(" Install: ").Append(install).Append(" It retries after the pause; a manual check can retry sooner. If it keeps failing, reinstall from the release page.");
         return sb.ToString();
     }
 
@@ -780,9 +780,10 @@ public partial class SettingsView : UserControl
             bool found = await CheckForUpdates();
             lastUpdateCheck = DateTime.Now;
             // Never say "up to date" for a check that did not actually complete.
-            updateResult = found ? "A newer version is available."
-                : LastUpdateProblem?.Invoke() is { Length: > 0 } problem ? problem
-                : "You have the latest version.";
+            var problem = LastUpdateProblem?.Invoke();
+            updateResult = found
+                ? problem is { Length: > 0 } ? "An update is ready, but the latest check failed: " + problem : "A newer version is ready to install."
+                : problem is { Length: > 0 } ? problem : "You have the latest version.";
             DownloadUpdateButton.Visibility = found ? Visibility.Visible : Visibility.Collapsed;
             UpdateActionStatus.Text = updateResult;
         }

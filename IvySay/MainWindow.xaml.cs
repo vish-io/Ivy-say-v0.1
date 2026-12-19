@@ -82,17 +82,13 @@ public partial class MainWindow : Window
     private readonly MicrophoneKeeper microphoneKeeper = new();
     private readonly DispatcherTimer keeperTimer = new() { Interval = TimeSpan.FromMinutes(1) };
     private readonly AutomaticUpdates updater = new();
-    // The last update problem, shown in Settings. A failed check must never be reported as
-    // "up to date": that is what hid five broken releases.
-    internal string? LastUpdateProblem => updater.LastProblem;
-    // Two hand-offs, not one. checkedUpdate is a verified, published result: it is safe for the
-    // settings window or the install path to consume. stagedUpdate is the single owner of the
-    // downloaded file, set only when checkedUpdate is null. Before this split, a background check
-    // that completed just as the user pressed "Check for updates" overwrote the download the user
-    // had just requested, with a null, while the awaiting caller still reported success.
-    private AutomaticUpdates.Staged? checkedUpdate;
+    private string? updateCheckProblem;
+    internal string? LastUpdateProblem => !updater.Enabled ? updater.DisabledReason : updateCheckProblem ?? updater.LastProblem;
     private AutomaticUpdates.Staged? stagedUpdate;
     private bool updateCheckRunning, updateApplying;
+    private readonly UpdateCheckSingleFlight updateChecks = new();
+    private TaskCompletionSource? updatePreparation;
+    private DateTime nextInstallAttemptUtc = DateTime.MinValue;
     // A check that missed because macOS/user activity changed under it is retried at once rather
     // than waiting for the next three-minute tick.
     private bool updateCheckAgain;
@@ -197,68 +193,81 @@ public partial class MainWindow : Window
     private int quietUpdateChecks;
     private async Task TickUpdateCheckAsync()
     {
-        if (stagedUpdate != null) return; // Downloaded: the install timer is what matters now.
+        if (updateCheckRunning || updateApplying) return;
         var interval = UpdateSchedule.Interval(quietUpdateChecks, updateCheckAgain);
         if (!UpdateSchedule.Due(lastUpdateCheckUtc, DateTime.UtcNow, interval)) return;
-        updateCheckAgain = false;
         await CheckForUpdatesAsync();
-        lastUpdateCheckUtc = DateTime.UtcNow;
-        quietUpdateChecks = UpdateSchedule.NextQuietCount(quietUpdateChecks, stagedUpdate != null);
     }
-    // Anything the user does means they are present: poll at the base interval again. The elapsed
-    // time is kept, so opening the menu repeatedly does not fire a GitHub check each time — it only
-    // stops the quiet back-off.
+    // User activity resets the quiet polling backoff, not the check already underway.
     private void WakeUpdateCheck() => quietUpdateChecks = 0;
     private async Task CheckForUpdatesAsync(bool manual = false)
     {
-        if (updateCheckRunning || !updater.Enabled) return;
-        // The file is already downloaded and verified: nothing to fetch, so the check must report
-        // success rather than silently doing nothing (which read as "no update found").
-        if (stagedUpdate != null) { checkedUpdate = stagedUpdate; return; }
+        if (!updater.Enabled) return;
+        // Never replace/delete a stage while a helper is preparing to use it.
+        if (updatePreparation is { } preparing) await preparing.Task;
+        if (lifetime.IsCancellationRequested) return;
+        if (manual)
+        {
+            AutomaticUpdates.ClearFailure();
+            nextInstallAttemptUtc = DateTime.MinValue;
+            lastInstallProblem = null;
+        }
+        // A manual check shares the existing in-flight work, rather than reporting
+        // "up to date" before that work has finished.
+        await updateChecks.Run(CheckForUpdatesCoreAsync);
+        // A background check may already have observed the pause before the
+        // manual request cleared it. Retry once rather than showing stale status.
+        if (manual && updater.LastProblem == AutomaticUpdates.RetryPausedProblem && !lifetime.IsCancellationRequested)
+            await updateChecks.Run(CheckForUpdatesCoreAsync);
+    }
+    private async Task CheckForUpdatesCoreAsync()
+    {
         updateCheckRunning = true;
+        updateCheckAgain = false;
+        updateCheckProblem = null;
+        Version? previous = stagedUpdate?.Version;
+        bool foundNew = false;
         try
         {
-            if (manual) AutomaticUpdates.ClearFailure();
-            var staged = await Task.Run(() => updater.CheckAsync(lifetime.Token), lifetime.Token);
+            var staged = await Task.Run(() => updater.CheckAsync(lifetime.Token, previous), lifetime.Token);
             if (lifetime.IsCancellationRequested) { if (staged != null) AutomaticUpdates.DeleteStage(staged.Directory); return; }
-            if (staged == null) { checkedUpdate = null; return; }
-            // Never take the file from an install that is already running, and never discard a
-            // verified download just because this check finished second.
-            if (updateApplying) { checkedUpdate = staged; return; }
-            if (stagedUpdate == null) { stagedUpdate = staged; checkedUpdate = staged; }
-            else { AutomaticUpdates.DeleteStage(staged.Directory); checkedUpdate = stagedUpdate; }
+            if (staged != null)
+            {
+                // Install is gated while checking. Retain the old valid file until a
+                // newer one has been fully downloaded and verified.
+                var old = stagedUpdate;
+                stagedUpdate = staged;
+                foundNew = true;
+                if (old != null && old.Directory != staged.Directory) AutomaticUpdates.DeleteStage(old.Directory);
+            }
+            updateCheckAgain = !updater.LastCheckSucceeded;
         }
+        catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            // Retry next check; never disrupt dictation on a network or signature failure.
-            // A transient failure must not turn into a permanent no-update verdict, so the retry is
-            // scheduled from the failure itself rather than from the fixed three-minute timer.
+            updateCheckProblem = "The update check did not complete. Try again or use the official release.";
             updateCheckAgain = true;
         }
-        finally { updateCheckRunning = false; }
+        finally
+        {
+            lastUpdateCheckUtc = DateTime.UtcNow;
+            quietUpdateChecks = UpdateSchedule.NextQuietCount(quietUpdateChecks, foundNew);
+            updateCheckRunning = false;
+        }
     }
-    // Returns true when the check completed and a signed newer version is staged.
     private async Task<bool> CheckForUpdatesFromSettingsAsync()
     {
-        if (!updater.Enabled) return false;
-        if (stagedUpdate == null) await CheckForUpdatesAsync(manual: true);
-        return (stagedUpdate ?? checkedUpdate) != null;
+        await CheckForUpdatesAsync(manual: true);
+        return stagedUpdate != null;
     }
     private async Task<bool> DownloadUpdateFromSettingsAsync()
     {
-        if (!updater.Enabled) return false;
-        if (stagedUpdate == null) await CheckForUpdatesAsync(manual: true);
-        if (stagedUpdate == null) return false;
-        // Adopt a verified download this window did not make, so the install path owns exactly
-        // the file Settings just told the user was ready.
-        checkedUpdate = null;
-        // Installation waits until Settings closes, because Ivy only restarts when no
-        // other window is open. That is stated in the settings text.
-        return true;
+        await CheckForUpdatesAsync(manual: true);
+        return stagedUpdate != null;
     }
     private bool AnyOtherIvyWindowOpen() => Application.Current.Windows.OfType<Window>().Any(w => w != this && w.IsVisible);
     private bool CanApplyUpdate() => CanApplyUpdate(AutomaticUpdates.UserIdle());
-    private bool CanApplyUpdate(bool idle) => UpdatePolicy.CanInstall(stagedUpdate != null && !updateApplying, busy, recorder != null, holdSession, shortcutCapture, pendingRecovery != null,
+    private bool CanApplyUpdate(bool idle) => UpdatePolicy.CanInstall(stagedUpdate != null && !updateApplying && !updateCheckRunning && DateTime.UtcNow >= nextInstallAttemptUtc && !AutomaticUpdates.HasRecentFailure(), busy, recorder != null, holdSession, shortcutCapture, pendingRecovery != null,
         AnyOtherIvyWindowOpen() || MenuOpen(), idle);
     // The install pass. Two faults made updates stop arriving for some users:
     //   1. It required a full untouched minute of the whole machine, polled every fifteen seconds.
@@ -274,24 +283,35 @@ public partial class MainWindow : Window
     {
         if (!CanApplyUpdate()) return;
         updateApplying = true;
+        var preparing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        updatePreparation = preparing;
         AutomaticUpdates.Helper? helper = null;
         try
         {
             helper = await updater.PrepareApplyAsync(stagedUpdate!, lifetime.Token);
             updateApplying = false;
             // A recording, window or in-app activity may have started during helper startup.
-            if (!CanApplyUpdate(idle: true)) { helper.Cancel(); return; }
+            if (!CanApplyUpdate()) { helper.Cancel(); return; }
             helper.Commit();
             stagedUpdate = null; // The updater owns this staged file after commit.
-            checkedUpdate = null;
             Application.Current.Shutdown();
         }
         catch (Exception ex)
         {
             lastInstallProblem = ex is OperationCanceledException ? null : DescribeInstallProblem(ex);
-            helper?.Cancel(); /* Keep the running app and retry later. */
+            if (ex is not OperationCanceledException)
+            {
+                nextInstallAttemptUtc = DateTime.UtcNow.AddHours(24);
+                AutomaticUpdates.RecordFailure();
+            }
+            helper?.Cancel(); // Keep the app and staged file; do not retry every five seconds.
         }
-        finally { updateApplying = false; }
+        finally
+        {
+            updateApplying = false;
+            if (ReferenceEquals(updatePreparation, preparing)) updatePreparation = null;
+            preparing.TrySetResult();
+        }
     }
     // Shown in Settings next to the check result: an install that fails every time must say so.
     private string? lastInstallProblem;
