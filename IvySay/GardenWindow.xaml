@@ -426,49 +426,38 @@
             </StackPanel>
           </Grid>
 
-          <!-- ============ Garden: an illustrated, quiet place ============ -->
-          <Grid x:Name="PageGarden" Visibility="Collapsed">
-            <StackPanel>
-              <TextBlock Text="Your little corner" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource mutedForeground}" Margin="0,0,0,8"/>
-              <TextBlock Text="The garden" Style="{StaticResource Display}"/>
-              <TextBlock Text="A quiet place to pause and see how far your words have come." Style="{StaticResource SectionLead}" TextWrapping="Wrap"/>
-
-              <Border x:Name="GardenScene" Margin="0,22,0,0" Height="390" CornerRadius="18" BorderBrush="{DynamicResource border}" BorderThickness="1" ClipToBounds="True">
-                <Border.Background><ImageBrush x:Name="GardenArtwork" ImageSource="/IvySay;component/Assets/Garden/garden-scene.png" Stretch="UniformToFill"/></Border.Background>
-                <Grid ClipToBounds="True">
-                  <local:GardenBreeze x:Name="GardenBreezeLayer" IsHitTestVisible="False"/>
-                  <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Margin="80,42,80,0">
-                    <TextBlock Text="A little space to breathe" TextAlignment="Center" FontSize="9" FontWeight="SemiBold" Foreground="{DynamicResource mutedForeground}"/>
-                    <TextBlock Text="Growing,&#10;one word at a time." TextAlignment="Center" FontFamily="Georgia" FontSize="30" LineHeight="36" Foreground="{DynamicResource foreground}" Margin="0,13,0,0"/>
-                    <TextBlock x:Name="GardenMessage" TextAlignment="Center" FontSize="12" Foreground="{DynamicResource mutedForeground}" Margin="0,14,0,0" TextWrapping="Wrap"/>
+          <!-- ============ Garden: the whole page is the garden ============ -->
+          <Grid x:Name="PageGarden" Visibility="Collapsed" ClipToBounds="True" Background="{DynamicResource background}">
+            <Border x:Name="GardenScene" ClipToBounds="True" IsHitTestVisible="False">
+              <local:GardenBreeze x:Name="GardenBreezeLayer" IsHitTestVisible="False"/>
+            </Border>
+            <Border x:Name="GardenDisabled" Visibility="Collapsed" Background="{DynamicResource background}" IsHitTestVisible="False"/>
+            <Grid Margin="36,28,36,26">
+              <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+              <StackPanel HorizontalAlignment="Left" MaxWidth="390">
+                <TextBlock Text="Your little corner" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource mutedForeground}"/>
+                <TextBlock Text="The garden" Style="{StaticResource Display}" Margin="0,6,0,0"/>
+                <TextBlock Text="Your words bring this little world to life." Style="{StaticResource SectionLead}" TextWrapping="Wrap"/>
+              </StackPanel>
+              <StackPanel Grid.Row="2" HorizontalAlignment="Left" MaxWidth="390">
+                <TextBlock x:Name="GardenMessage" TextWrapping="Wrap" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource foreground}"/>
+                <TextBlock x:Name="GardenNext" TextWrapping="Wrap" Style="{StaticResource HintText}" Margin="0,5,0,0"/>
+                <StackPanel Orientation="Horizontal" Margin="0,16,0,0">
+                  <StackPanel Width="112">
+                    <TextBlock x:Name="GardenWords" FontFamily="Georgia" FontSize="22" Foreground="{DynamicResource foreground}"/>
+                    <TextBlock Text="words spoken" Style="{StaticResource HintText}"/>
                   </StackPanel>
-                  <TextBlock Text="Ivy Say  ·  Your garden" HorizontalAlignment="Center" VerticalAlignment="Bottom" FontSize="9" FontWeight="SemiBold" Foreground="{DynamicResource mutedForeground}" Margin="0,0,0,17"/>
-                </Grid>
-              </Border>
-              <Border x:Name="GardenDisabled" Visibility="Collapsed" Margin="0,22,0,0" Padding="20" Style="{StaticResource Card}">
-                <TextBlock Text="Garden artwork is turned off in Settings." Style="{StaticResource Body}" TextWrapping="Wrap"/>
-              </Border>
-
-              <Grid Margin="4,22,4,0">
-                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                <StackPanel>
-                  <TextBlock Text="Words spoken" FontSize="9" FontWeight="SemiBold" Foreground="{DynamicResource mutedForeground}"/>
-                  <TextBlock x:Name="GardenWords" FontFamily="Georgia" FontSize="23" Foreground="{DynamicResource foreground}" Margin="0,6,0,0"/>
-                  <TextBlock Text="all time" Style="{StaticResource HintText}"/>
+                  <StackPanel Width="112">
+                    <TextBlock x:Name="GardenWeek" FontFamily="Georgia" FontSize="22" Foreground="{DynamicResource foreground}"/>
+                    <TextBlock Text="last 7 days" Style="{StaticResource HintText}"/>
+                  </StackPanel>
+                  <StackPanel>
+                    <TextBlock x:Name="GardenStreak" FontFamily="Georgia" FontSize="22" Foreground="{DynamicResource foreground}"/>
+                    <TextBlock Text="day streak" Style="{StaticResource HintText}"/>
+                  </StackPanel>
                 </StackPanel>
-                <StackPanel Grid.Column="1">
-                  <TextBlock Text="Last 7 days" FontSize="9" FontWeight="SemiBold" Foreground="{DynamicResource mutedForeground}"/>
-                  <TextBlock x:Name="GardenWeek" FontFamily="Georgia" FontSize="23" Foreground="{DynamicResource foreground}" Margin="0,6,0,0"/>
-                  <TextBlock Text="words spoken" Style="{StaticResource HintText}"/>
-                </StackPanel>
-                <StackPanel Grid.Column="2">
-                  <TextBlock Text="Your rhythm" FontSize="9" FontWeight="SemiBold" Foreground="{DynamicResource mutedForeground}"/>
-                  <TextBlock x:Name="GardenStreak" FontFamily="Georgia" FontSize="23" Foreground="{DynamicResource foreground}" Margin="0,6,0,0"/>
-                  <TextBlock Text="day streak" Style="{StaticResource HintText}"/>
-                </StackPanel>
-              </Grid>
-              <TextBlock Text="The flowers are here for you, whatever your pace." Style="{StaticResource HintText}" Margin="4,22,0,0" TextWrapping="Wrap"/>
-            </StackPanel>
+              </StackPanel>
+            </Grid>
           </Grid>
 
           <!-- ============ History ============ -->

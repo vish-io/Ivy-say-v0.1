@@ -463,13 +463,13 @@ internal static class Program
                 navs[3].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 garden.UpdateLayout();
                 var scene = (Border)garden.FindName("GardenScene");
-                if (scene == null || scene.ActualWidth < 100 || scene.ActualHeight < 200 || scene.Background is not ImageBrush { ImageSource: not null })
+                if (scene == null || scene.ActualWidth < 100 || scene.ActualHeight < 200)
                     throw new Exception("Garden artwork did not lay out");
                 if (garden.FindName("Vine") != null || garden.FindName("VineCard") != null)
                     throw new Exception("The old garden plant must not return");
                 if (garden.FindName("GardenBreezeLayer") is not GardenBreeze breeze || breeze.IsHitTestVisible)
                     throw new Exception("Garden motion must be decorative and not intercept input");
-                foreach (string name in new[] { "GardenWords", "GardenWeek", "GardenStreak", "GardenMessage" })
+                foreach (string name in new[] { "GardenWords", "GardenWeek", "GardenStreak", "GardenMessage", "GardenNext" })
                     if (((TextBlock)garden.FindName(name)).Text.Length == 0) throw new Exception("Garden status missing: " + name);
                 int sceneWidth = (int)scene.ActualWidth, sceneHeight = (int)scene.ActualHeight;
                 var sceneBitmap = new RenderTargetBitmap(sceneWidth, sceneHeight, 96, 96, PixelFormats.Pbgra32);
@@ -480,6 +480,9 @@ internal static class Program
                 for (int i = 0; i < scenePixels.Length; i += 4)
                     if (scenePixels[i + 3] > 0 && scenePixels[i + 1] < 220 && scenePixels[i + 2] < 220) coloured++;
                 if (coloured < 500) throw new Exception("Garden artwork rendered blank");
+                var pageViewport = (ScrollViewer)garden.FindName("PageScroll");
+                if (scene.ActualWidth < pageViewport.ViewportWidth - 8 || scene.ActualHeight < pageViewport.ViewportHeight - 8)
+                    throw new Exception("Garden scene must fill the available page");
                 // Switching the existing artwork preference off must stop animation and remove
                 // the entire scene, without hiding the factual usage counts.
                 var prefsType = typeof(GardenWindow).Assembly.GetType("IvySay.Preferences")!;

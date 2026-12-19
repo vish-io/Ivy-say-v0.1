@@ -296,7 +296,8 @@ public class ThemeTests
     public void GardenArtworkIsDecorativeAndTheNumbersComeFromRealUsage()
     {
         var markup = Read("IvySay/GardenWindow.xaml");
-        Assert.Contains("garden-scene.png", markup);
+        Assert.DoesNotContain("garden-scene.png", markup);
+        Assert.Contains("GardenBreezeLayer", markup);
         Assert.Contains("GardenBreeze", markup);
         Assert.DoesNotContain("<local:VineCanvas", markup);
         Assert.DoesNotContain("SaveVineImage", markup);
@@ -304,6 +305,7 @@ public class ThemeTests
         Assert.Contains("UsageStatistics.Default.WordsThisWeek(now)", garden);
         Assert.Contains("SproutHistory.Default.Read(now)", garden);
         Assert.Contains("weekly.Aggregate(0L", garden);
+        Assert.Contains("GardenBreezeLayer.SetWords(words)", garden);
         var mark = Read("IvySay/IvyMark.cs");
         foreach (var type in new[] { "IvyMark", "VineSprig", "LevelBars" })
             Assert.Contains("class " + type, mark);

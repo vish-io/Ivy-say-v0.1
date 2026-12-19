@@ -34,6 +34,7 @@ public class LivingVineTests
         Assert.DoesNotContain("VineCanvas", garden);
         Assert.DoesNotContain("SaveVineImage", garden);
         Assert.DoesNotContain("<Button", garden);
-        Assert.True(File.Exists(Path.Combine(Root(), "IvySay", "Assets", "Garden", "garden-scene.png")));
+        foreach (string asset in new[] { "blossom.png", "sprig.png", "petals.png" })
+            Assert.True(File.Exists(Path.Combine(Root(), "IvySay", "Assets", "Garden", asset)));
     }
 }

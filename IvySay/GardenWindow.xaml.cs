@@ -63,6 +63,7 @@ public partial class GardenWindow : Window
     public GardenWindow()
     {
         InitializeComponent();
+        PageScroll.SizeChanged += (_, _) => ResizeGarden();
         ShowPage(0);
         Loaded += (_, _) =>
         {
@@ -108,6 +109,10 @@ public partial class GardenWindow : Window
 
         bool pageChanged = currentPage != index;
         currentPage = index;
+        // The Garden owns the available page; other pages keep their reading column.
+        Column.MaxWidth = index == 3 ? double.PositiveInfinity : 680;
+        Column.Margin = index == 3 ? new Thickness(0) : new Thickness(32, 28, 32, 32);
+        ResizeGarden();
         var pages = new FrameworkElement[] { PageHome, PageWords, PageStyle, PageGarden, PageHistory, PageSettings };
         for (int i = 0; i < pages.Length; i++) pages[i].Visibility = i == index ? Visibility.Visible : Visibility.Collapsed;
         // Words · Corrections · Saved phrases. Corrections is the page's landing tab, as the
@@ -130,6 +135,12 @@ public partial class GardenWindow : Window
         PageScroll.ScrollToTop();
         RefreshGarden();
         if (pageChanged && IsLoaded) { Lively.FadeIn(pages[index], 200); Lively.RiseIn(pages[index]); }
+    }
+
+    private void ResizeGarden()
+    {
+        if (currentPage != 3) return;
+        PageGarden.MinHeight = Math.Max(440, PageScroll.ActualHeight);
     }
 
     public void RefreshGarden()
@@ -438,7 +449,12 @@ public partial class GardenWindow : Window
         GardenWords.Text = WordCount.Number(words);
         GardenWeek.Text = WordCount.Number(thisWeek);
         GardenStreak.Text = streak.ToString(CultureInfo.CurrentCulture);
-        GardenMessage.Text = words == 0 ? "Your story starts wherever you are." : "Every word is a little progress.";
+        GardenBreezeLayer.SetWords(words);
+        GardenMessage.Text = !preferences.ShowVine ? "Garden artwork is turned off in Settings." : words == 0 ? "Your story starts wherever you are." : "Every word helps this garden grow.";
+        var next = GardenGrowth.Next(words);
+        GardenNext.Text = !preferences.ShowVine ? "" : next is { } milestone
+            ? $"{WordCount.Number(milestone.Words - words)} more words until {milestone.Label}."
+            : "Your garden is in full bloom.";
     }
 
     // ---------- History ----------
