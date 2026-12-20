@@ -1013,6 +1013,7 @@ public partial class MainWindow : Window
                 if (preferences.LearnCorrections || preferences.LearnAppStyles) LearningFeedback.Finish("Direct streaming skips learning; choose Wait until the text is ready to learn from edits.");
                 _ = UsageStatistics.Default.RecordAsync(polishedText!, recordingDuration, DateTime.Now);
                 SproutHistory.Default.Record(WordCount.Count(polishedText!), DateTime.Now);
+                // Retries clear recordingHistoryTarget; this guard is additional defence in depth.
                 if (preferences.HistoryEnabled && !isSnippet && !retried) _ = SaveHistoryAsync(raw, polishedText!, preRollUsed ? Array.Empty<byte>() : wav, preferences.HistoryAudioEnabled && !preRollUsed, preRollUsed ? HistoryEntry.PreRollReason : null, recordingHistoryTarget, recordingHistoryGeneration, lifetime.Token);
                 recoverableText = null;
                 ClearReportedProblem();
@@ -1103,6 +1104,7 @@ public partial class MainWindow : Window
             if (polishedText != null) firstWordTimer?.Complete();
             _ = UsageStatistics.Default.RecordAsync(resultText, recordingDuration, DateTime.Now);
             SproutHistory.Default.Record(WordCount.Count(resultText), DateTime.Now);
+            // Retries clear recordingHistoryTarget; this guard is additional defence in depth.
             if (preferences.HistoryEnabled && !isSnippet && !retried) _ = SaveHistoryAsync(raw, resultText, preRollUsed ? Array.Empty<byte>() : wav, preferences.HistoryAudioEnabled && !preRollUsed, preRollUsed ? HistoryEntry.PreRollReason : null, recordingHistoryTarget, recordingHistoryGeneration, lifetime.Token);
             recoverableText = null;
             if (formattingError != null) SetStatus("Typed untidied", usedFallback ? $"{formattingError} · cleanup failed" : formattingError, PillState.Done);
