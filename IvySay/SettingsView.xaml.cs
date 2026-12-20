@@ -108,6 +108,9 @@ public partial class SettingsView : UserControl
             ? ShortcutNames.Label(binding.Key, binding.Modifiers, key => KeyInterop.KeyFromVirtualKey(key).ToString())
             : ShortcutNames.Unset;
     public event EventHandler? PreferencesSaved;
+    internal Action? DeletePreRoll { get; set; }
+    internal Action? DisablePreRoll { get; set; }
+    private void DeleteBufferedAudio(object sender, RoutedEventArgs e) => DeletePreRoll?.Invoke();
     private int saveVersion;
     internal bool IsSecretEditor(TextBoxBase editor) => ReferenceEquals(editor, VisibleApiKey);
     // "Save" is easy to forget when the app has been quietly saving other things for years. A
@@ -233,6 +236,9 @@ public partial class SettingsView : UserControl
         RefreshMicrophoneList(preferences.Microphone);
         microphoneSignature = string.Join("|", AudioRecorder.EnumerateDevices().Select(d => d.Name));
         KeepMicrophoneReady.IsChecked = preferences.KeepMicrophoneReady;
+        PreRollEnabled.IsChecked = preferences.PreRollEnabled;
+        PreRollEnabled.Unchecked += (_, _) => { if (initialized) DisablePreRoll?.Invoke(); };
+        KeepMicrophoneReady.Unchecked += (_, _) => { if (initialized) DisablePreRoll?.Invoke(); };
         ShowVine.IsChecked = preferences.ShowVine;
         StartOnLogin.IsChecked = preferences.StartOnLogin;
         RefreshStartupStatus(preferences.StartOnLogin);
@@ -351,6 +357,7 @@ public partial class SettingsView : UserControl
                 existing.CommandShortcutModifiers = selectedCommandShortcut.Modifiers;
                 existing.StartOnLogin = StartOnLogin.IsChecked == true;
                 existing.KeepMicrophoneReady = KeepMicrophoneReady.IsChecked == true;
+                existing.PreRollEnabled = PreRollEnabled.IsChecked == true;
                 existing.CompressionKbps = Compression.SelectedIndex switch { 1 => 24, 2 => 32, 3 => 48, _ => 0 };
                 existing.QuickNotesFolder = chosenNotesFolder;
                 existing.Language = SpokenLanguage.SelectedIndex switch { 1 => "en", 2 => "hi", 3 => "pa", _ => "auto" };

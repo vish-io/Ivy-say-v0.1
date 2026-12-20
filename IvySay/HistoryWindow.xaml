@@ -9,6 +9,7 @@
     <TextBlock Grid.Row="5" Text="What was typed" Style="{StaticResource FieldLabel}" Margin="0,10,0,4"/>
     <TextBox x:Name="Result" Grid.Row="6" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" Padding="8"/>
     <WrapPanel Grid.Row="7" Margin="0,12,0,0"><Button x:Name="Play" Content="Play" Click="PlayAudio" Style="{StaticResource SecondaryButton}" IsEnabled="False"/><Button Content="Stop" Click="StopAudio" Style="{StaticResource QuietButton}" Margin="6,0,0,0"/><Button x:Name="Delete" Content="Delete this one" Click="DeleteSelected" Style="{StaticResource DestructiveButton}" Margin="6,0,0,0" IsEnabled="False"/><Button Content="Delete all audio" Click="DeleteAudio" Style="{StaticResource QuietButton}" Margin="6,0,0,0"/><Button Content="Delete everything" Click="DeleteAll" Style="{StaticResource DestructiveButton}" Margin="6,0,0,0"/></WrapPanel>
+    <TextBlock x:Name="AudioExplanation" Grid.Row="8" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,12,100,0" Style="{StaticResource HintText}"/>
     <Button Grid.Row="8" Content="Close" Click="CloseWindow" Style="{StaticResource SecondaryButton}" HorizontalAlignment="Right" Margin="0,12,0,0"/>
   </Grid>
 </Window>

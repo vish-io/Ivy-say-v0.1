@@ -35,6 +35,10 @@ Click the tray icon, or right-click the Bud and choose **Open Ivy Say**, to see 
 
 A settings panel slides in over the Garden (or press Esc to close it). The full Settings window, with every option, is one click from there, from the tray, and from the Bud's menu.
 
+## Keep the first word
+
+**Keep the first word (pre-roll)** is off by default. With **Keep the microphone ready** on, it holds up to 500 ms of audio in memory before the shortcut and adds it to the next dictation. Delete the buffer or turn the setting off in Settings. It is not written to Ivy Say files or history; when used, that dictation has no saved history audio. Once you start dictation, it goes to Groq only with normal transcription, including existing in-session retries or fallback. Windows paging and crash dumps may still contain process memory.
+
 ## Making it yours
 
 Everything on the Settings page is optional and explained in one line each. The two worth knowing:

@@ -14,6 +14,8 @@ internal sealed class HistoryEntry
     public string Result { get; set; } = "";
     public byte[]? Audio { get; set; }
     public bool HasAudio { get; set; }
+    // Optional; older entries and entries without a known reason remain unspecified.
+    public string? AudioOmittedReason { get; set; }
     // The app the text was typed into, when Ivy Say was allowed to know it. Optional: older
     // entries have none, and it is untrusted input, so it is normalised before it is stored.
     public string? App { get; set; }
@@ -115,7 +117,7 @@ internal static class DictationHistory
         }
         return items;
     }
-    public static Task<bool> RecordAsync(string raw, string result, byte[] wav, bool includeAudio, long expected, string? app = null)
+    public static Task<bool> RecordAsync(string raw, string result, byte[] wav, bool includeAudio, long expected, string? app = null, string? audioOmittedReason = null)
     {
         return Task.Run(() =>
         {
@@ -124,7 +126,7 @@ internal static class DictationHistory
             {
                 var prefs = Preferences.Load();
                 if (!prefs.HistoryEnabled || (includeAudio && !prefs.HistoryAudioEnabled)) return false;
-                var entry = new HistoryEntry { Id = Guid.NewGuid(), CreatedUtc = DateTimeOffset.UtcNow, Raw = raw, Result = result, Audio = includeAudio ? wav : null, HasAudio = includeAudio, App = AppContextData.Normalize(app) };
+                var entry = new HistoryEntry { Id = Guid.NewGuid(), CreatedUtc = DateTimeOffset.UtcNow, Raw = raw, Result = result, Audio = includeAudio ? wav : null, HasAudio = includeAudio, AudioOmittedReason = includeAudio ? null : audioOmittedReason, App = AppContextData.Normalize(app) };
                 if (!HistoryPolicy.Eligible(entry.Raw, entry.Result, entry.Audio)) return false;
                 byte[] encrypted = Encrypt(entry);
                 if (encrypted.Length > MaxFile) return false;
@@ -175,7 +177,7 @@ internal static class DictationHistory
             {
                 var e = Read(path);
                 if (e.Audio == null) continue;
-                CryptographicOperations.ZeroMemory(e.Audio); e.Audio = null; e.HasAudio = false;
+                CryptographicOperations.ZeroMemory(e.Audio); e.Audio = null; e.HasAudio = false; e.AudioOmittedReason = null;
                 AtomicWrite(path, Encrypt(e));
             }
         }
