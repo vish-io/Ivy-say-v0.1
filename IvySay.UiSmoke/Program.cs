@@ -80,7 +80,9 @@ internal static class Program
                 // 28 px is the row's own inset; 480 - 2 * 20 is the widest surface the fixed window
                 // can hold (IslandGeometry.ContentInset and WindowPadding).
                 double rowWidth = pillRow.DesiredSize.Width + 28;
-                Say($"retry chips: {rowWidth:F0} px of 440 available");
+                // "measure:" lines become annotations in CI, because this repository's step logs
+                // are not always fetchable and the number is the evidence for the review.
+                Say($"measure: retry chips {rowWidth:F0} px of 440 available at {rowWidth / 440:P0}");
                 if (rowWidth > 440) throw new Exception($"Retry chips need {rowWidth:F0} px and the pill holds 440");
                 setStatus.Invoke(main, new[] { "Ready", "", Enum.Parse(pillStateType, "Idle") });
                 var garden = app.Windows.OfType<GardenWindow>().Single(w => w.IsVisible);

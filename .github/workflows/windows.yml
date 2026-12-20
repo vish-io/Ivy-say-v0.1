@@ -48,6 +48,9 @@ jobs:
           Get-Content first-run-out.log -ErrorAction SilentlyContinue
           Get-Content first-run-err.log -ErrorAction SilentlyContinue
           if ($first.ExitCode -ne 0) { throw "First-run integration failed: $($first.ExitCode)" }
+          # Measurements the review asked for. Notices, not just stdout, for the same reason the
+          # failure annotations below exist: the step log may not be fetchable, annotations are.
+          Get-Content first-run-out.log | Where-Object { $_ -like 'measure:*' } | ForEach-Object { Write-Output "::notice::$_" }
           $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP "ivy-ui-smoke"
           New-Item -ItemType Directory -Force $env:LOCALAPPDATA | Out-Null
           $proc = Start-Process dotnet -ArgumentList 'IvySay.UiSmoke/bin/Release/net8.0-windows/IvySay.UiSmoke.dll' -NoNewWindow -PassThru -RedirectStandardOutput smoke-out.log -RedirectStandardError smoke-err.log
