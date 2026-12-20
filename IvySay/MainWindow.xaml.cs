@@ -154,7 +154,6 @@ public partial class MainWindow : Window
         PinToBottomEdge(startAnchor, SystemParameters.WorkArea);
         levelTimer.Tick += (_, _) =>
         {
-            notificationArea?.SetPreRollActive(microphoneKeeper.PreRollActive);
             if (recorder == null || !InputMeter.IsVisible) return;
             InputMeter.Level = recorder.Level;
             // The vine grows with the real level, so a quiet room keeps a short stem.
@@ -187,7 +186,7 @@ public partial class MainWindow : Window
         // Deleted notes are kept for a week, then removed, so Trash does not grow forever.
         try { Task.Run(() => NotesStore.CleanTrash(null, TimeSpan.FromDays(7))); } catch { }
         SourceInitialized += OnSourceInitialized;
-        hoverTimer.Tick += (_, _) => PollPillHover();
+        hoverTimer.Tick += (_, _) => { notificationArea?.SetPreRollActive(microphoneKeeper.PreRollActive); PollPillHover(); };
         idleHideTimer.Tick += (_, _) =>
         {
             idleHideTimer.Stop();
@@ -1453,10 +1452,11 @@ public partial class MainWindow : Window
     {
         if (preRollOfferPending || lifetime.IsCancellationRequested) return;
         preRollOfferPending = true;
-        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle, new Action(() =>
+        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle, new Action(async () =>
         {
             try
             {
+                while (busy || recorder != null) await Task.Delay(250, lifetime.Token);
                 if (lifetime.IsCancellationRequested) return;
                 var preferences = Preferences.Load();
                 if (!PreRollOffer.ShouldOffer(complained: true, preferences)) return;

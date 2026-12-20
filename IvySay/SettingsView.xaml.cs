@@ -23,6 +23,7 @@ public partial class SettingsView : UserControl
     private bool initialized;
     private int previousSettingsTab = -1;
     private bool settingsDirty, personalDirty;
+    private bool preRollEdited, updatingPreRoll;
     private string? editingHeard;
     private bool capturingShortcut, capturingUndo, capturingCommand;
     private ShortcutBinding selectedShortcut, selectedUndoShortcut, selectedCommandShortcut;
@@ -237,9 +238,11 @@ public partial class SettingsView : UserControl
         microphoneSignature = string.Join("|", AudioRecorder.EnumerateDevices().Select(d => d.Name));
         KeepMicrophoneReady.IsChecked = preferences.KeepMicrophoneReady;
         PreRollEnabled.IsChecked = preferences.PreRollEnabled;
+        PreRollEnabled.Checked += (_, _) => { if (initialized && !updatingPreRoll) preRollEdited = true; };
         PreRollEnabled.Unchecked += (_, _) =>
         {
-            if (!initialized) return;
+            if (!initialized || updatingPreRoll) return;
+            preRollEdited = true;
             DisablePreRoll?.Invoke();
             try { var saved = Preferences.Load(); saved.PreRollEnabled = false; saved.Save(); } catch { /* Keep it disabled in memory even if saving failed. */ }
         };
@@ -362,7 +365,7 @@ public partial class SettingsView : UserControl
                 existing.CommandShortcutModifiers = selectedCommandShortcut.Modifiers;
                 existing.StartOnLogin = StartOnLogin.IsChecked == true;
                 existing.KeepMicrophoneReady = KeepMicrophoneReady.IsChecked == true;
-                existing.PreRollEnabled = PreRollEnabled.IsChecked == true;
+                if (preRollEdited) existing.PreRollEnabled = PreRollEnabled.IsChecked == true;
                 existing.CompressionKbps = Compression.SelectedIndex switch { 1 => 24, 2 => 32, 3 => 48, _ => 0 };
                 existing.QuickNotesFolder = chosenNotesFolder;
                 existing.Language = SpokenLanguage.SelectedIndex switch { 1 => "en", 2 => "hi", 3 => "pa", _ => "auto" };
@@ -391,6 +394,9 @@ public partial class SettingsView : UserControl
                 IvyDialog.Show(restored ? "Could not save preferences." : "Could not save preferences or restore Windows startup. Check Windows startup settings.", "Ivy Say");
                 return;
             }
+            updatingPreRoll = true;
+            try { PreRollEnabled.IsChecked = existing.PreRollEnabled; } finally { updatingPreRoll = false; }
+            preRollEdited = false;
             LocalActivation.Observe(KeyStore.Exists);
             if (proposed != oldShortcut && proposed.Valid) Diagnostics.Record(DiagnosticKind.ShortcutSet, DiagnosticStage.Setup);
             DictationHistory.Invalidate();

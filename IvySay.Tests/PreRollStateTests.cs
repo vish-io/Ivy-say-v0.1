@@ -28,6 +28,8 @@ public class PreRollStateTests
         Assert.Equal(0, state.Count);
         capture.Write(new byte[3200]);
         Assert.True(PreRollState.HasMinimumNewAudio((int)capture.Length, 16000, 3200));
+        var wav = WavEncoder.Encode16KhzMono(capture.ToArray());
+        Assert.Equal(audio, wav[44..(44 + audio.Length)]);
         state.EndCapture();
         Assert.False(state.Active);
         state.Resume();
