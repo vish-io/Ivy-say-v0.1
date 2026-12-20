@@ -71,9 +71,9 @@
                   <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                   <StackPanel>
                     <TextBlock Text="Spoken language" Style="{StaticResource RowLabel}"/>
-                    <TextBlock Text="Auto detects English, Hindi, Punjabi, and Hinglish." Style="{StaticResource HintText}"/>
+                    <TextBlock Text="Type a language name to search. Auto lets Groq choose." Style="{StaticResource HintText}" TextWrapping="Wrap"/>
                   </StackPanel>
-                  <ComboBox x:Name="SpokenLanguage" Grid.Column="1" Width="180" VerticalAlignment="Center"><ComboBoxItem Content="Detect automatically"/><ComboBoxItem Content="English"/><ComboBoxItem Content="Hindi"/><ComboBoxItem Content="Punjabi"/></ComboBox>
+                  <ComboBox x:Name="SpokenLanguage" Grid.Column="1" Width="180" VerticalAlignment="Center" IsEditable="True" IsTextSearchEnabled="True" TextSearch.TextPath="Name" DisplayMemberPath="Display" SelectedValuePath="Code" AutomationProperties.Name="Spoken language, type to search"/>
                 </Grid>
               </Border>
 

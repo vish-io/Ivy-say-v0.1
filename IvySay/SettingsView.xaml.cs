@@ -227,7 +227,8 @@ public partial class SettingsView : UserControl
     {
         InitializeComponent(); RefreshStatus(); RefreshStats(); ShowKeyPanel(!KeyStore.Exists); RefreshUpdateStatus();
         var preferences = Preferences.Load();
-        SpokenLanguage.SelectedIndex = preferences.Language switch { "en" => 1, "hi" => 2, "pa" => 3, _ => 0 };
+        SpokenLanguage.ItemsSource = SpeechLanguages.Choices(preferences.RecentLanguages);
+        SpokenLanguage.SelectedValue = SpeechLanguages.Supported(preferences.Language) ? preferences.Language : "auto";
         SpellingHints.Text = preferences.SpellingHints;
         Compression.SelectedIndex = preferences.CompressionKbps switch { 24 => 1, 32 => 2, 48 => 3, _ => 0 };
         RefreshMicrophoneList(preferences.Microphone);
@@ -286,6 +287,11 @@ public partial class SettingsView : UserControl
             if (!Preferences.TryLoad(out var existing))
             {
                 IvyDialog.Show("Could not read your preferences. Nothing was changed; check file access and try again.", "Ivy Say");
+                return;
+            }
+            if (SpokenLanguage.SelectedValue is not string selectedLanguage || !SpeechLanguages.Supported(selectedLanguage))
+            {
+                IvyDialog.Show("Choose a language from the list before saving.", "Ivy Say · Language");
                 return;
             }
             if (HistoryAudioEnabled.IsChecked == true && HistoryEnabled.IsChecked != true) { IvyDialog.Show("Enable dictation history before saving audio.", "Ivy Say"); return; }
@@ -353,7 +359,9 @@ public partial class SettingsView : UserControl
                 existing.KeepMicrophoneReady = KeepMicrophoneReady.IsChecked == true;
                 existing.CompressionKbps = Compression.SelectedIndex switch { 1 => 24, 2 => 32, 3 => 48, _ => 0 };
                 existing.QuickNotesFolder = chosenNotesFolder;
-                existing.Language = SpokenLanguage.SelectedIndex switch { 1 => "en", 2 => "hi", 3 => "pa", _ => "auto" };
+                if (existing.Language != selectedLanguage)
+                    existing.RecentLanguages = SpeechLanguages.Remember(existing.RecentLanguages, selectedLanguage).ToList();
+                existing.Language = selectedLanguage;
                 existing.SpellingHints = SpellingHints.Text.Trim();
                 existing.Microphone = (Microphone.SelectedItem as MicrophoneOption)?.DeviceName;
                 existing.ShowVine = ShowVine.IsChecked == true;
