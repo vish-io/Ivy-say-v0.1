@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.Text.RegularExpressions;
 using IvySay;
 using Xunit;
@@ -132,8 +132,11 @@ public class FailedAudioPrivacyTests
         Assert.Contains("x:Name=\"DiscardButton\"", pill);
         Assert.Contains("x:Name=\"RetryMenuItem\"", pill);
         Assert.Contains("x:Name=\"DiscardMenuItem\"", pill);
-        // The pill stays pointer-only; the menu that carries both actions opens from the shortcut.
-        Assert.Contains("AutomationProperties.AcceleratorKey=\"Ctrl + Alt + Win + I\"", pill);
+        // The pill stays pointer-only, and the help text names the route that works from the
+        // keyboard instead of claiming a hotkey presses these two buttons. Ctrl+Alt+Win+I opens
+        // the menu, so it is described as the menu, not advertised as an accelerator for them.
+        Assert.Contains("Pointer only; the Ivy Say menu and the tray have the same actions.", pill);
+        Assert.DoesNotContain("AcceleratorKey=\"Ctrl + Alt + Win + I\"", pill);
 
         string tray = Read("IvySay/NotificationArea.cs");
         Assert.Contains("Retry failed dictation", tray);
@@ -142,6 +145,43 @@ public class FailedAudioPrivacyTests
 
         string main = Read("IvySay/MainWindow.xaml.cs");
         Assert.Contains("RetryFailedDictation, DiscardFailedDictation, HasFailedAudio", main);
+    }
+
+    [Fact]
+    public void DiscardStopsARunningRetryAndCannotBeUndoneByItsFailure()
+    {
+        // Reported in review: Discard cleared the store but let a running retry finish, and a
+        // failure then put the audio back. All three halves of the fix are asserted here.
+        string main = Read("IvySay/MainWindow.xaml.cs");
+        Assert.Contains("retryDiscarded = true;", main);
+        Assert.Contains("if (retryAttempt) recordingCancellation?.Cancel();", main);
+        // The offer itself refuses to hold anything after a discard.
+        Assert.Contains("RetryRetentionPolicy.Decide(retryDiscarded && retryAttempt, retryAttempt", main);
+        // And the cleanup cannot keep what a discard released.
+        Assert.Contains("if (retryDiscarded || (!retryOffered && !retryCancelled)) failedAudio.Clear();", main);
+    }
+
+    [Fact]
+    public void ACancelledChangedTargetRetryIsReportedAsACancellation()
+    {
+        // Reported in review: cancelling the recovery branch was classified as a timeout, so the
+        // pill offered a retry and said "Still couldn't send it".
+        string main = Read("IvySay/MainWindow.xaml.cs");
+        Assert.Contains("catch (OperationCanceledException) when (recordingCancellation?.IsCancellationRequested == true)", main);
+        Assert.Contains("if (!retryDiscarded) SetStatus(RetryCopy.CancelledTitle, RetryCopy.CancelledDetail, PillState.Problem);", main);
+    }
+
+    [Fact]
+    public void AShortcutPressThatStartsNoRecordingKeepsTheWaitingRetry()
+    {
+        // Reported in review: the buffer was released before the key check and before TryBegin, so
+        // pressing the shortcut with no key configured threw away a retry that had been offered.
+        string main = Read("IvySay/MainWindow.xaml.cs");
+        int keyCheck = main.IndexOf("if (!KeyStore.Exists)", StringComparison.Ordinal);
+        int tryBegin = main.IndexOf("if (!session.TryBegin())", StringComparison.Ordinal);
+        int release = main.IndexOf("// RT-05/RT-06: a new recording replaces whatever was waiting to be retried, and it is", StringComparison.Ordinal);
+        Assert.True(keyCheck >= 0 && tryBegin > keyCheck, "The session is still started before the key is checked");
+        Assert.True(release > tryBegin, "The failed recording must be released only once a new dictation is really starting");
     }
 
     [Fact]

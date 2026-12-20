@@ -1,4 +1,4 @@
-using Forms = System.Windows.Forms;
+﻿using Forms = System.Windows.Forms;
 using Drawing = System.Drawing;
 using System.Drawing.Drawing2D;
 

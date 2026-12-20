@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.Net.Http;
 using System.Text.Json;
 
@@ -58,7 +58,10 @@ internal sealed class FailedDictation
     public long Bytes => Audio.LongLength;
     // How much speech this buffer holds, from the WAV header and the 16 kHz mono 16-bit format.
     public TimeSpan CapturedDuration => TimeSpan.FromSeconds(Math.Max(0, Audio.Length - WavHeaderBytes) / (double)BytesPerSecond);
-    public bool IsExpired(DateTimeOffset now) => now >= ExpiresAt;
+    public bool IsExpired(DateTimeOffset now) => IsExpiredAt(now, Retention);
+    // The same question against a stated window, so the retention rule can be exercised at a
+    // boundary without waiting ten minutes.
+    public bool IsExpiredAt(DateTimeOffset now, TimeSpan retention) => now >= FailedAt + retention;
 }
 
 // The values a retry reuses instead of re-reading preferences: language, hints, microphone, model,
@@ -156,6 +159,27 @@ internal static class RetryPolicy
     // RT-13: retention is refused rather than truncated. A trimmed recording would transcribe as
     // a different dictation, which is worse than saying it is too large.
     public static bool CanRetain(long bytes) => bytes > 0 && bytes <= FailedDictation.ByteCap;
+}
+
+internal enum RetryRetention { Offer, Expired, Discarded }
+
+// Whether a recording may still be held after a failure, and with which failure time (RT-06).
+// The ten minutes belong to the failure that produced the recording, not to the attempt: a retry
+// carries the original failure time forward, so repeated attempts cannot extend the window, and an
+// attempt that ends after the window closed cannot bring back audio the app already released.
+internal static class RetryRetentionPolicy
+{
+    public static RetryRetention Decide(bool discarded, bool retrying, FailedDictation? previous,
+        DateTimeOffset now, TimeSpan retention)
+    {
+        if (discarded) return RetryRetention.Discarded;
+        if (!retrying) return RetryRetention.Offer;
+        if (previous == null) return RetryRetention.Expired;
+        return previous.IsExpiredAt(now, retention) ? RetryRetention.Expired : RetryRetention.Offer;
+    }
+
+    public static DateTimeOffset FailedAtFor(bool retrying, FailedDictation? previous, DateTimeOffset now) =>
+        retrying && previous != null ? previous.FailedAt : now;
 }
 
 internal enum RetryTarget { SameField, Changed }

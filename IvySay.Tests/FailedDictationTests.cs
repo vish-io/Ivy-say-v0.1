@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.Net;
 using System.Net.Http;
 using System.Text.Json;
@@ -177,6 +177,59 @@ public class FailedDictationTests
         // Expiry releases the bytes, not just the reference to them.
         Assert.False(store.HasAudio);
         Assert.Equal(0, store.RetainedBytes);
+    }
+
+    // --- RT-06: retrying never extends the ten minutes --------------------------------------
+
+    [Fact]
+    public void RetryingCarriesTheOriginalFailureTimeForward()
+    {
+        var held = Failed(at: Now);
+        var atNineMinutes = Now.AddMinutes(9);
+
+        Assert.Equal(RetryRetention.Offer, RetryRetentionPolicy.Decide(false, true, held, atNineMinutes, FailedDictation.Retention));
+        // The attempt gets the failure's clock, not its own: one minute left, not a fresh ten.
+        DateTimeOffset failedAt = RetryRetentionPolicy.FailedAtFor(true, held, atNineMinutes);
+        Assert.Equal(Now, failedAt);
+        var rebuilt = new FailedDictation(Wav(), Settings(), "Anika", Window, Control, 11, "Code", GroqClient.DefaultModel,
+            RetryFailureCategory.Network, failedAt);
+        Assert.Equal(Now + FailedDictation.Retention, rebuilt.ExpiresAt);
+        Assert.Equal(RetryRetention.Expired, RetryRetentionPolicy.Decide(false, true, rebuilt, Now.AddMinutes(10), FailedDictation.Retention));
+    }
+
+    [Fact]
+    public void AFailureAfterTheWindowClosedCannotBringTheAudioBack()
+    {
+        // The store released the audio, so there is nothing to carry forward.
+        Assert.Equal(RetryRetention.Expired, RetryRetentionPolicy.Decide(false, true, null, Now, FailedDictation.Retention));
+        // A retry attempt that ends at or after the deadline is refused rather than renewed.
+        var held = Failed(at: Now);
+        Assert.Equal(RetryRetention.Expired, RetryRetentionPolicy.Decide(false, true, held, Now.AddMinutes(10), FailedDictation.Retention));
+        Assert.Equal(RetryRetention.Expired, RetryRetentionPolicy.Decide(false, true, held, Now.AddMinutes(31), FailedDictation.Retention));
+        // A retry that fails one second before the deadline still carries the original time, so
+        // the offer it makes expires at the original deadline rather than a second later.
+        Assert.Equal(Now, RetryRetentionPolicy.FailedAtFor(true, held, Now.AddMinutes(9).AddSeconds(59)));
+        // With nothing held, the failure time is the attempt's own - which is what a fresh
+        // dictation does - so a released recording cannot be resurrected by borrowing one.
+        Assert.Equal(Now, RetryRetentionPolicy.FailedAtFor(false, null, Now));
+    }
+
+    [Fact]
+    public void AFreshFailureStartsWithItsOwnWindow()
+    {
+        // A recording left over from an earlier dictation must not lend its clock to a new one.
+        var stale = Failed(at: Now.AddMinutes(-9));
+        var later = Now.AddMinutes(5);
+        Assert.Equal(RetryRetention.Offer, RetryRetentionPolicy.Decide(false, false, stale, later, FailedDictation.Retention));
+        Assert.Equal(later, RetryRetentionPolicy.FailedAtFor(false, stale, later));
+    }
+
+    [Fact]
+    public void ADiscardOutranksAStillValidRecording()
+    {
+        var held = Failed(at: Now);
+        Assert.Equal(RetryRetention.Discarded, RetryRetentionPolicy.Decide(true, true, held, Now.AddSeconds(1), FailedDictation.Retention));
+        Assert.Equal(RetryRetention.Discarded, RetryRetentionPolicy.Decide(true, false, null, Now, FailedDictation.Retention));
     }
 
     // --- RT-13: the 64 MiB cap ---------------------------------------------------------------

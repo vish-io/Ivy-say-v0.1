@@ -68,10 +68,18 @@ public partial class MainWindow : Window
     // True while the pipeline is running a retry: its copy and its cleanup differ from a fresh
     // dictation.
     private bool retryAttempt;
+    // Set by Discard. A retry that is still running must not hand the recording back when it
+    // fails, because the user has already let it go.
+    private bool retryDiscarded;
     // The vocabulary and spelling hints captured when the recording started, kept for the snapshot
     // a retry reuses.
     private string recordingHints = "";
-    private enum RetryOffer { None, Offered, TooLarge }
+    // The status word's width, matching StatusTitle's MaxWidth in the XAML. It narrows while the
+    // two retry chips are shown so the pill row always fits its fixed width.
+    private const double StatusTitleMaxWidth = 175, RetryTitleMaxWidth = 132;
+    // What a failure offered. None is the only value that asks the caller to explain itself;
+    // the others have already put their own sentence on the pill.
+    private enum RetryOffer { None, Offered, TooLarge, Released }
     private int learningGeneration;
     private int hotkeyId = 1;
     private ShortcutBinding currentShortcut;
@@ -544,14 +552,17 @@ public partial class MainWindow : Window
         {
             HideUndoButton();
             undoBuffer.Clear();
-            // RT-05/RT-06: a new recording replaces whatever was waiting to be retried. The
-            // previous audio is released here, before the microphone opens.
-            failedAudio.Clear();
-            RefreshRetryAffordances();
             LearningFeedback.Cancel("Learning check stopped because a new dictation started.");
             learningGeneration++; // A new dictation invalidates any pending edit observation.
             if (!KeyStore.Exists) { Diagnostics.Record(DiagnosticKind.DictationFailed, DiagnosticStage.Setup, categoryOverride: DiagnosticError.MissingKey); commandRecording = false; noteInsertTarget = null; practiceInsert = false; ShowPill(); ShowGarden(); garden?.FocusKey(); return; }
             if (!session.TryBegin()) { commandRecording = false; noteInsertTarget = null; practiceInsert = false; return; }
+            // RT-05/RT-06: a new recording replaces whatever was waiting to be retried, and it is
+            // released only once this dictation is really starting. A press that only opens the
+            // key prompt, or one that arrives while another session runs, must not throw the
+            // recording away: no recording started, so nothing replaced it.
+            failedAudio.Clear();
+            retryDiscarded = false;
+            RefreshRetryAffordances();
             diagnosticDictationTimer = Stopwatch.StartNew();
             string startStage = "Setup";
             try
@@ -1110,7 +1121,7 @@ public partial class MainWindow : Window
                 // The user stopped this attempt. The recording stays in memory, because cancelling
                 // a retry is not the same as throwing the words away (RT-11).
                 retryCancelled = true;
-                if (retryAttempt) SetStatus(RetryCopy.CancelledTitle, RetryCopy.CancelledDetail, PillState.Problem);
+                if (retryAttempt) { if (!retryDiscarded) SetStatus(RetryCopy.CancelledTitle, RetryCopy.CancelledDetail, PillState.Problem); }
                 else SetStatus("Cancelled", "Stopped", PillState.Idle);
             }
         }
@@ -1157,6 +1168,10 @@ public partial class MainWindow : Window
         if (DiscardButton != null) DiscardButton.Visibility = offered ? Visibility.Visible : Visibility.Collapsed;
         if (RetryMenuItem != null) RetryMenuItem.Visibility = held ? Visibility.Visible : Visibility.Collapsed;
         if (DiscardMenuItem != null) DiscardMenuItem.Visibility = held ? Visibility.Visible : Visibility.Collapsed;
+        // The two chips share the pill's fixed width with the status word. The title gives ground
+        // first while they are on screen, so the row cannot overflow however long a later
+        // translation of the status is: a shortened status beats a clipped action.
+        if (StatusTitle != null) StatusTitle.MaxWidth = offered ? RetryTitleMaxWidth : StatusTitleMaxWidth;
     }
 
     // The ten minutes ran out while the offer was still on screen.
@@ -1178,9 +1193,28 @@ public partial class MainWindow : Window
         var verdict = RetryPolicy.Classify(error, stage, userCancelled);
         var settingsSnapshot = recordingPreferences;
         if (audio == null || !verdict.Retryable || settingsSnapshot == null) return RetryOffer.None;
+        var now = DateTimeOffset.UtcNow;
+        // The ten minutes are counted from the failure that produced the recording, never from the
+        // attempt, and a discarded recording is never offered back (RT-06).
+        var previous = failedAudio.Live(now);
+        // The discard guard belongs to the attempt it interrupted. A discard that happened while
+        // an unrelated dictation was running must not stop that dictation's own failure from
+        // being offered, so it only applies while a retry is the thing failing.
+        var retention = RetryRetentionPolicy.Decide(retryDiscarded && retryAttempt, retryAttempt, previous, now,
+            FailedDictation.Retention);
+        if (retention == RetryRetention.Discarded) return RetryOffer.Released;
+        if (retention == RetryRetention.Expired)
+        {
+            failedAudio.Clear();
+            RefreshRetryAffordances();
+            ShowPill();
+            SetStatus(RetryCopy.ExpiredTitle, RetryCopy.ExpiredDetail, PillState.Idle);
+            return RetryOffer.Released;
+        }
+        DateTimeOffset failedAt = RetryRetentionPolicy.FailedAtFor(retryAttempt, previous, now);
         string? appName = recordingAppName is { IsCompletedSuccessfully: true } ? recordingAppName.Result : null;
         var failed = new FailedDictation(audio, settingsSnapshot, recordingHints, target, targetControl, targetProcessId,
-            appName, GroqClient.DefaultModel, verdict.Category, DateTimeOffset.UtcNow, recordingPersonal);
+            appName, GroqClient.DefaultModel, verdict.Category, failedAt, recordingPersonal);
         if (failedAudio.Keep(failed) == FailedAudioKeep.TooLarge)
         {
             // Nothing is held, and the pill says why. Keeping a trimmed recording would type a
@@ -1215,7 +1249,12 @@ public partial class MainWindow : Window
     {
         if (PillMenu.IsOpen) PillMenu.IsOpen = false;
         bool held = failedAudio.HasAudio;
+        // A retry may be running right now. Discard has to mean "stop and let it go": the guard
+        // stops a failure from putting the audio back, and the cancellation stops the attempt
+        // from typing words the user just discarded.
+        retryDiscarded = true;
         failedAudio.Clear();
+        if (retryAttempt) recordingCancellation?.Cancel();
         RefreshRetryAffordances();
         ShowPill();
         SetStatus(held ? RetryCopy.DiscardedTitle : "Nothing to discard", held ? RetryCopy.DiscardedDetail : "No failed recording is waiting",
@@ -1266,6 +1305,7 @@ public partial class MainWindow : Window
             retryAttempt = true;
             retryOffered = false;
             retryCancelled = false;
+            retryDiscarded = false;
             memorySafetyStop = false;
             recordingPaused = false;
             // The snapshot, not today's settings: language, hints, microphone, model, compression
@@ -1309,8 +1349,8 @@ public partial class MainWindow : Window
         {
             retryAttempt = false;
             // RT-06/RT-11: kept while the failure is still transient or the user cancelled,
-            // released for everything else, including a successful insertion.
-            if (!retryOffered && !retryCancelled) failedAudio.Clear();
+            // released for everything else, including a successful insertion and a discard.
+            if (retryDiscarded || (!retryOffered && !retryCancelled)) failedAudio.Clear();
             ResumeMicrophoneKeeper();
             recordingCancellation?.Cancel();
             recordingCancellation?.Dispose();
@@ -1327,6 +1367,8 @@ public partial class MainWindow : Window
             session.Complete();
             if (undoBuffer.Peek != null) ShowUndoButton();
             RefreshRetryAffordances();
+            // A discard during the attempt has the last word, whatever the pipeline stopped at.
+            if (retryDiscarded) SetStatus(RetryCopy.DiscardedTitle, RetryCopy.DiscardedDetail, PillState.Done);
             ScheduleIdleHide();
         }
     }
@@ -1348,11 +1390,19 @@ public partial class MainWindow : Window
             failedAudio.Clear();
             RefreshRetryAffordances();
         }
+        catch (OperationCanceledException) when (recordingCancellation?.IsCancellationRequested == true)
+        {
+            // The user stopped the retry. The recording stays and the pill says the retry was
+            // cancelled: this is not a network failure and must not be reported as one.
+            retryCancelled = true;
+            if (!retryDiscarded) SetStatus(RetryCopy.CancelledTitle, RetryCopy.CancelledDetail, PillState.Problem);
+        }
         catch (Exception ex)
         {
             // A second transient failure keeps the audio and offers another attempt; anything else
             // says what went wrong and stops offering.
-            if (OfferRetry(failed.Audio, ex, "Transcription", userCancelled: false) == RetryOffer.None) ShowError(ex, "Transcription");
+            if (OfferRetry(failed.Audio, ex, "Transcription", recordingCancellation?.IsCancellationRequested == true) == RetryOffer.None)
+                ShowError(ex, "Transcription");
         }
     }
     // Runs on every right-click. Anything thrown here used to propagate on the UI thread and

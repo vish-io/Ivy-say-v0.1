@@ -1,4 +1,4 @@
-<Project Sdk="Microsoft.NET.Sdk">
+﻿<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><TargetFramework>net8.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable><IsPackable>false</IsPackable>
     <!-- Ten xUnit1031 hints about the notes tests' deliberate blocking reads filled GitHub's
          ten-annotation budget, which is the only channel that survives this repo's log storage.

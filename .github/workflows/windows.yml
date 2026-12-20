@@ -71,8 +71,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $err = (Get-Content smoke-err.log -ErrorAction SilentlyContinue | Select-Object -Last 15) -join "`n"
-          $out = (Get-Content smoke-out.log -ErrorAction SilentlyContinue | Select-Object -Last 30) -join "`n"
+          # Both smoke processes are included: the first-run integration is a separate run whose
+          # logs are otherwise unreachable, and a failure in it must still say what it checked.
+          $err = (@(Get-Content first-run-err.log -ErrorAction SilentlyContinue) + @(Get-Content smoke-err.log -ErrorAction SilentlyContinue) | Select-Object -Last 20) -join "`n"
+          $out = (@(Get-Content first-run-out.log -ErrorAction SilentlyContinue) + @(Get-Content smoke-out.log -ErrorAction SilentlyContinue) | Select-Object -Last 40) -join "`n"
           $summary = "**stderr**`n``````n$err`n``````n**stdout**`n``````n$out`n``````"
           if ($summary.Length -gt 60000) { $summary = $summary.Substring(0, 60000) }
           $body = @{ name = 'smoke diagnostics'; head_sha = '${{ github.sha }}'; status = 'completed'; conclusion = 'neutral'; output = @{ title = 'smoke diagnostics'; summary = $summary } } | ConvertTo-Json -Depth 5
