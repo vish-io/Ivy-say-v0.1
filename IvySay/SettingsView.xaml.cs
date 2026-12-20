@@ -237,7 +237,12 @@ public partial class SettingsView : UserControl
         microphoneSignature = string.Join("|", AudioRecorder.EnumerateDevices().Select(d => d.Name));
         KeepMicrophoneReady.IsChecked = preferences.KeepMicrophoneReady;
         PreRollEnabled.IsChecked = preferences.PreRollEnabled;
-        PreRollEnabled.Unchecked += (_, _) => { if (initialized) DisablePreRoll?.Invoke(); };
+        PreRollEnabled.Unchecked += (_, _) =>
+        {
+            if (!initialized) return;
+            DisablePreRoll?.Invoke();
+            try { var saved = Preferences.Load(); saved.PreRollEnabled = false; saved.Save(); } catch { /* Keep it disabled in memory even if saving failed. */ }
+        };
         KeepMicrophoneReady.Unchecked += (_, _) => { if (initialized) DisablePreRoll?.Invoke(); };
         ShowVine.IsChecked = preferences.ShowVine;
         StartOnLogin.IsChecked = preferences.StartOnLogin;

@@ -1,3 +1,5 @@
+using System.IO;
+
 namespace IvySay;
 
 // A fixed-size PCM ring. Its owner serializes all access with the microphone lock.

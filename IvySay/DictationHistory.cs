@@ -6,21 +6,6 @@ using System.Text.Json;
 
 namespace IvySay;
 
-internal sealed class HistoryEntry
-{
-    public Guid Id { get; set; }
-    public DateTimeOffset CreatedUtc { get; set; }
-    public string Raw { get; set; } = "";
-    public string Result { get; set; } = "";
-    public byte[]? Audio { get; set; }
-    public bool HasAudio { get; set; }
-    // Optional; older entries and entries without a known reason remain unspecified.
-    public string? AudioOmittedReason { get; set; }
-    // The app the text was typed into, when Ivy Say was allowed to know it. Optional: older
-    // entries have none, and it is untrusted input, so it is normalised before it is stored.
-    public string? App { get; set; }
-}
-
 // Each file is DPAPI encrypted before reaching disk. All operations serialize; invalidation
 // prevents a queued recording from reappearing after clear/disable.
 internal static class DictationHistory

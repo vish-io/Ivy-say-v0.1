@@ -41,8 +41,7 @@ public partial class HistoryWindow : Window
         StopPlayback();
         var row = Entries.SelectedItem as Row;
         Raw.Text = row?.Entry.Raw ?? ""; Result.Text = row?.Entry.Result ?? "";
-        AudioExplanation.Text = row?.Entry.AudioOmittedReason == "PreRoll" && row.Entry.HasAudio == false
-            ? "Audio was not saved for this dictation because pre-roll was used." : "";
+        AudioExplanation.Text = HistoryEntry.AudioExplanation(row?.Entry);
         Play.IsEnabled = row?.Entry.HasAudio == true; Delete.IsEnabled = row != null;
     }
     private async void PlayAudio(object sender, RoutedEventArgs e)

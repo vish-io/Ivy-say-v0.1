@@ -1,0 +1,18 @@
+namespace IvySay;
+
+internal sealed class HistoryEntry
+{
+    public Guid Id { get; set; }
+    public DateTimeOffset CreatedUtc { get; set; }
+    public string Raw { get; set; } = "";
+    public string Result { get; set; } = "";
+    public byte[]? Audio { get; set; }
+    public bool HasAudio { get; set; }
+    // Older entries have no reason and must not be described as pre-roll.
+    public string? AudioOmittedReason { get; set; }
+    public string? App { get; set; }
+
+    internal static string AudioExplanation(HistoryEntry? entry) =>
+        entry is { HasAudio: false, AudioOmittedReason: "PreRoll" }
+            ? "Audio was not saved for this dictation because pre-roll was used." : "";
+}

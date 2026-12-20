@@ -96,7 +96,7 @@ internal sealed class MicrophoneKeeper : IDisposable
             {
                 var device = new WaveInEvent { DeviceNumber = decision.DeviceNumber, WaveFormat = new WaveFormat(16000, 16, 1), BufferMilliseconds = 50 };
                 device.DataAvailable += OnData;
-                device.RecordingStopped += (sender, e) => { if (ReferenceEquals(sender, input)) running = false; var source = stopped; if (source != null) source.TrySetResult(e.Exception); };
+                device.RecordingStopped += (sender, e) => { if (ReferenceEquals(sender, input)) { running = false; lock (sync) preRoll.Clear(); } var source = stopped; if (source != null) source.TrySetResult(e.Exception); };
                 device.StartRecording();
                 input = device;
                 running = true;
