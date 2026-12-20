@@ -13,6 +13,12 @@ public class UndoBufferTests
         UndoPolicy.Evaluate(entry, busy, recording, window ?? Window, focus ?? Control, now ?? Now);
 
     [Fact] public void SavedPreferencesCanNeverEnableDirectStreaming() => Assert.False(AtomicCommitPolicy.StreamDirect);
+    [Fact] public void ActionLabelsMatchTheAvailableAction()
+    {
+        Assert.Equal("Undo last dictation", UndoPolicy.ActionLabel(UndoAction.Undo));
+        Assert.Equal("Copy original words", UndoPolicy.ActionLabel(UndoAction.Copy));
+        Assert.Equal("Ctrl+Alt+Z", UndoPolicy.KeyboardShortcut);
+    }
     [Fact] public void NoEntryReportsReason() { var d = Decide(null); Assert.Equal(UndoAction.None, d.Action); Assert.Equal("Nothing to undo yet", d.Reason); }
     [Fact] public void BusyAndRecordingRefuseUndo()
     {
@@ -60,5 +66,11 @@ public class UndoBufferTests
         var buffer = new UndoBuffer(); buffer.Remember(Window, Control, 11, "first", "first raw");
         buffer.Remember(Window, Control, 11, "second", "second raw");
         Assert.Equal("second raw", buffer.Peek!.Original); buffer.Clear(); Assert.Null(buffer.Peek);
+    }
+    [Fact] public void ClearingAtNewRecordingStartCannotRestoreThePreviousOffer()
+    {
+        var buffer = new UndoBuffer(); buffer.Remember(Window, Control, 11, "polished", "raw words");
+        buffer.Clear();
+        Assert.Equal(UndoAction.None, Decide(buffer.Peek).Action);
     }
 }

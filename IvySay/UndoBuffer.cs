@@ -35,6 +35,9 @@ internal sealed record UndoDecision(UndoAction Action, string Reason);
 // would refuse. Reasons are intentionally one sentence and user-facing.
 internal static class UndoPolicy
 {
+    public const string KeyboardShortcut = "Ctrl+Alt+Z";
+    public static string ActionLabel(UndoAction action) => action == UndoAction.Copy ? "Copy original words" : "Undo last dictation";
+
     public static UndoDecision Evaluate(UndoBuffer.Entry? entry, bool busy, bool recording,
         IntPtr foreground, IntPtr focus, DateTimeOffset now)
     {
