@@ -281,7 +281,7 @@ The user sees that Ivy Say is still preparing text and that nothing has been typ
 - **AC-03** While processing, the pill MUST show a working state with the plain-language detail “Not inserted yet” (localized).
 - **AC-04** If a preview is shown, it MUST be inside Ivy Say’s own UI, MUST be truncated to 120 characters with an ellipsis, and MUST NOT be sent to the target. A preview is optional; the “not inserted yet” state is required.
 - **AC-05** On completion, the app MUST insert the complete result through `TypeTextBatch` in one `SendInput` batch. If Windows accepts fewer events than expected, the app MUST throw, MUST NOT retry, and MUST preserve the result in Session recovery.
-- **AC-06** After a successful insertion, the pill MUST show an Undo button for 10 seconds. The button MUST be reachable by keyboard and MUST have the accessible name “Undo last dictation”.
+- **AC-06** After a successful insertion, the pill MUST show an Undo button for 10 seconds. The pill button MUST be pointer-only and MUST NOT take focus, because activating the non-activated pill would steal focus from the target app. The Undo action MUST be keyboard reachable through `Ctrl+Alt+Z` and the tray menu. The button MUST expose the accelerator key and help text naming both routes, and MUST have the accessible name that matches its current action.
 - **AC-07** The tray menu MUST include “Undo last dictation”. It MUST be disabled when no undo is available.
 - **AC-08** The existing `Ctrl+Alt+Z` shortcut MUST continue to work.
 - **AC-09** Undo MUST replace the inserted text with the raw transcript, not with the polished text.
@@ -319,6 +319,8 @@ The user sees that Ivy Say is still preparing text and that nothing has been typ
 10. Force a fake inserter to accept only half the batch. Confirm the app throws, does not retry, and opens recovery.
 11. Confirm `ProductDefaults.StreamDirect` is false and a test fails if it changes.
 12. Confirm the tray item is disabled before any insertion and enabled after one.
+13. Confirm the pill Undo button is pointer-only: it cannot take keyboard focus and does not activate the pill. Confirm its help text names `Ctrl+Alt+Z` and the tray menu.
+14. Use `Ctrl+Alt+Z` and the tray item separately; confirm both perform the same Undo or Copy action as the pill button.
 
 #### 9.1.6 Out of scope
 
@@ -856,6 +858,7 @@ All strings are English source text and MUST go through `Strings.resx`.
 - `Typed` / `Undo if that was wrong`
 - `Undo`
 - `Undo last dictation`
+- `Keyboard route: Ctrl+Alt+Z or tray menu`
 - `Nothing to undo yet`
 - `Finish, then undo`
 - `Too long ago to undo`
@@ -917,7 +920,7 @@ All strings are English source text and MUST go through `Strings.resx`.
 - **AX-01** Every new button, switch, dialog, model card, and download control MUST have an accessible name.
 - **AX-02** All actions MUST be reachable by keyboard alone, in a logical tab order.
 - **AX-03** Focus MUST be visible in normal and high-contrast themes.
-- **AX-04** The Undo button MUST not rely on hover.
+- **AX-04** The Undo button MUST not rely on hover. It MAY be pointer-only; keyboard users MUST have the registered `Ctrl+Alt+Z` shortcut and the tray menu, and the button MUST expose both in its accessible help text.
 - **AX-05** Status changes MUST be announced to screen readers without stealing focus. Use a polite live region or an equivalent WPF automation pattern.
 - **AX-06** Progress MUST be exposed as a value, not only as a colored bar.
 - **AX-07** Error text MUST be programmatically associated with the control that failed.
