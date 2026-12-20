@@ -6,7 +6,9 @@
 **Owner:** Founder / Product  
 **Scope:** The public marketing website for Ivy Say, including the home page, download/install flow, privacy and security pages, pricing, comparison pages, SEO pages, support, changelog, legal pages, store/listing assets, analytics and launch operations.  
 **Related documents:** `README.md`, `docs/CUSTOMER-READINESS-REVIEW.md`, `docs/SECURITY.md`, `docs/UPDATES.md`, `docs/TESTING.md`  
-**Base commit:** `c4d01f7`
+**Base commit:** `c4d01f7` plus the readiness review at `8c7a81d`; feature status checked against `main` at `53717b2`.
+
+> **Publishing rule:** this is a v1.0 draft. Re-check every shipped/planned label against the release being downloaded before the site goes live. The app moves faster than this document.
 
 ---
 
@@ -36,7 +38,7 @@ Today, a potential customer who finds Ivy Say encounters:
 - a 40 KB developer README rather than a product page;
 - an unsigned installer that triggers Windows SmartScreen;
 - a Groq API-key requirement with no guided setup;
-- an unbound dictation shortcut on first launch;
+- a first run that still asks for a Groq key, a working microphone and a shortcut test before the first success;
 - no pricing, no trust page, no support path and no comparison to alternatives;
 - no way to join a waitlist or receive launch news;
 - no SEO presence for “Hindi voice typing Windows”, “Punjabi dictation” or “private dictation”.
@@ -555,7 +557,7 @@ Microphone → Ivy Say (on your PC) → Groq (audio only while dictating) → cl
 Three cards:
 
 - **Free — ₹0** — core dictation, English/Hindi/Punjabi, dictionary, snippets, notes. Bring your own Groq key.
-- **Pro — ₹999 / $29 one-time** — Command Mode, per-app styles, long-form, encrypted history, priority support, 1 year of updates.
+- **Pro — ₹999 / $29 one-time** — Command Mode, per-app styles, encrypted history, priority support, 1 year of updates, plus long-form when it ships.
 - **Team — from ₹499/user/month** — shared dictionary/snippets, admin setup, on-prem, priority support.
 
 **Line:** `No Ivy Say subscription for the desktop app. Groq usage is billed by Groq; use your own key or a local model when available.`
@@ -760,8 +762,8 @@ Make the cost legible in under 30 seconds, and support both BYO-key and future P
 | Plan | Price | Includes | Notes |
 |---|---|---|---|
 | Free | ₹0 | Core dictation, 3 languages, dictionary, snippets, notes | BYO Groq key |
-| Pro | ₹999 / $29 one-time | Command Mode, per-app styles, long-form, encrypted history, priority support, 1 year updates | No subscription |
-| Team | ₹499–799/user/month | Shared dictionary/snippets, admin setup, on-prem, priority support | Annual invoice |
+| Pro | ₹999 / $29 one-time | Command Mode, per-app styles, encrypted history, priority support, 1 year updates; long-form when shipped | No subscription |
+| Team | ₹499–799/user/month (planned) | Shared dictionary/snippets, admin setup, on-prem, priority support | Do not sell until the admin surface exists | Annual invoice |
 
 ### Acceptance criteria
 
@@ -1617,6 +1619,9 @@ Press one key. Speak. Get clean text in the app you were already using.
 | Per-app styles | Shipped | — | Yes | Pro | Yes | Yes |
 | Encrypted history | Shipped | — | Yes | Pro | Yes | Yes |
 | Tray/recovery | Shipped | — | Yes | Free | Yes | Yes |
+| First-run onboarding | Shipped | — | Yes | Free | Yes | Yes |
+| Local diagnostics | Shipped | — | Support page | Free | — | — |
+| Dictation past 2 minutes | Shipped | — | Yes | Free | Yes | Yes |
 | Long-form | Planned | No | Roadmap | Pro later | Yes | No |
 | Offline/local | Planned | No | Roadmap | Pro later | Yes | No |
 | Mobile | Planned | No | Roadmap | — | Yes | No |
@@ -1774,7 +1779,7 @@ Do not publish a comparison without a source link and a “last checked” date.
 
 1. Do we say “free” if a Groq key is required? Recommendation: “Free app. Bring your own key; you pay Groq directly.”
 2. Do we mention Groq by name in the hero? Recommendation: trust line, not hero.
-3. Do we show the 2-minute limit? Recommendation: FAQ, and remove it before marketing long-form.
+3. Do we show the 32-minute memory-safety stop? Recommendation: FAQ only, stated plainly; never market “unlimited” or “endless” dictation.
 4. Do we mention Windows-only? Yes, in hero trust line.
 5. Do we mention Hindi/Punjabi in the H1? Recommendation: subhead, not H1.
 6. Do we show pricing before the Store launch? Recommendation: preview only; no checkout.
