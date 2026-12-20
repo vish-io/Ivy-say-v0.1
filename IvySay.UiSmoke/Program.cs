@@ -186,6 +186,8 @@ internal static class Program
                     throw new Exception("Primary button is not the flat green Ivy surface");
                 phase = 7; CheckNotificationArea();
                 var language = (ComboBox)window.Page.FindName("SpokenLanguage");
+                if (!language.IsEditable || !language.IsTextSearchEnabled || language.Items.Count < 26)
+                    throw new Exception("Searchable language choices are missing");
                 language.IsDropDownOpen = true;
                 window.UpdateLayout();
                 language.IsDropDownOpen = false;
@@ -672,6 +674,7 @@ internal static class Program
                     property.PropertyType == typeof(uint) ? 7u :
                     property.PropertyType == typeof(string) ? "retained preference" :
                     property.PropertyType == typeof(double?) ? 421.5 :
+                    property.PropertyType == typeof(List<string>) ? new List<string> { "fr", "es" } :
                     property.Name == "AdditionalProperties" ? new Dictionary<string, System.Text.Json.JsonElement> {
                         ["futureSetting"] = System.Text.Json.JsonSerializer.SerializeToElement(new { enabled = true, count = 42 })
                     } : throw new Exception("Add a round-trip test value for preference type " + property.PropertyType);
