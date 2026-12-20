@@ -68,6 +68,7 @@
    <Border x:Name="ProcessingDots" Visibility="Collapsed" CornerRadius="11" Background="#23262B" BorderBrush="#2E3238" BorderThickness="1" Padding="7,5" Margin="0,0,8,0" VerticalAlignment="Center"><local:PillThinkingDots Width="35" Height="10"/></Border>
    <local:PillMeter x:Name="InputMeter" Width="118" Height="24" Margin="0,0,8,0" VerticalAlignment="Center" Visibility="Collapsed"/>
    <TextBlock x:Name="StatusTitle" VerticalAlignment="Center" Text="Ready" Foreground="#F4F2EE" FontFamily="Fonts/#Instrument Sans, Segoe UI, Nirmala UI" FontSize="13" FontWeight="SemiBold" MaxWidth="175" TextTrimming="CharacterEllipsis" ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}" AutomationProperties.Name="Dictation status"/>
+   <TextBlock x:Name="PreviewText" Visibility="Collapsed" VerticalAlignment="Center" Foreground="#F4F2EE" FontSize="12" MaxWidth="150" TextTrimming="CharacterEllipsis" AutomationProperties.Name="Draft preview, not inserted"/>
    <!-- The elapsed time is a chip, not a sentence: it changes every second and must not drag the
         rest of the row around as it grows. -->
    <!-- Inlined rather than styled: this window deliberately merges no theme, so a StaticResource
