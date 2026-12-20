@@ -1079,6 +1079,10 @@ public partial class MainWindow : Window
                 SetStatus(practiceInsert ? "Practice text ready" : "Note updated", practiceInsert ? "Try another style or sentence" : "Saved automatically", PillState.Done);
                 return;
             }
+            // A discard that landed while this retry was finishing has the last word: nothing is
+            // typed, and the retry's cleanup reports the discard. Without this check the text could
+            // still appear after the user let the recording go.
+            if (retried && retryDiscarded) { recoverableText = null; return; }
             session.Insert(insertedText, target, targetControl, polishedText != null && firstWordTimer != null ? firstWordTimer.Observe : null, ValidateSettingsTarget);
             Diagnostics.Record(DiagnosticKind.DictationSucceeded, DiagnosticStage.Insertion, durationMs: diagnosticDictationTimer?.ElapsedMilliseconds);
             LocalActivation.Observe(keyReady: true, dictationSucceeded: true);
@@ -1385,6 +1389,9 @@ public partial class MainWindow : Window
                 recordingCancellation!.Token);
             string text = (await single.FinishAsync(failed.Audio)).Trim();
             if (text.Length == 0) throw new InvalidOperationException("A transcription chunk was empty.");
+            // The same last word: a discard during the final stretch opens no window and keeps no
+            // copy, so the words the user let go cannot come back as a review window.
+            if (retryDiscarded) return;
             SaveRecovery(text, RetryCopy.TargetChangedDetail, false);
             new RecoveryWindow(text, RetryCopy.TargetChangedDetail).Show();
             failedAudio.Clear();

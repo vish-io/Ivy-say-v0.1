@@ -185,6 +185,25 @@ public class FailedAudioPrivacyTests
     }
 
     [Fact]
+    public void ADiscardThatLandsWhileTheRetryFinishesStillWins()
+    {
+        // The cancellation is checked between steps, so a discard can still arrive after the last
+        // check. Both places that produce output from a retry re-check the guard first: otherwise a
+        // finished transcription would be typed, or appear as a recovery window, after the user
+        // let the recording go.
+        string main = Read("IvySay/MainWindow.xaml.cs");
+        int insertGuard = main.IndexOf("if (retried && retryDiscarded)", StringComparison.Ordinal);
+        int insert = main.IndexOf("session.Insert(insertedText, target, targetControl,", StringComparison.Ordinal);
+        Assert.True(insertGuard >= 0, "The retry pipeline must re-check the discard guard before typing");
+        Assert.True(insertGuard < insert, "The discard guard must run before the text is typed");
+
+        int recoveryGuard = main.IndexOf("if (retryDiscarded) return;", StringComparison.Ordinal);
+        int saveRecovery = main.IndexOf("SaveRecovery(text, RetryCopy.TargetChangedDetail, false);", StringComparison.Ordinal);
+        Assert.True(recoveryGuard >= 0, "The recovery branch must re-check the discard guard");
+        Assert.True(recoveryGuard < saveRecovery, "The discard guard must run before the recovered text is kept");
+    }
+
+    [Fact]
     public void NothingRetriesByItself()
     {
         // RT-12: no re-upload on reconnect, no timer that re-sends. The only way into the retry is
