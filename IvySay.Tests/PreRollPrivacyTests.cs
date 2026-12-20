@@ -41,9 +41,20 @@ public class PreRollPrivacyTests
         using var capture = new MemoryStream();
         state.BeginCapture(capture);
         state.EndCapture();
-        var added = FilesIn(app, temp).Except(before, StringComparer.OrdinalIgnoreCase);
+        var added = FilesIn(app, temp).Except(before, StringComparer.OrdinalIgnoreCase).ToArray();
+        Assert.DoesNotContain(added, path => path.StartsWith(app + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase));
         string[] extensions = { ".wav", ".pcm", ".ogg", ".opus", ".flac", ".mp3", ".m4a" };
-        Assert.Empty(added.Where(path => extensions.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase)));
+        Assert.DoesNotContain(added, path => extensions.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase));
+        foreach (string path in added)
+        {
+            try
+            {
+                if (new FileInfo(path).Length <= 1024 * 1024)
+                    Assert.True(File.ReadAllBytes(path).AsSpan().IndexOf(bytes) < 0, "Buffered samples appeared in a new file: " + path);
+            }
+            catch (IOException) { /* An unrelated temporary file may disappear during the scan. */ }
+            catch (UnauthorizedAccessException) { }
+        }
     }
 
     [Fact]

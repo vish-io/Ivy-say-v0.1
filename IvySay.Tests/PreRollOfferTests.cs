@@ -23,6 +23,21 @@ public class PreRollOfferTests
     }
 
     [Fact]
+    public void OnlyComplaintSurfacesQueueTheOffer()
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory != null && !File.Exists(Path.Combine(directory.FullName, "IvySay", "MainWindow.xaml.cs"))) directory = directory.Parent;
+        Assert.NotNull(directory);
+        string window = File.ReadAllText(Path.Combine(directory!.FullName, "IvySay", "MainWindow.xaml.cs"));
+        string menu = File.ReadAllText(Path.Combine(directory.FullName, "IvySay", "MainWindow.xaml"));
+        Assert.Contains("recovery.Closed += (_, _) => QueuePreRollOffer();", window);
+        Assert.Contains("MissedFirstWordClicked(object sender, RoutedEventArgs e) => QueuePreRollOffer();", window);
+        Assert.Contains("Missed the first word?", menu);
+        Assert.Contains("SetStatus(\"Didn't catch that\", advice.Explanation, PillState.Problem);\n                    QueuePreRollOffer();", window);
+        Assert.Equal(3, window.Split("QueuePreRollOffer();").Length - 1);
+    }
+
+    [Fact]
     public void AlreadyEnabledIsNeverOffered()
     {
         Assert.False(PreRollOffer.ShouldOffer(true, new Preferences { PreRollEnabled = true }));
