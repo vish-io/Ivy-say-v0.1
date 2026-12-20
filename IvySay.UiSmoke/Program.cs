@@ -1,4 +1,4 @@
-﻿using System.IO;
+using System.IO;
 using System.Linq;
 using System.Net.Http;
 using System.Windows;
@@ -47,6 +47,23 @@ internal static class Program
             try
             {
                 var main = app.MainWindow ?? throw new Exception("Main window missing");
+                // The pill is deliberately non-activated; keyboard users are given the registered
+                // undo shortcut and tray menu as explicit access paths when the transient button
+                // cannot take focus without stealing the target app's caret.
+                var undoAction = main.FindName("UndoButton") as Button ?? throw new Exception("Undo action missing");
+                string helpText = System.Windows.Automation.AutomationProperties.GetHelpText(undoAction);
+                if (!undoAction.Focusable || !undoAction.IsTabStop || main.ShowActivated ||
+                    !helpText.Contains("Ctrl+Alt+Z", StringComparison.Ordinal) ||
+                    System.Windows.Automation.AutomationProperties.GetAcceleratorKey(undoAction) != "Ctrl+Alt+Z")
+                    throw new Exception("Non-activated undo action must expose the keyboard shortcut and tray route");
+                var pillStateType = main.GetType().Assembly.GetType("IvySay.PillState")!;
+                var setStatus = main.GetType().GetMethod("SetStatus", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic, null,
+                    new[] { typeof(string), typeof(string), pillStateType }, null)!;
+                setStatus.Invoke(main, new[] { "Tidying…", "Not inserted yet", Enum.Parse(pillStateType, "Working") });
+                var processingDetail = main.FindName("ProcessingDetail") as TextBlock ?? throw new Exception("Processing detail missing");
+                if (processingDetail.Visibility != Visibility.Visible || processingDetail.Text != "Not inserted yet")
+                    throw new Exception("Processing detail must be visible in the pill, not only in its tooltip");
+                setStatus.Invoke(main, new[] { "Ready", "", Enum.Parse(pillStateType, "Idle") });
                 var garden = app.Windows.OfType<GardenWindow>().Single(w => w.IsVisible);
                 var title = (TextBlock)garden.FindName("OnboardingTitle");
                 if (!title.Text.Contains("Step 1 of 3")) throw new Exception("Clean startup did not enter key step");

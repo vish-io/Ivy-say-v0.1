@@ -115,7 +115,7 @@ public partial class MainWindow : Window
         InitializeComponent();
         // The tray icon must exist before anything that can be slow or throw, and the pill
         // fallback is wired into it so a broken pill never strands the user.
-        try { notificationArea = new NotificationArea(ShowSettingsFromMenu, () => Application.Current.Shutdown(), RecoverLast, ChangeMode, () => pendingRecovery != null, () => FormattingModes.Label(Preferences.Load().FormattingMode), ShowRecoveryMenu, ToggleNotes, ShowGarden, UndoOrCopyLast, HasUndoOrCopy); }
+        try { notificationArea = new NotificationArea(ShowSettingsFromMenu, () => Application.Current.Shutdown(), RecoverLast, ChangeMode, () => pendingRecovery != null, () => FormattingModes.Label(Preferences.Load().FormattingMode), ShowRecoveryMenu, ToggleNotes, ShowGarden, UndoOrCopyLast, HasUndoOrCopy, UndoActionLabel); }
         catch { notificationArea = null; } // Do not hide the only UI if the tray icon cannot be created.
         double startAnchor = SystemParameters.WorkArea.Left + SystemParameters.WorkArea.Width / 2;
         try
@@ -521,6 +521,7 @@ public partial class MainWindow : Window
         if (recorder == null)
         {
             HideUndoButton();
+            undoBuffer.Clear();
             LearningFeedback.Cancel("Learning check stopped because a new dictation started.");
             learningGeneration++; // A new dictation invalidates any pending edit observation.
             if (!KeyStore.Exists) { Diagnostics.Record(DiagnosticKind.DictationFailed, DiagnosticStage.Setup, categoryOverride: DiagnosticError.MissingKey); commandRecording = false; noteInsertTarget = null; practiceInsert = false; ShowPill(); ShowGarden(); garden?.FocusKey(); return; }
@@ -1137,6 +1138,7 @@ public partial class MainWindow : Window
     }
 
     private bool HasUndoOrCopy() => EvaluateUndoPolicy().Action is UndoAction.Undo or UndoAction.Copy;
+    private string UndoActionLabel() => UndoPolicy.ActionLabel(EvaluateUndoPolicy().Action);
 
     private void HideUndoButton()
     {
@@ -1148,8 +1150,10 @@ public partial class MainWindow : Window
     {
         var decision = EvaluateUndoPolicy();
         if (decision.Action is not (UndoAction.Undo or UndoAction.Copy)) { HideUndoButton(); return; }
+        string label = UndoPolicy.ActionLabel(decision.Action);
         UndoButton.Content = decision.Action == UndoAction.Copy ? "Copy original" : "Undo";
-        System.Windows.Automation.AutomationProperties.SetName(UndoButton, "Undo last dictation");
+        UndoButton.ToolTip = label;
+        System.Windows.Automation.AutomationProperties.SetName(UndoButton, label);
         UndoButton.Visibility = Visibility.Visible;
         undoVisibilityTimer.Stop();
         undoVisibilityTimer.Start();
@@ -1367,6 +1371,8 @@ public partial class MainWindow : Window
         double budScale = problem || done ? 1.0 : listening ? 0.92 : processing ? 0.7 : 0.55;
         Bud.Width = 22 * budScale; Bud.Height = 22 * budScale;
         StatusTitle.Text = listening ? (recordingPaused ? "Paused" : "Listening") : processing ? "Working" : title;
+        ProcessingDetail.Text = "Not inserted yet";
+        ProcessingDetail.Visibility = processing ? Visibility.Visible : Visibility.Collapsed;
         if (stateChanged && !listening) Lively.State(StatusTitle);
         StatusTitle.ToolTip = title + " · " + detail;
         // The mock's listening pill is the tone chip, the amber voice wave, the timer and the
@@ -1387,8 +1393,10 @@ public partial class MainWindow : Window
         {
             var currentUndo = EvaluateUndoPolicy();
             UndoButton.Visibility = currentUndo.Action is UndoAction.Undo or UndoAction.Copy ? Visibility.Visible : Visibility.Collapsed;
+            string label = UndoPolicy.ActionLabel(currentUndo.Action);
             UndoButton.Content = currentUndo.Action == UndoAction.Copy ? "Copy original" : "Undo";
-            System.Windows.Automation.AutomationProperties.SetName(UndoButton, "Undo last dictation");
+            UndoButton.ToolTip = label;
+            System.Windows.Automation.AutomationProperties.SetName(UndoButton, label);
         }
         // The Bud's rim carries the state too, but only as a second cue: the shape above already
         // differs, which is what makes this readable without colour.
