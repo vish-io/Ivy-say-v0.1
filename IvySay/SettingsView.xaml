@@ -155,9 +155,20 @@
                   <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                   <StackPanel>
                     <TextBlock Text="Keep the microphone ready" Style="{StaticResource RowLabel}"/>
-                    <TextBlock Text="Keeps the mic awake so the first press never misses. It never records." Style="{StaticResource HintText}"/>
+                    <TextBlock Text="Keeps the mic awake. Idle audio is discarded unless pre-roll is enabled." Style="{StaticResource HintText}"/>
                   </StackPanel>
                   <CheckBox x:Name="KeepMicrophoneReady" Grid.Column="1" VerticalAlignment="Center" AutomationProperties.Name="Keep the microphone ready"/>
+                </Grid>
+              </Border>
+              <Border Style="{StaticResource SettingsRow}">
+                <Grid>
+                  <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                  <StackPanel>
+                    <TextBlock Text="Keep the first word (pre-roll)" Style="{StaticResource RowLabel}"/>
+                    <TextBlock Text="Holds 500 ms of audio in memory before you press the shortcut. Never saved. Requires Keep Microphone Ready." Style="{StaticResource HintText}" TextWrapping="Wrap"/>
+                    <Button x:Name="DeletePreRollButton" Content="Delete buffered audio" Click="DeleteBufferedAudio" Style="{StaticResource QuietButton}" HorizontalAlignment="Left"/>
+                  </StackPanel>
+                  <CheckBox x:Name="PreRollEnabled" Grid.Column="1" VerticalAlignment="Center" AutomationProperties.Name="Keep the first word (pre-roll)"/>
                 </Grid>
               </Border>
               <Border Style="{StaticResource SettingsRow}">

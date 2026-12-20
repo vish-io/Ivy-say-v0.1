@@ -146,6 +146,13 @@ internal sealed class NotificationArea : IDisposable
         }
         catch { }
     }
+    private bool? preRollActive;
+    public void SetPreRollActive(bool active)
+    {
+        if (preRollActive == active) return;
+        preRollActive = active;
+        icon.Text = active ? "Ivy Say — pre-roll active" : "Ivy Say — click for settings, or press Ctrl+Alt+Win+I";
+    }
     public void ShowBalloonTip(string title, string text) { try { icon.ShowBalloonTip(5000, title, text, Forms.ToolTipIcon.Info); } catch { } }
     public void ShowRecoveryAvailable() { try { icon.ShowBalloonTip(4000, "Ivy Say", "A dictation needs a look. Right-click Ivy Say and choose Session Recovery.", Forms.ToolTipIcon.Info); } catch { } }
     // Told once, when the audio becomes retryable: it explains why the recording was not lost and

@@ -15,6 +15,7 @@
     <Compile Include="../IvySay/GardenMotion.cs" Link="GardenMotion.cs" />
     <Compile Include="../IvySay/DiagnosticsStore.cs" Link="DiagnosticsStore.cs" />
     <Compile Include="../IvySay/LocalActivation.cs" Link="LocalActivation.cs" />
+    <Compile Include="../IvySay/HistoryEntry.cs" Link="HistoryEntry.cs" />
     <Compile Include="../IvySay/HistoryPolicy.cs" Link="HistoryPolicy.cs" />
     <Compile Include="../IvySay/NearbyContext.cs" Link="NearbyContext.cs" />
     <Compile Include="../IvySay/AppStyleProfiles.cs" Link="AppStyleProfiles.cs" />
@@ -58,6 +59,10 @@
     <Compile Include="../IvySay/AppVersion.cs" Link="AppVersion.cs" />
     <Compile Include="../IvySay/MicrophoneSelection.cs" Link="MicrophoneSelection.cs" />
     <Compile Include="../IvySay/AudioCapture.cs" Link="AudioCapture.cs" />
+    <Compile Include="../IvySay/PreRollOffer.cs" Link="PreRollOffer.cs" />
+    <Compile Include="../IvySay/PlaybackPrivacy.cs" Link="PlaybackPrivacy.cs" />
+    <Compile Include="../IvySay/PreRollState.cs" Link="PreRollState.cs" />
+    <Compile Include="../IvySay/PreRollBuffer.cs" Link="PreRollBuffer.cs" />
     <Compile Include="../IvySay/MicrophoneKeepPolicy.cs" Link="MicrophoneKeepPolicy.cs" />
     <Compile Include="../IvySay/ShortRecordingGuide.cs" Link="ShortRecordingGuide.cs" />
     <Compile Include="../IvySay/RecoveryAccess.cs" Link="RecoveryAccess.cs" />
