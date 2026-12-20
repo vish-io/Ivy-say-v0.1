@@ -22,6 +22,29 @@
 8. Do not claim a feature is “verified”, “atomic”, “offline”, “RTL”, or “code-switching ready” unless its acceptance gate in this document has passed.
 9. Do not put audio, transcripts, keys, or user text in logs, crash reports, diagnostics, test fixtures, or the repository.
 10. When a requirement names a default, that default is a product decision. Do not change it without a written decision in section 18.
+11. This PRD may live on a docs-only branch. Read it there, then create the implementation branch from `origin/main`. Do not use the docs branch as the implementation base, and do not commit this PRD into a feature PR.
+
+### 0.1 Clean branch requirement
+
+- Base every feature branch on `origin/main` at `53717b2` or newer.
+- One feature per branch. A branch must contain only that feature's commits.
+- Before starting, confirm the branch has no unrelated commits:
+
+```text
+git fetch origin
+git switch --create feat/a1-commit-undo origin/main
+git log --oneline origin/main..HEAD   # must be empty before work starts
+```
+
+- The PRD is a reference. Read it from the docs branch without copying it into the feature branch:
+
+```text
+git show origin/arena/6e2bfcff-ivy-say-v0-1:docs/REMAINING-WORK-PRD.md > /tmp/ivy-remaining-work-prd.md
+```
+
+- A1 and A2 are separate branches and separate PRs. Do not stack them or reuse a branch that already contains pre-roll, language, or other feature work.
+- If a branch already contains unrelated feature work, discard it. Do not try to split a dirty branch; create a fresh one from `origin/main`.
+- Group A may use existing English literals because the localization framework lands in B2. A1–A4 MUST list their new strings in the PR description so B2 can extract them. Do not add `Strings.resx` just for A1.
 
 ---
 
@@ -178,6 +201,8 @@ This is a dependency grouping, not a schedule.
 | A3 | Pre-roll + complaint-triggered offer | A1, A2 |
 | A4 | Earlier transcription | A1, A2; evaluation corpus |
 
+**A1 boundary:** `IvySay/MainWindow.xaml`, `IvySay/MainWindow.xaml.cs`, `IvySay/NotificationArea.cs`, `IvySay/UndoBuffer.cs`, and the related tests. A1 MUST NOT include pre-roll, retry, language, model, or localization-framework changes. If the base branch already contains any of those, A1 is being built on the wrong branch.
+
 ### Group B — Language
 
 | PR | Feature | Depends on |
@@ -214,7 +239,7 @@ This is a dependency grouping, not a schedule.
 
 ### 8.2 Localization and accessibility
 
-- **XR-09** Every user-facing string added by these features must go through `Strings.resx`; no new hardcoded English in XAML or C#.
+- **XR-09** From Group B onward, every user-facing string added by these features MUST go through `Strings.resx`; no new hardcoded English in XAML or C#. Group A is exempt because B2 owns the localization foundation; A1–A4 strings are added in English and listed for extraction in the PR.
 - **XR-10** Every new control must have an accessible name, keyboard access, visible focus, and high-contrast behavior.
 - **XR-11** All animations must respect Windows “Show animations” and high contrast; the unanimated interface must be complete.
 - **XR-12** Layouts must survive 30% text expansion and 150% display scaling without clipping or overlapping.
@@ -400,6 +425,21 @@ Pre-roll keeps the last 500 ms of microphone audio in memory so the first phonem
 - **PR-13** The tray tooltip or Garden status MUST indicate when pre-roll is active. Do not add a second always-on indicator that claims more than the app does.
 - **PR-14** Diagnostics MAY record pre-roll enabled, bytes prepended, and offer shown/accepted/declined. They MUST NOT record audio or a hash.
 - **PR-15** The feature MUST be documented in `README.md`, `docs/SECURITY.md`, and `docs/PRIVACY.md`.
+- **PR-16** Existing opt-in encrypted dictation history and audio history MUST be retained. Removing audio history is not part of this scope.
+- **PR-17** When pre-roll is used for a dictation, that history entry MUST save no audio. It MAY still save the transcript and result. Track a per-session `preRollUsed` flag; pass `includeAudio: preferences.HistoryAudioEnabled && !preRollUsed` at both history call sites.
+- **PR-18** The History view MUST explain a missing audio track in plain language: “Audio was not saved for this dictation because pre-roll was used.”
+
+#### 9.3.3.1 Audio-history decision
+
+The existing `HistoryEnabled` and `HistoryAudioEnabled` settings are an explicit, encrypted, local opt-in. They stay. The blanket rule in this PRD is narrower than it may look:
+
+- **Failed audio** is never written to disk.
+- **Pre-roll audio** is never written to disk and never enters history.
+- **Successful dictation audio** may be saved only when the user has enabled encrypted audio history. That is an existing product feature, not a regression.
+
+When pre-roll is used, the full capture contains bytes from before the shortcut. Those bytes must not reach `DictationHistory.RecordAsync`. The simplest and safest implementation is to save the transcript and result with no audio for that session, even when `HistoryAudioEnabled` is on. Do not slice the pre-roll off and save the rest: the saved audio would begin mid-word and no longer match the transcript.
+
+This decision preserves the existing feature for normal dictations and keeps the pre-roll promise exact. It does not require a history migration. Existing entries keep their audio.
 
 #### 9.3.4 Copy
 
@@ -421,6 +461,9 @@ Pre-roll keeps the last 500 ms of microphone audio in memory so the first phonem
 8. Accept the offer with `KeepMicrophoneReady` off. Confirm the app explains the dependency and does not silently enable the keeper.
 9. Turn pre-roll off. Confirm the buffer is cleared immediately.
 10. Confirm no offer appears on first launch or after a normal successful dictation.
+11. Enable history and audio history. Dictate without pre-roll. Confirm the entry has playable audio.
+12. Enable history, audio history, and pre-roll. Dictate. Confirm the entry has no audio, the transcript is present, and the History view explains why audio is missing.
+13. Disable audio history. Dictate with and without pre-roll. Confirm no entry has audio.
 
 #### 9.3.6 Out of scope
 
@@ -842,6 +885,7 @@ All strings are English source text and MUST go through `Strings.resx`.
 - `Keep the first word (pre-roll)`
 - `Holds 500 ms of audio in memory before you press the shortcut. Never saved. Requires Keep Microphone Ready.`
 - `Delete buffered audio`
+- `Audio was not saved for this dictation because pre-roll was used.`
 
 ### 11.4 Offline
 
@@ -889,10 +933,11 @@ All strings are English source text and MUST go through `Strings.resx`.
 
 | Data | Where it lives | Leaves the PC? | Retention |
 |---|---|---|---|
-| Audio during dictation | Memory | To Groq in Cloud/Auto cloud path | Until request completes; failed audio held in memory up to 10 min only if retryable |
-| Pre-roll audio | Memory | Only as part of a later dictation | 500 ms rolling; cleared on capture/exit |
+| Audio during dictation | Memory; encrypted history only if audio history is enabled | To Groq in Cloud/Auto cloud path | Until request completes; history per retention setting; pre-roll sessions save no audio |
+| Pre-roll audio | Memory only | Only as part of the next dictation | 500 ms rolling; cleared on capture/exit; never history, never disk |
 | Transcript | Memory; encrypted history only if enabled | To Groq for formatting | Per history setting |
-| Failed audio | Memory | Only on explicit Retry | Cleared as RT-06 |
+| Failed audio | Memory only | Only on explicit Retry | Cleared as RT-06 |
+| History audio | Encrypted local history only when `HistoryAudioEnabled` is on | No | `HistoryDays`; never for a pre-roll session |
 | Key | DPAPI-protected local store | To Groq | Until deleted |
 | Per-app language | Local personalization JSON | No | Until cleared |
 | UI language | Local preferences | No | Until changed |
@@ -911,6 +956,7 @@ All strings are English source text and MUST go through `Strings.resx`.
 - **SEC-08** Translation files are data, not executable resources. Validate locale codes against the registry.
 - **SEC-09** Third-party notices and model licences must ship with the app.
 - **SEC-10** No new telemetry endpoint, SDK, or analytics dependency.
+- **SEC-11** Encrypted audio history remains an explicit opt-in. Pre-roll audio and failed audio must never enter a history entry. A pre-roll session must save no audio even when `HistoryAudioEnabled` is on.
 
 ---
 
@@ -1003,7 +1049,8 @@ All strings are English source text and MUST go through `Strings.resx`.
 - GPU and ARM64.
 - Bundled models.
 - Real-time streaming into the target.
-- A disk queue for audio.
+- A disk queue of failed audio.
+- Removing the existing opt-in encrypted audio-history feature.
 - Telemetry.
 - Paid translation or paid model hosting.
 - A full visual redesign.
@@ -1031,6 +1078,7 @@ These are decisions the founder must confirm. The defaults below are the impleme
 | D13 | Uninstall removes models | Offer, do not silently delete |
 | D14 | Keep `StreamDirect` code | Remove or guard with a test-only constant |
 | D15 | Urdu vs Arabic for RTL | Urdu for the Indian wedge; Arabic later |
+| D16 | Audio history when pre-roll is used | Keep audio history for normal dictations; save no audio for a pre-roll session |
 
 ---
 

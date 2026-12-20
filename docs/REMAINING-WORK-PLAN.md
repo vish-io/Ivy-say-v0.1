@@ -411,7 +411,7 @@ A new user on a clean Windows 11 PC can:
 2. Dictate into any app in under 90 seconds from launch.
 3. See that text is not inserted until it is ready.
 4. Undo the last insertion with one click.
-5. Retry a failed cloud dictation without speaking again, with no audio on disk.
+5. Retry a failed cloud dictation without speaking again, with no failed audio on disk.
 6. Enable pre-roll after a real first-word complaint, not before.
 7. Use per-app language overrides.
 8. Use the UI in eight languages without clipped layout.
