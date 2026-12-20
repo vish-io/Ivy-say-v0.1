@@ -24,6 +24,7 @@ internal sealed class AudioRecorder : IDisposable
     // Per-instance copy: a fallback from a previous attempt must never describe this one.
     public string SelectionDetail { get; private set; } = "";
     public bool SelectionFellBack { get; private set; }
+    public bool UsedPreRoll => borrowed?.UsedPreRoll == true;
 
     // Public so Settings lists exactly the devices the recorder would consider.
     internal static IReadOnlyList<MicrophoneDevice> EnumerateDevices()

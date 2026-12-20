@@ -55,6 +55,7 @@
      <!-- The mock's idle leaf bud: one 12 x 6 leaf in the capsule, breathing slowly. -->
      <Border x:Name="IdleDot" Width="12" Height="6" CornerRadius="3" Background="#5FD39A" VerticalAlignment="Center"/>
     </StackPanel>
+    <Ellipse x:Name="PreRollIndicator" Width="6" Height="6" Fill="#FFB454" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,5,0" Visibility="Collapsed" IsHitTestVisible="False" AutomationProperties.Name="Microphone pre-roll active"/>
     <!-- The open pill, in the mock's order: the tone chip, the voice wave, the timer, the stop.
          The state word and the Bud sit between the chip and the wave, and only appear when the
          state is one the wave cannot express (working, done, needs you). -->

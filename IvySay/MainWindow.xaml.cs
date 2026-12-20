@@ -168,7 +168,7 @@ public partial class MainWindow : Window
             // Resting comes first: a finished dictation shrinks back to the bar, and only a
             // user who asked for "hide when idle" never sees it happen.
             if (islandExpanded) ApplyIslandShape(false, animate: true);
-            if (PillVisibilityPolicy.ShouldHide(Preferences.Load().HidePillWhenIdle, hotkeyRegistered, recorder != null, busy, SettingsOpen, notificationArea != null)) Hide();
+            if (!microphoneKeeper.PreRollActive && PillVisibilityPolicy.ShouldHide(Preferences.Load().HidePillWhenIdle, hotkeyRegistered, recorder != null, busy, SettingsOpen, notificationArea != null)) Hide();
         };
         // Whenever nothing is recording, make sure the endpoint is held open. Cheap: it only
         // reopens when the handle is gone or the user changed the saved device.
@@ -176,8 +176,10 @@ public partial class MainWindow : Window
         {
             if (recorder != null || busy) return;
             var preferences = Preferences.Load();
-            if (!preferences.KeepMicrophoneReady) { microphoneKeeper.Stop(); return; }
-            microphoneKeeper.EnsureRunning(preferences.Microphone);
+            microphoneKeeper.SetPreRollEnabled(preferences.KeepMicrophoneReady && preferences.PreRollEnabled);
+            if (!preferences.KeepMicrophoneReady) microphoneKeeper.Stop();
+            else microphoneKeeper.EnsureRunning(preferences.Microphone);
+            UpdatePreRollIndicator();
         };
         updateCheckTimer.Tick += (_, _) => _ = TickUpdateCheckAsync();
         updateInstallTimer.Tick += (_, _) => TryApplyUpdate();
@@ -187,7 +189,9 @@ public partial class MainWindow : Window
             // picks a different input, so the first press after any idle period just works.
             hoverTimer.Start();
             var loaded = Preferences.Load();
+            microphoneKeeper.SetPreRollEnabled(loaded.KeepMicrophoneReady && loaded.PreRollEnabled);
             if (loaded.KeepMicrophoneReady) microphoneKeeper.Start(loaded.Microphone);
+            UpdatePreRollIndicator();
             keeperTimer.Start();
             PillSurface.UpdateLayout();
             // Always appear expanded for a moment on every launch, so the version and build
@@ -602,6 +606,8 @@ public partial class MainWindow : Window
                 SetStatus("Getting your mic…", "Wait for Listening before speaking", PillState.Working);
                 await recorder.StartAsync(lifetime.Token);
                 Diagnostics.Record(recorder.SelectionFellBack ? DiagnosticKind.MicrophoneFallback : DiagnosticKind.MicrophoneOpened, DiagnosticStage.Microphone);
+                if (recorder.UsedPreRoll) Diagnostics.Record(DiagnosticKind.PreRollUsed, DiagnosticStage.Microphone);
+                UpdatePreRollIndicator();
                 recordingPaused = false;
                 memorySafetyStop = false;
                 PauseGlyph.Text = "Ⅱ";
@@ -1053,7 +1059,7 @@ public partial class MainWindow : Window
             }
             else ShowError(ex, stage);
         }
-        finally { commandRecording = false; commandSelection = null; listeningStartedAt = null; ResumeMicrophoneKeeper(); recordingCancellation?.Cancel(); recordingCancellation?.Dispose(); recordingCancellation = null; chunkSession = null; recordingPreferences = null; recordingPersonal = null; recordingKey = null; recordingAppName = null; recordingNearby = null; recordingHistoryTarget = null; settingsTargetElement = null; noteInsertTarget = null; practiceInsert = false; current.Dispose(); session.Complete(); ScheduleIdleHide(); }
+        finally { commandRecording = false; commandSelection = null; listeningStartedAt = null; recordingCancellation?.Cancel(); recordingCancellation?.Dispose(); recordingCancellation = null; chunkSession = null; recordingPreferences = null; recordingPersonal = null; recordingKey = null; recordingAppName = null; recordingNearby = null; recordingHistoryTarget = null; settingsTargetElement = null; noteInsertTarget = null; practiceInsert = false; current.Dispose(); session.Complete(); ResumeMicrophoneKeeper(); ScheduleIdleHide(); }
     }
 
     private void SaveRecovery(string text, string explanation, bool allowUnsafeCopy)
@@ -1372,7 +1378,19 @@ public partial class MainWindow : Window
     private void ResumeMicrophoneKeeper()
     {
         var preferences = Preferences.Load();
+        microphoneKeeper.SetPreRollEnabled(preferences.KeepMicrophoneReady && preferences.PreRollEnabled);
         if (preferences.KeepMicrophoneReady) microphoneKeeper.EnsureRunning(preferences.Microphone);
+        else microphoneKeeper.Stop();
+        UpdatePreRollIndicator();
+    }
+    private void UpdatePreRollIndicator()
+    {
+        bool active = microphoneKeeper.PreRollActive;
+        PreRollIndicator.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
+        PillSurface.ToolTip = active
+            ? "Microphone pre-roll is active: up to half a second is held in memory."
+            : "Drag to move · right-click for recovery, style and Settings";
+        if (active && !IsVisible) ShowPill();
     }
     // The resting mark is a 34 x 12 capsule. When the pointer comes near it, the full pill opens,
     // so the status, stop button and menu are reachable without landing on a few pixels; when the
@@ -1396,8 +1414,13 @@ public partial class MainWindow : Window
     private void ApplyLivePreferences()
     {
         var saved = Preferences.Load();
-        if (saved.KeepMicrophoneReady) { microphoneKeeper.Stop(); microphoneKeeper.Start(saved.Microphone); }
-        else microphoneKeeper.Stop();
+        microphoneKeeper.SetPreRollEnabled(saved.KeepMicrophoneReady && saved.PreRollEnabled);
+        if (recorder == null && !busy)
+        {
+            if (saved.KeepMicrophoneReady) { microphoneKeeper.Stop(); microphoneKeeper.Start(saved.Microphone); }
+            else microphoneKeeper.Stop();
+        }
+        UpdatePreRollIndicator();
         if (!saved.HidePillWhenIdle) { idleHideTimer.Stop(); ShowPill(); }
     }
 
@@ -1690,8 +1713,13 @@ public partial class MainWindow : Window
             var saved = Preferences.Load();
             // Apply the microphone choice now: the user just changed it, and the next press
             // should use it without a restart.
-            if (saved.KeepMicrophoneReady) { microphoneKeeper.Stop(); microphoneKeeper.Start(saved.Microphone); }
-            else microphoneKeeper.Stop();
+            microphoneKeeper.SetPreRollEnabled(saved.KeepMicrophoneReady && saved.PreRollEnabled);
+            if (recorder == null && !busy)
+            {
+                if (saved.KeepMicrophoneReady) { microphoneKeeper.Stop(); microphoneKeeper.Start(saved.Microphone); }
+                else microphoneKeeper.Stop();
+            }
+            UpdatePreRollIndicator();
             if (!saved.HidePillWhenIdle) { idleHideTimer.Stop(); ShowPill(); }
             // The key just saved is the one the app now has to register. Reporting the result here
             // is what keeps the pill's "is taken" line and the page's line about the same fact.

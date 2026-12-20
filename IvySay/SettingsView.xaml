@@ -155,9 +155,20 @@
                   <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                   <StackPanel>
                     <TextBlock Text="Keep the microphone ready" Style="{StaticResource RowLabel}"/>
-                    <TextBlock Text="Keeps the mic awake so the first press never misses. It never records." Style="{StaticResource HintText}"/>
+                    <TextBlock Text="Keeps the mic awake. Idle audio is discarded unless pre-roll is enabled." Style="{StaticResource HintText}"/>
                   </StackPanel>
                   <CheckBox x:Name="KeepMicrophoneReady" Grid.Column="1" VerticalAlignment="Center" AutomationProperties.Name="Keep the microphone ready"/>
+                </Grid>
+              </Border>
+              <Border Style="{StaticResource SettingsRow}">
+                <Grid>
+                  <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                  <StackPanel>
+                    <TextBlock Text="Keep the last half-second before you press the key" Style="{StaticResource RowLabel}"/>
+                    <TextBlock Text="Off by default. Held in memory; sent with your recording when you dictate." Style="{StaticResource HintText}" TextWrapping="Wrap"/>
+                    <TextBlock Text="Requires Keep the microphone ready. The mic indicator stays visible." Style="{StaticResource HintText}" TextWrapping="Wrap"/>
+                  </StackPanel>
+                  <CheckBox x:Name="PreRollEnabled" Grid.Column="1" VerticalAlignment="Center" AutomationProperties.Name="Keep the last half-second before you press the key"/>
                 </Grid>
               </Border>
               <Border Style="{StaticResource SettingsRow}">

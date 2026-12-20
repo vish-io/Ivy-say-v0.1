@@ -25,11 +25,12 @@ internal static class SpeechLanguages
             .Where(IsHint).Distinct(StringComparer.Ordinal).Take(5).ToArray();
     internal static IReadOnlyList<SpeechLanguage> Choices(IEnumerable<string>? recent)
     {
-        var selected = (recent ?? Array.Empty<string>()).Where(IsHint).Distinct(StringComparer.Ordinal).Take(5).ToHashSet(StringComparer.Ordinal);
+        var selected = (recent ?? Array.Empty<string>()).Where(IsHint).Distinct(StringComparer.Ordinal).Take(5).ToArray();
         // Keep the original four indexes stable for existing bindings and automation.
         var first = All.Take(4).Select(x => selected.Contains(x.Code) ? x with { Recent = true } : x);
         var rest = All.Skip(4);
-        return first.Concat(rest.Where(x => selected.Contains(x.Code)).Select(x => x with { Recent = true }))
-            .Concat(rest.Where(x => !selected.Contains(x.Code))).ToArray();
+        var recentRest = selected.Select(code => All.First(x => x.Code == code))
+            .Where(x => All.Take(4).All(firstItem => firstItem.Code != x.Code)).Select(x => x with { Recent = true });
+        return first.Concat(recentRest).Concat(rest.Where(x => !selected.Contains(x.Code))).ToArray();
     }
 }

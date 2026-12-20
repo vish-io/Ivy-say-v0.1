@@ -234,6 +234,7 @@ public partial class SettingsView : UserControl
         RefreshMicrophoneList(preferences.Microphone);
         microphoneSignature = string.Join("|", AudioRecorder.EnumerateDevices().Select(d => d.Name));
         KeepMicrophoneReady.IsChecked = preferences.KeepMicrophoneReady;
+        PreRollEnabled.IsChecked = preferences.PreRollEnabled;
         ShowVine.IsChecked = preferences.ShowVine;
         StartOnLogin.IsChecked = preferences.StartOnLogin;
         RefreshStartupStatus(preferences.StartOnLogin);
@@ -357,6 +358,7 @@ public partial class SettingsView : UserControl
                 existing.CommandShortcutModifiers = selectedCommandShortcut.Modifiers;
                 existing.StartOnLogin = StartOnLogin.IsChecked == true;
                 existing.KeepMicrophoneReady = KeepMicrophoneReady.IsChecked == true;
+                existing.PreRollEnabled = PreRollEnabled.IsChecked == true;
                 existing.CompressionKbps = Compression.SelectedIndex switch { 1 => 24, 2 => 32, 3 => 48, _ => 0 };
                 existing.QuickNotesFolder = chosenNotesFolder;
                 if (existing.Language != selectedLanguage)

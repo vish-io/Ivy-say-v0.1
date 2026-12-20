@@ -204,6 +204,8 @@ internal static class Program
                 // The comparison window is a diagnostic surface that used to be reachable only by
                 // first opening the testing panel. It must be off, and switchable on its own.
                 CheckPreferenceRoundTrip(window.Page, save);
+                var preRoll = (CheckBox)window.Page.FindName("PreRollEnabled");
+                if (preRoll.IsChecked != false) throw new Exception("Pre-roll must be off by default");
                 var nearbySharing = (CheckBox)window.Page.FindName("ShareNearbyText");
                 if (nearbySharing.IsChecked != false) throw new Exception("Nearby sharing must be off by default");
                 // Saving on and then off must survive a settings reload, not just repaint a switch.
@@ -655,7 +657,7 @@ internal static class Program
             .Where(p => p.CanRead && p.CanWrite && p.GetIndexParameters().Length == 0).ToArray();
         var edited = new HashSet<string>(StringComparer.Ordinal) {
             "ShortcutKey", "ShortcutModifiers", "ShortcutMode", "Shortcut", "UndoShortcutKey", "UndoShortcutModifiers",
-            "CommandShortcutKey", "CommandShortcutModifiers", "StartOnLogin", "KeepMicrophoneReady", "CompressionKbps",
+            "CommandShortcutKey", "CommandShortcutModifiers", "StartOnLogin", "KeepMicrophoneReady", "PreRollEnabled", "CompressionKbps",
             "QuickNotesFolder", "Language", "SpellingHints", "Microphone", "ShowVine", "ShowComparison",
             "ComparisonSettingMigrated", "ShowTestingTools", "DiagnosticsEnabled", "ShareNearbyText", "HistoryEnabled", "HistoryAudioEnabled", "HistoryDays"
         };

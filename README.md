@@ -225,3 +225,7 @@ The Garden is the app's home and it is one window: a 960 × 680 surface (minimum
 Motion is used to show state, never as decoration that delays you: the bar breathes while idle, the level meter moves while you speak, a finished dictation gets one small pulse, and buttons press in. Every animation is skipped when Windows animations are turned off or high contrast is on, and the un-animated interface is always complete.
 
 For a recognised terminal or console, the review card shows an editable draft, the Whisper transcript, an optional textual change summary, and audio playback. It does not offer automatic insertion into the terminal; you may copy or discard. Differences are not accuracy judgments. Check the caret and selection: the app cannot prove they have not moved. Windows accepting input does not prove the target rendered it correctly, and insertion is never automatically retried. Reviewed insertions are not currently saved to dictation history or used for automatic learning.
+
+### Optional pre-roll
+
+Pre-roll is off by default. If enabled alongside **Keep the microphone ready**, Ivy Say holds up to half a second of idle audio in memory and shows a microphone indicator. Starting a dictation includes that audio in the recording sent to Groq. The buffer is cleared on stop, disable and exit, and is not intentionally saved to disk; operating-system paging or crash dumps can still retain it.

@@ -9,7 +9,7 @@ using System.Text.Json.Serialization;
 namespace IvySay;
 
 // This schema deliberately has no free-text field for user content, paths, or exception messages.
-internal enum DiagnosticKind { WelcomeShown, KeySaved, ShortcutSet, DictationSucceeded, DictationFailed, MicrophoneOpened, MicrophoneFallback, MicrophoneFailed, TranscriptionComplete, TranscriptionFallback, FormattingComplete, FormattingFailed, FormattingFallback, Crash, StateIdle, StateListening, StateWorking, StateDone, StateProblem, UpdateSucceeded, UpdateFailed }
+internal enum DiagnosticKind { WelcomeShown, KeySaved, ShortcutSet, DictationSucceeded, DictationFailed, MicrophoneOpened, PreRollUsed, MicrophoneFallback, MicrophoneFailed, TranscriptionComplete, TranscriptionFallback, FormattingComplete, FormattingFailed, FormattingFallback, Crash, StateIdle, StateListening, StateWorking, StateDone, StateProblem, UpdateSucceeded, UpdateFailed }
 internal enum DiagnosticStage { None, Setup, Microphone, Transcription, Formatting, Insertion, Update, Application }
 internal enum DiagnosticError { None, Network, Http, Timeout, Cancelled, Microphone, InvalidData, NoSpeech, MissingKey, ReviewRequired, Other }
 internal enum DiagnosticModel { Unknown, WhisperTurbo, WhisperLarge, FormattingFast, FormattingQuality, FormattingLastResort }

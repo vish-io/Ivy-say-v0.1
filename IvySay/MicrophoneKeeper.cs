@@ -18,16 +18,23 @@ namespace IvySay;
 //
 // So there is exactly one handle now. It stays open and running the whole time, and a
 // dictation borrows it: TryBeginCapture starts filling the buffer, EndCapture stops. While no
-// dictation is active the sample sink discards every buffer, so nothing is retained anywhere.
+// dictation is active, samples are discarded unless the user explicitly enables pre-roll.
 //
 // What it costs, stated plainly: the microphone is genuinely open while Ivy Say runs, and
-// Windows shows its in-use indicator. Samples are discarded unless a dictation is active, and
-// the buffer lives only in memory. Turning off "Keep the microphone ready" in Settings falls
+// Windows shows its in-use indicator. Optional pre-roll and the capture buffer live in memory. Turning off "Keep the microphone ready" in Settings falls
 // back to opening a handle per dictation, exactly as older builds did.
 internal sealed class MicrophoneKeeper : IDisposable
 {
     private readonly object sync = new();
     private readonly MemoryStream captured = new();
+    private readonly PreRollBuffer preRoll = new();
+    private bool preRollEnabled, suppressPreRoll;
+    public bool UsedPreRoll { get; private set; }
+    public bool PreRollActive { get { lock (sync) return preRollEnabled && input != null && !capturing && !suppressPreRoll; } }
+    public void SetPreRollEnabled(bool enabled)
+    {
+        lock (sync) { preRollEnabled = enabled; if (!enabled) preRoll.Clear(); }
+    }
     private WaveInEvent? input;
     private int openedDevice = int.MinValue;
     private bool capturing, paused;
@@ -132,6 +139,12 @@ internal sealed class MicrophoneKeeper : IDisposable
             if (input == null) Start(microphone);
             if (input == null) return false;
             captured.SetLength(0);
+            byte[] prefix = preRollEnabled ? preRoll.Drain() : Array.Empty<byte>();
+            preRoll.Clear();
+            UsedPreRoll = prefix.Length > 0;
+            if (UsedPreRoll) captured.Write(prefix, 0, prefix.Length);
+            Array.Clear(prefix);
+            suppressPreRoll = false;
             limitReached = false;
             level = 0;
             capturing = true;
@@ -166,6 +179,8 @@ internal sealed class MicrophoneKeeper : IDisposable
         lock (sync)
         {
             capturing = false;
+            suppressPreRoll = true;
+            preRoll.Clear();
             if (captured.Length < MinimumUsefulBytes) throw new InvalidOperationException("Recording was too short. Please try again.");
             return WavEncoder.Encode16KhzMono(captured.ToArray());
         }
@@ -174,7 +189,7 @@ internal sealed class MicrophoneKeeper : IDisposable
     // Abandon a borrowed capture without returning or retaining its samples.
     internal void DiscardCapture()
     {
-        lock (sync) { capturing = false; captured.SetLength(0); captured.Capacity = 0; level = 0; }
+        lock (sync) { capturing = false; captured.SetLength(0); captured.Capacity = 0; preRoll.Clear(); suppressPreRoll = false; level = 0; }
     }
 
     // Waits for the first buffer, so "Listening" is only shown once audio is actually flowing.
@@ -199,9 +214,13 @@ internal sealed class MicrophoneKeeper : IDisposable
         }
         lock (sync)
         {
-            // Nothing is kept outside a dictation: this is the line that makes the always-on
-            // handle a heartbeat rather than a recording.
-            if (!capturing || paused) { level = 0; return; }
+            // Idle samples are discarded by default; only explicit consent enables the ring.
+            if (!capturing)
+            {
+                if (preRollEnabled && input != null && !suppressPreRoll) preRoll.Append(e.Buffer.AsSpan(0, e.BytesRecorded));
+                level = 0; return;
+            }
+            if (paused) { level = 0; return; }
             level = count == 0 ? 0 : (int)Math.Sqrt((double)energy / count);
             int remaining = MaxBytes - (int)captured.Length;
             if (remaining > 0) captured.Write(e.Buffer, 0, Math.Min(remaining, e.BytesRecorded));
@@ -216,6 +235,7 @@ internal sealed class MicrophoneKeeper : IDisposable
         input = null;
         openedDevice = int.MinValue;
         capturing = false;
+        preRoll.Clear();
         if (device == null) return;
         try { device.StopRecording(); } catch { /* Already stopped. */ }
         try { device.Dispose(); } catch { /* Already released. */ }
@@ -233,7 +253,7 @@ internal sealed class MicrophoneKeeper : IDisposable
 
     public void Dispose()
     {
-        lock (sync) { disposed = true; }
+        lock (sync) { disposed = true; preRollEnabled = false; preRoll.Clear(); }
         Stop();
         lock (sync) captured.Dispose();
     }

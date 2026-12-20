@@ -19,6 +19,7 @@ public class SpeechLanguagesTests
         var result = SpeechLanguages.Remember(new[] { "en", "auto", "es", "xx", "hi", "es", "pa", "fr" }, "ar");
         Assert.Equal(new[] { "ar", "en", "es", "hi", "pa" }, result);
         Assert.True(SpeechLanguages.Choices(result).Single(x => x.Code == "ar").Recent);
+        Assert.Equal(new[] { "ar", "es" }, SpeechLanguages.Choices(result).Skip(4).Take(2).Select(x => x.Code));
     }
     [Fact]
     public void PreferencesKeepSupportedLanguageAndFilterUnknownRecents()

@@ -86,6 +86,7 @@
     <Compile Include="../IvySay/PersonalizationRules.cs" Link="PersonalizationRules.cs" />
     <Compile Include="../IvySay/ChunkedTranscription.cs" Link="ChunkedTranscription.cs" />
     <Compile Include="../IvySay/AudioSignal.cs" Link="AudioSignal.cs" />
+    <Compile Include="../IvySay/PreRollBuffer.cs" Link="PreRollBuffer.cs" />
     <Compile Include="../IvySay/AudioPayload.cs" Link="AudioPayload.cs" />
     <Compile Include="../IvySay/WavEncoder.cs" Link="WavEncoder.cs" />
     <Compile Include="../IvySay/GroqConnectionPool.cs" Link="GroqConnectionPool.cs" />
