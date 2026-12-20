@@ -1,4 +1,4 @@
-﻿using System.Windows;
+using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Controls.Primitives;
@@ -1983,6 +1983,7 @@ public partial class MainWindow : Window
     // state change lands back on a fully consistent shape, opacity and visibility.
     private void ApplyIslandShape(bool expanded, bool animate)
     {
+        if (!expanded) HideUndoButton();
         islandExpanded = expanded;
         if (animate && IslandMotionAllowed && IsVisible && PillSurface.IsLoaded)
         {
