@@ -694,12 +694,13 @@ public partial class MainWindow : Window
     // Stops and processes one dictation. `current` is the recorder holding the words; `savedWav`
     // is the memory-only recording a retry re-sends instead of capturing again. Everything else
     // comes from the fields the caller restored: target, snapshot, key, cancellation, chunks.
-    private async Task ProcessDictationAsync(AudioRecorder? current, byte[]? savedWav, bool retried)
+    private async Task ProcessDictationAsync(AudioRecorder? current, byte[]? savedWav, bool retried, bool savedPreRollUsed = false)
     {
         // A new attempt starts with no offer of its own: whatever happens below decides.
         retryOffered = false;
         retryCancelled = false;
         byte[]? capturedAudio = savedWav; // null until the recorder hands the audio over
+        bool preRollUsed = retried ? savedPreRollUsed : current?.PreRollUsed == true;
         string? recoverableText = null;
         string? formattingError = null;
         bool allowUnsafeCopy = false;
@@ -713,7 +714,6 @@ public partial class MainWindow : Window
             var capturedNearby = recordingNearby is { IsCompletedSuccessfully: true } ? recordingNearby.Result : null;
             Task<string?>? verifiedNearby = capturedNearby != null && nearbyTarget.Window == target
                 ? CorrectionReader.TryAsync(() => NearbyContextReader.Verify(nearbyTarget, nearbyControl, capturedNearby)) : null;
-            bool preRollUsed = current?.PreRollUsed == true;
             byte[] wav;
             double recordingMs = listeningStartedAt?.Elapsed.TotalMilliseconds ?? 0;
             // A retry already holds the audio in memory: the recorder stopped when the user
@@ -1013,7 +1013,7 @@ public partial class MainWindow : Window
                 if (preferences.LearnCorrections || preferences.LearnAppStyles) LearningFeedback.Finish("Direct streaming skips learning; choose Wait until the text is ready to learn from edits.");
                 _ = UsageStatistics.Default.RecordAsync(polishedText!, recordingDuration, DateTime.Now);
                 SproutHistory.Default.Record(WordCount.Count(polishedText!), DateTime.Now);
-                if (preferences.HistoryEnabled && !isSnippet) _ = SaveHistoryAsync(raw, polishedText!, preRollUsed ? Array.Empty<byte>() : wav, preferences.HistoryAudioEnabled && !preRollUsed, preRollUsed ? "PreRoll" : null, recordingHistoryTarget, recordingHistoryGeneration, lifetime.Token);
+                if (preferences.HistoryEnabled && !isSnippet && !retried) _ = SaveHistoryAsync(raw, polishedText!, preRollUsed ? Array.Empty<byte>() : wav, preferences.HistoryAudioEnabled && !preRollUsed, preRollUsed ? HistoryEntry.PreRollReason : null, recordingHistoryTarget, recordingHistoryGeneration, lifetime.Token);
                 recoverableText = null;
                 ClearReportedProblem();
                 SetCompletionStatus(firstWordTimer, formattingModel, usedFallback);
@@ -1029,7 +1029,7 @@ public partial class MainWindow : Window
                     return;
                 }
                 if (preferences.ShowComparison)
-                    new ComparisonWindow(raw, corrected, polishedText, TranscribeLabel() + (chunkSession!.UsedFullRecordingFallback ? " · full WAV retry" : chunkSession.ChunkCount > 0 ? " · chunked" : " · full recording"), transcriptionTimer.Elapsed, formattingTime, firstDeltaTime, formattingError, ModelLabel(formattingModel), usedFallback, preferences.Polish && !isSnippet, preferences.UsePersonalization, wav, preferences.Microphone ?? "Windows default (may change after restart)", formatterChoice.Reason, isSnippet ? expansion : null).Show();
+                    new ComparisonWindow(raw, corrected, polishedText, TranscribeLabel() + (chunkSession!.UsedFullRecordingFallback ? " · full WAV retry" : chunkSession.ChunkCount > 0 ? " · chunked" : " · full recording"), transcriptionTimer.Elapsed, formattingTime, firstDeltaTime, formattingError, ModelLabel(formattingModel), usedFallback, preferences.Polish && !isSnippet, preferences.UsePersonalization, PlaybackPrivacy.ForWindow(wav, preRollUsed), preferences.Microphone ?? "Windows default (may change after restart)", formatterChoice.Reason, isSnippet ? expansion : null).Show();
                 return;
             }
             // Never review, insert, or record a missing result. This also makes the
@@ -1055,7 +1055,7 @@ public partial class MainWindow : Window
                 // Console output is shown for manual review/copy only; never offer automatic
                 // insertion back into a shell, including for matched snippets.
                 string editNote = editSummary != null ? $" Edits applied to your words: {editSummary}." : "";
-                new ReviewWindow(resultText, raw, reviewReason + editNote + " Review before copying.", wav, null, preferences.EditBasedFormatting).Show();
+                new ReviewWindow(resultText, raw, reviewReason + editNote + " Review before copying.", PlaybackPrivacy.ForWindow(wav, preRollUsed), null, preferences.EditBasedFormatting).Show();
                 recoverableText = null;
                 return;
             }
@@ -1103,14 +1103,14 @@ public partial class MainWindow : Window
             if (polishedText != null) firstWordTimer?.Complete();
             _ = UsageStatistics.Default.RecordAsync(resultText, recordingDuration, DateTime.Now);
             SproutHistory.Default.Record(WordCount.Count(resultText), DateTime.Now);
-            if (preferences.HistoryEnabled && !isSnippet && !retried) _ = SaveHistoryAsync(raw, resultText, preRollUsed ? Array.Empty<byte>() : wav, preferences.HistoryAudioEnabled && !preRollUsed, preRollUsed ? "PreRoll" : null, recordingHistoryTarget, recordingHistoryGeneration, lifetime.Token);
+            if (preferences.HistoryEnabled && !isSnippet && !retried) _ = SaveHistoryAsync(raw, resultText, preRollUsed ? Array.Empty<byte>() : wav, preferences.HistoryAudioEnabled && !preRollUsed, preRollUsed ? HistoryEntry.PreRollReason : null, recordingHistoryTarget, recordingHistoryGeneration, lifetime.Token);
             recoverableText = null;
             if (formattingError != null) SetStatus("Typed untidied", usedFallback ? $"{formattingError} · cleanup failed" : formattingError, PillState.Done);
             else if (isSnippet) SetStatus("Phrase typed", "AI formatting skipped", PillState.Done);
             else if (polishedText != null) SetCompletionStatus(firstWordTimer, formattingModel, usedFallback);
             else SetStatus("Ready", shortcutLabel, PillState.Idle);
             if (preferences.ShowComparison)
-                new ComparisonWindow(raw, corrected, polishedText, TranscribeLabel() + (chunkSession!.UsedFullRecordingFallback ? " · full WAV retry" : chunkSession.ChunkCount > 0 ? " · chunked" : " · full recording"), transcriptionTimer.Elapsed, formattingTime, firstDeltaTime, formattingError, ModelLabel(formattingModel), usedFallback, preferences.Polish && !isSnippet, preferences.UsePersonalization, wav, preferences.Microphone ?? "Windows default (may change after restart)", formatterChoice.Reason, isSnippet ? expansion : null).Show();
+                new ComparisonWindow(raw, corrected, polishedText, TranscribeLabel() + (chunkSession!.UsedFullRecordingFallback ? " · full WAV retry" : chunkSession.ChunkCount > 0 ? " · chunked" : " · full recording"), transcriptionTimer.Elapsed, formattingTime, firstDeltaTime, formattingError, ModelLabel(formattingModel), usedFallback, preferences.Polish && !isSnippet, preferences.UsePersonalization, PlaybackPrivacy.ForWindow(wav, preRollUsed), preferences.Microphone ?? "Windows default (may change after restart)", formatterChoice.Reason, isSnippet ? expansion : null).Show();
         }
         catch (OperationCanceledException ex) when (lifetime.IsCancellationRequested) { Diagnostics.Record(DiagnosticKind.DictationFailed, DiagnosticStage.Application, ex); }
         catch (Exception ex) when (ex is TimeoutException || (ex is OperationCanceledException && sessionToken.IsCancellationRequested))
@@ -1120,7 +1120,7 @@ public partial class MainWindow : Window
             else if (ex is TimeoutException)
             {
                 // A budget running out is transient: offer the same recording again.
-                if (OfferRetry(capturedAudio, ex, stage, userCancelled: false) == RetryOffer.None)
+                if (OfferRetry(capturedAudio, ex, stage, userCancelled: false, preRollUsed) == RetryOffer.None)
                     SetStatus("Timed out", "Nothing was typed. Try again", PillState.Problem);
             }
             else
@@ -1143,7 +1143,7 @@ public partial class MainWindow : Window
             }
             // RT-02: the recording is kept only when capture finished and the failure is one that
             // can plausibly answer on a second attempt. Everything else keeps its own message.
-            else if (OfferRetry(capturedAudio, ex, stage, sessionToken.IsCancellationRequested || lifetime.IsCancellationRequested) == RetryOffer.None)
+            else if (OfferRetry(capturedAudio, ex, stage, sessionToken.IsCancellationRequested || lifetime.IsCancellationRequested, preRollUsed) == RetryOffer.None)
                 ShowError(ex, stage);
         }
         finally { commandRecording = false; commandSelection = null; listeningStartedAt = null; recordingCancellation?.Cancel(); recordingCancellation?.Dispose(); recordingCancellation = null; chunkSession = null; recordingPreferences = null; recordingPersonal = null; recordingKey = null; recordingAppName = null; recordingNearby = null; recordingHistoryTarget = null; settingsTargetElement = null; noteInsertTarget = null; practiceInsert = false; current?.Dispose(); recordingHints = ""; session.Complete(); ResumeMicrophoneKeeper(); if (undoBuffer.Peek != null) ShowUndoButton(); RefreshRetryAffordances(); ScheduleIdleHide(); }
@@ -1195,7 +1195,7 @@ public partial class MainWindow : Window
 
     // RT-02 to RT-04 and RT-13: the recording is kept only when capture finished and the failure
     // is one a second attempt can plausibly get past. Every other failure keeps its own message.
-    private RetryOffer OfferRetry(byte[]? audio, Exception? error, string stage, bool userCancelled)
+    private RetryOffer OfferRetry(byte[]? audio, Exception? error, string stage, bool userCancelled, bool preRollUsed)
     {
         var verdict = RetryPolicy.Classify(error, stage, userCancelled);
         var settingsSnapshot = recordingPreferences;
@@ -1221,7 +1221,7 @@ public partial class MainWindow : Window
         DateTimeOffset failedAt = RetryRetentionPolicy.FailedAtFor(retryAttempt, previous, now);
         string? appName = recordingAppName is { IsCompletedSuccessfully: true } ? recordingAppName.Result : null;
         var failed = new FailedDictation(audio, settingsSnapshot, recordingHints, target, targetControl, targetProcessId,
-            appName, GroqClient.DefaultModel, verdict.Category, failedAt, recordingPersonal);
+            appName, GroqClient.DefaultModel, verdict.Category, failedAt, recordingPersonal, preRollUsed);
         if (failedAudio.Keep(failed) == FailedAudioKeep.TooLarge)
         {
             // Nothing is held, and the pill says why. Keeping a trimmed recording would type a
@@ -1346,7 +1346,7 @@ public partial class MainWindow : Window
             // RT-09/RT-10: the words go back into the field that failed, or to recovery when that
             // field is no longer in front. Never into whatever the user happens to be looking at.
             if (RetryTargetPolicy.Decide(target, targetControl, Native.GetForegroundWindow(), Native.FocusedControl(target)) == RetryTarget.SameField)
-                await ProcessDictationAsync(null, failed.Audio, retried: true);
+                await ProcessDictationAsync(null, failed.Audio, retried: true, savedPreRollUsed: failed.PreRollUsed);
             else await TranscribeToRecoveryAsync(failed);
         }
         catch (Exception ex)
@@ -1412,7 +1412,7 @@ public partial class MainWindow : Window
         {
             // A second transient failure keeps the audio and offers another attempt; anything else
             // says what went wrong and stops offering.
-            if (OfferRetry(failed.Audio, ex, "Transcription", recordingCancellation?.IsCancellationRequested == true) == RetryOffer.None)
+            if (OfferRetry(failed.Audio, ex, "Transcription", recordingCancellation?.IsCancellationRequested == true, failed.PreRollUsed) == RetryOffer.None)
                 ShowError(ex, "Transcription");
         }
     }
@@ -1435,6 +1435,8 @@ public partial class MainWindow : Window
             CancelProcessingMenu.Header = retryAttempt ? "Cancel retry" : "Cancel processing";
         }
         catch { CancelProcessingMenu.Visibility = Visibility.Collapsed; }
+        try { MissedFirstWordMenu.Visibility = PreRollOffer.ShowMenu(Preferences.Load(), recorder != null || session.State != SessionCoordinator.Phase.Idle || holdSession, preRollOfferPending) ? Visibility.Visible : Visibility.Collapsed; }
+        catch { MissedFirstWordMenu.Visibility = Visibility.Collapsed; }
         RecoveryBadge.Visibility = pendingRecovery != null ? Visibility.Visible : Visibility.Collapsed;
         RefreshRetryAffordances();
         try { StyleBadge.Text = FormattingModes.Label(Preferences.Load().FormattingMode); }
@@ -1844,7 +1846,7 @@ public partial class MainWindow : Window
     {
         var saved = Preferences.Load();
         microphoneKeeper.SetPreRollEnabled(saved.PreRollEnabled && saved.KeepMicrophoneReady);
-        if (saved.KeepMicrophoneReady) { microphoneKeeper.Stop(); microphoneKeeper.Start(saved.Microphone); }
+        if (saved.KeepMicrophoneReady) microphoneKeeper.Start(saved.Microphone);
         else microphoneKeeper.Stop();
         if (!saved.HidePillWhenIdle) { idleHideTimer.Stop(); ShowPill(); }
     }
@@ -2143,7 +2145,7 @@ public partial class MainWindow : Window
             // Apply the microphone choice now: the user just changed it, and the next press
             // should use it without a restart.
             microphoneKeeper.SetPreRollEnabled(saved.PreRollEnabled && saved.KeepMicrophoneReady);
-            if (saved.KeepMicrophoneReady) { microphoneKeeper.Stop(); microphoneKeeper.Start(saved.Microphone); }
+            if (saved.KeepMicrophoneReady) microphoneKeeper.Start(saved.Microphone);
             else microphoneKeeper.Stop();
             if (!saved.HidePillWhenIdle) { idleHideTimer.Stop(); ShowPill(); }
             // The key just saved is the one the app now has to register. Reporting the result here

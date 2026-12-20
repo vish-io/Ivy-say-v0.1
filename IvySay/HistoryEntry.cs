@@ -2,6 +2,7 @@ namespace IvySay;
 
 internal sealed class HistoryEntry
 {
+    internal const string PreRollReason = "PreRoll";
     public Guid Id { get; set; }
     public DateTimeOffset CreatedUtc { get; set; }
     public string Raw { get; set; } = "";
@@ -16,6 +17,6 @@ internal sealed class HistoryEntry
     internal void MarkAudioDeleted() { Audio = null; HasAudio = false; AudioOmittedReason = null; }
 
     internal static string AudioExplanation(HistoryEntry? entry) =>
-        entry is { HasAudio: false, AudioOmittedReason: "PreRoll" }
+        entry is { HasAudio: false, AudioOmittedReason: PreRollReason }
             ? "Audio was not saved for this dictation because pre-roll was used." : "";
 }

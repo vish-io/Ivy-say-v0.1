@@ -372,6 +372,7 @@ internal static class Program
                 recovery.Close();
                 phase = 15; var review = new ReviewWindow("sample draft", "sample transcript", "Review", new byte[44], null);
                 review.Show(); review.UpdateLayout();
+                if (!((Button)review.FindName("PlayButton")).IsEnabled) throw new Exception("Normal review audio should remain playable");
                 if (((TextBlock)review.FindName("EditBadge")).Visibility != Visibility.Collapsed) throw new Exception("Edit badge must stay hidden for prose results");
                 review.Close();
                 var editReview = new ReviewWindow("sample draft", "sample text", "Review", new byte[44], null, true);
@@ -383,14 +384,25 @@ internal static class Program
                 unitReview.Show(); unitReview.UpdateLayout();
                 if (((TextBox)unitReview.FindName("Draft")).Text != "sample draft" || ((TextBox)unitReview.FindName("Transcript")).Text != "sample transcript" || ((Button)unitReview.FindName("InsertButton")).IsEnabled) throw new Exception("Review window state incorrect");
                 unitReview.Close();
+                var privateReview = new ReviewWindow("sample draft", "sample transcript", "Review", null, null);
+                privateReview.Show(); privateReview.UpdateLayout();
+                if (((Button)privateReview.FindName("PlayButton")).IsEnabled || !((TextBlock)privateReview.FindName("AudioNote")).Text.Contains("pre-roll was used")) throw new Exception("Review must disable and explain pre-roll playback");
+                if (typeof(ReviewWindow).GetField("audio", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(privateReview) != null) throw new Exception("Review received pre-roll audio");
+                privateReview.Close();
                 phase = 16; var comparison = new ComparisonWindow("raw", "corrected", "output", "Whisper", TimeSpan.Zero, TimeSpan.FromSeconds(1), TimeSpan.FromMilliseconds(100), null, "formatter", false, true, true, new byte[44], "default", "test");
                 comparison.Show(); comparison.UpdateLayout();
+                if (!((Button)comparison.FindName("PlayButton")).IsEnabled) throw new Exception("Normal comparison audio should remain playable");
                 if (((TextBox)comparison.FindName("RawText")).Text != "raw" || ((TextBox)comparison.FindName("OutputText")).Text != "output") throw new Exception("Comparison stages missing");
                 comparison.Width = 600; comparison.UpdateLayout(); comparison.Close();
                 var snippetComparison = new ComparisonWindow("raw", "corrected", null, "Whisper", TimeSpan.Zero, null, null, null, "formatter", false, false, false, new byte[44], "default", "test", "snippet expansion");
                 snippetComparison.Show(); snippetComparison.UpdateLayout();
                 if (((TextBox)snippetComparison.FindName("OutputText")).Text != "snippet expansion") throw new Exception("Snippet comparison shows the wrong output");
                 snippetComparison.Close();
+                var privateComparison = new ComparisonWindow("raw", "corrected", null, "Whisper", TimeSpan.Zero, null, null, null, "formatter", false, false, false, null, "default", "test");
+                privateComparison.Show(); privateComparison.UpdateLayout();
+                if (((Button)privateComparison.FindName("PlayButton")).IsEnabled || !((TextBlock)privateComparison.FindName("Summary")).Text.Contains("pre-roll was used")) throw new Exception("Comparison must disable and explain pre-roll playback");
+                if (typeof(ComparisonWindow).GetField("capturedWav", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(privateComparison) != null) throw new Exception("Comparison received pre-roll audio");
+                privateComparison.Close();
                 // The pill merges no theme on purpose, so every colour in it is inlined. A
                 // StaticResource left in that file parses fine and fails at runtime, which is
                 // exactly the kind of breakage a headless check can catch: construct it.
@@ -653,6 +665,7 @@ internal static class Program
                 phase = 27; CheckDialog(MessageBoxResult.No, "NoButton");
                 phase = 28; CheckDialog(MessageBoxResult.Yes, "YesButton");
                 phase = 29; CheckDialog(MessageBoxResult.OK, "OkButton");
+                phase = 30; CheckPreRollOfferButtons();
                 result = 0;
             }
             catch (Exception ex)
@@ -847,6 +860,7 @@ internal static class Program
         entryList.Items.Add(preRollRow); entryList.Items.Add(normalRow);
         entryList.SelectedItem = preRollRow;
         var explanation = (TextBlock)historyWindow.FindName("AudioExplanation");
+        if (Grid.GetRow(explanation) == Grid.GetRow((Button)historyWindow.FindName("CloseHistoryButton"))) throw new Exception("History explanation must have its own row");
         if (explanation.Text != "Audio was not saved for this dictation because pre-roll was used.") throw new Exception("History does not explain pre-roll audio omission");
         entryList.SelectedItem = normalRow;
         if (explanation.Text != "") throw new Exception("History falsely explains a normal text-only entry as pre-roll");
@@ -1115,6 +1129,22 @@ internal static class Program
         int visible = 0;
         for (int i = 0; i < bytes.Length; i += 4) if (bytes[i + 3] > 15) visible++;
         if (visible < 100) throw new Exception("Thinking orb failed to render");
+    }
+    private static void CheckPreRollOfferButtons()
+    {
+        const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        var create = typeof(IvyDialog).GetMethod("CreatePreRollOffer", flags)!;
+        foreach (var (name, result) in new[] { ("YesButton", MessageBoxResult.Yes), ("NoButton", MessageBoxResult.No), ("OkButton", MessageBoxResult.OK) })
+        {
+            var dialog = (Window)create.Invoke(null, new object[] { false })!;
+            dialog.Show(); dialog.UpdateLayout();
+            var actions = (StackPanel)dialog.FindName("Actions");
+            var labels = actions.Children.OfType<Button>().Select(button => (string)button.Content).ToArray();
+            if (!labels.SequenceEqual(new[] { "Turn on pre-roll", "Not now", "Don’t ask again" })) throw new Exception("Pre-roll offer buttons are in the wrong order");
+            ((Button)dialog.FindName(name)).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if ((MessageBoxResult)typeof(IvyDialog).GetField("result", flags)!.GetValue(dialog)! != result) throw new Exception("Pre-roll offer returned the wrong choice");
+            if (dialog.IsVisible) dialog.Close();
+        }
     }
     private static void CheckDialog(MessageBoxResult expected, string buttonName)
     {

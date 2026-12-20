@@ -38,6 +38,20 @@ public class PreRollOfferTests
     }
 
     [Fact]
+    public void MenuIsVisibleOnlyForAnAvailableIdleOffer()
+    {
+        var preferences = new Preferences();
+        Assert.True(PreRollOffer.ShowMenu(preferences, recordingOrProcessing: false, offerPending: false));
+        Assert.False(PreRollOffer.ShowMenu(preferences, recordingOrProcessing: true, offerPending: false));
+        Assert.False(PreRollOffer.ShowMenu(preferences, recordingOrProcessing: false, offerPending: true));
+        preferences.PreRollOfferSeen = true;
+        Assert.False(PreRollOffer.ShowMenu(preferences, false, false));
+        preferences.PreRollOfferSeen = false;
+        preferences.PreRollEnabled = true;
+        Assert.False(PreRollOffer.ShowMenu(preferences, false, false));
+    }
+
+    [Fact]
     public void AlreadyEnabledIsNeverOffered()
     {
         Assert.False(PreRollOffer.ShouldOffer(true, new Preferences { PreRollEnabled = true }));

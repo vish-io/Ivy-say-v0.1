@@ -60,6 +60,7 @@
     <Compile Include="../IvySay/MicrophoneSelection.cs" Link="MicrophoneSelection.cs" />
     <Compile Include="../IvySay/AudioCapture.cs" Link="AudioCapture.cs" />
     <Compile Include="../IvySay/PreRollOffer.cs" Link="PreRollOffer.cs" />
+    <Compile Include="../IvySay/PlaybackPrivacy.cs" Link="PlaybackPrivacy.cs" />
     <Compile Include="../IvySay/PreRollState.cs" Link="PreRollState.cs" />
     <Compile Include="../IvySay/PreRollBuffer.cs" Link="PreRollBuffer.cs" />
     <Compile Include="../IvySay/MicrophoneKeepPolicy.cs" Link="MicrophoneKeepPolicy.cs" />
