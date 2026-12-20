@@ -1223,6 +1223,7 @@ public partial class MainWindow : Window
         PillLayersScale.BeginAnimation(ScaleTransform.ScaleXProperty, up);
         PillLayersScale.BeginAnimation(ScaleTransform.ScaleYProperty, up.Clone());
     }
+    private readonly Stopwatch diagnosticStateTimer = Stopwatch.StartNew();
     private void SetStatus(string title, string detail) => SetStatus(title, detail, PillState.Idle);
     // The pill's appearance is decided by a state passed in, not by guessing at the words in the
     // title. Guessing worked only while the copy happened to contain triggers like "Thinking" or
@@ -1244,6 +1245,16 @@ public partial class MainWindow : Window
         bool stateChanged = visualState != pillVisualState;
         if (stateChanged)
         {
+            var diagnosticState = state switch
+            {
+                PillState.Listening => DiagnosticKind.StateListening,
+                PillState.Working => DiagnosticKind.StateWorking,
+                PillState.Done => DiagnosticKind.StateDone,
+                PillState.Problem => DiagnosticKind.StateProblem,
+                _ => DiagnosticKind.StateIdle
+            };
+            Diagnostics.Record(diagnosticState, durationMs: Math.Min(diagnosticStateTimer.ElapsedMilliseconds, 3600000));
+            diagnosticStateTimer.Restart();
             pillVisualState = visualState;
             if (SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast)
             {

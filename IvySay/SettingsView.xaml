@@ -437,7 +437,7 @@
             </StackPanel>
           </Border>
 
-          <TextBlock Text="This PC" Style="{StaticResource GroupHeading}"/>
+          <TextBlock Text="Help &amp; diagnostics · This PC" Style="{StaticResource GroupHeading}"/>
           <Border Style="{StaticResource CardGroup}">
             <StackPanel>
               <Border Style="{StaticResource SettingsRow}">
@@ -453,6 +453,7 @@
               <Border Style="{StaticResource SettingsRow}" BorderThickness="0">
                 <StackPanel>
                   <TextBlock x:Name="DiagnosticsStatus" Style="{StaticResource HintText}" TextWrapping="Wrap"/>
+                  <TextBlock Text="Copied reports include your microphone name. Review before sharing." Style="{StaticResource HintText}" TextWrapping="Wrap"/>
                   <TextBlock x:Name="DiagnosticsAction" Style="{StaticResource HintText}" TextWrapping="Wrap"/>
                   <WrapPanel Margin="0,10,0,0">
                     <Button x:Name="CopyDiagnosticsButton" Content="Copy diagnostics" Click="CopyDiagnostics" Style="{StaticResource SecondaryButton}" Margin="0,0,8,8"/>
@@ -460,6 +461,8 @@
                     <Button x:Name="ClearDiagnosticsButton" Content="Clear diagnostics" Click="ClearDiagnostics" Style="{StaticResource SecondaryButton}" Margin="0,0,8,8"/>
                     <Button x:Name="TestMicrophoneButton" Content="Test microphone" Click="TestMicrophoneNow" Style="{StaticResource SecondaryButton}" Margin="0,0,8,8"/>
                     <Button Content="Check for updates" Click="CheckUpdatesFromDiagnostics" Style="{StaticResource SecondaryButton}" Margin="0,0,8,8"/>
+                    <Button Content="Groq service status" Click="OpenGroqStatus" Style="{StaticResource SecondaryButton}" Margin="0,0,8,8"/>
+                    <Button Content="GitHub service status" Click="OpenUpdateStatus" Style="{StaticResource SecondaryButton}" Margin="0,0,8,8"/>
                     <Button Content="Report a problem" Click="OpenSupportReport" Style="{StaticResource SecondaryButton}" Margin="0,0,8,8"/>
                   </WrapPanel>
                 </StackPanel>

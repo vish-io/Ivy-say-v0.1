@@ -7,6 +7,22 @@ public class DiagnosticsStoreTests
     public void DefaultsOff() => Assert.False(new Preferences().DiagnosticsEnabled);
 
     [Fact]
+    public void StateTransitionsUseAllowlistedKindsAndBoundedTimings()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "ivy-diagnostics-test-" + Guid.NewGuid());
+        try
+        {
+            var store = new DiagnosticsStore(dir);
+            store.Record(new DiagnosticEvent(DateTime.UtcNow, DiagnosticKind.StateListening, DurationMs: 125));
+            store.Record(new DiagnosticEvent(DateTime.UtcNow, DiagnosticKind.StateWorking, DurationMs: 3610000));
+            var item = Assert.Single(store.Read());
+            Assert.Equal(DiagnosticKind.StateListening, item.Kind);
+            Assert.Equal(125, item.DurationMs);
+        }
+        finally { if (Directory.Exists(dir)) Directory.Delete(dir, true); }
+    }
+
+    [Fact]
     public void BoundedHistoryIgnoresCorruptionAndClears()
     {
         string dir = Path.Combine(Path.GetTempPath(), "ivy-diagnostics-test-" + Guid.NewGuid());

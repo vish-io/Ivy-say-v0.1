@@ -9,7 +9,7 @@ using System.Text.Json.Serialization;
 namespace IvySay;
 
 // This schema deliberately has no free-text field for user content, paths, or exception messages.
-internal enum DiagnosticKind { WelcomeShown, KeySaved, ShortcutSet, DictationSucceeded, DictationFailed, MicrophoneOpened, MicrophoneFallback, MicrophoneFailed, TranscriptionComplete, TranscriptionFallback, FormattingComplete, FormattingFailed, FormattingFallback, Crash, UpdateSucceeded, UpdateFailed }
+internal enum DiagnosticKind { WelcomeShown, KeySaved, ShortcutSet, DictationSucceeded, DictationFailed, MicrophoneOpened, MicrophoneFallback, MicrophoneFailed, TranscriptionComplete, TranscriptionFallback, FormattingComplete, FormattingFailed, FormattingFallback, Crash, StateIdle, StateListening, StateWorking, StateDone, StateProblem, UpdateSucceeded, UpdateFailed }
 internal enum DiagnosticStage { None, Setup, Microphone, Transcription, Formatting, Insertion, Update, Application }
 internal enum DiagnosticError { None, Network, Http, Timeout, Cancelled, Microphone, InvalidData, NoSpeech, MissingKey, ReviewRequired, Other }
 internal enum DiagnosticModel { Unknown, WhisperTurbo, WhisperLarge, FormattingFast, FormattingQuality, FormattingLastResort }
@@ -97,6 +97,7 @@ internal static class Diagnostics
         () => Preferences.TryLoad(out var preferences) && preferences.DiagnosticsEnabled);
     private static readonly object recentGate = new();
     private static readonly Queue<DiagnosticEvent> sessionFailures = new();
+    private static readonly Queue<DiagnosticEvent> sessionTransitions = new();
     private static DiagnosticEvent? lastDictation, lastMicrophone;
     internal static DiagnosticEvent? LastDictation => lastDictation ?? Recent().LastOrDefault(e => e.Kind is DiagnosticKind.DictationSucceeded or DiagnosticKind.DictationFailed);
     internal static DiagnosticEvent? LastMicrophone => lastMicrophone ?? Recent().LastOrDefault(e => e.Kind is DiagnosticKind.MicrophoneOpened or DiagnosticKind.MicrophoneFallback or DiagnosticKind.MicrophoneFailed);
@@ -116,6 +117,11 @@ internal static class Diagnostics
                 error is AudioCapture.AudioCaptureException microphone ? (DiagnosticMicrophoneFault)((int)microphone.Verdict.Fault + 1) : DiagnosticMicrophoneFault.None);
             if (kind is DiagnosticKind.DictationSucceeded or DiagnosticKind.DictationFailed) lastDictation = item;
             if (kind is DiagnosticKind.MicrophoneOpened or DiagnosticKind.MicrophoneFallback or DiagnosticKind.MicrophoneFailed) lastMicrophone = item;
+            if (IsTransition(item)) lock (recentGate)
+            {
+                sessionTransitions.Enqueue(item);
+                while (sessionTransitions.Count > 20) sessionTransitions.Dequeue();
+            }
             if (IsFailure(item)) lock (recentGate)
             {
                 sessionFailures.Enqueue(item);
@@ -147,6 +153,11 @@ internal static class Diagnostics
         }
         catch { return null; }
     }
+    private static bool IsTransition(DiagnosticEvent e) => e.Kind is DiagnosticKind.StateIdle or DiagnosticKind.StateListening or DiagnosticKind.StateWorking or DiagnosticKind.StateDone or DiagnosticKind.StateProblem;
+    internal static IReadOnlyList<DiagnosticEvent> RecentTransitions()
+    {
+        lock (recentGate) return Recent().Where(IsTransition).Concat(sessionTransitions).Distinct().OrderBy(e => e.TimestampUtc).TakeLast(20).ToArray();
+    }
     private static bool IsFailure(DiagnosticEvent e) => e.Kind is DiagnosticKind.Crash or DiagnosticKind.DictationFailed or DiagnosticKind.MicrophoneFailed or DiagnosticKind.FormattingFailed or DiagnosticKind.UpdateFailed;
     internal static IReadOnlyList<DiagnosticEvent> Recent() { try { return sink.Read(); } catch { return Array.Empty<DiagnosticEvent>(); } }
     internal static IReadOnlyList<DiagnosticEvent> RecentFailures()
@@ -156,7 +167,7 @@ internal static class Diagnostics
     internal static void Clear()
     {
         sink.Clear();
-        lock (recentGate) sessionFailures.Clear();
+        lock (recentGate) { sessionFailures.Clear(); sessionTransitions.Clear(); }
         lastDictation = null; lastMicrophone = null;
     }
 }

@@ -4,7 +4,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Please review everything before posting. Issues are public. Do not include API keys, dictated text, audio, paths, device names, or other private information.
+        Please review everything before posting. Issues are public. Do not include API keys, dictated text, audio, paths, or other private information. Copied diagnostics include your microphone name; remove it if you prefer.
   - type: textarea
     id: problem
     attributes:

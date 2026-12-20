@@ -842,8 +842,10 @@ public partial class SettingsView : UserControl
         b.AppendLine("Recent failures: " + (failures.Count == 0 ? "none recorded" : ""));
         foreach (var item in failures) b.AppendLine("  " + DescribeDiagnostic(item));
         b.AppendLine("Diagnostic history: " + (p.DiagnosticsEnabled ? "on" : "off") + ". Nothing is uploaded automatically.");
-        if (!includeDeviceName)
+        if (includeDeviceName)
         {
+            b.AppendLine("Last 20 state transitions (duration is time in the previous state):");
+            foreach (var item in Diagnostics.RecentTransitions()) b.AppendLine("  " + DescribeDiagnostic(item));
             b.AppendLine("Local event history (review before sharing):");
             foreach (var item in Diagnostics.Recent()) b.AppendLine("  " + DescribeDiagnostic(item));
         }
@@ -872,13 +874,23 @@ public partial class SettingsView : UserControl
     private static extern int GetCurrentPackageFullName(ref int packageFullNameLength, System.Text.StringBuilder? packageFullName);
     internal void RefreshDiagnostics()
     {
-        try { DiagnosticsStatus.Text = DiagnosticsReport(includeDeviceName: true); }
+        try { DiagnosticsStatus.Text = DiagnosticsReport(includeDeviceName: false); }
         catch { DiagnosticsStatus.Text = "Status is temporarily unavailable."; }
     }
     private void CopyDiagnostics(object sender, RoutedEventArgs e)
     {
-        try { Clipboard.SetText(DiagnosticsReport(includeDeviceName: false)); DiagnosticsAction.Text = "Copied. Review before sharing."; }
+        try { Clipboard.SetText(DiagnosticsReport(includeDeviceName: true)); DiagnosticsAction.Text = "Copied with microphone name. Review before sharing."; }
         catch { DiagnosticsAction.Text = "Could not copy diagnostics."; }
+    }
+    private void OpenGroqStatus(object sender, RoutedEventArgs e)
+    {
+        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://status.groq.com/") { UseShellExecute = true }); }
+        catch { DiagnosticsAction.Text = "Could not open Groq status."; }
+    }
+    private void OpenUpdateStatus(object sender, RoutedEventArgs e)
+    {
+        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://www.githubstatus.com/") { UseShellExecute = true }); }
+        catch { DiagnosticsAction.Text = "Could not open GitHub status."; }
     }
     private void OpenDiagnosticsFolder(object sender, RoutedEventArgs e)
     {

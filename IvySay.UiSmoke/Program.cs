@@ -299,7 +299,7 @@ internal static class Program
                     preferencesType.GetMethod("Save")!.Invoke(preferences, null);
                     string safe = (string)report.Invoke(window.Page, new object[] { false })!;
                     string local = (string)report.Invoke(window.Page, new object[] { true })!;
-                    if (safe.Contains("private-device-name") || !local.Contains("private-device-name")) throw new Exception("Copied diagnostics must omit the device name");
+                    if (!local.Contains("private-device-name") || safe.Contains("private-device-name")) throw new Exception("Device name inclusion must follow the explicit report option");
                 }
                 finally { microphoneProperty.SetValue(preferences, oldMicrophone); preferencesType.GetMethod("Save")!.Invoke(preferences, null); }
                 // On the tab it lives on, the comparison switch must be reachable while the
