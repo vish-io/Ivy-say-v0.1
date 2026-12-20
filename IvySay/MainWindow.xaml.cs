@@ -1459,14 +1459,14 @@ public partial class MainWindow : Window
             {
                 if (lifetime.IsCancellationRequested) return;
                 var preferences = Preferences.Load();
-                if (preferences.PreRollOfferSeen || preferences.PreRollEnabled) return;
+                if (!PreRollOffer.ShouldOffer(complained: true, preferences)) return;
                 var choice = IvyDialog.ShowPreRollOffer(preferences.KeepMicrophoneReady);
                 preferences = Preferences.Load();
-                preferences.PreRollOfferSeen = true;
-                if (choice == MessageBoxResult.Yes) preferences.PreRollEnabled = true;
+                PreRollOffer.RecordDecision(preferences, choice == MessageBoxResult.Yes);
                 preferences.Save();
                 ApplyLivePreferences();
             }
+            catch { /* An offer must never interrupt recovery or dictation. */ }
             finally { preRollOfferPending = false; }
         }));
     }

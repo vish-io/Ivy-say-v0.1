@@ -111,7 +111,7 @@ internal static class DictationHistory
             {
                 var prefs = Preferences.Load();
                 if (!prefs.HistoryEnabled || (includeAudio && !prefs.HistoryAudioEnabled)) return false;
-                var entry = new HistoryEntry { Id = Guid.NewGuid(), CreatedUtc = DateTimeOffset.UtcNow, Raw = raw, Result = result, Audio = includeAudio ? wav : null, HasAudio = includeAudio, AudioOmittedReason = includeAudio ? null : audioOmittedReason, App = AppContextData.Normalize(app) };
+                var entry = new HistoryEntry { Id = Guid.NewGuid(), CreatedUtc = DateTimeOffset.UtcNow, Raw = raw, Result = result, Audio = includeAudio ? wav : null, HasAudio = includeAudio, AudioOmittedReason = HistoryEntry.OmissionReason(includeAudio, audioOmittedReason), App = AppContextData.Normalize(app) };
                 if (!HistoryPolicy.Eligible(entry.Raw, entry.Result, entry.Audio)) return false;
                 byte[] encrypted = Encrypt(entry);
                 if (encrypted.Length > MaxFile) return false;
@@ -162,7 +162,7 @@ internal static class DictationHistory
             {
                 var e = Read(path);
                 if (e.Audio == null) continue;
-                CryptographicOperations.ZeroMemory(e.Audio); e.Audio = null; e.HasAudio = false; e.AudioOmittedReason = null;
+                CryptographicOperations.ZeroMemory(e.Audio); e.MarkAudioDeleted();
                 AtomicWrite(path, Encrypt(e));
             }
         }

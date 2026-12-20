@@ -155,7 +155,7 @@
                   <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                   <StackPanel>
                     <TextBlock Text="Keep the microphone ready" Style="{StaticResource RowLabel}"/>
-                    <TextBlock Text="Keeps the mic awake for a faster start. Audio is discarded unless pre-roll or dictation is enabled." Style="{StaticResource HintText}"/>
+                    <TextBlock Text="Keeps the mic awake. Idle audio is discarded unless pre-roll is enabled." Style="{StaticResource HintText}"/>
                   </StackPanel>
                   <CheckBox x:Name="KeepMicrophoneReady" Grid.Column="1" VerticalAlignment="Center" AutomationProperties.Name="Keep the microphone ready"/>
                 </Grid>

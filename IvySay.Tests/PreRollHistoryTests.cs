@@ -16,6 +16,18 @@ public class PreRollHistoryTests
     }
 
     [Fact]
+    public void AudioSavedOrDeletedNeverClaimsPreRoll()
+    {
+        Assert.Null(HistoryEntry.OmissionReason(true, "PreRoll"));
+        var normal = new HistoryEntry { HasAudio = true, Audio = new byte[44], AudioOmittedReason = "PreRoll" };
+        normal.MarkAudioDeleted();
+        Assert.Null(normal.Audio);
+        Assert.False(normal.HasAudio);
+        Assert.Null(normal.AudioOmittedReason);
+        Assert.Equal("", HistoryEntry.AudioExplanation(normal));
+    }
+
+    [Fact]
     public void OnlyExplicitPreRollReasonExplainsMissingAudio()
     {
         var entry = new HistoryEntry { HasAudio = false, AudioOmittedReason = "PreRoll" };

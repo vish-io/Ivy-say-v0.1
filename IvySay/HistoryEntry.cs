@@ -12,6 +12,9 @@ internal sealed class HistoryEntry
     public string? AudioOmittedReason { get; set; }
     public string? App { get; set; }
 
+    internal static string? OmissionReason(bool includeAudio, string? reason) => includeAudio ? null : reason;
+    internal void MarkAudioDeleted() { Audio = null; HasAudio = false; AudioOmittedReason = null; }
+
     internal static string AudioExplanation(HistoryEntry? entry) =>
         entry is { HasAudio: false, AudioOmittedReason: "PreRoll" }
             ? "Audio was not saved for this dictation because pre-roll was used." : "";

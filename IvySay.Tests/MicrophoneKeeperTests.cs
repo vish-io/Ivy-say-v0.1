@@ -120,7 +120,7 @@ public class SingleMicrophoneHandleTests
         // The capture is reset at each start; only explicitly enabled, bounded pre-roll may be retained while idle.
         var source = File.ReadAllText(Path.Combine(RepoRoot(), "IvySay", "MicrophoneKeeper.cs"));
         Assert.Contains("captured.SetLength(0)", source);
-        Assert.Contains("if (!capturing && !paused && preRollEnabled && !preRollSuspended)", source);
+        Assert.Contains("if (!capturing && !paused) preRoll.AddIdleAudio", source);
         string recorder = File.ReadAllText(Path.Combine(RepoRoot(), "IvySay", "AudioRecorder.cs"));
         Assert.Contains("if (!paused) { int remaining", recorder);
         Assert.Contains("borrowed.SetPaused(value)", recorder);
