@@ -28,6 +28,19 @@ public class GardenGrowthTests
     }
 
     [Fact]
+    public void MotionCurvesAreBoundedAndStaggered()
+    {
+        Assert.Equal(0, GardenMotion.Reveal(-1, 0));
+        Assert.Equal(0, GardenMotion.Reveal(.1, 1));
+        Assert.Equal(1, GardenMotion.Reveal(10, 3));
+        Assert.InRange(GardenMotion.Reveal(.5, 0), 0, 1);
+        Assert.True(GardenMotion.Reveal(.5, 0) > GardenMotion.Reveal(.5, 1));
+        Assert.Equal(0, GardenMotion.ParticleOpacity(0));
+        Assert.Equal(0, GardenMotion.ParticleOpacity(1));
+        Assert.Equal(1, GardenMotion.ParticleOpacity(.5));
+    }
+
+    [Fact]
     public void GardenIncludesPlantsAndButterflies()
     {
         var kinds = GardenGrowth.Milestones.Select(x => x.Kind).ToHashSet();

@@ -135,7 +135,17 @@ public partial class GardenWindow : Window
         PageScroll.Visibility = index == SettingsIndex ? Visibility.Collapsed : Visibility.Visible;
         PageScroll.ScrollToTop();
         RefreshGarden();
-        if (pageChanged && IsLoaded) { Lively.Page(pages[index], index > previousPage ? 1 : -1); Lively.State(icons[index]); }
+        if (pageChanged && IsLoaded)
+        {
+            Lively.Page(pages[index], index > previousPage ? 1 : -1);
+            Lively.State(icons[index]);
+            if (index == 3)
+            {
+                Lively.GardenEntrance(GardenHeading, 300);
+                Lively.GardenEntrance(GardenIntroduction, 430);
+                Lively.GardenEntrance(GardenStatsCard, 560);
+            }
+        }
     }
 
     private void ResizeGarden()
@@ -440,6 +450,7 @@ public partial class GardenWindow : Window
 
     // ---------- Garden ----------
 
+    private long? lastGardenWords;
     private void FillVine(Preferences preferences, DateTime now)
     {
         var (words, streak) = SproutHistory.Default.Read(now);
@@ -451,7 +462,11 @@ public partial class GardenWindow : Window
         GardenBreezeLayer.SetWords(words);
         GardenMessage.Text = !preferences.ShowVine ? "Garden artwork is turned off in Settings." : words == 0 ? "Your garden starts here." : "Your garden is growing.";
         GardenProgress.Visibility = preferences.ShowVine ? Visibility.Visible : Visibility.Collapsed;
-        GardenProgressScale.ScaleX = GardenGrowth.Progress(words);
+        if (lastGardenWords != words)
+        {
+            Lively.Progress(GardenProgressScale, GardenGrowth.Progress(words), lastGardenWords.HasValue && currentPage == 3 && IsVisible && preferences.ShowVine);
+            lastGardenWords = words;
+        }
         var next = GardenGrowth.Next(words);
         GardenNext.Text = !preferences.ShowVine ? "" : next is { } milestone
             ? $"{WordCount.Number(milestone.Words - words)} more words until {milestone.Label}."

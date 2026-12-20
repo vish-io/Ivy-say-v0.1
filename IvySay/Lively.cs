@@ -80,6 +80,20 @@ internal static class Lively
         scale.BeginAnimation(ScaleTransform.ScaleXProperty, Tween(fromX, target, duration));
         scale.BeginAnimation(ScaleTransform.ScaleYProperty, Tween(fromY, target, duration));
     }
+    // Layered entrance durations provide a gentle visual hierarchy without delaying usability.
+    public static void GardenEntrance(UIElement element, int milliseconds)
+    {
+        Fade(element, .86, milliseconds);
+        Shift(element, 0, 9, milliseconds);
+    }
+    public static void Progress(ScaleTransform scale, double target, bool animate)
+    {
+        double from = scale.ScaleX;
+        scale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+        scale.ScaleX = target;
+        if (animate && MotionAllowed && Math.Abs(from - target) > .001)
+            scale.BeginAnimation(ScaleTransform.ScaleXProperty, Tween(from, target, 520));
+    }
     public static void FadeIn(UIElement element, int milliseconds = MotionSpec.StateMs) => Fade(element, .88, milliseconds);
     public static void RiseIn(UIElement element) => Shift(element, 0, MotionSpec.PanelDistance, MotionSpec.DialogMs);
 }

@@ -440,17 +440,17 @@
             <Border x:Name="GardenDisabled" Visibility="Collapsed" Background="{DynamicResource background}" IsHitTestVisible="False"/>
             <Grid Margin="40,30,40,28">
               <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-              <StackPanel HorizontalAlignment="Left">
+              <StackPanel x:Name="GardenHeading" HorizontalAlignment="Left">
                 <TextBlock Text="Your little corner" Style="{StaticResource Eyebrow}"/>
                 <TextBlock Text="The garden" Style="{StaticResource Display}" Margin="0,2,0,0"/>
               </StackPanel>
 
-              <StackPanel Grid.Row="1" HorizontalAlignment="Left" VerticalAlignment="Center" MaxWidth="390" Margin="0,10,0,10">
+              <StackPanel x:Name="GardenIntroduction" Grid.Row="1" HorizontalAlignment="Left" VerticalAlignment="Center" MaxWidth="390" Margin="0,10,0,10">
                 <TextBlock Text="A little more life,&#10;with every word." FontFamily="Georgia" FontSize="37" LineHeight="45" Foreground="{DynamicResource foreground}" TextWrapping="Wrap"/>
                 <TextBlock Text="A quiet place that grows with you." Style="{StaticResource SectionLead}" Margin="0,12,0,0"/>
               </StackPanel>
 
-              <Border Grid.Row="2" HorizontalAlignment="Left" Width="390" MaxWidth="390" Padding="18,14" Background="{StaticResource card}" BorderBrush="{StaticResource border}" BorderThickness="1" CornerRadius="12">
+              <Border x:Name="GardenStatsCard" Grid.Row="2" HorizontalAlignment="Left" Width="390" MaxWidth="390" Padding="18,14" Background="{StaticResource card}" BorderBrush="{StaticResource border}" BorderThickness="1" CornerRadius="12">
                 <StackPanel>
                   <TextBlock x:Name="GardenMessage" TextWrapping="Wrap" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource foreground}"/>
                   <TextBlock x:Name="GardenNext" TextWrapping="Wrap" Style="{StaticResource HintText}" Margin="0,3,0,0"/>
