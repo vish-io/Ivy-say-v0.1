@@ -20,6 +20,7 @@ public partial class MainWindow : Window
     private readonly SessionCoordinator session;
     private readonly CancellationTokenSource lifetime = new();
     private AudioRecorder? recorder;
+    private bool recordingPaused;
     private ChunkedTranscription? chunkSession;
     private CancellationTokenSource? recordingCancellation;
     private Preferences? recordingPreferences;
@@ -588,6 +589,11 @@ public partial class MainWindow : Window
                 SetStatus("Getting your mic…", "Wait for Listening before speaking", PillState.Working);
                 await recorder.StartAsync(lifetime.Token);
                 Diagnostics.Record(recorder.SelectionFellBack ? DiagnosticKind.MicrophoneFallback : DiagnosticKind.MicrophoneOpened, DiagnosticStage.Microphone);
+                recordingPaused = false;
+                PauseGlyph.Text = "Ⅱ";
+                PauseButton.ToolTip = "Pause recording";
+                System.Windows.Automation.AutomationProperties.SetName(PauseButton, "Pause recording");
+                recordingTimer.Interval = TimeSpan.FromSeconds(115);
                 recordingTimer.Start();
                 chunkTimer.Start();
                 CancellationToken token = lifetime.Token;
@@ -616,6 +622,7 @@ public partial class MainWindow : Window
         }
         recordingTimer.Stop();
         chunkTimer.Stop();
+        recordingPaused = false;
         session.BeginProcessing();
         var current = recorder;
         recorder = null;
@@ -1284,7 +1291,7 @@ public partial class MainWindow : Window
         // it wants, so a failure is not the same size as a resting seed.
         double budScale = problem || done ? 1.0 : listening ? 0.92 : processing ? 0.7 : 0.55;
         Bud.Width = 22 * budScale; Bud.Height = 22 * budScale;
-        StatusTitle.Text = listening ? "Listening" : processing ? "Working" : title;
+        StatusTitle.Text = listening ? (recordingPaused ? "Paused" : "Listening") : processing ? "Working" : title;
         if (stateChanged && !listening) Lively.State(StatusTitle);
         StatusTitle.ToolTip = title + " · " + detail;
         // The mock's listening pill is the tone chip, the amber voice wave, the timer and the
@@ -1292,13 +1299,14 @@ public partial class MainWindow : Window
         // button already say it. Every other state keeps the Bud and its word, which is what
         // carries working, done and needs-you without any colour at all.
         ProcessingDots.Visibility = Visibility.Collapsed;
-        InputMeter.Visibility = listening ? Visibility.Visible : Visibility.Collapsed;
+        InputMeter.Visibility = listening && !recordingPaused ? Visibility.Visible : Visibility.Collapsed;
         Bud.Visibility = listening ? Visibility.Collapsed : Visibility.Visible;
-        StatusTitle.Visibility = listening ? Visibility.Collapsed : Visibility.Visible;
+        StatusTitle.Visibility = listening && !recordingPaused ? Visibility.Collapsed : Visibility.Visible;
         ModeChip.Visibility = listening || processing || state == PillState.Idle ? Visibility.Visible : Visibility.Collapsed;
         ModeChipText.Text = FormattingModes.Label(Preferences.Load().FormattingMode);
         TimerChip.Visibility = listening || processing ? Visibility.Visible : Visibility.Collapsed;
         StopButton.Visibility = listening && !currentShortcut.Hold ? Visibility.Visible : Visibility.Collapsed;
+        PauseButton.Visibility = listening && !currentShortcut.Hold ? Visibility.Visible : Visibility.Collapsed;
         RecoveryButton.Visibility = problem && pendingRecovery != null ? Visibility.Visible : Visibility.Collapsed;
         // The Bud's rim carries the state too, but only as a second cue: the shape above already
         // differs, which is what makes this readable without colour.
@@ -1402,6 +1410,32 @@ public partial class MainWindow : Window
         {
             idleHideTimer.Interval = after ?? IslandGeometry.RestWhenIdle;
             idleHideTimer.Start();
+        }
+    }
+    private void PausePillRecording(object sender, RoutedEventArgs e)
+    {
+        if (recorder == null || busy || currentShortcut.Hold) return;
+        recordingPaused = !recordingPaused;
+        recorder.SetPaused(recordingPaused);
+        if (recordingPaused)
+        {
+            recordingTimer.Stop();
+            listeningStartedAt?.Stop();
+            PauseGlyph.Text = "▶";
+            PauseButton.ToolTip = "Resume recording";
+            System.Windows.Automation.AutomationProperties.SetName(PauseButton, "Resume recording");
+            SetStatus("Paused", "Microphone remains open; audio is discarded until you resume.", PillState.Listening);
+        }
+        else
+        {
+            listeningStartedAt?.Start();
+            // Resume only the remaining capture time, not another full 115 seconds.
+            recordingTimer.Interval = TimeSpan.FromSeconds(Math.Max(.1, 115 - recorder.CapturedBytes / 32000d));
+            recordingTimer.Start();
+            PauseGlyph.Text = "Ⅱ";
+            PauseButton.ToolTip = "Pause recording";
+            System.Windows.Automation.AutomationProperties.SetName(PauseButton, "Pause recording");
+            SetStatus("Listening", "Press shortcut again to finish", PillState.Listening);
         }
     }
     private void QuitPill(object sender, RoutedEventArgs e) => Application.Current.Shutdown();

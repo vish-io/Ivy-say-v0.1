@@ -30,7 +30,7 @@ internal sealed class MicrophoneKeeper : IDisposable
     private readonly MemoryStream captured = new();
     private WaveInEvent? input;
     private int openedDevice = int.MinValue;
-    private bool capturing;
+    private bool capturing, paused;
     private bool limitReached;
     private int level;
     private DateTime lastData = DateTime.MinValue;
@@ -45,7 +45,7 @@ internal sealed class MicrophoneKeeper : IDisposable
     internal const int MinimumUsefulBytes = 3200;
 
     // Latest microphone RMS while a dictation is active; zero otherwise.
-    public double Level { get { lock (sync) return capturing ? Math.Min(1.0, level / 7000.0) : 0; } }
+    public double Level { get { lock (sync) return capturing && !paused ? Math.Min(1.0, level / 7000.0) : 0; } }
     public string Detail { get; private set; } = "";
     public bool IsRunning { get { lock (sync) return input != null; } }
     public bool LooksAsleep { get { lock (sync) return input != null && MicrophoneKeepPolicy.LooksStalled(lastData, DateTime.UtcNow, TimeSpan.FromSeconds(10)); } }
@@ -135,11 +135,14 @@ internal sealed class MicrophoneKeeper : IDisposable
             limitReached = false;
             level = 0;
             capturing = true;
+            paused = false;
             firstBuffer = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             stopped = new TaskCompletionSource<Exception?>(TaskCreationOptions.RunContinuationsAsynchronously);
             return true;
         }
     }
+
+    public void SetPaused(bool value) { lock (sync) { paused = value; if (value) level = 0; } }
 
     public bool HasAudio { get { lock (sync) return captured.Length > 0; } }
     public int CapturedBytes { get { lock (sync) return (int)captured.Length; } }
@@ -187,7 +190,7 @@ internal sealed class MicrophoneKeeper : IDisposable
         {
             // Nothing is kept outside a dictation: this is the line that makes the always-on
             // handle a heartbeat rather than a recording.
-            if (!capturing) { level = 0; return; }
+            if (!capturing || paused) { level = 0; return; }
             level = count == 0 ? 0 : (int)Math.Sqrt((double)energy / count);
             int remaining = MaxBytes - (int)captured.Length;
             if (remaining > 0) captured.Write(e.Buffer, 0, Math.Min(remaining, e.BytesRecorded));

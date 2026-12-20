@@ -121,7 +121,12 @@ public class SingleMicrophoneHandleTests
         // one, which is what keeps an always-open handle from being a recording.
         var source = File.ReadAllText(Path.Combine(RepoRoot(), "IvySay", "MicrophoneKeeper.cs"));
         Assert.Contains("captured.SetLength(0)", source);
-        Assert.Contains("if (!capturing) { level = 0; return; }", source);
+        Assert.Contains("if (!capturing || paused) { level = 0; return; }", source);
+        string recorder = File.ReadAllText(Path.Combine(RepoRoot(), "IvySay", "AudioRecorder.cs"));
+        Assert.Contains("if (!paused) { int remaining", recorder);
+        Assert.Contains("borrowed.SetPaused(value)", recorder);
+        string window = File.ReadAllText(Path.Combine(RepoRoot(), "IvySay", "MainWindow.xaml.cs"));
+        Assert.Contains("115 - recorder.CapturedBytes / 32000d", window);
     }
 
     [Fact]
