@@ -1,5 +1,6 @@
 ﻿using System.IO;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace IvySay;
 
@@ -42,6 +43,8 @@ internal sealed class Preferences
     public bool UseAppContext { get; set; } = ProductDefaults.UseAppContext;
     public bool UseNearbyText { get; set; } = ProductDefaults.UseNearbyText;
     public bool ShareNearbyText { get; set; } = ProductDefaults.ShareNearbyText;
+    // Earlier versions wrote this setting as true without asking. Never treat that as consent.
+    public bool NearbySharingChoiceMade { get; set; }
     public bool StreamDirect { get; set; } = ProductDefaults.StreamDirect;
     // The pipeline & comparison window is a diagnostic surface, not part of dictating. Off
     // unless asked for; the switch lives in Advanced and is reachable without opening the
@@ -53,6 +56,7 @@ internal sealed class Preferences
     public bool ComparisonSettingMigrated { get; set; }
     // Test-only surfaces stay hidden for ordinary users unless they opt in.
     public bool ShowTestingTools { get; set; }
+    public bool DiagnosticsEnabled { get; set; }
     public bool HistoryEnabled { get; set; }
     public bool HistoryAudioEnabled { get; set; }
     public int HistoryDays { get; set; } = 30;
@@ -87,6 +91,9 @@ internal sealed class Preferences
     public bool SmartFormatterRouting { get; set; } = ProductDefaults.SmartFormatterRouting;
     public int FormatterWordThreshold { get; set; } = ProductDefaults.FormatterWordThreshold;
     public bool Polish { get; set; } = true;
+    // Preserve fields written by newer versions when an older version saves preferences.
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? AdditionalProperties { get; set; }
     private static readonly string FilePath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "IvySay", "preferences.json");
     public static Preferences Load() { TryLoad(out var preferences); return preferences; }
     public static bool TryLoad(out Preferences preferences)
@@ -137,11 +144,10 @@ internal sealed class Preferences
         value.EditBasedFormatting = ProductDefaults.EditBasedFormatting;
         value.CleanHesitations = ProductDefaults.CleanHesitations;
         value.StreamDirect = ProductDefaults.StreamDirect;
-        value.StartOnLogin = ProductDefaults.StartOnLogin;
         value.HidePillWhenIdle = ProductDefaults.HidePillWhenIdle;
         value.UseAppContext = ProductDefaults.UseAppContext;
         value.UseNearbyText = ProductDefaults.UseNearbyText;
-        value.ShareNearbyText = ProductDefaults.ShareNearbyText;
+        value.ShareNearbyText = value.NearbySharingChoiceMade && value.ShareNearbyText;
         value.Polish = ProductDefaults.Polish;
         value.StatusSounds = ProductDefaults.StatusSounds;
         value.VoiceCommandsEnabled = ProductDefaults.VoiceCommandsEnabled;
@@ -151,6 +157,8 @@ internal sealed class Preferences
         value.FormatterWordThreshold = ProductDefaults.FormatterWordThreshold;
         if (value.ShortcutKey != 0 && !ShortcutBinding.From(value).Valid) { value.ShortcutKey = 0; value.ShortcutModifiers = 0; value.ShortcutMode = "Toggle"; }
         if (value.CommandShortcutKey != 0 && !new ShortcutBinding(value.CommandShortcutKey, value.CommandShortcutModifiers, false).Valid) { value.CommandShortcutKey = 0; value.CommandShortcutModifiers = 0; }
+        // Migrate the old global bare-backtick undo, including persisted defaults.
+        if (value.UndoShortcutKey == 0xC0 && value.UndoShortcutModifiers == 0) { value.UndoShortcutKey = ShortcutBinding.DefaultKey; value.UndoShortcutModifiers = ShortcutBinding.DefaultModifiers; }
         if (!new ShortcutBinding(value.UndoShortcutKey, value.UndoShortcutModifiers, false).Valid) { value.UndoShortcutKey = ShortcutBinding.DefaultKey; value.UndoShortcutModifiers = ShortcutBinding.DefaultModifiers; }
         return value;
     }

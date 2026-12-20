@@ -11,8 +11,8 @@ public class ShortcutBindingTests
         // Undo is the one pre-assigned key besides the way back into the menu.
         var undo = new ShortcutBinding(preferences.UndoShortcutKey, preferences.UndoShortcutModifiers, false);
         Assert.True(undo.Valid);
-        Assert.Equal(0xC0, undo.Key);
-        Assert.Equal(0u, undo.Modifiers);
+        Assert.Equal(0x5A, undo.Key);
+        Assert.Equal(3u, undo.Modifiers);
     }
     [Theory]
     [InlineData("AltWinSpace", 9u)]

@@ -109,7 +109,7 @@ The classification is carried out as a **type** (`AudioCaptureException`), not a
 
 Per buffer the recorder computes RMS in integer arithmetic and stores it in a single `int` for the level meter — **no audio is retained for the meter, and nothing about the level leaves the process**.
 
-A hard ceiling of `16000 × 2 × 120` bytes (two minutes) caps memory and upload size. `recordingTimer` (115 s) triggers an automatic stop just under it.
+A ceiling of `16000 × 2 × 32 × 60` bytes bounds retained PCM; the recording timer stops just under 32 minutes. Long sessions are sent in bounded segments and use incremental snapshots. Quiet intervals are preferred, with forced cuts when necessary; this is an energy gate, not a speech-classifying VAD. Failed or ambiguous joins are surfaced for review, not silently inserted. No audio is spilled to disk.
 
 ---
 
@@ -386,13 +386,11 @@ gone. These were Advanced options and are now properties of the product:
 | type while words appear | never | half-written text in somebody's document is not a trade a product offers |
 | tidy-up (polish) | always | it also carries the negation and retraction checks, so it is not a cosmetic choice |
 | insertion safety level | always guarded | a product cannot let a preference file decide whether typed text reaches a shell |
-| start with Windows | always | the app is meant to be there when you sign in |
 | hide the bar when idle | never | hiding was a support surface, not a preference |
 | use the app name | always | makes the text better; disclosed |
-| read nearby text, and send it | always | disclosed in Settings beside what it reads |
+| read nearby text locally | always | disclosed in Settings beside the sharing control |
 
-`Preferences.ParseExisting` pins every one of them, so a `preferences.json` written while the
-switches existed cannot keep a different answer alive.
+`Preferences.ParseExisting` pins these fixed behaviours. Start with Windows is a separate setting, on by default, and its saved value is respected.
 
 ---
 
@@ -406,7 +404,7 @@ switches existed cannot keep a different answer alive.
 | cleaned transcript | Groq `chat/completions` | only if tidy-up is enabled |
 | app name (process name only) | Groq, as `<app>` | always, when tidy-up is on |
 | app-style hint | Groq, as `<app_style>` | if style learning is on (default off) |
-| nearby text (≤256 chars) | Groq, as `<nearby>` | always, whenever one is available (disclosed in Settings; no switch) |
+| nearby text (≤256 chars) | Groq, as `<nearby>` | only when sharing is enabled in Settings and context is available |
 | saved-phrase **titles** + random markers | Groq | only for smart phrase matching |
 | API key | `Authorization: Bearer` | every request |
 

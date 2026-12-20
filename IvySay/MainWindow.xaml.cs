@@ -20,6 +20,7 @@ public partial class MainWindow : Window
     private readonly SessionCoordinator session;
     private readonly CancellationTokenSource lifetime = new();
     private AudioRecorder? recorder;
+    private bool recordingPaused, memorySafetyStop;
     private ChunkedTranscription? chunkSession;
     private CancellationTokenSource? recordingCancellation;
     private Preferences? recordingPreferences;
@@ -33,6 +34,7 @@ public partial class MainWindow : Window
     // Set while dictating into the notes window: the finished text is written into the note that
     // is open, at the caret, instead of being pasted into another application.
     private Action<string>? noteInsertTarget;
+    private bool practiceInsert;
     private readonly DispatcherTimer levelTimer = new() { Interval = TimeSpan.FromMilliseconds(80) };
     private readonly DispatcherTimer chunkTimer = new() { Interval = TimeSpan.FromSeconds(1) };
     private IntPtr target;
@@ -82,17 +84,13 @@ public partial class MainWindow : Window
     private readonly MicrophoneKeeper microphoneKeeper = new();
     private readonly DispatcherTimer keeperTimer = new() { Interval = TimeSpan.FromMinutes(1) };
     private readonly AutomaticUpdates updater = new();
-    // The last update problem, shown in Settings. A failed check must never be reported as
-    // "up to date": that is what hid five broken releases.
-    internal string? LastUpdateProblem => updater.LastProblem;
-    // Two hand-offs, not one. checkedUpdate is a verified, published result: it is safe for the
-    // settings window or the install path to consume. stagedUpdate is the single owner of the
-    // downloaded file, set only when checkedUpdate is null. Before this split, a background check
-    // that completed just as the user pressed "Check for updates" overwrote the download the user
-    // had just requested, with a null, while the awaiting caller still reported success.
-    private AutomaticUpdates.Staged? checkedUpdate;
+    private string? updateCheckProblem;
+    internal string? LastUpdateProblem => !updater.Enabled ? updater.DisabledReason : updateCheckProblem ?? updater.LastProblem;
     private AutomaticUpdates.Staged? stagedUpdate;
     private bool updateCheckRunning, updateApplying;
+    private readonly UpdateCheckSingleFlight updateChecks = new();
+    private TaskCompletionSource? updatePreparation;
+    private DateTime nextInstallAttemptUtc = DateTime.MinValue;
     // A check that missed because macOS/user activity changed under it is retried at once rather
     // than waiting for the next three-minute tick.
     private bool updateCheckAgain;
@@ -101,10 +99,16 @@ public partial class MainWindow : Window
     // to be noticed; a 15 s poll against a 15 s gate would need thirty seconds of quiet in the
     // worst case and would read as "it still never installs".
     private readonly DispatcherTimer updateInstallTimer = new() { Interval = TimeSpan.FromSeconds(5) };
-    private readonly DispatcherTimer recordingTimer = new() { Interval = TimeSpan.FromSeconds(115) };
-    public MainWindow(bool startupLaunch = false) : this(startupLaunch, null, null, null) { }
-    internal MainWindow(bool startupLaunch, ITranscriber? transcriber, IFormatter? formatter, ITextInserter? inserter)
+    // Stop just before the bounded 32-minute in-memory safety ceiling.
+    private const double CaptureSafetySeconds = 32 * 60 - 5;
+    private readonly DispatcherTimer recordingTimer = new() { Interval = TimeSpan.FromSeconds(CaptureSafetySeconds) };
+    private bool onboarding;
+    public MainWindow(bool startupLaunch = false) : this(startupLaunch, false, null, null, null) { }
+    internal MainWindow(bool startupLaunch, bool onboarding) : this(startupLaunch, onboarding, null, null, null) { }
+    internal MainWindow(bool startupLaunch, ITranscriber? transcriber, IFormatter? formatter, ITextInserter? inserter) : this(startupLaunch, false, transcriber, formatter, inserter) { }
+    private MainWindow(bool startupLaunch, bool onboarding, ITranscriber? transcriber, IFormatter? formatter, ITextInserter? inserter)
     {
+        this.onboarding = onboarding;
         provider = new GroqDictationProvider();
         session = new SessionCoordinator(transcriber ?? provider, formatter ?? provider, inserter ?? new WindowsTextInserter());
         InitializeComponent();
@@ -134,8 +138,19 @@ public partial class MainWindow : Window
             // While the room is quiet the bars still move gently: a dead meter reads as a dead app.
             if (Lively.MotionAllowed) InputMeter.Repaint();
         };
-        chunkTimer.Tick += (_, _) => { if (recorder != null) chunkSession?.Update(recorder.SnapshotPcm()); };
-        recordingTimer.Tick += async (_, _) => { recordingTimer.Stop(); if (recorder != null) await ToggleAsync(); };
+        chunkTimer.Tick += (_, _) =>
+        {
+            if (recorder == null || chunkSession == null || recordingPaused) return;
+            if (recorder.CapturedBytes >= 100 * 32000)
+            {
+                chunkSession.EnableLongMode();
+                int start = chunkSession.WindowStart;
+                chunkSession.UpdateWindow(recorder.SnapshotFrom(start), start);
+                TimerChip.ToolTip = $"Long recording · {recorder.CapturedBytes / (1024 * 1024)} MiB in memory · no audio on disk. Stops before 32 minutes for safety.";
+            }
+            else chunkSession.Update(recorder.SnapshotPcm());
+        };
+        recordingTimer.Tick += async (_, _) => { recordingTimer.Stop(); if (recorder != null) { memorySafetyStop = true; await ToggleAsync(); } };
         historyCleanupTimer.Tick += (_, _) => _ = CleanupHistoryAsync();
         historyCleanupTimer.Start();
         _ = CleanupHistoryAsync();
@@ -181,7 +196,7 @@ public partial class MainWindow : Window
             // Shortcut registration happens in OnSourceInitialized; settle the shape after it.
             Dispatcher.BeginInvoke(new Action(() => UpdateIslandShape(animate: false)), DispatcherPriority.Loaded);
             if (updater.Enabled) { updateCheckTimer.Start(); updateInstallTimer.Start(); _ = CheckForUpdatesAsync(); }
-            if (!KeyStore.Exists) ShowSettings();
+            if (onboarding || !KeyStore.Exists) ShowGarden();
             else if (startupRegistrationFailed) ShowPill();
             // A sign-in launch used to hide the bar, on the theory that nobody wants a new
             // window after logging in. Hiding it was removed as an option, so leaving it hidden
@@ -194,71 +209,87 @@ public partial class MainWindow : Window
     // See UpdateSchedule: the interval widens while nothing changes and retries quickly after a
     // transient failure.
     private DateTime lastUpdateCheckUtc = DateTime.UtcNow;
+    private bool hasCompletedUpdateCheck;
     private int quietUpdateChecks;
     private async Task TickUpdateCheckAsync()
     {
-        if (stagedUpdate != null) return; // Downloaded: the install timer is what matters now.
+        if (updateCheckRunning || updateApplying) return;
         var interval = UpdateSchedule.Interval(quietUpdateChecks, updateCheckAgain);
         if (!UpdateSchedule.Due(lastUpdateCheckUtc, DateTime.UtcNow, interval)) return;
-        updateCheckAgain = false;
         await CheckForUpdatesAsync();
-        lastUpdateCheckUtc = DateTime.UtcNow;
-        quietUpdateChecks = UpdateSchedule.NextQuietCount(quietUpdateChecks, stagedUpdate != null);
     }
-    // Anything the user does means they are present: poll at the base interval again. The elapsed
-    // time is kept, so opening the menu repeatedly does not fire a GitHub check each time — it only
-    // stops the quiet back-off.
+    // User activity resets the quiet polling backoff, not the check already underway.
     private void WakeUpdateCheck() => quietUpdateChecks = 0;
     private async Task CheckForUpdatesAsync(bool manual = false)
     {
-        if (updateCheckRunning || !updater.Enabled) return;
-        // The file is already downloaded and verified: nothing to fetch, so the check must report
-        // success rather than silently doing nothing (which read as "no update found").
-        if (stagedUpdate != null) { checkedUpdate = stagedUpdate; return; }
+        if (!updater.Enabled) return;
+        // Never replace/delete a stage while a helper is preparing to use it.
+        if (updatePreparation is { } preparing) await preparing.Task;
+        if (lifetime.IsCancellationRequested) return;
+        if (manual)
+        {
+            AutomaticUpdates.ClearFailure();
+            nextInstallAttemptUtc = DateTime.MinValue;
+            lastInstallProblem = null;
+        }
+        // A manual check shares the existing in-flight work, rather than reporting
+        // "up to date" before that work has finished.
+        await updateChecks.Run(CheckForUpdatesCoreAsync);
+        // A background check may already have observed the pause before the
+        // manual request cleared it. Retry once rather than showing stale status.
+        if (manual && updater.LastProblem == AutomaticUpdates.RetryPausedProblem && !lifetime.IsCancellationRequested)
+            await updateChecks.Run(CheckForUpdatesCoreAsync);
+    }
+    private async Task CheckForUpdatesCoreAsync()
+    {
         updateCheckRunning = true;
+        updateCheckAgain = false;
+        updateCheckProblem = null;
+        Version? previous = stagedUpdate?.Version;
+        bool foundNew = false;
         try
         {
-            if (manual) AutomaticUpdates.ClearFailure();
-            var staged = await Task.Run(() => updater.CheckAsync(lifetime.Token), lifetime.Token);
+            var staged = await Task.Run(() => updater.CheckAsync(lifetime.Token, previous), lifetime.Token);
             if (lifetime.IsCancellationRequested) { if (staged != null) AutomaticUpdates.DeleteStage(staged.Directory); return; }
-            if (staged == null) { checkedUpdate = null; return; }
-            // Never take the file from an install that is already running, and never discard a
-            // verified download just because this check finished second.
-            if (updateApplying) { checkedUpdate = staged; return; }
-            if (stagedUpdate == null) { stagedUpdate = staged; checkedUpdate = staged; }
-            else { AutomaticUpdates.DeleteStage(staged.Directory); checkedUpdate = stagedUpdate; }
+            if (staged != null)
+            {
+                // Install is gated while checking. Retain the old valid file until a
+                // newer one has been fully downloaded and verified.
+                var old = stagedUpdate;
+                stagedUpdate = staged;
+                foundNew = true;
+                if (old != null && old.Directory != staged.Directory) AutomaticUpdates.DeleteStage(old.Directory);
+            }
+            updateCheckAgain = !updater.LastCheckSucceeded;
         }
+        catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            // Retry next check; never disrupt dictation on a network or signature failure.
-            // A transient failure must not turn into a permanent no-update verdict, so the retry is
-            // scheduled from the failure itself rather than from the fixed three-minute timer.
+            updateCheckProblem = "The update check did not complete. Try again or use the official release.";
             updateCheckAgain = true;
         }
-        finally { updateCheckRunning = false; }
+        finally
+        {
+            lastUpdateCheckUtc = DateTime.UtcNow;
+            hasCompletedUpdateCheck = true;
+            Diagnostics.Record(updateCheckProblem == null && updater.LastCheckSucceeded ? DiagnosticKind.UpdateSucceeded : DiagnosticKind.UpdateFailed, DiagnosticStage.Update);
+            quietUpdateChecks = UpdateSchedule.NextQuietCount(quietUpdateChecks, foundNew);
+            updateCheckRunning = false;
+        }
     }
-    // Returns true when the check completed and a signed newer version is staged.
     private async Task<bool> CheckForUpdatesFromSettingsAsync()
     {
-        if (!updater.Enabled) return false;
-        if (stagedUpdate == null) await CheckForUpdatesAsync(manual: true);
-        return (stagedUpdate ?? checkedUpdate) != null;
+        await CheckForUpdatesAsync(manual: true);
+        return stagedUpdate != null;
     }
     private async Task<bool> DownloadUpdateFromSettingsAsync()
     {
-        if (!updater.Enabled) return false;
-        if (stagedUpdate == null) await CheckForUpdatesAsync(manual: true);
-        if (stagedUpdate == null) return false;
-        // Adopt a verified download this window did not make, so the install path owns exactly
-        // the file Settings just told the user was ready.
-        checkedUpdate = null;
-        // Installation waits until Settings closes, because Ivy only restarts when no
-        // other window is open. That is stated in the settings text.
-        return true;
+        await CheckForUpdatesAsync(manual: true);
+        return stagedUpdate != null;
     }
     private bool AnyOtherIvyWindowOpen() => Application.Current.Windows.OfType<Window>().Any(w => w != this && w.IsVisible);
     private bool CanApplyUpdate() => CanApplyUpdate(AutomaticUpdates.UserIdle());
-    private bool CanApplyUpdate(bool idle) => UpdatePolicy.CanInstall(stagedUpdate != null && !updateApplying, busy, recorder != null, holdSession, shortcutCapture, pendingRecovery != null,
+    private bool CanApplyUpdate(bool idle) => UpdatePolicy.CanInstall(stagedUpdate != null && !updateApplying && !updateCheckRunning && DateTime.UtcNow >= nextInstallAttemptUtc && !AutomaticUpdates.HasRecentFailure(), busy, recorder != null, holdSession, shortcutCapture, pendingRecovery != null,
         AnyOtherIvyWindowOpen() || MenuOpen(), idle);
     // The install pass. Two faults made updates stop arriving for some users:
     //   1. It required a full untouched minute of the whole machine, polled every fifteen seconds.
@@ -274,24 +305,35 @@ public partial class MainWindow : Window
     {
         if (!CanApplyUpdate()) return;
         updateApplying = true;
+        var preparing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        updatePreparation = preparing;
         AutomaticUpdates.Helper? helper = null;
         try
         {
             helper = await updater.PrepareApplyAsync(stagedUpdate!, lifetime.Token);
             updateApplying = false;
             // A recording, window or in-app activity may have started during helper startup.
-            if (!CanApplyUpdate(idle: true)) { helper.Cancel(); return; }
+            if (!CanApplyUpdate()) { helper.Cancel(); return; }
             helper.Commit();
             stagedUpdate = null; // The updater owns this staged file after commit.
-            checkedUpdate = null;
             Application.Current.Shutdown();
         }
         catch (Exception ex)
         {
             lastInstallProblem = ex is OperationCanceledException ? null : DescribeInstallProblem(ex);
-            helper?.Cancel(); /* Keep the running app and retry later. */
+            if (ex is not OperationCanceledException)
+            {
+                nextInstallAttemptUtc = DateTime.UtcNow.AddHours(24);
+                AutomaticUpdates.RecordFailure();
+            }
+            helper?.Cancel(); // Keep the app and staged file; do not retry every five seconds.
         }
-        finally { updateApplying = false; }
+        finally
+        {
+            updateApplying = false;
+            if (ReferenceEquals(updatePreparation, preparing)) updatePreparation = null;
+            preparing.TrySetResult();
+        }
     }
     // Shown in Settings next to the check result: an install that fails every time must say so.
     private string? lastInstallProblem;
@@ -315,9 +357,8 @@ public partial class MainWindow : Window
         // user's own combination or a button, because a key nobody chose is a key that may collide.
         menuHotkeyRegistered = Native.RegisterHotKey(source.Handle, menuHotkeyId, RecoveryAccess.MenuModifiers, RecoveryAccess.MenuKey);
         bool preferencesReadable = Preferences.TryLoad(out var preferences);
-        // Startup is fixed behaviour now: every signed-in launch is registered, and a Windows
-        // block is reported rather than silently accepted.
-        if (preferencesReadable) { try { StartupRegistration.Set(ProductDefaults.StartOnLogin); } catch { startupRegistrationFailed = true; } }
+        // Respect the saved choice on every launch, including deliberate launches after opting out.
+        if (preferencesReadable) { try { StartupRegistration.Set(preferences.StartOnLogin); } catch { startupRegistrationFailed = true; } }
         else startupRegistrationFailed = true;
         undoShortcut = new ShortcutBinding(preferences.UndoShortcutKey, preferences.UndoShortcutModifiers, false);
         undoHotkeyRegistered = undoShortcut.Valid && Native.RegisterHotKey(source.Handle, undoHotkeyId, undoShortcut.Modifiers | Native.MOD_NOREPEAT, (uint)undoShortcut.Key);
@@ -362,10 +403,12 @@ public partial class MainWindow : Window
         {
             var previous = undoShortcut;
             undoHotkeyRegistered = previous.Valid && Native.RegisterHotKey(source.Handle, undoHotkeyId, previous.Modifiers | Native.MOD_NOREPEAT, (uint)previous.Key);
+            settings?.ReportRegistration(hotkeyRegistered, undoHotkeyRegistered);
             return "Windows could not register the undo shortcut. It may already be in use; choose another.";
         }
         undoHotkeyRegistered = true;
         undoShortcut = next;
+        settings?.ReportRegistration(hotkeyRegistered, undoHotkeyRegistered);
         return null;
     }
     // Why the shortcut is not working, if it is not. This used to exist only in a pill line that
@@ -408,6 +451,8 @@ public partial class MainWindow : Window
         if (hotkeyRegistered && !currentShortcut.Hold) Native.UnregisterHotKey(source.Handle, hotkeyId);
         holdShortcut?.Dispose(); holdShortcut = newHook;
         currentShortcut = next; hotkeyId = nextId; hotkeyRegistered = true;
+        ClearShortcutProblem();
+        settings?.ReportRegistration(hotkeyRegistered, undoHotkeyRegistered);
         shortcutLabel = SettingsView.ShortcutLabel(next);
         return null;
     }
@@ -418,6 +463,7 @@ public partial class MainWindow : Window
         {
             if (source != null && hotkeyRegistered && !currentShortcut.Hold) Native.UnregisterHotKey(source.Handle, hotkeyId);
             holdShortcut?.Dispose(); holdShortcut = null; hotkeyRegistered = false;
+            settings?.ReportRegistration(hotkeyRegistered, undoHotkeyRegistered);
         }
         else if (ConfigureShortcut(currentShortcut, true) != null)
         {
@@ -445,12 +491,14 @@ public partial class MainWindow : Window
             }
             return IntPtr.Zero;
         }
+        if (msg == Native.WM_HOTKEY && wParam.ToInt32() == hotkeyId && !currentShortcut.Hold && !shortcutCapture && !commandRecording && onboarding && garden is { AwaitingShortcutTest: true }) { handled = true; garden.ShortcutTested(); return IntPtr.Zero; }
         if (msg == Native.WM_HOTKEY && wParam.ToInt32() == hotkeyId && !currentShortcut.Hold && !shortcutCapture && !commandRecording) { handled = true; var captured = recorder == null && !busy ? Native.CaptureForeground() : default; _ = ToggleAsync(captured); }
         return IntPtr.Zero;
     }
     private async void HoldPressed((IntPtr Window, uint ProcessId) captured)
     {
         if (shortcutCapture || busy || recorder != null || holdSession || commandRecording) return;
+        if (onboarding && garden is { AwaitingShortcutTest: true }) { garden.ShortcutTested(); return; }
         holdSession = true; holdReleased = false;
         await ToggleAsync(captured);
         if (holdReleased && recorder != null && !busy) { holdSession = false; await ToggleAsync(); }
@@ -472,8 +520,9 @@ public partial class MainWindow : Window
         {
             LearningFeedback.Cancel("Learning check stopped because a new dictation started.");
             learningGeneration++; // A new dictation invalidates any pending edit observation.
-            if (!KeyStore.Exists) { commandRecording = false; ShowPill(); ShowSettings(); return; }
-            if (!session.TryBegin()) { commandRecording = false; return; }
+            if (!KeyStore.Exists) { Diagnostics.Record(DiagnosticKind.DictationFailed, DiagnosticStage.Setup, categoryOverride: DiagnosticError.MissingKey); commandRecording = false; noteInsertTarget = null; practiceInsert = false; ShowPill(); ShowGarden(); garden?.FocusKey(); return; }
+            if (!session.TryBegin()) { commandRecording = false; noteInsertTarget = null; practiceInsert = false; return; }
+            diagnosticDictationTimer = Stopwatch.StartNew();
             string startStage = "Setup";
             try
             {
@@ -504,7 +553,14 @@ public partial class MainWindow : Window
                         throw new InvalidOperationException("Click an editable text box before starting dictation. The API key field cannot be used for dictation.");
                     settingsTargetElement = editor;
                 }
-                if (!commandRecording && notesWindow is { IsVisible: true })
+                if (garden is { IsActive: true } && new WindowInteropHelper(garden).Handle == target && Keyboard.FocusedElement is PasswordBox)
+                    throw new InvalidOperationException("The API key field cannot be used for dictation. Click the practice box first.");
+                if (!commandRecording && noteInsertTarget == null && garden is { IsPracticeFocused: true } practiceGarden && new WindowInteropHelper(practiceGarden).Handle == target)
+                {
+                    noteInsertTarget = practiceGarden.InsertPracticeText;
+                    practiceInsert = true;
+                }
+                if (!commandRecording && notesWindow is { IsVisible: true } && noteInsertTarget == null)
                 {
                     // Notes is open, so a dictation belongs to the note even after the user looks
                     // away: reading something in a browser with a note open and pressing the
@@ -545,6 +601,14 @@ public partial class MainWindow : Window
                 recorder = new AudioRecorder(settingsSnapshot.Microphone, microphoneKeeper);
                 SetStatus("Getting your mic…", "Wait for Listening before speaking", PillState.Working);
                 await recorder.StartAsync(lifetime.Token);
+                Diagnostics.Record(recorder.SelectionFellBack ? DiagnosticKind.MicrophoneFallback : DiagnosticKind.MicrophoneOpened, DiagnosticStage.Microphone);
+                recordingPaused = false;
+                memorySafetyStop = false;
+                PauseGlyph.Text = "Ⅱ";
+                PauseButton.ToolTip = "Pause recording";
+                System.Windows.Automation.AutomationProperties.SetName(PauseButton, "Pause recording");
+                recordingTimer.Interval = TimeSpan.FromSeconds(CaptureSafetySeconds);
+                TimerChip.ToolTip = "Up to 32 minutes in memory; audio is not saved to disk.";
                 recordingTimer.Start();
                 chunkTimer.Start();
                 CancellationToken token = lifetime.Token;
@@ -567,12 +631,13 @@ public partial class MainWindow : Window
                 StatusSounds.PlayStart(settingsSnapshot.StatusSounds);
             }
             catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
-            catch (Exception ex) { recordingCancellation?.Cancel(); recordingCancellation?.Dispose(); recordingCancellation = null; chunkSession = null; recordingPreferences = null; recordingPersonal = null; recordingKey = null; recordingAppName = null; recordingNearby = null; recordingHistoryTarget = null; settingsTargetElement = null; recorder?.Dispose(); recorder = null; ShowPill(); ShowError(ex, startStage); }
-            finally { session.Prepared(recorder != null); if (recorder == null) { commandRecording = false; commandSelection = null; ScheduleIdleHide(); ResumeMicrophoneKeeper(); } }
+            catch (Exception ex) { if (startStage == "Microphone") Diagnostics.Record(DiagnosticKind.MicrophoneFailed, DiagnosticStage.Microphone, ex); Diagnostics.Record(DiagnosticKind.DictationFailed, startStage == "Microphone" ? DiagnosticStage.Microphone : DiagnosticStage.Setup, ex); recordingCancellation?.Cancel(); recordingCancellation?.Dispose(); recordingCancellation = null; chunkSession = null; recordingPreferences = null; recordingPersonal = null; recordingKey = null; recordingAppName = null; recordingNearby = null; recordingHistoryTarget = null; settingsTargetElement = null; recorder?.Dispose(); recorder = null; ShowPill(); ShowError(ex, startStage); }
+            finally { session.Prepared(recorder != null); if (recorder == null) { noteInsertTarget = null; practiceInsert = false; commandRecording = false; commandSelection = null; ScheduleIdleHide(); ResumeMicrophoneKeeper(); } }
             return;
         }
         recordingTimer.Stop();
         chunkTimer.Stop();
+        recordingPaused = false;
         session.BeginProcessing();
         var current = recorder;
         recorder = null;
@@ -583,7 +648,7 @@ public partial class MainWindow : Window
         CancellationToken sessionToken = recordingCancellation!.Token;
         try
         {
-            SetStatus("One moment…", "Transcribing your voice", PillState.Working);
+            SetStatus("One moment…", memorySafetyStop ? "Memory safety stop reached; transcribing your voice" : "Transcribing your voice", PillState.Working);
             var nearbyTarget = Native.CaptureForeground();
             var nearbyControl = targetControl;
             var capturedNearby = recordingNearby is { IsCompletedSuccessfully: true } ? recordingNearby.Result : null;
@@ -597,6 +662,7 @@ public partial class MainWindow : Window
                 // "Too short" is almost never a microphone fault. Say what actually happened,
                 // using the real elapsed time and captured size.
                 var advice = ShortRecordingGuide.Explain(recordingMs, current.SnapshotPcm().Length);
+                Diagnostics.Record(DiagnosticKind.DictationFailed, DiagnosticStage.Microphone, ex, durationMs: diagnosticDictationTimer?.ElapsedMilliseconds, categoryOverride: DiagnosticError.NoSpeech);
                 SetStatus("Didn't catch that", advice.Explanation, PillState.Problem);
                 return;
             }
@@ -610,14 +676,28 @@ public partial class MainWindow : Window
             // stays because it is what makes direct streaming impossible, which is the point.
             stage = "Transcription";
             var transcriptionTimer = Stopwatch.StartNew();
-            chunkSession!.Update(wav[44..]);
+            if (wav.Length - 44 >= 100 * 32000)
+            {
+                chunkSession!.EnableLongMode();
+                int start = chunkSession.WindowStart;
+                chunkSession.UpdateWindow(wav[(44 + start)..], start);
+            }
+            else chunkSession!.Update(wav[44..]);
             string raw = await chunkSession!.FinishAsync(wav);
-            if (chunkSession.UsedFullRecordingFallback) SetStatus("Heard you", "Full recording retry used", PillState.Working);
+            if (chunkSession.NeedsReview || current.LimitReached)
+            {
+                SaveRecovery(raw, current.LimitReached
+                    ? "The recording reached its memory limit and may be cut off. Nothing was inserted. Review the marked sections before copying."
+                    : "Some audio segments could not be joined confidently or transcribed. Nothing was inserted. Review the marked sections before copying.", false);
+                return;
+            }
+            if (chunkSession.UsedFullRecordingFallback) { Diagnostics.Record(DiagnosticKind.TranscriptionFallback, DiagnosticStage.Transcription); SetStatus("Heard you", "Full recording retry used", PillState.Working); }
             transcriptionTimer.Stop();
+            Diagnostics.Record(DiagnosticKind.TranscriptionComplete, DiagnosticStage.Transcription, durationMs: (long)transcriptionTimer.Elapsed.TotalMilliseconds);
             TimeSpan? formattingTime = null;
             TimeSpan? firstDeltaTime = null;
             string? polishedText = null;
-            if (raw.Length == 0) { SetStatus("Didn't catch that", "Try speaking a little louder", PillState.Problem); return; }
+            if (raw.Length == 0) { Diagnostics.Record(DiagnosticKind.DictationFailed, DiagnosticStage.Transcription, durationMs: diagnosticDictationTimer?.ElapsedMilliseconds, categoryOverride: DiagnosticError.NoSpeech); SetStatus("Didn't catch that", "Try speaking a little louder", PillState.Problem); return; }
             if (commandRecording)
             {
                 var command = CommandInstruction.Parse(raw);
@@ -634,6 +714,7 @@ public partial class MainWindow : Window
                 bool verified = await CorrectionReader.TryAsync(() => CommandSelection.Verify(target, targetProcessId, selection) ? new object() : null).WaitAsync(TimeSpan.FromSeconds(2), sessionToken) != null;
                 if (!verified || Native.GetForegroundWindow() != target || Native.FocusedControl(target) != targetControl || Native.AssessTarget(target).risky)
                 {
+                    Diagnostics.Record(DiagnosticKind.DictationFailed, DiagnosticStage.Insertion, durationMs: diagnosticDictationTimer?.ElapsedMilliseconds);
                     if (output.Length > 0) { SaveRecovery(output, "The original target or selection changed. Nothing was inserted; review before copying.", false); recoverableText = null; }
                     else SetStatus("Not sent", "The target or selection changed", PillState.Problem);
                     return;
@@ -647,6 +728,8 @@ public partial class MainWindow : Window
                     Native.SendKey(0x0D);
                 }
                 recoverableText = null;
+                Diagnostics.Record(DiagnosticKind.DictationSucceeded, DiagnosticStage.Insertion, durationMs: diagnosticDictationTimer?.ElapsedMilliseconds);
+                LocalActivation.Observe(keyReady: true, dictationSucceeded: true);
                 SetStatus("Done", "Command complete", PillState.Done);
                 return;
             }
@@ -666,6 +749,7 @@ public partial class MainWindow : Window
             var cleaned = SpeechCleanup.Apply(commandSource, preferences.CleanHesitations);
             if (preferences.CleanHesitations && cleaned.RemovedHesitations > 0 && SpeechCleanup.IsEmpty(cleaned.Text))
             {
+                Diagnostics.Record(DiagnosticKind.DictationFailed, DiagnosticStage.Formatting, durationMs: diagnosticDictationTimer?.ElapsedMilliseconds);
                 SetStatus("Didn't catch that", "Only filler words were captured", PillState.Problem);
                 return;
             }
@@ -687,6 +771,7 @@ public partial class MainWindow : Window
                 var local = SpokenFormatting.Apply(corrected);
                 recoverableText = local.Text;
             }
+            stage = "Formatting";
             bool structured = System.Text.RegularExpressions.Regex.IsMatch(raw, @"^\s*(code|bullet|bullets)\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
             if (isSnippet || localFormatting || (preferences.Polish && preferences.FormattingMode == "structured")) structured = true; // Preserve the exact saved expansion.
             string? nearby = preferences.UseNearbyText && verifiedNearby is { IsCompletedSuccessfully: true } && Native.GetForegroundWindow() == target && Native.FocusedControl(target) == targetControl ? verifiedNearby.Result : null;
@@ -711,7 +796,7 @@ public partial class MainWindow : Window
                     string editOutput = await FormatterRouter.RunAsync(
                         (model, callback, token) => session.FormatEditsAsync(corrected, key, model, callback, token, editAppName, formatterVocabulary, preferences.FormattingMode, editStyle, sharedNearby, retraction.Found ? retraction.Revoked : null),
                         _ => Task.CompletedTask,
-                        () => { usedFallback = true; },
+                        () => { usedFallback = true; Diagnostics.Record(DiagnosticKind.FormattingFallback, DiagnosticStage.Formatting); },
                         false, sessionToken, formatterChoice.Model, model => formattingModel = model);
                     formattingTime = editTimer.Elapsed;
                     var parsedEdits = FormatterEdits.Parse(editOutput);
@@ -728,6 +813,7 @@ public partial class MainWindow : Window
                 catch (Exception ex)
                 {
                     if (ex is TimeoutException || sessionToken.IsCancellationRequested) throw;
+                    Diagnostics.Record(DiagnosticKind.FormattingFailed, DiagnosticStage.Formatting, ex);
                     formattingError = ex switch
                     {
                         HttpRequestException { StatusCode: not null } httpError => $"Groq HTTP {(int)httpError.StatusCode.Value}",
@@ -743,7 +829,7 @@ public partial class MainWindow : Window
             if (preferences.Polish && !isSnippet && !localFormatting && !preferences.EditBasedFormatting)
             {
                 SetStatus("One moment…", "Tidying your words", PillState.Working);
-                bool direct = !Native.AssessTarget(target).risky && spokenCommand == null && !smartEnabled && NearbyContext.CanStreamDirect(preferences.StreamDirect, allowUnsafeCopy, guardedQuestion, sharedNearby);
+                bool direct = noteInsertTarget == null && !Native.AssessTarget(target).risky && spokenCommand == null && !smartEnabled && NearbyContext.CanStreamDirect(preferences.StreamDirect, allowUnsafeCopy, guardedQuestion, sharedNearby);
                 bool directAttempted = false;
                 var streamed = new StringBuilder();
                 try
@@ -782,6 +868,7 @@ public partial class MainWindow : Window
                     () =>
                     {
                         usedFallback = true;
+                        Diagnostics.Record(DiagnosticKind.FormattingFallback, DiagnosticStage.Formatting);
                         streamed.Clear();
                         firstDeltaTime = null;
                         SetStatus("Trying again…", "Trying again", PillState.Working);
@@ -823,6 +910,7 @@ public partial class MainWindow : Window
                 {
                     if (directAttempted)
                     {
+                        Diagnostics.Record(DiagnosticKind.DictationFailed, DiagnosticStage.Insertion, ex);
                         SetStatus("Cut off", "Some text may already be there", PillState.Problem);
                         SaveRecovery(streamed.ToString(), "Streaming stopped before completion. Some or all of this partial text may already be in the original app. Check it before copying; do not blindly paste it again.", allowUnsafeCopy);
                         recoverableText = null;
@@ -830,6 +918,7 @@ public partial class MainWindow : Window
                     }
                     if (ex is TimeoutException || sessionToken.IsCancellationRequested) throw;
                     // Never display or log the provider response, transcript, or API key.
+                    Diagnostics.Record(DiagnosticKind.FormattingFailed, DiagnosticStage.Formatting, ex);
                     formattingError = ex switch
                     {
                         HttpRequestException { StatusCode: not null } httpError => $"Groq HTTP {(int)httpError.StatusCode.Value}",
@@ -842,8 +931,13 @@ public partial class MainWindow : Window
                     };
                 }
             }
+            if (formattingTime is { } measuredFormatting && polishedText != null)
+                Diagnostics.Record(DiagnosticKind.FormattingComplete, DiagnosticStage.Formatting, durationMs: (long)measuredFormatting.TotalMilliseconds,
+                    model: formattingModel == FormatterRouter.Primary ? DiagnosticModel.FormattingFast : formattingModel == FormatterRouter.Fallback ? DiagnosticModel.FormattingQuality : formattingModel == FormatterRouter.LastResort ? DiagnosticModel.FormattingLastResort : DiagnosticModel.Unknown);
             if (directComplete)
             {
+                Diagnostics.Record(DiagnosticKind.DictationSucceeded, DiagnosticStage.Insertion, durationMs: diagnosticDictationTimer?.ElapsedMilliseconds);
+                LocalActivation.Observe(keyReady: true, dictationSucceeded: true);
                 if (preferences.LearnCorrections || preferences.LearnAppStyles) LearningFeedback.Finish("Direct streaming skips learning; choose Wait until the text is ready to learn from edits.");
                 _ = UsageStatistics.Default.RecordAsync(polishedText!, recordingDuration, DateTime.Now);
                 SproutHistory.Default.Record(WordCount.Count(polishedText!), DateTime.Now);
@@ -870,6 +964,7 @@ public partial class MainWindow : Window
             // non-null invariant explicit after the early-return streaming paths.
             if (recoverableText is not string resultText)
             {
+                Diagnostics.Record(DiagnosticKind.DictationFailed, DiagnosticStage.Formatting, durationMs: diagnosticDictationTimer?.ElapsedMilliseconds);
                 SetStatus("Nothing to type", "There was no finished text", PillState.Problem);
                 return;
             }
@@ -882,6 +977,7 @@ public partial class MainWindow : Window
             string? reviewReason = InsertionGuard.ReviewReason(resultText, riskyTarget);
             if (reviewReason != null)
             {
+                Diagnostics.Record(DiagnosticKind.DictationFailed, DiagnosticStage.Insertion, durationMs: diagnosticDictationTimer?.ElapsedMilliseconds, categoryOverride: DiagnosticError.ReviewRequired);
                 SetStatus("Check before typing", "Nothing typed automatically", PillState.Problem);
                 if (preferences.LearnCorrections || preferences.LearnAppStyles) LearningFeedback.Finish("Learning skipped because the text was held for security review.");
                 // Console output is shown for manual review/copy only; never offer automatic
@@ -891,6 +987,7 @@ public partial class MainWindow : Window
                 recoverableText = null;
                 return;
             }
+            stage = "Insertion";
             // Do not inject while modifiers from the shortcut are still held.
             await WaitForShortcutReleaseAsync(sessionToken);
             // Separate consecutive prose dictations without adding trailing whitespace to code or lists.
@@ -907,11 +1004,15 @@ public partial class MainWindow : Window
             if (noteInsertTarget != null)
             {
                 noteInsertTarget(insertedText);
+                Diagnostics.Record(DiagnosticKind.DictationSucceeded, DiagnosticStage.Insertion, durationMs: diagnosticDictationTimer?.ElapsedMilliseconds);
+                LocalActivation.Observe(keyReady: true, dictationSucceeded: true);
                 noteInsertTarget = null;
-                SetStatus("Note updated", "Saved automatically", PillState.Done);
+                SetStatus(practiceInsert ? "Practice text ready" : "Note updated", practiceInsert ? "Try another style or sentence" : "Saved automatically", PillState.Done);
                 return;
             }
             session.Insert(insertedText, target, targetControl, polishedText != null && firstWordTimer != null ? firstWordTimer.Observe : null, ValidateSettingsTarget);
+            Diagnostics.Record(DiagnosticKind.DictationSucceeded, DiagnosticStage.Insertion, durationMs: diagnosticDictationTimer?.ElapsedMilliseconds);
+            LocalActivation.Observe(keyReady: true, dictationSucceeded: true);
             // The text is in and the target is unchanged, so this is the one insertion quick undo
             // may take back. Remember the raw words too: undo puts those back verbatim.
             undoBuffer.Remember(target, targetControl, targetProcessId, insertedText, raw);
@@ -934,14 +1035,16 @@ public partial class MainWindow : Window
             if (preferences.ShowComparison)
                 new ComparisonWindow(raw, corrected, polishedText, TranscribeLabel() + (chunkSession!.UsedFullRecordingFallback ? " · full WAV retry" : chunkSession.ChunkCount > 0 ? " · chunked" : " · full recording"), transcriptionTimer.Elapsed, formattingTime, firstDeltaTime, formattingError, ModelLabel(formattingModel), usedFallback, preferences.Polish && !isSnippet, preferences.UsePersonalization, wav, preferences.Microphone ?? "Windows default (may change after restart)", formatterChoice.Reason, isSnippet ? expansion : null).Show();
         }
-        catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
+        catch (OperationCanceledException ex) when (lifetime.IsCancellationRequested) { Diagnostics.Record(DiagnosticKind.DictationFailed, DiagnosticStage.Application, ex); }
         catch (Exception ex) when (ex is TimeoutException || (ex is OperationCanceledException && sessionToken.IsCancellationRequested))
         {
+            Diagnostics.Record(DiagnosticKind.DictationFailed, stage == "Microphone" ? DiagnosticStage.Microphone : stage == "Transcription" ? DiagnosticStage.Transcription : stage == "Formatting" ? DiagnosticStage.Formatting : DiagnosticStage.Insertion, ex, durationMs: diagnosticDictationTimer?.ElapsedMilliseconds);
             if (recoverableText != null) { SaveRecovery(recoverableText, "Processing was cancelled or timed out. Check the target before copying; text may already have been sent.", allowUnsafeCopy); recoverableText = null; }
             else SetStatus("Cancelled", "Stopped", PillState.Idle);
         }
         catch (Exception ex)
         {
+            Diagnostics.Record(DiagnosticKind.DictationFailed, stage == "Microphone" ? DiagnosticStage.Microphone : stage == "Transcription" ? DiagnosticStage.Transcription : stage == "Formatting" ? DiagnosticStage.Formatting : DiagnosticStage.Insertion, ex, durationMs: diagnosticDictationTimer?.ElapsedMilliseconds);
             if (recoverableText != null)
             {
                 if (recordingPreferences?.LearnCorrections == true || recordingPreferences?.LearnAppStyles == true) LearningFeedback.Finish("Learning skipped because insertion did not complete.");
@@ -950,7 +1053,7 @@ public partial class MainWindow : Window
             }
             else ShowError(ex, stage);
         }
-        finally { commandRecording = false; commandSelection = null; listeningStartedAt = null; ResumeMicrophoneKeeper(); recordingCancellation?.Cancel(); recordingCancellation?.Dispose(); recordingCancellation = null; chunkSession = null; recordingPreferences = null; recordingPersonal = null; recordingKey = null; recordingAppName = null; recordingNearby = null; recordingHistoryTarget = null; settingsTargetElement = null; current.Dispose(); session.Complete(); ScheduleIdleHide(); }
+        finally { commandRecording = false; commandSelection = null; listeningStartedAt = null; ResumeMicrophoneKeeper(); recordingCancellation?.Cancel(); recordingCancellation?.Dispose(); recordingCancellation = null; chunkSession = null; recordingPreferences = null; recordingPersonal = null; recordingKey = null; recordingAppName = null; recordingNearby = null; recordingHistoryTarget = null; settingsTargetElement = null; noteInsertTarget = null; practiceInsert = false; current.Dispose(); session.Complete(); ScheduleIdleHide(); }
     }
 
     private void SaveRecovery(string text, string explanation, bool allowUnsafeCopy)
@@ -968,7 +1071,7 @@ public partial class MainWindow : Window
     private void PillMenuOpened(object sender, RoutedEventArgs e)
     {
         // A short entrance is decorative; menu commands are immediately available.
-        Lively.FadeIn(PillMenu, 140);
+        Lively.Menu(PillMenu);
         // The user is here and looking at the pill; if an update is waiting, notice it now.
         WakeUpdateCheck();
         try { CancelProcessingMenu.Visibility = session.State == SessionCoordinator.Phase.Processing ? Visibility.Visible : Visibility.Collapsed; }
@@ -985,7 +1088,7 @@ public partial class MainWindow : Window
     private void RecoverLastClicked(object sender, RoutedEventArgs e) => RecoverLast();
     // The first-run screen is also the clearest explanation of the app anybody has written, so it
     // stays one click away instead of being shown once and lost.
-    private void ShowWelcome(object sender, RoutedEventArgs e) => new WelcomeWindow().Show();
+    private void ShowWelcome(object sender, RoutedEventArgs e) => ShowGarden();
     private void RecoverLast()
     {
         if (pendingRecovery is not { } item) { ShowPill(); SetStatus("Nothing to recover", "There's nothing waiting to recover", PillState.Idle); return; }
@@ -1159,6 +1262,7 @@ public partial class MainWindow : Window
         PillLayersScale.BeginAnimation(ScaleTransform.ScaleXProperty, up);
         PillLayersScale.BeginAnimation(ScaleTransform.ScaleYProperty, up.Clone());
     }
+    private readonly Stopwatch diagnosticStateTimer = Stopwatch.StartNew();
     private void SetStatus(string title, string detail) => SetStatus(title, detail, PillState.Idle);
     // The pill's appearance is decided by a state passed in, not by guessing at the words in the
     // title. Guessing worked only while the copy happened to contain triggers like "Thinking" or
@@ -1180,6 +1284,16 @@ public partial class MainWindow : Window
         bool stateChanged = visualState != pillVisualState;
         if (stateChanged)
         {
+            var diagnosticState = state switch
+            {
+                PillState.Listening => DiagnosticKind.StateListening,
+                PillState.Working => DiagnosticKind.StateWorking,
+                PillState.Done => DiagnosticKind.StateDone,
+                PillState.Problem => DiagnosticKind.StateProblem,
+                _ => DiagnosticKind.StateIdle
+            };
+            Diagnostics.Record(diagnosticState, durationMs: Math.Min(diagnosticStateTimer.ElapsedMilliseconds, 3600000));
+            diagnosticStateTimer.Restart();
             pillVisualState = visualState;
             if (SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast)
             {
@@ -1205,20 +1319,22 @@ public partial class MainWindow : Window
         // it wants, so a failure is not the same size as a resting seed.
         double budScale = problem || done ? 1.0 : listening ? 0.92 : processing ? 0.7 : 0.55;
         Bud.Width = 22 * budScale; Bud.Height = 22 * budScale;
-        StatusTitle.Text = listening ? "Listening" : processing ? "Working" : title;
+        StatusTitle.Text = listening ? (recordingPaused ? "Paused" : "Listening") : processing ? "Working" : title;
+        if (stateChanged && !listening) Lively.State(StatusTitle);
         StatusTitle.ToolTip = title + " · " + detail;
         // The mock's listening pill is the tone chip, the amber voice wave, the timer and the
         // stop: it does not repeat "Listening" in words, because the moving wave and the stop
         // button already say it. Every other state keeps the Bud and its word, which is what
         // carries working, done and needs-you without any colour at all.
         ProcessingDots.Visibility = Visibility.Collapsed;
-        InputMeter.Visibility = listening ? Visibility.Visible : Visibility.Collapsed;
+        InputMeter.Visibility = listening && !recordingPaused ? Visibility.Visible : Visibility.Collapsed;
         Bud.Visibility = listening ? Visibility.Collapsed : Visibility.Visible;
-        StatusTitle.Visibility = listening ? Visibility.Collapsed : Visibility.Visible;
+        StatusTitle.Visibility = listening && !recordingPaused ? Visibility.Collapsed : Visibility.Visible;
         ModeChip.Visibility = listening || processing || state == PillState.Idle ? Visibility.Visible : Visibility.Collapsed;
         ModeChipText.Text = FormattingModes.Label(Preferences.Load().FormattingMode);
         TimerChip.Visibility = listening || processing ? Visibility.Visible : Visibility.Collapsed;
         StopButton.Visibility = listening && !currentShortcut.Hold ? Visibility.Visible : Visibility.Collapsed;
+        PauseButton.Visibility = listening && !currentShortcut.Hold ? Visibility.Visible : Visibility.Collapsed;
         RecoveryButton.Visibility = problem && pendingRecovery != null ? Visibility.Visible : Visibility.Collapsed;
         // The Bud's rim carries the state too, but only as a second cue: the shape above already
         // differs, which is what makes this readable without colour.
@@ -1226,7 +1342,7 @@ public partial class MainWindow : Window
         PillSurface.Background = Palette.Brush(Palette.BudSurface);
         // A finished dictation gets one small breath outward and back. It is the difference between
         // "the text was typed" and "the app noticed and is pleased about it".
-        if (done && !problem) Breathe();
+        if (done && !problem && stateChanged) Breathe();
         if (listening && SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast) levelTimer.Start(); else { levelTimer.Stop(); InputMeter.Level = 0; Bud.Level = 0; }
         // The elapsed time is read from the recorder's own start, so the chip can never drift
         // from the audio it is describing.
@@ -1324,6 +1440,32 @@ public partial class MainWindow : Window
             idleHideTimer.Start();
         }
     }
+    private void PausePillRecording(object sender, RoutedEventArgs e)
+    {
+        if (recorder == null || busy || currentShortcut.Hold) return;
+        recordingPaused = !recordingPaused;
+        recorder.SetPaused(recordingPaused);
+        if (recordingPaused)
+        {
+            recordingTimer.Stop();
+            listeningStartedAt?.Stop();
+            PauseGlyph.Text = "▶";
+            PauseButton.ToolTip = "Resume recording";
+            System.Windows.Automation.AutomationProperties.SetName(PauseButton, "Resume recording");
+            SetStatus("Paused", "Microphone remains open; audio is discarded until you resume.", PillState.Listening);
+        }
+        else
+        {
+            listeningStartedAt?.Start();
+            // Resume only the remaining capture time, not a fresh safety window.
+            recordingTimer.Interval = TimeSpan.FromSeconds(Math.Max(.1, CaptureSafetySeconds - recorder.CapturedBytes / 32000d));
+            recordingTimer.Start();
+            PauseGlyph.Text = "Ⅱ";
+            PauseButton.ToolTip = "Pause recording";
+            System.Windows.Automation.AutomationProperties.SetName(PauseButton, "Pause recording");
+            SetStatus("Listening", "Press shortcut again to finish", PillState.Listening);
+        }
+    }
     private void QuitPill(object sender, RoutedEventArgs e) => Application.Current.Shutdown();
     // The pill is the primary surface for a problem, and a dialog is reserved for the first
     // time a given problem appears. Pressing the shortcut again used to raise the same modal
@@ -1331,12 +1473,12 @@ public partial class MainWindow : Window
     private string lastReportedProblem = "";
     // When the user was told "Listening" — the moment speech (or a chime they can beat) began.
     private Stopwatch? listeningStartedAt;
-    // m:ss, capped the way the recorder is capped. The chip is monospaced so a 9 -> 10 change
+    private Stopwatch? diagnosticDictationTimer;
+    // m:ss; the chip is monospaced so a 9 -> 10 change
     // does not shift everything beside it.
     private string ElapsedLabel()
     {
         var elapsed = listeningStartedAt?.Elapsed ?? TimeSpan.Zero;
-        if (elapsed > TimeSpan.FromMinutes(2)) elapsed = TimeSpan.FromMinutes(2);
         return $"{(int)elapsed.TotalMinutes}:{elapsed.Seconds:00}";
     }
     private void ShowError(Exception ex, string stage)
@@ -1474,9 +1616,70 @@ public partial class MainWindow : Window
 
     // Everything Settings cannot do by itself: shortcuts that live in the running app, the
     // windows it opens, the microphone keeper, and quitting.
+    private async Task<string> TestSupportMicrophoneAsync()
+    {
+        if (!session.TryBegin()) return "Finish the current dictation before testing.";
+        AudioRecorder? test = null;
+        bool stopped = false;
+        try
+        {
+            test = new AudioRecorder(Preferences.Load().Microphone, microphoneKeeper);
+            await test.StartAsync(lifetime.Token);
+            await Task.Delay(700, lifetime.Token);
+            _ = await test.StopAsync(); // Discard test audio; it is never uploaded or saved.
+            stopped = true;
+            Diagnostics.Record(test.SelectionFellBack ? DiagnosticKind.MicrophoneFallback : DiagnosticKind.MicrophoneOpened, DiagnosticStage.Microphone);
+            return test.SelectionFellBack ? "Microphone opened using the Windows default." : "Microphone opened successfully.";
+        }
+        catch (Exception ex)
+        {
+            Diagnostics.Record(DiagnosticKind.MicrophoneFailed, DiagnosticStage.Microphone, ex);
+            return "Microphone could not be opened. Check Windows permissions and your input.";
+        }
+        finally
+        {
+            // End a borrowed capture even when opening or waiting failed; otherwise the keeper
+            // could continue retaining samples after the test has finished.
+            if (test != null && !stopped) { try { await test.StopAsync(); } catch { } }
+            test?.Dispose();
+            session.Prepared(false);
+            ResumeMicrophoneKeeper();
+        }
+    }
+
+    // Only map the updater's known fixed messages; never copy arbitrary problem text.
+    private string SafeUpdateResult()
+    {
+        if (!updater.Enabled) return "unavailable";
+        if (!hasCompletedUpdateCheck) return "not checked yet";
+        string result = updateCheckProblem == null && updater.LastCheckSucceeded ? "completed" : updater.LastProblem switch
+        {
+            AutomaticUpdates.RetryPausedProblem => "failed (retry paused)",
+            "The update check timed out. Ivy Say keeps working." => "failed (timeout)",
+            "The update service or release assets could not be reached. Check your connection and try again." => "failed (connection)",
+            "The update could not be checked or verified. Ivy Say keeps working; try again later or use the official release." => "failed (check or verification)",
+            _ => "failed"
+        };
+        return result + " at " + lastUpdateCheckUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss");
+    }
+
+    private static string StartupRegistrationStatus()
+    {
+        try { return StartupRegistration.Read().Existed ? "present" : "absent"; }
+        catch { return "unavailable"; }
+    }
+
     private void AttachSettings(SettingsView page)
     {
         settings = page;
+        page.DiagnosticsRuntimeStatus = () =>
+            "Dictation shortcut: " + SettingsView.ShortcutLabel(currentShortcut) + " (" + (hotkeyRegistered ? "registered" : "not registered") + ")" +
+            "\nUndo shortcut: " + SettingsView.ShortcutLabel(undoShortcut) + " (" + (undoHotkeyRegistered ? "registered" : "not registered") + ")" +
+            "\nCommand shortcut: " + SettingsView.ShortcutLabel(commandShortcut) + " (" + (commandHotkeyRegistered ? "registered" : "not registered") + ")" +
+            "\nWindows startup registration: " + StartupRegistrationStatus() +
+            "\nLast update check: " + SafeUpdateResult();
+        page.TestMicrophone = TestSupportMicrophoneAsync;
+        page.RefreshDiagnostics();
         page.CanCaptureShortcut = () => !busy && recorder == null && !holdSession;
         page.ShortcutCaptureChanged = CaptureChanged;
         page.ApplyShortcut = binding => ConfigureShortcut(binding);
@@ -1505,6 +1708,7 @@ public partial class MainWindow : Window
         // Settings shows the same fact the pill does: the key on the button, and one line
         // underneath saying whether Windows actually accepted it.
         page.ReportShortcutProblem(shortcutProblem);
+        page.ReportRegistration(hotkeyRegistered, undoHotkeyRegistered);
         WakeUpdateCheck();
         page.CheckForUpdates = () => CheckForUpdatesFromSettingsAsync();
         page.DownloadLatestUpdate = () => DownloadUpdateFromSettingsAsync();
@@ -1543,6 +1747,8 @@ public partial class MainWindow : Window
             if (garden == null)
             {
                 garden = new GardenWindow();
+                if (onboarding) garden.BeginOnboarding();
+                garden.OnboardingCompleted += (_, _) => onboarding = false;
                 garden.DictationRequested += async (_, action) =>
                 {
                     // The Garden started it, so the Bud has to be visible while it listens: a
@@ -1550,7 +1756,16 @@ public partial class MainWindow : Window
                     ShowPill();
                     idleHideTimer.Stop();
                     if (action == "stop") { if (recorder != null && !busy) await ToggleAsync(); }
-                    else if (recorder == null && !busy) await ToggleAsync();
+                    else if (recorder == null && !busy)
+                    {
+                        if (!KeyStore.Exists) { garden?.FocusKey(); return; }
+                        var practice = garden;
+                        if (practice == null) return;
+                        practice.FocusPractice();
+                        noteInsertTarget = practice.InsertPracticeText;
+                        practiceInsert = true;
+                        await ToggleAsync(Native.CaptureForeground());
+                    }
                     RefreshGarden();
                 };
                 garden.RecoveryRequested += (_, _) => RecoverLast();

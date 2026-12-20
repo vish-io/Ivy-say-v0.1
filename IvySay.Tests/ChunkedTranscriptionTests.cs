@@ -122,6 +122,64 @@ public class ChunkedTranscriptionTests
         session.Update(pcm);
         Assert.Equal(0, session.ChunkCount);
     }
+    [Fact] public async Task UninterruptedThirtyOneMinuteRecordingUsesBoundedChunks()
+    {
+        // Sparse signal avoids depending on a real microphone or service.
+        var pcm = new byte[31 * 60 * 32000];
+        for (int i = 0; i < pcm.Length; i += 320) { pcm[i] = 0x10; pcm[i + 1] = 0x27; }
+        int calls = 0, largest = 0;
+        var session = new ChunkedTranscription(14, 0, "", (audio, _, _, _) =>
+        {
+            Interlocked.Increment(ref calls);
+            largest = Math.Max(largest, audio.Length);
+            return Task.FromResult("alpha beta");
+        }, CancellationToken.None);
+        session.EnableLongMode();
+        session.UpdateWindow(pcm, 0);
+        Assert.True(session.ChunkCount > 60);
+        var text = await session.FinishAsync(WavEncoder.Encode16KhzMono(pcm));
+        Assert.Equal("alpha beta", text);
+        Assert.False(session.NeedsReview);
+        Assert.True(calls > 60);
+        Assert.True(largest <= 28 * 32000 + 44);
+    }
+    [Fact] public async Task EarlySilenceDoesNotPoisonLaterLongChunks()
+    {
+        var pcm = Speech(55);
+        Array.Clear(pcm, 0, 26 * 32000);
+        int calls = 0;
+        var session = new ChunkedTranscription(14, 0, "", (_, _, _, _) => { Interlocked.Increment(ref calls); return Task.FromResult("alpha beta"); }, CancellationToken.None);
+        session.EnableLongMode();
+        session.UpdateWindow(pcm, 0);
+        string result = await session.FinishAsync(WavEncoder.Encode16KhzMono(pcm));
+        Assert.Equal("alpha beta", result);
+        Assert.False(session.NeedsReview);
+        Assert.True(calls > 0);
+    }
+    [Fact] public async Task FailedLongChunksAreExplicitlyMarkedForReview()
+    {
+        var pcm = Speech(55);
+        var session = new ChunkedTranscription(14, 0, "", (_, _, _, _) => throw new HttpRequestException("offline"), CancellationToken.None);
+        session.EnableLongMode();
+        session.UpdateWindow(pcm, 0);
+        string result = await session.FinishAsync(WavEncoder.Encode16KhzMono(pcm));
+        Assert.True(session.NeedsReview);
+        Assert.Contains("could not be transcribed", result);
+        Assert.False(session.UsedFullRecordingFallback);
+    }
+    [Fact] public async Task LongSessionMarksAmbiguousJoinsInsteadOfSilentlyDroppingWords()
+    {
+        var pcm = Speech(55);
+        int calls = 0;
+        var session = new ChunkedTranscription(14, 0, "", (_, _, _, _) => Task.FromResult(Interlocked.Increment(ref calls) == 1 ? "one phrase" : "different words"), CancellationToken.None);
+        session.EnableLongMode();
+        session.UpdateWindow(pcm, 0);
+        string result = await session.FinishAsync(WavEncoder.Encode16KhzMono(pcm));
+        Assert.True(session.NeedsReview);
+        Assert.Contains("one phrase", result);
+        Assert.Contains("different words", result);
+        Assert.Contains("[Review this join]", result);
+    }
     [Fact] public async Task PreviousTranscriptIsNotUsedAsPrompt()
     {
         var pcm = Speech(16); Pause(pcm, 8);

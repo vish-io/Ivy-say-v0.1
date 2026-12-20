@@ -32,7 +32,8 @@
             <Button x:Name="CloseButton" Grid.Column="2" Content="✕" Style="{StaticResource IconButton}" Width="24" Height="24" FontSize="11" Click="CloseGarden" ToolTip="Close (Esc)" AutomationProperties.Name="Close Ivy Say"/>
           </Grid>
 
-          <StackPanel Grid.Row="1">
+          <Grid Grid.Row="1">
+          <StackPanel>
             <!-- Six destinations. The selected one is a raised row with an amber glyph and a
                  semibold label; nothing else on the row is coloured, so "where am I" reads by
                  shape and weight before it reads by hue. -->
@@ -67,6 +68,11 @@
                 <TextBlock x:Name="NavSettingsLabel" Grid.Column="1" Text="Settings" Style="{StaticResource NavLabel}"/></Grid>
             </Button>
           </StackPanel>
+          <!-- The small leaf-coloured marker travels to the selected destination. -->
+          <Border x:Name="NavIndicator" Width="3" Height="18" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="0,9,0,0" CornerRadius="2" Background="{StaticResource leaf}" IsHitTestVisible="False">
+            <Border.RenderTransform><TranslateTransform x:Name="NavIndicatorShift"/></Border.RenderTransform>
+          </Border>
+          </Grid>
 
           <!-- Plan footer. Ivy Say is free and has no quota to sell, so this states what is true:
                how many words you have written, not how many you have left. -->
@@ -112,6 +118,34 @@
                 </Border>
               </Grid>
 
+              <Border x:Name="OnboardingCard" Style="{StaticResource Card}" Margin="0,20,0,0" Visibility="Collapsed">
+                <StackPanel>
+                  <TextBlock x:Name="OnboardingTitle" Style="{StaticResource SectionTitle}"/>
+                  <TextBlock x:Name="OnboardingDetail" Style="{StaticResource HintText}" TextWrapping="Wrap" Margin="0,6,0,0"/>
+                  <Button x:Name="OnboardingChange" Content="Change shortcut" Click="OpenStartSettings" Style="{StaticResource SecondaryButton}" HorizontalAlignment="Left" Margin="0,10,0,0" Visibility="Collapsed"/>
+                  <Button x:Name="OnboardingFinish" Content="Finish setup" Click="FinishOnboarding" Style="{StaticResource PrimaryButton}" HorizontalAlignment="Left" Margin="0,10,0,0" Visibility="Collapsed"/>
+                </StackPanel>
+              </Border>
+
+              <!-- The first-run key is available right on Home, with no setup detour. -->
+              <Border Style="{StaticResource Card}" Margin="0,20,0,0">
+                <StackPanel>
+                  <Grid>
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                    <TextBlock Text="Groq key" Style="{StaticResource SectionTitle}"/>
+                    <Button x:Name="HomeKeyChange" Grid.Column="1" Content="Change key" Click="ChangeHomeKey" Style="{StaticResource SecondaryButton}" AutomationProperties.Name="Change Groq key"/>
+                  </Grid>
+                  <StackPanel x:Name="HomeKeyPanel" Margin="0,10,0,0">
+                    <Grid>
+                      <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                      <PasswordBox x:Name="HomeKey" MaxLength="512" KeyDown="HomeKeyKeyDown" ToolTip="Paste your Groq key" AutomationProperties.Name="Groq key" Margin="0,0,8,0"/>
+                      <Button x:Name="HomeSaveKey" Grid.Column="1" Content="Save key" Click="SaveHomeKey" Style="{StaticResource PrimaryButton}" AutomationProperties.Name="Save Groq key"/>
+                    </Grid>
+                  </StackPanel>
+                  <TextBlock x:Name="HomeKeyStatus" Style="{StaticResource HintText}" TextWrapping="Wrap" Margin="0,8,0,0"/>
+                </StackPanel>
+              </Border>
+
               <!-- Ready state. The sentence carries the shortcut as a keycap, because it is the
                    thing the user has to press and prose buries it. -->
               <Border Style="{StaticResource Card}" Margin="0,24,0,0">
@@ -148,6 +182,14 @@
                       </StackPanel>
                     </Button>
                   </Grid>
+                  <TextBlock Text="Press Try it, speak, then press Stop. Your audio is sent to Groq." Style="{StaticResource HintText}" TextWrapping="Wrap" Margin="0,10,0,0"/>
+                  <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                    <TextBlock Text="Style:" Style="{StaticResource HintText}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                    <Button Content="Clean" Tag="clean" Click="ChooseTone" Style="{StaticResource SecondaryButton}" Margin="0,0,6,0"/>
+                    <Button Content="Concise" Tag="concise" Click="ChooseTone" Style="{StaticResource SecondaryButton}" Margin="0,0,6,0"/>
+                    <Button Content="Structured" Tag="structured" Click="ChooseTone" Style="{StaticResource SecondaryButton}"/>
+                  </StackPanel>
+                  <TextBox x:Name="PracticeText" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="90" VerticalScrollBarVisibility="Auto" Margin="0,12,0,0" Tag="Your dictated text appears here. You can edit it." AutomationProperties.Name="Dictation practice"/>
                   <Border Style="{StaticResource Well}" Margin="0,16,0,0">
                     <Grid>
                       <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
@@ -390,35 +432,51 @@
             </StackPanel>
           </Grid>
 
-          <!-- ============ Garden: the vine ============ -->
-          <Grid x:Name="PageGarden" Visibility="Collapsed">
-            <StackPanel>
-              <Grid>
-                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                <StackPanel>
-                  <TextBlock Text="Your vine" Style="{StaticResource Display}"/>
-                  <TextBlock Text="Every 100 words grows a leaf. It never wilts or loses progress." Style="{StaticResource SectionLead}"/>
-                </StackPanel>
-                <Button Grid.Column="1" Content="↓  Save as image" Click="SaveVineImage" Style="{StaticResource SecondaryButton}" VerticalAlignment="Top"/>
-              </Grid>
+          <!-- ============ Garden: the whole page is the garden ============ -->
+          <Grid x:Name="PageGarden" Visibility="Collapsed" ClipToBounds="True" Background="{DynamicResource background}">
+            <Border x:Name="GardenScene" ClipToBounds="True" IsHitTestVisible="False">
+              <local:GardenBreeze x:Name="GardenBreezeLayer" IsHitTestVisible="False"/>
+            </Border>
+            <Border x:Name="GardenDisabled" Visibility="Collapsed" Background="{DynamicResource background}" IsHitTestVisible="False"/>
+            <Grid Margin="40,30,40,28">
+              <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+              <StackPanel x:Name="GardenHeading" HorizontalAlignment="Left">
+                <TextBlock Text="Your little corner" Style="{StaticResource Eyebrow}"/>
+                <TextBlock Text="The garden" Style="{StaticResource Display}" Margin="0,2,0,0"/>
+              </StackPanel>
 
-              <Border x:Name="VineCard" Style="{StaticResource Card}" Padding="24" Margin="0,24,0,0">
+              <StackPanel x:Name="GardenIntroduction" Grid.Row="1" HorizontalAlignment="Left" VerticalAlignment="Center" MaxWidth="390" Margin="0,10,0,10">
+                <TextBlock Text="A little more life,&#10;with every word." FontFamily="Georgia" FontSize="37" LineHeight="45" Foreground="{DynamicResource foreground}" TextWrapping="Wrap"/>
+                <TextBlock Text="A quiet place that grows with you." Style="{StaticResource SectionLead}" Margin="0,12,0,0"/>
+              </StackPanel>
+
+              <Border x:Name="GardenStatsCard" Grid.Row="2" HorizontalAlignment="Left" Width="390" MaxWidth="390" Padding="18,14" Background="{StaticResource card}" BorderBrush="{StaticResource border}" BorderThickness="1" CornerRadius="12">
                 <StackPanel>
-                  <Grid>
-                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                    <TextBlock x:Name="VineLeaves" Style="{StaticResource RowLabel}" Foreground="{StaticResource leaf}"/>
-                    <TextBlock x:Name="VineHint" Grid.Column="1" Text="Hover a branch to inspect that week" Style="{StaticResource HintText}" Margin="0"/>
-                  </Grid>
-                  <local:VineCanvas x:Name="Vine" Height="280" Margin="0,16,0,0" HorizontalAlignment="Center"/>
-                  <Rectangle Height="1" Fill="{StaticResource border}" Margin="0,16,0,12"/>
-                  <Grid>
-                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                    <TextBlock x:Name="VineLifetime" Style="{StaticResource Body}" Margin="0"/>
-                    <TextBlock x:Name="VineNext" Grid.Column="1" Style="{StaticResource HintText}" Margin="0"/>
+                  <TextBlock x:Name="GardenMessage" TextWrapping="Wrap" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource foreground}"/>
+                  <TextBlock x:Name="GardenNext" TextWrapping="Wrap" Style="{StaticResource HintText}" Margin="0,3,0,0"/>
+                  <Border x:Name="GardenProgress" Height="3" HorizontalAlignment="Stretch" Background="{StaticResource secondary}" CornerRadius="2" Margin="0,10,0,0" ClipToBounds="True">
+                    <Border Background="{StaticResource leaf}" HorizontalAlignment="Stretch" RenderTransformOrigin="0,0.5">
+                      <Border.RenderTransform><ScaleTransform x:Name="GardenProgressScale" ScaleX="0"/></Border.RenderTransform>
+                    </Border>
+                  </Border>
+                  <Grid Margin="0,13,0,0">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                    <StackPanel>
+                      <TextBlock x:Name="GardenWords" FontFamily="Georgia" FontSize="20" Foreground="{DynamicResource foreground}"/>
+                      <TextBlock Text="words spoken" Style="{StaticResource HintText}"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="1">
+                      <TextBlock x:Name="GardenWeek" FontFamily="Georgia" FontSize="20" Foreground="{DynamicResource foreground}"/>
+                      <TextBlock Text="last 7 days" Style="{StaticResource HintText}"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="2">
+                      <TextBlock x:Name="GardenStreak" FontFamily="Georgia" FontSize="20" Foreground="{DynamicResource foreground}"/>
+                      <TextBlock Text="day streak" Style="{StaticResource HintText}"/>
+                    </StackPanel>
                   </Grid>
                 </StackPanel>
               </Border>
-            </StackPanel>
+            </Grid>
           </Grid>
 
           <!-- ============ History ============ -->

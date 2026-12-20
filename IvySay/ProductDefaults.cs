@@ -37,10 +37,8 @@ internal static class ProductDefaults
     // not a preference; the tray icon and Ctrl+Alt+Win+I both remain.
     public const bool StartOnLogin = true;
     public const bool HidePillWhenIdle = false;
-    // Context: which app you are typing in, and the words around the cursor. Both make the text
-    // better and both are disclosed in plain words where they are described. Sharing the nearby
-    // excerpt is the one that leaves the machine, and it is disclosed rather than switched off.
+    // Nearby text can still be used locally; sending it to Groq requires an explicit opt-in.
     public const bool UseAppContext = true;
     public const bool UseNearbyText = true;
-    public const bool ShareNearbyText = true;
+    public const bool ShareNearbyText = false;
 }

@@ -1,5 +1,4 @@
-﻿using System.IO;
-using System.Windows;
+﻿using System.Windows;
 
 namespace IvySay;
 public partial class App : Application
@@ -14,7 +13,13 @@ public partial class App : Application
         bool startupLaunch = e.Args.Contains(StartupCommand.Argument, StringComparer.OrdinalIgnoreCase);
         if (!created) { if (!startupLaunch) IvyDialog.Show("Ivy Say is already running.", "Ivy Say"); Shutdown(); return; }
         MainWindow window;
-        try { window = new MainWindow(startupLaunch); }
+        try
+        {
+            // Decide and persist first-run state before MainWindow can write preferences.
+            bool onboarding = FirstRunSession.Prepare();
+            LocalActivation.Observe(KeyStore.Exists);
+            window = new MainWindow(startupLaunch, onboarding);
+        }
         catch (Exception exception)
         {
             CrashGuard.Report(exception, "a startup error");
@@ -23,16 +28,7 @@ public partial class App : Application
         }
         MainWindow = window;
         window.Show();
-        // A brand-new installation gets one screen with one thing to do. Everything else in
-        // Settings can wait until the user has seen the app work once.
-        Preferences.TryLoad(out var preferences);
-        if (FirstRun.IsWelcomeNeeded(KeyStore.Exists, File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "IvySay", "preferences.json")), preferences.WelcomeSeen))
-        {
-            // Welcome can hand off to Settings, which is a page of the Garden now, so the hand-off
-            // is a request to the main window rather than a window being opened behind it.
-            WelcomeWindow.SettingsRequested += (_, _) => window.ShowSettingsPage();
-            new WelcomeWindow().Show();
-        }
+
     }
     protected override void OnExit(ExitEventArgs e)
     {

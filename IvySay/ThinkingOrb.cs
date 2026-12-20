@@ -1,4 +1,4 @@
-// Composing/ribbon geometry adapted from thinking-orbs 0.3.2 by Jakub Antalik.
+﻿// Composing/ribbon geometry adapted from thinking-orbs 0.3.2 by Jakub Antalik.
 // MIT License; see docs/THINKING-ORBS-LICENSE.txt and https://orbs.jakubantalik.com.
 using System.Diagnostics;
 using System.Windows;
@@ -19,12 +19,13 @@ public sealed class ThinkingOrb : FrameworkElement
     {
         IsHitTestVisible = false;
         IsVisibleChanged += (_, _) => UpdateAnimation();
-        Loaded += (_, _) => UpdateAnimation();
-        Unloaded += (_, _) => Unsubscribe();
+        Loaded += (_, _) => { SystemParameters.StaticPropertyChanged += AccessibilityChanged; UpdateAnimation(); };
+        Unloaded += (_, _) => { SystemParameters.StaticPropertyChanged -= AccessibilityChanged; Unsubscribe(); };
     }
+    private void AccessibilityChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e) => UpdateAnimation();
     private void UpdateAnimation()
     {
-        if (IsLoaded && IsVisible && SystemParameters.ClientAreaAnimation)
+        if (IsLoaded && IsVisible && SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast)
         {
             if (!subscribed) { CompositionTarget.Rendering += RenderFrame; subscribed = true; }
         }
@@ -43,7 +44,7 @@ public sealed class ThinkingOrb : FrameworkElement
     {
         base.OnRender(dc);
         if (ActualWidth <= 0 || ActualHeight <= 0) return;
-        double t = SystemParameters.ClientAreaAnimation ? clock.Elapsed.TotalSeconds * 2.34 : 1.5;
+        double t = subscribed ? clock.Elapsed.TotalSeconds * 2.34 : 1.5;
         const double size = 64, radius = size / 2 * 0.78;
         double rs = Math.Pow(size / 300, 0.6);
         var dots = new List<Dot>(566);

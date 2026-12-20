@@ -18,8 +18,9 @@ internal static class Program
     // reading "smoke test failed: 37" says exactly which check to look at.
     private static int phase;
     [STAThread]
-    private static int Main()
+    private static int Main(string[] args)
     {
+        if (args.Contains("--first-run-integration")) return FirstRunIntegration();
         // A crash anywhere — including in a WPF static initialiser or a window constructor, before
         // the timer's own catch exists — still has to name itself. Silent death is what sent the
         // last few runs looking at a log that could not be fetched.
@@ -31,6 +32,59 @@ internal static class Program
             return Math.Max(1, Math.Min(99, phase));
         }
     }
+    // Runs in its own process with a clean LOCALAPPDATA supplied by the workflow.
+    // Recording itself is substituted by a completed result; no CI microphone or Groq key is used.
+    private static int FirstRunIntegration()
+    {
+        string root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "IvySay");
+        if (Directory.Exists(root)) { Console.Error.WriteLine("First-run test requires a clean LOCALAPPDATA."); return 1; }
+        var app = new App(); app.InitializeComponent();
+        int result = 1;
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
+        timer.Tick += (_, _) =>
+        {
+            timer.Stop();
+            try
+            {
+                var main = app.MainWindow ?? throw new Exception("Main window missing");
+                var garden = app.Windows.OfType<GardenWindow>().Single(w => w.IsVisible);
+                var title = (TextBlock)garden.FindName("OnboardingTitle");
+                if (!title.Text.Contains("Step 1 of 3")) throw new Exception("Clean startup did not enter key step");
+                if (!File.Exists(Path.Combine(root, "onboarding.pending"))) throw new Exception("Missing pending marker");
+                var firstRun = typeof(GardenWindow).Assembly.GetType("IvySay.FirstRunSession")!;
+                if (!(bool)firstRun.GetMethod("Prepare")!.Invoke(null, null)!) throw new Exception("Interrupted setup did not resume");
+                using (var prefs = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(root, "preferences.json"))))
+                    if (prefs.RootElement.GetProperty("ShortcutKey").GetInt32() != 32 || prefs.RootElement.GetProperty("ShortcutModifiers").GetUInt32() != 9) throw new Exception("First-run default shortcut was not saved");
+                ((PasswordBox)garden.FindName("HomeKey")).Password = "gsk_first_run_test_key";
+                ((Button)garden.FindName("HomeSaveKey")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                if (!title.Text.Contains("Step 2 of 3")) throw new Exception("Saving the key did not enter shortcut step");
+                var flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+                if (!(bool)main.GetType().GetField("hotkeyRegistered", flags)!.GetValue(main)!) throw new Exception("Default shortcut was not registered");
+                garden.Activate();
+                int hotkeyId = (int)main.GetType().GetField("hotkeyId", flags)!.GetValue(main)!;
+                object?[] hookArgs = { IntPtr.Zero, 0x0312, new IntPtr(hotkeyId), IntPtr.Zero, false };
+                main.GetType().GetMethod("Hook", flags)!.Invoke(main, hookArgs);
+                if (!title.Text.Contains("Step 3 of 3") || !(bool)hookArgs[4]!) throw new Exception("Registered shortcut did not advance to practice");
+                // Substitute the output of transcription while still exercising the real practice target.
+                typeof(GardenWindow).GetMethod("InsertPracticeText", flags)!.Invoke(garden, new object[] { "Practice result" });
+                var finish = (Button)garden.FindName("OnboardingFinish");
+                if (finish.Visibility != Visibility.Visible) throw new Exception("Practice did not offer completion");
+                finish.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                if (File.Exists(Path.Combine(root, "onboarding.pending"))) throw new Exception("Completion did not clear marker");
+                if ((bool)firstRun.GetMethod("Prepare")!.Invoke(null, null)!) throw new Exception("Completed setup would repeat");
+                result = 0;
+            }
+            catch (Exception ex) { Console.Error.WriteLine(ex); }
+            finally { app.Shutdown(); }
+        };
+        timer.Start(); app.Run();
+        // The Windows known-folder API may ignore LOCALAPPDATA overrides. This directory was
+        // confirmed absent before the test, so remove only the data created by this process.
+        try { if (Directory.Exists(root)) Directory.Delete(root, true); }
+        catch (Exception ex) { Console.Error.WriteLine("Could not clean first-run test data: " + ex.Message); result = 1; }
+        return result;
+    }
+
     private static int Run()
     {
         // Run with a temporary LOCALAPPDATA supplied by CI: never touch a real user's data.
@@ -75,10 +129,9 @@ internal static class Program
                 // sentence, and every card on it holds a control. A card that is only prose is a
                 // paragraph pretending to be a setting, so it belongs in "About this page".
                 CheckSettingsStory(window);
-                // Startup and the bar are no longer switches; the labels that replaced them
-                // must exist, and the switches must be gone.
-                phase = 2; if (window.Page.FindName("StartOnLogin") != null || window.Page.FindName("HidePillWhenIdle") != null)
-                    throw new Exception("Removed startup switches are still on the page");
+                // Startup is a user choice again; the retired hide-the-bar option stays gone.
+                phase = 2; if (window.Page.FindName("StartOnLogin") is not CheckBox startupSwitch || startupSwitch.IsChecked != true || window.Page.FindName("HidePillWhenIdle") != null)
+                    throw new Exception("Startup must default on; the retired hide switch must remain absent");
                 if (window.Page.FindName("StartupStatus") == null) throw new Exception("Startup status is missing");
                 phase = 3; CheckStartupRegistration();
                 phase = 4; if (((ComboBox)window.Page.FindName("SpokenLanguage")).SelectedIndex != 1) throw new Exception("New installation general defaults are incorrect");
@@ -124,6 +177,25 @@ internal static class Program
                 if (((StackPanel)window.Page.FindName("TestingTools")).Visibility != Visibility.Collapsed) throw new Exception("Diagnostic controls must start hidden");
                 // The comparison window is a diagnostic surface that used to be reachable only by
                 // first opening the testing panel. It must be off, and switchable on its own.
+                CheckPreferenceRoundTrip(window.Page, save);
+                var nearbySharing = (CheckBox)window.Page.FindName("ShareNearbyText");
+                if (nearbySharing.IsChecked != false) throw new Exception("Nearby sharing must be off by default");
+                // Saving on and then off must survive a settings reload, not just repaint a switch.
+                nearbySharing.IsChecked = true;
+                save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                string settingsFile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "IvySay", "preferences.json");
+                using (var saved = System.Text.Json.JsonDocument.Parse(File.ReadAllText(settingsFile)))
+                    if (!saved.RootElement.GetProperty("ShareNearbyText").GetBoolean() || !saved.RootElement.GetProperty("NearbySharingChoiceMade").GetBoolean()) throw new Exception("Nearby sharing opt-in did not save");
+                var reloadedSettings = new SettingsView();
+                if (((CheckBox)reloadedSettings.FindName("ShareNearbyText")).IsChecked != true) throw new Exception("Nearby sharing opt-in did not reload");
+                nearbySharing.IsChecked = false;
+                save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                using (var saved = System.Text.Json.JsonDocument.Parse(File.ReadAllText(settingsFile)))
+                    if (saved.RootElement.GetProperty("ShareNearbyText").GetBoolean()) throw new Exception("Nearby sharing opt-out did not save");
+                var disabledSettings = new SettingsView();
+                if (((CheckBox)disabledSettings.FindName("ShareNearbyText")).IsChecked != false) throw new Exception("Nearby sharing opt-out did not reload");
+                CheckStartupSetting(window.Page, startupSwitch, save);
+
                 var comparisonSwitch = (CheckBox)window.Page.FindName("ShowComparison");
                 if (comparisonSwitch.IsChecked != false) throw new Exception("The comparison window must be off by default");
                 // Asserted on the Advanced tab (below): IsVisible is false for any element in a
@@ -139,8 +211,8 @@ internal static class Program
                 // An unchosen dictation shortcut must read as an instruction, not a blank button.
                 if (((Button)window.Page.FindName("ShortcutCapture")).Content is not string startLabel || !startLabel.Contains("Not set", StringComparison.OrdinalIgnoreCase))
                     throw new Exception("An unset dictation shortcut must say so");
-                if (((Button)window.Page.FindName("UndoShortcutCapture")).Content is not string undoLabel || undoLabel != "`")
-                    throw new Exception("The undo shortcut must read as the key above Tab, not an OEM code");
+                if (((Button)window.Page.FindName("UndoShortcutCapture")).Content is not string undoLabel || undoLabel != "Ctrl + Alt + Z")
+                    throw new Exception("The undo shortcut must use Ctrl + Alt + Z");
                 phase = 9; tabs.SelectedIndex = 3;
                 window.UpdateLayout();
                 Check(window.Page, "Updates");
@@ -179,6 +251,57 @@ internal static class Program
                 phase = 13; tabs.SelectedIndex = 4;
                 window.UpdateLayout();
                 Check(window.Page, "Advanced");
+                var diagnosticsSwitch = (CheckBox)window.Page.FindName("DiagnosticsEnabled");
+                if (diagnosticsSwitch.IsChecked != false) throw new Exception("Diagnostics history must default off");
+                if (window.Page.FindName("CopyDiagnosticsButton") is not Button || window.Page.FindName("ClearDiagnosticsButton") is not Button || window.Page.FindName("TestMicrophoneButton") is not Button) throw new Exception("Diagnostics actions missing");
+                diagnosticsSwitch.IsChecked = true;
+                save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                if (((CheckBox)new SettingsView().FindName("DiagnosticsEnabled")).IsChecked != true) throw new Exception("Diagnostics opt-in did not persist");
+                diagnosticsSwitch.IsChecked = false;
+                save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                if (((CheckBox)new SettingsView().FindName("DiagnosticsEnabled")).IsChecked != false) throw new Exception("Diagnostics opt-out did not persist");
+                var report = typeof(SettingsView).GetMethod("DiagnosticsReport", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+                string copied = (string)report.Invoke(window.Page, new object[] { false })!;
+                if (!copied.Contains("Nothing is uploaded automatically") || !copied.Contains("Ivy Say")) throw new Exception("Sanitized report missing status");
+                // Both switch directions must settle immediately when motion is disabled.
+                var lively = typeof(SettingsView).Assembly.GetType("IvySay.Lively")!;
+                var motionOverride = lively.GetProperty("MotionOverride", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
+                try
+                {
+                    motionOverride.SetValue(null, false);
+                    diagnosticsSwitch.ApplyTemplate();
+                    diagnosticsSwitch.IsChecked = true;
+                    var thumb = (TranslateTransform)diagnosticsSwitch.Template.FindName("ThumbShift", diagnosticsSwitch);
+                    if (thumb == null || thumb.X != 20) throw new Exception("Reduced-motion switch did not settle on");
+                    diagnosticsSwitch.IsChecked = false;
+                    if (thumb.X != 0) throw new Exception("Reduced-motion switch did not settle off");
+                    motionOverride.SetValue(null, true);
+                    diagnosticsSwitch.IsChecked = true; diagnosticsSwitch.IsChecked = false; diagnosticsSwitch.IsChecked = true;
+                    motionOverride.SetValue(null, false);
+                    diagnosticsSwitch.IsChecked = false;
+                    if (thumb.X != 0) throw new Exception("Rapid switch changes left a stale thumb");
+                    // The animation layer must compose with, not replace, an existing transform.
+                    var originalTransform = new RotateTransform(12);
+                    var motionTarget = new Border { RenderTransform = originalTransform };
+                    lively.GetMethod("PressScale", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public)!.Invoke(null, new object[] { motionTarget, .975 });
+                    if (motionTarget.RenderTransform is not TransformGroup group || !group.Children.Contains(originalTransform) || group.Children.OfType<ScaleTransform>().Single().ScaleX != 1)
+                        throw new Exception("Reduced-motion press changed the hit surface or replaced its transform");
+                }
+                finally { diagnosticsSwitch.IsChecked = false; motionOverride.SetValue(null, null); }
+
+                var preferencesType = typeof(SettingsView).Assembly.GetType("IvySay.Preferences")!;
+                var preferences = preferencesType.GetMethod("Load")!.Invoke(null, null)!;
+                var microphoneProperty = preferencesType.GetProperty("Microphone")!;
+                object? oldMicrophone = microphoneProperty.GetValue(preferences);
+                try
+                {
+                    microphoneProperty.SetValue(preferences, "private-device-name");
+                    preferencesType.GetMethod("Save")!.Invoke(preferences, null);
+                    string safe = (string)report.Invoke(window.Page, new object[] { false })!;
+                    string local = (string)report.Invoke(window.Page, new object[] { true })!;
+                    if (!local.Contains("private-device-name") || safe.Contains("private-device-name")) throw new Exception("Device name inclusion must follow the explicit report option");
+                }
+                finally { microphoneProperty.SetValue(preferences, oldMicrophone); preferencesType.GetMethod("Save")!.Invoke(preferences, null); }
                 // On the tab it lives on, the comparison switch must be reachable while the
                 // testing panel is still closed: it used to be inside that panel, which is how a
                 // saved true kept opening the window with no way to turn it off.
@@ -247,6 +370,26 @@ internal static class Program
                 }
                 if (((TextBlock)garden.FindName("StatusLine")).Text.Length == 0) throw new Exception("The Home status line is empty");
                 if (((TextBlock)garden.FindName("GreetingLine")).Text.Length == 0) throw new Exception("Home has no greeting");
+                // First run: add a key directly on Home, without opening Settings or a welcome wizard.
+                var homeKey = (PasswordBox)garden.FindName("HomeKey");
+                var homeKeyPanel = (FrameworkElement)garden.FindName("HomeKeyPanel");
+                var saveHomeKey = (Button)garden.FindName("HomeSaveKey");
+                var practice = (TextBox)garden.FindName("PracticeText");
+                if (homeKeyPanel.Visibility != Visibility.Visible) throw new Exception("Home must show key entry when no key exists");
+                homeKey.Password = "bad";
+                saveHomeKey.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                if (!((TextBlock)garden.FindName("HomeKeyStatus")).Text.Contains("gsk_")) throw new Exception("Home must explain an invalid key");
+                homeKey.Password = "gsk_example_key_for_smoke_test";
+                saveHomeKey.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                if (homeKey.Password.Length != 0 || homeKeyPanel.Visibility != Visibility.Collapsed) throw new Exception("Saving a key must clear and close the editor");
+                if (!((TextBlock)garden.FindName("HomeKeyStatus")).Text.Contains("not been checked")) throw new Exception("Home must not claim the key was verified");
+                var keyStore = typeof(GardenWindow).Assembly.GetType("IvySay.KeyStore")!;
+                keyStore.GetMethod("Delete")!.Invoke(null, null);
+                garden.RefreshGarden();
+                if (homeKeyPanel.Visibility != Visibility.Visible) throw new Exception("Home must offer key entry again after removal");
+                typeof(GardenWindow).GetMethod("InsertPracticeText", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(garden, new object[] { "Hello there" });
+                if (practice.Text != "Hello there") throw new Exception("Practice insertion did not reach the home editor");
+                practice.Clear();
                 // The vine sprig is drawn, and it says how many leaves the words have earned.
                 var sprig = (VineSprig)garden.FindName("HomeSprig");
                 if (sprig == null || sprig.ActualWidth < 20) throw new Exception("The Home vine sprig did not lay out");
@@ -269,6 +412,21 @@ internal static class Program
                     if (navs[page].Background is not SolidColorBrush marked || marked.Color != ((SolidColorBrush)garden.FindResource("secondary")).Color)
                         throw new Exception($"Sidebar row {page} is not marked as the current page");
                 }
+                var motionType = typeof(GardenWindow).Assembly.GetType("IvySay.Lively")!;
+                var overrideProperty = motionType.GetProperty("MotionOverride", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
+                try
+                {
+                    overrideProperty.SetValue(null, false);
+                    navs[3].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    navs[0].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    navs[3].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    var activeGarden = (FrameworkElement)garden.FindName("PageGarden");
+                    if (garden.FindName("NavIndicatorShift") is not TranslateTransform marker || marker.Y != 3 * 38)
+                        throw new Exception("Reduced-motion navigation marker did not settle on the selected destination");
+                    if (activeGarden.Visibility != Visibility.Visible || activeGarden.Opacity != 1 || !garden.StartPageName.Equals("Garden"))
+                        throw new Exception("Rapid reduced-motion navigation did not settle on the selected page");
+                }
+                finally { overrideProperty.SetValue(null, null); }
                 CheckGardenCorrections(garden, navs[1]);
                 navs[0].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 garden.UpdateLayout();
@@ -342,28 +500,52 @@ internal static class Program
                 garden.Width = 960; garden.Height = 680;
                 garden.UpdateLayout();
                 Check(garden, "Shell at its design size");
-                // The vine is a chart, so it has to draw: five hundred words is five leaves. It
-                // lives on the Garden page, so look at it there.
+                // The Garden is now an illustrated scene, not the old plant or animal card.
                 navs[3].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 garden.UpdateLayout();
-                var vine = (VineCanvas)garden.FindName("Vine");
-                if (vine == null || vine.ActualWidth < 100) throw new Exception("The vine did not lay out");
-                vine.SetData(500, new (string, int)[] { ("This week", 100), ("1-2 weeks ago", 200), ("2-3 weeks ago", 0) });
-                vine.Measure(new Size(560, 280)); vine.Arrange(new Rect(0, 0, 560, 280));
-                var vineBitmap = new RenderTargetBitmap(560, 280, 96, 96, PixelFormats.Pbgra32);
-                vineBitmap.Render(vine);
-                var vinePixels = new byte[560 * 280 * 4];
-                vineBitmap.CopyPixels(vinePixels, 560 * 4, 0);
-                int vineInk = 0;
-                for (int i = 0; i < vinePixels.Length; i += 4) if (vinePixels[i + 3] > 40) vineInk++;
-                if (vineInk < 400) throw new Exception("The vine rendered nothing");
-                // Render the completed milestone scene too: the entrance animation can otherwise
-                // hide the flower and bird when this synchronous smoke test takes its snapshot.
-                vine.SetData(1000, new (string, int)[] { ("This week", 300), ("Earlier", 200), ("Oldest", 100) });
-                typeof(VineCanvas).GetField("reveal", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.SetValue(vine, 1d);
-                vine.InvalidateVisual();
-                var fullVine = new RenderTargetBitmap(560, 280, 96, 96, PixelFormats.Pbgra32);
-                fullVine.Render(vine);
+                var scene = (Border)garden.FindName("GardenScene");
+                if (scene == null || scene.ActualWidth < 100 || scene.ActualHeight < 200)
+                    throw new Exception("Garden artwork did not lay out");
+                if (garden.FindName("Vine") != null || garden.FindName("VineCard") != null)
+                    throw new Exception("The old garden plant must not return");
+                if (garden.FindName("GardenBreezeLayer") is not GardenBreeze breeze || breeze.IsHitTestVisible)
+                    throw new Exception("Garden motion must be decorative and not intercept input");
+                foreach (string name in new[] { "GardenWords", "GardenWeek", "GardenStreak", "GardenMessage", "GardenNext" })
+                    if (((TextBlock)garden.FindName(name)).Text.Length == 0) throw new Exception("Garden status missing: " + name);
+                int sceneWidth = (int)scene.ActualWidth, sceneHeight = (int)scene.ActualHeight;
+                var sceneBitmap = new RenderTargetBitmap(sceneWidth, sceneHeight, 96, 96, PixelFormats.Pbgra32);
+                sceneBitmap.Render(scene);
+                var scenePixels = new byte[sceneWidth * sceneHeight * 4];
+                sceneBitmap.CopyPixels(scenePixels, sceneWidth * 4, 0);
+                int coloured = 0;
+                for (int i = 0; i < scenePixels.Length; i += 4)
+                    if (scenePixels[i + 3] > 0 && scenePixels[i + 1] < 220 && scenePixels[i + 2] < 220) coloured++;
+                if (coloured < 500) throw new Exception("Garden artwork rendered blank");
+                var pageViewport = (ScrollViewer)garden.FindName("PageScroll");
+                if (scene.ActualWidth < pageViewport.ViewportWidth - 8 || scene.ActualHeight < pageViewport.ViewportHeight - 8)
+                    throw new Exception("Garden scene must fill the available page");
+                // Switching the existing artwork preference off must stop animation and remove
+                // the entire scene, without hiding the factual usage counts.
+                var prefsType = typeof(GardenWindow).Assembly.GetType("IvySay.Preferences")!;
+                var gardenPrefs = prefsType.GetMethod("Load")!.Invoke(null, null)!;
+                var showVineProperty = prefsType.GetProperty("ShowVine")!;
+                object? showVineBefore = showVineProperty.GetValue(gardenPrefs);
+                try
+                {
+                    showVineProperty.SetValue(gardenPrefs, false);
+                    prefsType.GetMethod("Save")!.Invoke(gardenPrefs, null);
+                    garden.RefreshGarden(); garden.UpdateLayout();
+                    if (scene.Visibility != Visibility.Collapsed || ((Border)garden.FindName("GardenDisabled")).Visibility != Visibility.Visible)
+                        throw new Exception("Turning off garden artwork did not hide it");
+                    if ((bool)typeof(GardenBreeze).GetField("rendering", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(breeze)!)
+                        throw new Exception("Hidden garden animation did not stop");
+                }
+                finally
+                {
+                    showVineProperty.SetValue(gardenPrefs, showVineBefore);
+                    prefsType.GetMethod("Save")!.Invoke(gardenPrefs, null);
+                    garden.RefreshGarden(); garden.UpdateLayout();
+                }
                 foreach (IvyBudView.BudState state in Enum.GetValues<IvyBudView.BudState>())
                 {
                     var bud = new IvyBudView { Width = 40, Height = 40, Growth = 1, State = state };
@@ -391,7 +573,7 @@ internal static class Program
                 if (((ComboBox)window.Page.FindName("Compression")).SelectedIndex != 1 || window.Page.FindName("StatusSounds") != null || window.Page.FindName("VoiceCommandsEnabled") != null || window.Page.FindName("VoiceCommandsAutoOpen") != null || window.Page.FindName("VoiceCommandOptions") != null || window.Page.FindName("WarmConnection") != null) throw new Exception("New installation advanced defaults are incorrect");
                 // Six options left the page. A product does not ask these questions, so a
                 // control for any of them would be a regression, not a convenience.
-                foreach (string removed in new[] { "EditBasedFormatting", "CleanHesitations", "SmartFormatterRouting", "FormatterWordThreshold", "StreamingMode", "UseAppContext", "UseNearbyText", "ShareNearbyText", "ThresholdOptions", "NearbyOptions" })
+                foreach (string removed in new[] { "EditBasedFormatting", "CleanHesitations", "SmartFormatterRouting", "FormatterWordThreshold", "StreamingMode", "UseAppContext", "UseNearbyText", "ThresholdOptions", "NearbyOptions" })
                     if (window.Page.FindName(removed) != null) throw new Exception($"Removed option {removed} is still on the page");
                 // The accuracy picker and the streaming-transcription switch are fixed behaviour.
                 // A control for either, or for its seconds box, would ask a question the product
@@ -437,6 +619,97 @@ internal static class Program
         timer.Start();
         Dispatcher.Run();
         return result;
+    }
+    // Exercise the real Settings save with properties changed after the page was opened. New
+    // properties automatically join this test unless they are intentionally owned by the page.
+    private static void CheckPreferenceRoundTrip(SettingsView page, Button save)
+    {
+        var type = typeof(SettingsView).Assembly.GetType("IvySay.Preferences")!;
+        var properties = type.GetProperties(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public)
+            .Where(p => p.CanRead && p.CanWrite && p.GetIndexParameters().Length == 0).ToArray();
+        var edited = new HashSet<string>(StringComparer.Ordinal) {
+            "ShortcutKey", "ShortcutModifiers", "ShortcutMode", "Shortcut", "UndoShortcutKey", "UndoShortcutModifiers",
+            "CommandShortcutKey", "CommandShortcutModifiers", "StartOnLogin", "KeepMicrophoneReady", "CompressionKbps",
+            "QuickNotesFolder", "Language", "SpellingHints", "Microphone", "ShowVine", "ShowComparison",
+            "ComparisonSettingMigrated", "ShowTestingTools", "DiagnosticsEnabled", "ShareNearbyText", "HistoryEnabled", "HistoryAudioEnabled", "HistoryDays"
+        };
+        string path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "IvySay", "preferences.json");
+        byte[]? original = File.Exists(path) ? File.ReadAllBytes(path) : null;
+        var vine = (CheckBox)page.FindName("ShowVine");
+        bool? oldVine = vine.IsChecked;
+        try
+        {
+            object prefs = type.GetMethod("Load")!.Invoke(null, null)!;
+            foreach (var property in properties.Where(p => !edited.Contains(p.Name)))
+            {
+                object? old = property.GetValue(prefs);
+                object value = property.PropertyType == typeof(bool) ? !(bool)old! :
+                    property.PropertyType == typeof(int) ? 71 :
+                    property.PropertyType == typeof(uint) ? 7u :
+                    property.PropertyType == typeof(string) ? "retained preference" :
+                    property.PropertyType == typeof(double?) ? 421.5 :
+                    property.Name == "AdditionalProperties" ? new Dictionary<string, System.Text.Json.JsonElement> {
+                        ["futureSetting"] = System.Text.Json.JsonSerializer.SerializeToElement(new { enabled = true, count = 42 })
+                    } : throw new Exception("Add a round-trip test value for preference type " + property.PropertyType);
+                property.SetValue(prefs, value);
+            }
+            type.GetMethod("Save")!.Invoke(prefs, null);
+            var before = type.GetMethod("Load")!.Invoke(null, null)!; // include normal migrations
+            vine.IsChecked = false; // a real unrelated change through Settings
+            save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var after = type.GetMethod("Load")!.Invoke(null, null)!;
+            foreach (var property in properties.Where(p => !edited.Contains(p.Name)))
+            {
+                string expected = System.Text.Json.JsonSerializer.Serialize(property.GetValue(before), property.PropertyType);
+                string actual = System.Text.Json.JsonSerializer.Serialize(property.GetValue(after), property.PropertyType);
+                if (expected != actual) throw new Exception($"Settings save lost {property.Name}: expected {expected}, got {actual}");
+            }
+            if ((bool)type.GetProperty("ShowVine")!.GetValue(after)!) throw new Exception("Settings change was not saved");
+            using var json = System.Text.Json.JsonDocument.Parse(File.ReadAllText(path));
+            if (json.RootElement.GetProperty("futureSetting").GetProperty("count").GetInt32() != 42) throw new Exception("Unknown future preference was lost");
+        }
+        finally
+        {
+            vine.IsChecked = oldVine;
+            if (original == null) { if (File.Exists(path)) File.Delete(path); }
+            else File.WriteAllBytes(path, original);
+        }
+    }
+
+    private static void CheckStartupSetting(SettingsView page, CheckBox toggle, Button save)
+    {
+        string subkey = @"Software\IvySaySmokeTests\" + Guid.NewGuid().ToString("N");
+        string temp = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "startup-setting-smoke");
+        Directory.CreateDirectory(temp);
+        string app = Path.Combine(temp, "IvySay.exe");
+        File.WriteAllText(app, "test file");
+        var flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        var keyPath = typeof(SettingsView).GetProperty("StartupKeyPath", flags)!;
+        var executable = typeof(SettingsView).GetProperty("StartupExecutable", flags)!;
+        string oldKeyPath = (string)keyPath.GetValue(page)!;
+        try
+        {
+            keyPath.SetValue(page, subkey); executable.SetValue(page, app);
+            using (var key = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(subkey, true)) key.SetValue("IvySay", "old entry");
+            toggle.IsChecked = false;
+            save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            using (var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(subkey))
+                if (key!.GetValue("IvySay") != null) throw new Exception("Turning startup off must remove its Run entry");
+            var reloaded = new SettingsView();
+            if (((CheckBox)reloaded.FindName("StartOnLogin")).IsChecked != false) throw new Exception("Startup off did not survive reload");
+            toggle.IsChecked = true;
+            save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            using (var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(subkey))
+                if ((string?)key!.GetValue("IvySay") != "\"" + app + "\" --startup") throw new Exception("Turning startup on must set the Run entry");
+            var enabled = new SettingsView();
+            if (((CheckBox)enabled.FindName("StartOnLogin")).IsChecked != true) throw new Exception("Startup on did not survive reload");
+        }
+        finally
+        {
+            keyPath.SetValue(page, oldKeyPath); executable.SetValue(page, null);
+            Microsoft.Win32.Registry.CurrentUser.DeleteSubKeyTree(subkey, false);
+            Directory.Delete(temp, true);
+        }
     }
     private static void CheckStartupRegistration()
     {

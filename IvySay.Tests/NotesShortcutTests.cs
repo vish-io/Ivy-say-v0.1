@@ -48,7 +48,7 @@ public class NotesShortcutTests
     public void NoShortcutOtherThanUndoAndTheMenuIsPreAssigned()
     {
         // The retired keys must not creep back in: the user is asked to choose their dictation
-        // key, and the only keys that work before they do are undo (Oem3) and the menu.
+        // key, and the only keys that work before they do are modified undo and the menu.
         string root = RepoRoot();
         string source = File.ReadAllText(Path.Combine(root, "IvySay", "MainWindow.xaml.cs"));
         foreach (var retired in new[] { "selectionHotkeyId", "quickNoteHotkeyId", "modeHotkeyId", "notesHotkeyId" })
@@ -56,8 +56,8 @@ public class NotesShortcutTests
         var preferences = new Preferences();
         Assert.False(ShortcutBinding.From(preferences).Valid);
         Assert.Equal(0, preferences.CommandShortcutKey);
-        Assert.Equal(0xC0, preferences.UndoShortcutKey);
-        Assert.Equal(0u, preferences.UndoShortcutModifiers);
+        Assert.Equal(0x5A, preferences.UndoShortcutKey);
+        Assert.Equal(3u, preferences.UndoShortcutModifiers);
     }
 
     [Fact]

@@ -21,6 +21,7 @@ public partial class SettingsView : UserControl
 {
     private bool personalizationReadable = true;
     private bool initialized;
+    private int previousSettingsTab = -1;
     private bool settingsDirty, personalDirty;
     private string? editingHeard;
     private bool capturingShortcut, capturingUndo, capturingCommand;
@@ -30,6 +31,9 @@ public partial class SettingsView : UserControl
     internal Func<ShortcutBinding, string?>? ApplyCommandShortcut { get; set; }
     internal Action<bool>? ShortcutCaptureChanged { get; set; }
     internal Func<bool>? CanCaptureShortcut { get; set; }
+    // Injectable registry location/executable keep Windows UI tests away from the real Run key.
+    internal string StartupKeyPath { get; set; } = StartupRegistration.RunKey;
+    internal string? StartupExecutable { get; set; }
 
     // One capture routine for both shortcuts. The button pressed decides which one is being
     // changed, so the two cannot get out of step or both listen at once.
@@ -87,12 +91,14 @@ public partial class SettingsView : UserControl
             // Two different actions on one key would mean only one of them ever fires.
             if (!chosenUndo.Valid || chosenUndo == selectedShortcut || chosenUndo == selectedCommandShortcut) return;
             selectedUndoShortcut = chosenUndo;
+            UndoStatus.Text = "Undo shortcut not checked until saved.";
         }
         else
         {
             var chosen = new ShortcutBinding(vk, mask, ShortcutMode.SelectedIndex == 1);
             if (!chosen.Valid || chosen == selectedUndoShortcut || (chosen.Key == selectedCommandShortcut.Key && chosen.Modifiers == selectedCommandShortcut.Modifiers)) return;
             selectedShortcut = chosen;
+            ShortcutStatus.Text = "Shortcut not checked until saved.";
         }
         EndCapture();
         MarkDirty(this, new RoutedEventArgs(Selector.SelectionChangedEvent, ShortcutMode));
@@ -228,9 +234,12 @@ public partial class SettingsView : UserControl
         microphoneSignature = string.Join("|", AudioRecorder.EnumerateDevices().Select(d => d.Name));
         KeepMicrophoneReady.IsChecked = preferences.KeepMicrophoneReady;
         ShowVine.IsChecked = preferences.ShowVine;
+        StartOnLogin.IsChecked = preferences.StartOnLogin;
         RefreshStartupStatus(preferences.StartOnLogin);
         ShowComparison.IsChecked = preferences.ShowComparison;
         ShowTestingTools.IsChecked = preferences.ShowTestingTools;
+        ShareNearbyText.IsChecked = preferences.ShareNearbyText;
+        DiagnosticsEnabled.IsChecked = preferences.DiagnosticsEnabled;
         TestingTools.Visibility = preferences.ShowTestingTools ? Visibility.Visible : Visibility.Collapsed;
         chosenNotesFolder = preferences.QuickNotesFolder ?? "";
         ShowNotesFolder(chosenNotesFolder);
@@ -274,7 +283,11 @@ public partial class SettingsView : UserControl
     {
         try
         {
-            var existing = Preferences.Load();
+            if (!Preferences.TryLoad(out var existing))
+            {
+                IvyDialog.Show("Could not read your preferences. Nothing was changed; check file access and try again.", "Ivy Say");
+                return;
+            }
             if (HistoryAudioEnabled.IsChecked == true && HistoryEnabled.IsChecked != true) { IvyDialog.Show("Enable dictation history before saving audio.", "Ivy Say"); return; }
             if (HistoryEnabled.IsChecked == true && !existing.HistoryEnabled && IvyDialog.Show("Save your dictations privately on this device? You can delete them later.", "Ivy Say · History", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
             if (HistoryAudioEnabled.IsChecked == true && !(existing.HistoryEnabled && existing.HistoryAudioEnabled) && IvyDialog.Show("Also save the audio, privately on this device?", "Ivy Say · Audio history", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
@@ -304,35 +317,88 @@ public partial class SettingsView : UserControl
                 if (proposedUndo != oldUndo) ApplyUndoShortcut?.Invoke(oldUndo);
                 IvyDialog.Show(commandError, "Ivy Say · Command shortcut"); return;
             }
+            StartupRegistration.Previous? previousStartup = null;
+            bool startupChanged = (StartOnLogin.IsChecked == true) != existing.StartOnLogin;
+            if (startupChanged)
+            {
+                try
+                {
+                    previousStartup = StartupRegistration.Read(StartupKeyPath);
+                    StartupRegistration.Set(StartOnLogin.IsChecked == true, StartupExecutable, StartupKeyPath);
+                }
+                catch
+                {
+                    if (previousStartup != null) { try { StartupRegistration.Restore(previousStartup, StartupKeyPath); } catch { } }
+                    if (proposed != oldShortcut) ApplyShortcut?.Invoke(oldShortcut);
+                    if (selectedCommandShortcut != oldCommand) ApplyCommandShortcut?.Invoke(oldCommand);
+                    if (proposedUndo != oldUndo) ApplyUndoShortcut?.Invoke(oldUndo);
+                    IvyDialog.Show("Could not change Windows startup. Check Windows permissions and try again.", "Ivy Say · Startup");
+                    return;
+                }
+            }
             DictationHistory.Invalidate();
-            try { new Preferences { ShortcutKey = proposed.Key, ShortcutModifiers = proposed.Modifiers, ShortcutMode = proposed.Hold ? "Hold" : "Toggle", KeepMicrophoneReady = KeepMicrophoneReady.IsChecked == true, SmartFormatterRouting = ProductDefaults.SmartFormatterRouting, FormatterWordThreshold = ProductDefaults.FormatterWordThreshold, CompressionKbps = Compression.SelectedIndex switch { 1 => 24, 2 => 32, 3 => 48, _ => 0 }, StreamDirect = ProductDefaults.StreamDirect, SecurityLevel = ProductDefaults.SecurityLevel, Polish = ProductDefaults.Polish, UsePersonalization = existing.UsePersonalization, LearnCorrections = existing.LearnCorrections, LearnAppStyles = existing.LearnAppStyles, UseSnippets = existing.UseSnippets, SmartSnippets = existing.SmartSnippets, EditBasedFormatting = ProductDefaults.EditBasedFormatting, CleanHesitations = ProductDefaults.CleanHesitations, FormattingMode = existing.FormattingMode, StatusSounds = ProductDefaults.StatusSounds, VoiceCommandsEnabled = ProductDefaults.VoiceCommandsEnabled, VoiceCommandsAutoOpen = ProductDefaults.VoiceCommandsAutoOpen, QuickNotesEnabled = false, QuickNotesFolder = chosenNotesFolder, Language = SpokenLanguage.SelectedIndex switch { 1 => "en", 2 => "hi", 3 => "pa", _ => "auto" }, SpellingHints = SpellingHints.Text.Trim(), Microphone = (Microphone.SelectedItem as MicrophoneOption)?.DeviceName, ShowVine = ShowVine.IsChecked == true, ShowComparison = ShowComparison.IsChecked == true, ComparisonSettingMigrated = true, ShowTestingTools = ShowTestingTools.IsChecked == true, UseAppContext = ProductDefaults.UseAppContext, UseNearbyText = ProductDefaults.UseNearbyText, ShareNearbyText = ProductDefaults.ShareNearbyText, HistoryEnabled = HistoryEnabled.IsChecked == true, HistoryAudioEnabled = HistoryAudioEnabled.IsChecked == true && HistoryEnabled.IsChecked == true, HistoryDays = HistoryDays.SelectedIndex switch { 0 => 7, 2 => 90, _ => 30 }, Shortcut = proposed.Valid ? existing.Shortcut : "", UndoShortcutKey = proposedUndo.Key, UndoShortcutModifiers = proposedUndo.Modifiers, CommandShortcutKey = selectedCommandShortcut.Key, CommandShortcutModifiers = selectedCommandShortcut.Modifiers }.Save(); }
+            try
+            {
+                // Mutate the freshly loaded object. Fields owned by other features (and future
+                // fields) must survive even if they changed while Settings was open.
+                existing.ShortcutKey = proposed.Key;
+                existing.ShortcutModifiers = proposed.Modifiers;
+                existing.ShortcutMode = proposed.Hold ? "Hold" : "Toggle";
+                if (!proposed.Valid) existing.Shortcut = "";
+                existing.UndoShortcutKey = proposedUndo.Key;
+                existing.UndoShortcutModifiers = proposedUndo.Modifiers;
+                existing.CommandShortcutKey = selectedCommandShortcut.Key;
+                existing.CommandShortcutModifiers = selectedCommandShortcut.Modifiers;
+                existing.StartOnLogin = StartOnLogin.IsChecked == true;
+                existing.KeepMicrophoneReady = KeepMicrophoneReady.IsChecked == true;
+                existing.CompressionKbps = Compression.SelectedIndex switch { 1 => 24, 2 => 32, 3 => 48, _ => 0 };
+                existing.QuickNotesFolder = chosenNotesFolder;
+                existing.Language = SpokenLanguage.SelectedIndex switch { 1 => "en", 2 => "hi", 3 => "pa", _ => "auto" };
+                existing.SpellingHints = SpellingHints.Text.Trim();
+                existing.Microphone = (Microphone.SelectedItem as MicrophoneOption)?.DeviceName;
+                existing.ShowVine = ShowVine.IsChecked == true;
+                existing.ShowComparison = ShowComparison.IsChecked == true;
+                existing.ComparisonSettingMigrated = true;
+                existing.ShowTestingTools = ShowTestingTools.IsChecked == true;
+                existing.DiagnosticsEnabled = DiagnosticsEnabled.IsChecked == true;
+                bool shareNearby = ShareNearbyText.IsChecked == true;
+                if (shareNearby != existing.ShareNearbyText) existing.NearbySharingChoiceMade = true;
+                existing.ShareNearbyText = shareNearby;
+                existing.HistoryEnabled = HistoryEnabled.IsChecked == true;
+                existing.HistoryAudioEnabled = HistoryAudioEnabled.IsChecked == true && existing.HistoryEnabled;
+                existing.HistoryDays = HistoryDays.SelectedIndex switch { 0 => 7, 2 => 90, _ => 30 };
+                existing.Save();
+            }
             catch
             {
+                bool restored = true;
+                if (previousStartup != null) { try { StartupRegistration.Restore(previousStartup, StartupKeyPath); } catch { restored = false; } }
                 if (proposed != oldShortcut) ApplyShortcut?.Invoke(oldShortcut);
                 if (selectedCommandShortcut != oldCommand) ApplyCommandShortcut?.Invoke(oldCommand);
                 if (proposedUndo != oldUndo) ApplyUndoShortcut?.Invoke(oldUndo);
-                IvyDialog.Show("Could not save preferences.", "Ivy Say");
+                IvyDialog.Show(restored ? "Could not save preferences." : "Could not save preferences or restore Windows startup. Check Windows startup settings.", "Ivy Say");
                 return;
             }
+            LocalActivation.Observe(KeyStore.Exists);
+            if (proposed != oldShortcut && proposed.Valid) Diagnostics.Record(DiagnosticKind.ShortcutSet, DiagnosticStage.Setup);
             DictationHistory.Invalidate();
             _ = CleanupHistoryAsync();
             selectedShortcut = proposed;
-            RefreshStartupStatus(existing.StartOnLogin);
+            RefreshStartupStatus(StartOnLogin.IsChecked == true);
+            RefreshDiagnostics();
             SavedFeedback();
             PreferencesSaved?.Invoke(this, EventArgs.Empty);
 
         }
         catch { IvyDialog.Show("Could not save preferences.", "Ivy Say"); }
     }
-    // Startup is not a choice any more, so this only ever reports how it is going. If Windows
-    // has blocked it, saying so plainly is the useful half of the feature that is left.
     private void RefreshStartupStatus(bool enabled)
     {
-        if (!enabled) { StartupStatus.Text = "Not starting with Windows. Turn it back on in Task Manager, Startup apps."; return; }
+        if (!enabled) { StartupStatus.Text = "Ivy Say is set not to start with Windows."; return; }
         try
         {
-            var saved = StartupRegistration.Read();
-            string? expected = StartupCommand.ForExecutable(Environment.ProcessPath);
+            var saved = StartupRegistration.Read(StartupKeyPath);
+            string? expected = StartupCommand.ForExecutable(StartupExecutable ?? Environment.ProcessPath);
             StartupStatus.Text = expected != null && saved.Existed && saved.Value is string value && string.Equals(value, expected, StringComparison.OrdinalIgnoreCase)
                 ? "Set for this account. Windows may also turn it off in its settings."
                 : "Not set yet. Start Ivy Say from its normal install location once.";
@@ -419,6 +485,7 @@ public partial class SettingsView : UserControl
     private void SettingsTabChanged(object sender, SelectionChangedEventArgs e)
     {
         if (SettingsTabs == null || GeneralSettingsSave == null || PersonalSettingsSave == null || e.Source != SettingsTabs) return;
+        if (SettingsTabs.SelectedIndex == 4) RefreshDiagnostics();
         // Tabs are Start here · Extras · My words · Updates · Advanced. My words has its
         // own save and delete actions, so the shared Save button stands down there.
         bool wordsTab = SettingsTabs.SelectedIndex == 2;
@@ -429,19 +496,10 @@ public partial class SettingsView : UserControl
         // without this, scrolling halfway down Advanced and then opening Start here would land
         // in the middle of a page that has nothing above the fold to explain the offset.
         if (SettingsTabs.Template?.FindName("TabScroll", SettingsTabs) is ScrollViewer tabScroll) tabScroll.ScrollToTop();
-        // Arriving content fades and rises a few pixels. Short and small: a tab switch is a
-        // correction of the user's own click, not an entrance, so it must never make them wait.
+        int selected = SettingsTabs.SelectedIndex;
         if (initialized && SettingsTabs.SelectedContent is FrameworkElement view)
-        {
-            if (Lively.MotionAllowed)
-            {
-                view.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(170)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
-                var shift = new TranslateTransform();
-                view.RenderTransform = shift;
-                shift.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(8, 0, TimeSpan.FromMilliseconds(220)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
-            }
-            else { view.Opacity = 1; view.RenderTransform = Transform.Identity; }
-        }
+            Lively.Page(view, previousSettingsTab >= 0 && selected < previousSettingsTab ? -1 : 1);
+        previousSettingsTab = selected;
     }
     private void RefreshSaveState()
     {
@@ -520,6 +578,12 @@ public partial class SettingsView : UserControl
     {
         ShortcutProblem.Text = problem ?? "";
         ShortcutProblem.Visibility = string.IsNullOrEmpty(problem) ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    internal void ReportRegistration(bool dictationRegistered, bool undoRegistered)
+    {
+        ShortcutStatus.Text = dictationRegistered ? "Dictation shortcut registered with Windows." : "Dictation shortcut is not registered.";
+        UndoStatus.Text = undoRegistered ? "Undo shortcut registered with Windows." : "Undo shortcut is not registered; choose another.";
     }
 
     internal void RefreshMicrophones()
@@ -691,7 +755,7 @@ public partial class SettingsView : UserControl
     {
         string key = (VisibleApiKey.Visibility == Visibility.Visible ? VisibleApiKey.Text : ApiKey.Password).Trim();
         if (key.Length < 10 || key.Length > 512 || key.Any(char.IsWhiteSpace) || key.Any(char.IsControl)) { IvyDialog.Show("Enter a valid Groq API key without spaces.", "Ivy Say"); return; }
-        try { KeyStore.Save(key); ClearKeyEditors(); RefreshStatus(); ShowKeyPanel(false); IvyDialog.Show("Key saved securely.", "Ivy Say"); }
+        try { KeyStore.Save(key); LocalActivation.Observe(keyReady: true); Diagnostics.Record(DiagnosticKind.KeySaved, DiagnosticStage.Setup); ClearKeyEditors(); RefreshStatus(); ShowKeyPanel(false); IvyDialog.Show("Key saved securely.", "Ivy Say"); }
         catch { IvyDialog.Show("Couldn't save the key for this Windows account.", "Ivy Say"); }
     }
     private void RemoveKey(object sender, RoutedEventArgs e)
@@ -742,7 +806,7 @@ public partial class SettingsView : UserControl
         sb.Append("Version ").Append(AppVersion.Stamp).Append(". ");
         sb.Append(updates.Enabled
             ? "Updates install themselves after a short pause. Your key and dictations are never sent."
-            : "This copy can't update itself. Install the official release to get updates.");
+            : updates.DisabledReason);
         sb.Append(" Last checked: ").Append(lastUpdateCheck.HasValue ? lastUpdateCheck.Value.ToString("t", System.Globalization.CultureInfo.CurrentCulture) : "on startup").Append('.');
         if (DownloadUpdateButton.Visibility == Visibility.Visible)
             sb.Append(" An update is ready. Close this and leave Ivy Say alone a moment.");
@@ -751,7 +815,7 @@ public partial class SettingsView : UserControl
         if (LastUpdateProblem?.Invoke() is { Length: > 0 } problem) sb.Append(" Last check: ").Append(problem);
         // An install that fails is different from a check that finds nothing, and the old text
         // conflated the two: the failure was swallowed and the app simply kept running.
-        if (LastInstallProblem?.Invoke() is { Length: > 0 } install) sb.Append(" Install: ").Append(install).Append(" It retries on its own. If it keeps failing, reinstall from the release page.");
+        if (LastInstallProblem?.Invoke() is { Length: > 0 } install) sb.Append(" Install: ").Append(install).Append(" It retries after the pause; a manual check can retry sooner. If it keeps failing, reinstall from the release page.");
         return sb.ToString();
     }
 
@@ -759,6 +823,127 @@ public partial class SettingsView : UserControl
     {
         using var updates = new AutomaticUpdates();
         UpdateStatus.Text = UpdateDescription(updates);
+    }
+
+    internal Func<string>? DiagnosticsRuntimeStatus { get; set; }
+    internal Func<Task<string>>? TestMicrophone { get; set; }
+    private string DiagnosticsReport(bool includeDeviceName)
+    {
+        var p = Preferences.Load();
+        var b = new System.Text.StringBuilder();
+        b.AppendLine("Ivy Say " + AppVersion.Stamp);
+        b.AppendLine("Windows " + Environment.OSVersion.Version + " · " + System.Runtime.InteropServices.RuntimeInformation.OSArchitecture);
+        b.AppendLine("Install: " + SupportInstallKind());
+        b.AppendLine("Key: " + (KeyStore.Exists ? "saved" : "not saved"));
+        b.AppendLine(DiagnosticsRuntimeStatus?.Invoke() ?? "Shortcut and update status: unavailable in this window");
+        b.AppendLine("Microphone: " + (includeDeviceName ? (string.IsNullOrWhiteSpace(p.Microphone) ? DefaultMicrophoneName() : p.Microphone) : (string.IsNullOrWhiteSpace(p.Microphone) ? "Windows default" : "custom device (name omitted)")));
+        b.AppendLine("Last microphone: " + DescribeDiagnostic(Diagnostics.LastMicrophone));
+        b.AppendLine("Last dictation: " + DescribeDiagnostic(Diagnostics.LastDictation));
+        var failures = Diagnostics.RecentFailures();
+        b.AppendLine("Recent failures: " + (failures.Count == 0 ? "none recorded" : ""));
+        foreach (var item in failures) b.AppendLine("  " + DescribeDiagnostic(item));
+        b.AppendLine("Diagnostic history: " + (p.DiagnosticsEnabled ? "on" : "off") + ". Nothing is uploaded automatically.");
+        if (LocalActivation.Read() is { } activation)
+        {
+            b.AppendLine("Local activation since opt-in: started " + activation.StartedUtc.ToString("yyyy-MM-dd") +
+                "; key " + (activation.KeyReadyUtc.HasValue ? "observed" : "not observed") +
+                "; first dictation " + (activation.FirstDictationUtc.HasValue ? "observed" : "not observed") +
+                "; return after 7 days " + (activation.ReturnedDay7Utc.HasValue ? "observed" : "not observed"));
+        }
+        if (includeDeviceName)
+        {
+            b.AppendLine("Last 20 state transitions (duration is time in the previous state):");
+            foreach (var item in Diagnostics.RecentTransitions()) b.AppendLine("  " + DescribeDiagnostic(item));
+            b.AppendLine("Local event history (review before sharing):");
+            foreach (var item in Diagnostics.Recent()) b.AppendLine("  " + DescribeDiagnostic(item));
+        }
+        return b.ToString();
+    }
+    private static string DescribeDiagnostic(DiagnosticEvent? e)
+    {
+        if (e == null) return "not recorded";
+        return $"{e.TimestampUtc.ToLocalTime():yyyy-MM-dd HH:mm:ss} · {e.Kind} · {e.Stage} · {e.Error}" +
+            (e.HttpStatus is int code ? $" HTTP {code}" : "") + (e.DurationMs is long duration ? $" · {duration} ms" : "") +
+            (e.Model != DiagnosticModel.Unknown ? " · model " + e.Model : "") + (e.MicrophoneFault != DiagnosticMicrophoneFault.None ? " · microphone " + e.MicrophoneFault : "") +
+            (e.ExceptionTypes != null ? " · " + e.ExceptionTypes : "") + (e.StackHash != null ? " · stack " + e.StackHash : "");
+    }
+    private static string DefaultMicrophoneName()
+    {
+        try
+        {
+            using var devices = new NAudio.CoreAudioApi.MMDeviceEnumerator();
+            using var device = devices.GetDefaultAudioEndpoint(NAudio.CoreAudioApi.DataFlow.Capture, NAudio.CoreAudioApi.Role.Multimedia);
+            return "Windows default: " + device.FriendlyName;
+        }
+        catch { return "Windows default (name unavailable)"; }
+    }
+    private static string SupportInstallKind()
+    {
+        try
+        {
+            int length = 0;
+            if (GetCurrentPackageFullName(ref length, null) == 122) return "Windows package";
+            string? directory = System.IO.Path.GetDirectoryName(Environment.ProcessPath);
+            return directory != null && System.IO.File.Exists(System.IO.Path.Combine(directory, "unins000.exe")) ? "per-user installer" : "portable or development";
+        }
+        catch { return "unknown"; }
+    }
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    private static extern int GetCurrentPackageFullName(ref int packageFullNameLength, System.Text.StringBuilder? packageFullName);
+    internal void RefreshDiagnostics()
+    {
+        try { DiagnosticsStatus.Text = DiagnosticsReport(includeDeviceName: false); }
+        catch { DiagnosticsStatus.Text = "Status is temporarily unavailable."; }
+    }
+    private void CopyDiagnostics(object sender, RoutedEventArgs e)
+    {
+        try { Clipboard.SetText(DiagnosticsReport(includeDeviceName: true)); DiagnosticsAction.Text = "Copied with microphone name. Review before sharing."; }
+        catch { DiagnosticsAction.Text = "Could not copy diagnostics."; }
+    }
+    private void SaveDiagnostics(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var dialog = new Microsoft.Win32.SaveFileDialog { Title = "Save diagnostics for support", Filter = "Text file (*.txt)|*.txt", FileName = "ivy-diagnostics.txt", AddExtension = true };
+            if (dialog.ShowDialog() != true) return;
+            System.IO.File.WriteAllText(dialog.FileName, DiagnosticsReport(includeDeviceName: true), System.Text.Encoding.UTF8);
+            DiagnosticsAction.Text = "Saved with microphone name. Review before attaching.";
+        }
+        catch { DiagnosticsAction.Text = "Could not save diagnostics."; }
+    }
+    private void OpenGroqStatus(object sender, RoutedEventArgs e)
+    {
+        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://status.groq.com/") { UseShellExecute = true }); }
+        catch { DiagnosticsAction.Text = "Could not open Groq status."; }
+    }
+    private void OpenUpdateStatus(object sender, RoutedEventArgs e)
+    {
+        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://www.githubstatus.com/") { UseShellExecute = true }); }
+        catch { DiagnosticsAction.Text = "Could not open GitHub status."; }
+    }
+    private void OpenDiagnosticsFolder(object sender, RoutedEventArgs e)
+    {
+        try { System.IO.Directory.CreateDirectory(Diagnostics.DirectoryPath); System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Diagnostics.DirectoryPath) { UseShellExecute = true }); }
+        catch { DiagnosticsAction.Text = "Could not open the diagnostics folder."; }
+    }
+    private void ClearDiagnostics(object sender, RoutedEventArgs e)
+    {
+        try { Diagnostics.Clear(); DiagnosticsAction.Text = "Diagnostic history cleared."; RefreshDiagnostics(); }
+        catch { DiagnosticsAction.Text = "Could not clear diagnostic history."; }
+    }
+    private async void TestMicrophoneNow(object sender, RoutedEventArgs e)
+    {
+        if (TestMicrophone == null) { DiagnosticsAction.Text = "Microphone test is unavailable."; return; }
+        TestMicrophoneButton.IsEnabled = false;
+        try { DiagnosticsAction.Text = "Testing microphone…"; DiagnosticsAction.Text = await TestMicrophone(); }
+        catch { DiagnosticsAction.Text = "Microphone test failed."; }
+        finally { TestMicrophoneButton.IsEnabled = true; RefreshDiagnostics(); }
+    }
+    private void CheckUpdatesFromDiagnostics(object sender, RoutedEventArgs e) => CheckForUpdatesNow(sender, e);
+    private void OpenSupportReport(object sender, RoutedEventArgs e)
+    {
+        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://github.com/vish-io/Ivy-say-v0.1/issues/new?template=bug_report.yml") { UseShellExecute = true }); }
+        catch { DiagnosticsAction.Text = "Could not open the support page."; }
     }
 
     private void StartUpdateCheck()
@@ -780,9 +965,10 @@ public partial class SettingsView : UserControl
             bool found = await CheckForUpdates();
             lastUpdateCheck = DateTime.Now;
             // Never say "up to date" for a check that did not actually complete.
-            updateResult = found ? "A newer version is available."
-                : LastUpdateProblem?.Invoke() is { Length: > 0 } problem ? problem
-                : "You have the latest version.";
+            var problem = LastUpdateProblem?.Invoke();
+            updateResult = found
+                ? problem is { Length: > 0 } ? "An update is ready, but the latest check failed: " + problem : "A newer version is ready to install."
+                : problem is { Length: > 0 } ? problem : "You have the latest version.";
             DownloadUpdateButton.Visibility = found ? Visibility.Visible : Visibility.Collapsed;
             UpdateActionStatus.Text = updateResult;
         }
@@ -793,6 +979,7 @@ public partial class SettingsView : UserControl
             CheckUpdatesButton.IsEnabled = true;
             CheckUpdatesButton.Content = "Check for updates";
             RefreshUpdateStatus();
+            RefreshDiagnostics();
         }
     }
 

@@ -10,6 +10,11 @@
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
     <PackageReference Include="xunit" Version="2.9.2" />
     <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
+    <Compile Include="../IvySay/MotionSpec.cs" Link="MotionSpec.cs" />
+    <Compile Include="../IvySay/GardenGrowth.cs" Link="GardenGrowth.cs" />
+    <Compile Include="../IvySay/GardenMotion.cs" Link="GardenMotion.cs" />
+    <Compile Include="../IvySay/DiagnosticsStore.cs" Link="DiagnosticsStore.cs" />
+    <Compile Include="../IvySay/LocalActivation.cs" Link="LocalActivation.cs" />
     <Compile Include="../IvySay/HistoryPolicy.cs" Link="HistoryPolicy.cs" />
     <Compile Include="../IvySay/NearbyContext.cs" Link="NearbyContext.cs" />
     <Compile Include="../IvySay/AppStyleProfiles.cs" Link="AppStyleProfiles.cs" />
@@ -21,6 +26,9 @@
     <Compile Include="../IvySay/DirectStreamBuffer.cs" Link="DirectStreamBuffer.cs" />
     <Compile Include="../IvySay/BatchInsertion.cs" Link="BatchInsertion.cs" />
     <Compile Include="../IvySay/FormattingModes.cs" Link="FormattingModes.cs" />
+    <Compile Include="../IvySay/AutomaticUpdates.cs" Link="AutomaticUpdates.cs" />
+    <Compile Include="../IvySay/UpdateReleaseSelection.cs" Link="UpdateReleaseSelection.cs" />
+    <Compile Include="../IvySay/UpdateCheckSingleFlight.cs" Link="UpdateCheckSingleFlight.cs" />
     <Compile Include="../IvySay/UpdatePolicy.cs" Link="UpdatePolicy.cs" />
     <Compile Include="../IvySay/SignedUpdateManifest.cs" Link="SignedUpdateManifest.cs" />
     <Compile Include="../IvySay/SmartSnippets.cs" Link="SmartSnippets.cs" />

@@ -12,13 +12,13 @@ public class PreferenceDefaultsTests
         // seconds box left Settings, so these are the product's values, not somebody's file.
         Assert.True(Preferences.TranscribeWhileSpeaking); Assert.Equal(14, Preferences.TranscribeAfterSeconds);
         Assert.True(p.SmartFormatterRouting); Assert.Equal(33, p.FormatterWordThreshold); Assert.True(p.Polish);
-        // Dictation starts unbound: the user picks the key. Undo ships on Oem3.
+        // Standalone defaults start unbound; first-run setup binds a modified dictation shortcut.
         Assert.False(shortcut.Valid);
-        Assert.Equal(0xC0, p.UndoShortcutKey); Assert.Equal(0u, p.UndoShortcutModifiers);
+        Assert.Equal(0x5A, p.UndoShortcutKey); Assert.Equal(3u, p.UndoShortcutModifiers);
         Assert.Equal("Guarded", p.SecurityLevel); Assert.True(p.UseAppContext); Assert.True(p.StatusSounds);
         Assert.False(p.StreamDirect);
         Assert.False(p.HistoryEnabled); Assert.False(p.HistoryAudioEnabled); Assert.Equal(30, p.HistoryDays);
-        Assert.True(p.UseNearbyText); Assert.True(p.ShareNearbyText);
+        Assert.True(p.UseNearbyText); Assert.False(p.ShareNearbyText);
         // Fixed behaviour, not preferences: these used to be switches and now have one answer.
         Assert.False(p.EditBasedFormatting); Assert.True(p.CleanHesitations); Assert.False(p.ShowTestingTools);
         Assert.False(p.StreamDirect); Assert.True(p.StartOnLogin); Assert.False(p.HidePillWhenIdle);
@@ -58,11 +58,11 @@ public class PreferenceDefaultsTests
         Assert.DoesNotContain("TranscriptionModel", json);
         Assert.DoesNotContain("EnableChunking", json);
         Assert.DoesNotContain("ChunkThreshold", json);
-        // An old file that turned streaming off is read without complaint and ignored.
+        // Retired settings remain inactive but are retained as unknown fields for forward compatibility.
         var p = Preferences.ParseExisting("""{"EnableChunking":false,"ChunkThresholdSeconds":120,"TranscriptionModel":"whisper-large-v3"}""");
         Assert.True(Preferences.TranscribeWhileSpeaking);
         Assert.Equal(14, Preferences.TranscribeAfterSeconds);
-        Assert.DoesNotContain("TranscriptionModel", JsonSerializer.Serialize(p));
+        Assert.Contains("TranscriptionModel", JsonSerializer.Serialize(p));
     }
 
     [Fact] public void OlderMissingValuesKeepOldDefaults()
@@ -128,11 +128,11 @@ public class RemovedOptionsCannotBeRestoredFromDiskTests
         Assert.False(p.EditBasedFormatting);
         Assert.True(p.CleanHesitations);
         Assert.False(p.StreamDirect);
-        Assert.True(p.StartOnLogin);
+        Assert.False(p.StartOnLogin);
         Assert.False(p.HidePillWhenIdle);
         Assert.True(p.UseAppContext);
         Assert.True(p.UseNearbyText);
-        Assert.True(p.ShareNearbyText);
+        Assert.False(p.ShareNearbyText);
         Assert.True(p.SmartFormatterRouting);
         Assert.Equal(33, p.FormatterWordThreshold);
         Assert.True(p.Polish);
@@ -145,10 +145,14 @@ public class RemovedOptionsCannotBeRestoredFromDiskTests
         // Key 0 is "unbound", and a modifier-only key can never be registered. Both must be
         // repaired on load rather than left to fail silently at startup.
         var none = Preferences.ParseExisting("""{"UndoShortcutKey":0,"UndoShortcutModifiers":0}""");
-        Assert.Equal(0xC0, none.UndoShortcutKey);
+        Assert.Equal(0x5A, none.UndoShortcutKey);
         var modifier = Preferences.ParseExisting("""{"UndoShortcutKey":17,"UndoShortcutModifiers":2}""");
-        Assert.Equal(0xC0, modifier.UndoShortcutKey);
-        // A real choice is kept exactly.
+        Assert.Equal(0x5A, modifier.UndoShortcutKey);
+        // The old global bare backtick is migrated; a modified custom binding is retained.
+        var legacy = Preferences.ParseExisting("""{"UndoShortcutKey":192,"UndoShortcutModifiers":0}""");
+        Assert.Equal(0x5A, legacy.UndoShortcutKey); Assert.Equal(3u, legacy.UndoShortcutModifiers);
+        var custom = Preferences.ParseExisting("""{"UndoShortcutKey":192,"UndoShortcutModifiers":2}""");
+        Assert.Equal(0xC0, custom.UndoShortcutKey); Assert.Equal(2u, custom.UndoShortcutModifiers);
         var chosen = Preferences.ParseExisting("""{"UndoShortcutKey":90,"UndoShortcutModifiers":3}""");
         Assert.Equal(90, chosen.UndoShortcutKey); Assert.Equal(3u, chosen.UndoShortcutModifiers);
     }
@@ -162,5 +166,22 @@ public class RemovedOptionsCannotBeRestoredFromDiskTests
         Assert.Equal("concise", p.FormattingMode);
         Assert.Equal(48, p.CompressionKbps);
         Assert.False(p.KeepMicrophoneReady);
+    }
+}
+
+public class ForwardCompatiblePreferencesTests
+{
+    [Fact]
+    public void UnknownFieldsSurviveLoadAndSerialization()
+    {
+        const string json = """{"PillAnchorX":412.5,"ReviewOfferSeen":true,"WelcomeSeen":true,"futureSetting":{"enabled":true,"count":42}}""";
+        var preferences = Preferences.ParseExisting(json);
+        preferences.ShowVine = false;
+        var roundTrip = Preferences.ParseExisting(JsonSerializer.Serialize(preferences));
+        Assert.Equal(412.5, roundTrip.PillAnchorX);
+        Assert.True(roundTrip.ReviewOfferSeen);
+        Assert.True(roundTrip.WelcomeSeen);
+        Assert.False(roundTrip.ShowVine);
+        Assert.Equal(42, roundTrip.AdditionalProperties!["futureSetting"].GetProperty("count").GetInt32());
     }
 }

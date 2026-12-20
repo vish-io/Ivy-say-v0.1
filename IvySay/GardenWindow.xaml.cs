@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using System.IO;
 using System.Windows;
 using System.Windows.Automation;
@@ -28,10 +28,42 @@ public partial class GardenWindow : Window
     private const int SettingsIndex = 5;
     private int currentPage;
     private string? editingCorrection;
+    private bool editingHomeKey;
+    private string? homeKeyMessage;
+    private bool? lastHomeKeyExists;
+    private bool onboarding;
+    private int onboardingStep;
+    private bool onboardingPracticeComplete;
+    internal event EventHandler? OnboardingCompleted;
+    internal bool AwaitingShortcutTest => onboarding && onboardingStep == 2 && currentPage == 0 && IsActive;
+    internal void BeginOnboarding()
+    {
+        onboarding = true;
+        Diagnostics.Record(DiagnosticKind.WelcomeShown, DiagnosticStage.Setup);
+        onboardingStep = KeyStore.Exists ? 2 : 1;
+        RefreshStatus();
+    }
+    internal void ShortcutTested()
+    {
+        if (!AwaitingShortcutTest) return;
+        onboardingStep = 3;
+        RefreshStatus();
+        FocusPractice();
+    }
+    private void FinishOnboarding(object sender, RoutedEventArgs e)
+    {
+        if (!onboardingPracticeComplete) return;
+        try { FirstRunSession.Complete(); }
+        catch { OnboardingDetail.Text = "Couldn't save setup. Please try again."; return; }
+        onboarding = false;
+        RefreshStatus();
+        OnboardingCompleted?.Invoke(this, EventArgs.Empty);
+    }
 
     public GardenWindow()
     {
         InitializeComponent();
+        PageScroll.SizeChanged += (_, _) => ResizeGarden();
         ShowPage(0);
         Loaded += (_, _) =>
         {
@@ -39,8 +71,8 @@ public partial class GardenWindow : Window
             // Reaching the window is a deliberate act, so this is one of the two places allowed to
             // take focus. The pages themselves never do.
             Activate();
+            if (!KeyStore.Exists) FocusKey();
         };
-        foreach (var button in NavButtons) Lively.MakeTactile(button);
         PreviewKeyDown += OnPreviewKey;
         Closed += (_, _) => settingsPage = null;
     }
@@ -74,8 +106,13 @@ public partial class GardenWindow : Window
         if (index == SettingsIndex) EnsureSettingsPage();
         else if (leavingSettings) ReleaseSettingsPage();
 
+        int previousPage = currentPage;
         bool pageChanged = currentPage != index;
         currentPage = index;
+        // The Garden owns the available page; other pages keep their reading column.
+        Column.MaxWidth = index == 3 ? double.PositiveInfinity : 680;
+        Column.Margin = index == 3 ? new Thickness(0) : new Thickness(32, 28, 32, 32);
+        ResizeGarden();
         var pages = new FrameworkElement[] { PageHome, PageWords, PageStyle, PageGarden, PageHistory, PageSettings };
         for (int i = 0; i < pages.Length; i++) pages[i].Visibility = i == index ? Visibility.Visible : Visibility.Collapsed;
         // Words · Corrections · Saved phrases. Corrections is the page's landing tab, as the
@@ -91,13 +128,30 @@ public partial class GardenWindow : Window
             labels[i].Foreground = (Brush)FindResource(selected ? "foreground" : "mutedForeground");
             labels[i].FontWeight = selected ? FontWeights.SemiBold : FontWeights.Normal;
         }
+        Lively.MoveIndicator(NavIndicatorShift, index * 38, pageChanged && IsLoaded);
         // Only one scroll region is live at a time: the shared page scroller for the five pages,
         // or the tabs' own scroller inside Settings. Leaving both visible lets the page scroller
         // steal the wheel over Settings once a tab is at its end.
         PageScroll.Visibility = index == SettingsIndex ? Visibility.Collapsed : Visibility.Visible;
         PageScroll.ScrollToTop();
         RefreshGarden();
-        if (pageChanged && IsLoaded) { Lively.FadeIn(pages[index], 200); Lively.RiseIn(pages[index]); }
+        if (pageChanged && IsLoaded)
+        {
+            Lively.Page(pages[index], index > previousPage ? 1 : -1);
+            Lively.State(icons[index]);
+            if (index == 3)
+            {
+                Lively.GardenEntrance(GardenHeading, 300);
+                Lively.GardenEntrance(GardenIntroduction, 430);
+                Lively.GardenEntrance(GardenStatsCard, 560);
+            }
+        }
+    }
+
+    private void ResizeGarden()
+    {
+        if (currentPage != 3) return;
+        PageGarden.MinHeight = Math.Max(440, PageScroll.ActualHeight);
     }
 
     public void RefreshGarden()
@@ -108,7 +162,8 @@ public partial class GardenWindow : Window
         // A person who turned the vine off should not be shown a vine anywhere.
         var vine = preferences.ShowVine ? Visibility.Visible : Visibility.Collapsed;
         HomeSprigCard.Visibility = vine;
-        VineCard.Visibility = vine;
+        GardenScene.Visibility = vine;
+        GardenDisabled.Visibility = preferences.ShowVine ? Visibility.Collapsed : Visibility.Visible;
         FillHome(preferences, now);
         FillWords(preferences);
         FillStyle(preferences);
@@ -124,11 +179,35 @@ public partial class GardenWindow : Window
 
     private void FillHome(Preferences preferences, DateTime now)
     {
+        bool hasKey = KeyStore.Exists;
+        OnboardingCard.Visibility = onboarding ? Visibility.Visible : Visibility.Collapsed;
+        if (onboarding)
+        {
+            string shortcut = ShortcutKey(preferences);
+            OnboardingTitle.Text = onboardingStep switch { 1 => "Step 1 of 3 · Add your key", 2 => "Step 2 of 3 · Test your shortcut", _ => "Step 3 of 3 · Try dictation" };
+            OnboardingDetail.Text = onboardingStep switch {
+                1 => "Paste and save your Groq key below.",
+                2 when !string.IsNullOrEmpty(ShortcutProblem) => "Shortcut unavailable: " + ShortcutProblem,
+                2 => "Press " + shortcut + " now to test it. No recording will start.",
+                _ when onboardingPracticeComplete => "Your practice text is ready. Finish setup when you are ready.",
+                _ => "Press Try it, speak, then press Stop. Your audio is sent to Groq."
+            };
+            OnboardingChange.Visibility = onboardingStep == 2 ? Visibility.Visible : Visibility.Collapsed;
+            OnboardingFinish.Visibility = onboardingStep == 3 && onboardingPracticeComplete ? Visibility.Visible : Visibility.Collapsed;
+        }
+        if (lastHomeKeyExists is bool previous && previous != hasKey) homeKeyMessage = null;
+        lastHomeKeyExists = hasKey;
+        HomeKeyPanel.Visibility = !hasKey || editingHomeKey ? Visibility.Visible : Visibility.Collapsed;
+        HomeKeyChange.Visibility = hasKey && !editingHomeKey ? Visibility.Visible : Visibility.Collapsed;
+        HomeKeyStatus.Text = homeKeyMessage ?? (hasKey ? "Key saved on this PC. It has not been checked with Groq." : "Paste your Groq key. It is encrypted on this PC; audio is sent to Groq.");
         bool listening = CurrentState == PillState.Listening;
         bool working = CurrentState == PillState.Working;
         StatusLine.Text = LastProblem is { Length: > 0 } problem ? "Needs you. " + problem
             : listening ? "Listening. Speak normally."
             : working ? "Working. Tidying what you said."
+            : !hasKey ? "Add your Groq key to get started."
+            : !string.IsNullOrEmpty(ShortcutProblem) ? "Shortcut unavailable. Open Settings to choose another."
+            : !ShortcutBinding.From(preferences).Valid ? "Ready. Try dictation below; choose a shortcut in Settings."
             : "Ready. Press " + ShortcutKey(preferences) + " anywhere.";
         string microphone = "your microphone";
         try
@@ -230,8 +309,6 @@ public partial class GardenWindow : Window
             Child = grid,
             Background = Brushes.Transparent,
         };
-        Lively.MakeTactile(edit);
-        Lively.MakeTactile(remove);
         return row;
     }
 
@@ -240,7 +317,7 @@ public partial class GardenWindow : Window
         OpenCorrectionsTab();
         editingCorrection = heard;
         ShowCorrectionDraft(true);
-        Lively.FadeIn(CorrectionDraft); Lively.RiseIn(CorrectionDraft);
+        Lively.Panel(CorrectionDraft);
         HeardInput.Text = heard; WrittenInput.Text = written;
         HeardInput.Focus();
     }
@@ -254,7 +331,7 @@ public partial class GardenWindow : Window
         editingCorrection = null;
         HeardInput.Clear(); WrittenInput.Clear(); CorrectionMessage.Text = "";
         OpenCorrectionsTab(); ShowCorrectionDraft(true);
-        Lively.FadeIn(CorrectionDraft); Lively.RiseIn(CorrectionDraft); HeardInput.Focus();
+        Lively.Panel(CorrectionDraft); HeardInput.Focus();
     }
 
     private void SaveCorrection(object sender, RoutedEventArgs e)
@@ -315,7 +392,7 @@ public partial class GardenWindow : Window
     {
         if (!IsLoaded) return;
         if (WordsTabs.SelectedIndex != 1) { editingCorrection = null; ShowCorrectionDraft(false); }
-        if (WordsTabs.SelectedContent is UIElement content && e.Source == WordsTabs) { Lively.FadeIn(content, 160); Lively.RiseIn(content); }
+        if (WordsTabs.SelectedContent is UIElement content && e.Source == WordsTabs) { Lively.Panel(content); }
     }
 
     private void FillStats()
@@ -373,44 +450,27 @@ public partial class GardenWindow : Window
 
     // ---------- Garden ----------
 
+    private long? lastGardenWords;
     private void FillVine(Preferences preferences, DateTime now)
     {
         var (words, streak) = SproutHistory.Default.Read(now);
-        int leafCount = Leaves(words);
-        int flowers = (int)(words / 1000);
-        VineLeaves.Text = $"{leafCount} {(leafCount == 1 ? "leaf" : "leaves")} · {flowers} {(flowers == 1 ? "flower" : "flowers")}";
-        VineLifetime.Text = $"{WordCount.Number(words)} lifetime {(words == 1 ? "word" : "words")}";
-        VineNext.Text = VineCanvas.NextLeafLabel((int)Math.Min(words, int.MaxValue));
-        VineHint.Text = streak > 0 ? $"{streak}-day streak · hover a branch" : "Hover a branch to inspect that week";
-        var week = UsageStatistics.Default.WordsThisWeek(now);
-        var labels = new List<(string Caption, int Words)>();
-        for (int i = 0; i < 3; i++)
+        var weekly = UsageStatistics.Default.WordsThisWeek(now);
+        long thisWeek = weekly.Aggregate(0L, (total, value) => total + value);
+        GardenWords.Text = WordCount.Number(words);
+        GardenWeek.Text = WordCount.Number(thisWeek);
+        GardenStreak.Text = streak.ToString(CultureInfo.CurrentCulture);
+        GardenBreezeLayer.SetWords(words);
+        GardenMessage.Text = !preferences.ShowVine ? "Garden artwork is turned off in Settings." : words == 0 ? "Your garden starts here." : "Your garden is growing.";
+        GardenProgress.Visibility = preferences.ShowVine ? Visibility.Visible : Visibility.Collapsed;
+        if (lastGardenWords != words)
         {
-            int index = Math.Max(0, week.Count - 1 - i);
-            string caption = i == 0 ? "This week" : i == 1 ? "Last week" : "Two weeks ago";
-            labels.Add((caption, index < week.Count ? week[index] : 0));
+            Lively.Progress(GardenProgressScale, GardenGrowth.Progress(words), lastGardenWords.HasValue && currentPage == 3 && IsVisible && preferences.ShowVine);
+            lastGardenWords = words;
         }
-        Vine.SetData((int)Math.Min(words, int.MaxValue), labels.ToArray());
-    }
-
-    // Save as image: the drawing is already vector, so this renders the same canvas to a PNG the
-    // user can keep. It goes to the desktop, with the count in the name.
-    private void SaveVineImage(object sender, RoutedEventArgs e)
-    {
-        try
-        {
-            Vine.UpdateLayout();
-            if (Vine.ActualWidth < 10 || Vine.ActualHeight < 10) { IvyDialog.Show("The vine is not on screen yet.", "Ivy Say"); return; }
-            var bitmap = new RenderTargetBitmap((int)Vine.ActualWidth, (int)Vine.ActualHeight, 96, 96, PixelFormats.Pbgra32);
-            bitmap.Render(Vine);
-            var encoder = new PngBitmapEncoder();
-            encoder.Frames.Add(BitmapFrame.Create(bitmap));
-            var (words, _) = SproutHistory.Default.Read(DateTime.Now);
-            string path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), $"Ivy Say vine · {Leaves(words)} leaves.png");
-            using (var stream = File.Create(path)) encoder.Save(stream);
-            IvyDialog.Show("Saved to your desktop as “" + Path.GetFileName(path) + "”.", "Ivy Say");
-        }
-        catch (Exception) { IvyDialog.Show("Couldn't save the image. Try a different folder.", "Ivy Say"); }
+        var next = GardenGrowth.Next(words);
+        GardenNext.Text = !preferences.ShowVine ? "" : next is { } milestone
+            ? $"{WordCount.Number(milestone.Words - words)} more words until {milestone.Label}."
+            : "Your garden is in full bloom.";
     }
 
     // ---------- History ----------
@@ -623,7 +683,66 @@ public partial class GardenWindow : Window
         return binding.Valid ? SettingsView.ShortcutLabel(binding) : "your key";
     }
 
-    private void StartDictation(object sender, RoutedEventArgs e) => DictationRequested?.Invoke(this, CurrentState == PillState.Listening ? "stop" : "start");
+    internal void FocusKey()
+    {
+        if (currentPage != 0) ShowPage(0);
+        editingHomeKey = true;
+        RefreshStatus();
+        HomeKey.BringIntoView();
+        HomeKey.Focus();
+    }
+
+    private void ChangeHomeKey(object sender, RoutedEventArgs e) => FocusKey();
+    private void HomeKeyKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter) { SaveHomeKey(sender, e); e.Handled = true; }
+    }
+    private void SaveHomeKey(object sender, RoutedEventArgs e)
+    {
+        string key = HomeKey.Password.Trim();
+        if (!key.StartsWith("gsk_", StringComparison.Ordinal) || key.Length < 10 || key.Length > 512 || key.Any(char.IsWhiteSpace) || key.Any(char.IsControl))
+        {
+            homeKeyMessage = "Enter a Groq key starting with gsk_, without spaces.";
+            RefreshStatus();
+            HomeKey.Focus();
+            return;
+        }
+        try { KeyStore.Save(key); }
+        catch
+        {
+            homeKeyMessage = "Couldn't save the key for this Windows account. Try again.";
+            RefreshStatus();
+            return;
+        }
+        HomeKey.Clear();
+        Diagnostics.Record(DiagnosticKind.KeySaved, DiagnosticStage.Setup);
+        editingHomeKey = false;
+        lastHomeKeyExists = true;
+        homeKeyMessage = "Key saved securely. It has not been checked with Groq.";
+        if (onboarding) onboardingStep = 2;
+        RefreshStatus();
+        if (onboarding) OnboardingCard.BringIntoView(); else FocusPractice();
+    }
+    internal void FocusPractice()
+    {
+        PracticeText.BringIntoView();
+        PracticeText.Focus();
+    }
+    internal bool IsPracticeFocused => currentPage == 0 && IsVisible && PracticeText.IsKeyboardFocusWithin;
+    internal void InsertPracticeText(string text)
+    {
+        // Never redirect into some other window if the practice view disappears mid-recording.
+        if (!IsLoaded || !IsVisible) throw new InvalidOperationException("The practice window is no longer open.");
+        PracticeText.SelectedText = text;
+        PracticeText.CaretIndex = PracticeText.SelectionStart;
+        if (onboarding && onboardingStep == 3) { onboardingPracticeComplete = true; RefreshStatus(); OnboardingCard.BringIntoView(); }
+    }
+
+    private void StartDictation(object sender, RoutedEventArgs e)
+    {
+        if (onboarding && onboardingStep < 3) { OnboardingCard.BringIntoView(); return; }
+        DictationRequested?.Invoke(this, CurrentState == PillState.Listening ? "stop" : "start");
+    }
     private void RecoverLast(object sender, RoutedEventArgs e) => RecoveryRequested?.Invoke(this, EventArgs.Empty);
     private void CloseGarden(object sender, RoutedEventArgs e) => Close();
 

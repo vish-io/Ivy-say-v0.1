@@ -14,23 +14,29 @@ namespace IvySay;
 // authorizes each installer. Development/portable builds without a key do nothing.
 internal sealed class AutomaticUpdates : IDisposable
 {
-    // The list endpoint, not /releases/latest: "latest" is the most recent non-prerelease
-    // by creation time and can lag behind a release that was just published, which is what
-    // made a fresh release invisible to the app for a while. The list is already ordered
-    // newest first, so the first usable entry is the newest usable release.
-    private const string Api = "https://api.github.com/repos/vish-io/Ivy-say-v0.1/releases?per_page=10";
+    private const string Api = "https://api.github.com/repos/vish-io/Ivy-say-v0.1/releases?per_page=100&page=";
+    internal const string RetryPausedProblem = "The last installation failed, so automatic retries are paused for 24 hours.";
     private const long MaxInstallerBytes = 200L * 1024 * 1024;
-    private readonly HttpClient client = new(new HttpClientHandler { AllowAutoRedirect = true, MaxAutomaticRedirections = 5 }) { Timeout = TimeSpan.FromMinutes(3) };
+    private readonly HttpClient client;
+    private readonly TimeSpan checkTimeout = TimeSpan.FromMinutes(3);
+    private readonly Func<bool> recentFailure = HasRecentFailure;
     internal sealed record Staged(string Path, string Directory, string Sha256, Version Version);
     private readonly byte[]? publicKey;
     private readonly Version current;
     private readonly string? installDir;
     public bool Enabled => publicKey != null && installDir != null;
     public Version CurrentVersion => current;
+    public string DisabledReason => publicKey == null
+        ? "This build has no update key. Install an official updater-enabled release."
+        : "This copy is not a recognized per-user installation. Reinstall the official release.";
     // Clears the back-off marker so a deliberate manual check can retry immediately.
     public static void ClearFailure()
     {
         try { File.Delete(FailurePath); } catch { }
+    }
+    public static void RecordFailure()
+    {
+        try { Directory.CreateDirectory(Path.GetDirectoryName(FailurePath)!); File.WriteAllText(FailurePath, "Update could not start; retry after 24 hours."); } catch { }
     }
     private static string FailurePath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "IvySay", "update-failed");
     public static bool HasRecentFailure()
@@ -40,6 +46,7 @@ internal sealed class AutomaticUpdates : IDisposable
     }
     public AutomaticUpdates()
     {
+        client = new(new HttpClientHandler { AllowAutoRedirect = true, MaxAutomaticRedirections = 5 }) { Timeout = TimeSpan.FromMinutes(3) };
         client.DefaultRequestHeaders.UserAgent.ParseAdd("IvySay-Updater/1.0");
         client.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
         string? key = typeof(AutomaticUpdates).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>().FirstOrDefault(a => a.Key == "UpdatePublicKey")?.Value;
@@ -49,7 +56,28 @@ internal sealed class AutomaticUpdates : IDisposable
         // Only the supported per-user installation is eligible. Do not replace portable builds.
         string expected = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "Ivy Say");
         string? executable = Environment.ProcessPath;
-        if (executable != null && string.Equals(Path.GetFullPath(executable), Path.Combine(expected, "IvySay.exe"), StringComparison.OrdinalIgnoreCase) && File.Exists(Path.Combine(expected, "unins000.exe"))) installDir = expected;
+        if (executable != null)
+        {
+            string? actualDir = Path.GetDirectoryName(Path.GetFullPath(executable));
+            bool expectedInstall = actualDir != null && string.Equals(actualDir, expected, StringComparison.OrdinalIgnoreCase);
+            bool registeredInstall = false;
+            try
+            {
+                using var uninstall = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\{A195A145-C0AC-4978-A216-4955E98DD021}_is1");
+                string? location = uninstall?.GetValue("InstallLocation") as string;
+                registeredInstall = actualDir != null && !string.IsNullOrWhiteSpace(location) &&
+                    string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(location)), Path.TrimEndingDirectorySeparator(actualDir), StringComparison.OrdinalIgnoreCase);
+            }
+            catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException or System.Security.SecurityException or NotSupportedException) { }
+            if (actualDir != null && (expectedInstall || registeredInstall) &&
+                string.Equals(Path.GetFileName(executable), "IvySay.exe", StringComparison.OrdinalIgnoreCase) && File.Exists(Path.Combine(actualDir, "unins000.exe"))) installDir = actualDir;
+        }
+    }
+    // Test seam: no real HTTP, registry, installed app, or live failure marker required.
+    internal AutomaticUpdates(HttpClient client, byte[] key, Version current, string installDir, TimeSpan timeout, Func<bool> recentFailure)
+    {
+        this.client = client; publicKey = key; this.current = current; this.installDir = installDir;
+        checkTimeout = timeout; this.recentFailure = recentFailure;
     }
     private async Task<byte[]> ReadBoundedAsync(string url, int max, CancellationToken token)
     {
@@ -66,31 +94,36 @@ internal sealed class AutomaticUpdates : IDisposable
     // look healthy, so the reason is kept and shown in Settings.
     public string? LastProblem { get; private set; }
     public bool LastCheckSucceeded { get; private set; }
-    public async Task<Staged?> CheckAsync(CancellationToken token)
+    public async Task<Staged?> CheckAsync(CancellationToken token, Version? alreadyStaged = null)
     {
         LastProblem = null; LastCheckSucceeded = false;
-        if (!Enabled) { LastProblem = "This build has no update key, so it cannot check for updates."; return null; }
-        if (HasRecentFailure()) { LastProblem = "The last installation failed, so automatic retries are paused for 24 hours."; return null; }
-        byte[] metadata;
-        try { metadata = await ReadBoundedAsync(Api, 256 * 1024, token); }
-        catch (HttpRequestException) { LastProblem = "GitHub could not be reached. Check your connection; Ivy Say keeps working."; throw; }
-        catch (TaskCanceledException) { LastProblem = "The update check timed out. Ivy Say keeps working."; throw; }
-        using var document = JsonDocument.Parse(metadata);
-        if (document.RootElement.ValueKind != JsonValueKind.Array) { LastProblem = "GitHub returned an unexpected response."; return null; }
-        string? tag = null;
-        foreach (var entry in document.RootElement.EnumerateArray())
+        if (!Enabled) { LastProblem = DisabledReason; return null; }
+        if (recentFailure()) { LastProblem = RetryPausedProblem; return null; }
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+        deadline.CancelAfter(checkTimeout); // Covers response bodies as well as headers.
+        try { return await CheckCoreAsync(deadline.Token, alreadyStaged); }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+        catch (OperationCanceledException) { LastProblem = "The update check timed out. Ivy Say keeps working."; return null; }
+        catch (HttpRequestException) { LastProblem = "The update service or release assets could not be reached. Check your connection and try again."; return null; }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        { LastProblem = "The update could not be checked or verified. Ivy Say keeps working; try again later or use the official release."; return null; }
+    }
+
+    private async Task<Staged?> CheckCoreAsync(CancellationToken token, Version? alreadyStaged)
+    {
+        Version? newest = null;
+        bool completed = false;
+        for (int page = 1; page <= UpdateReleaseSelection.MaxPages; page++)
         {
-            if (entry.TryGetProperty("prerelease", out var pre) && pre.ValueKind == JsonValueKind.True) continue;
-            if (entry.TryGetProperty("draft", out var draft) && draft.ValueKind == JsonValueKind.True) continue;
-            if (entry.TryGetProperty("tag_name", out var name) && name.GetString() is { } value) { tag = value; break; }
+            byte[] metadata = await ReadBoundedAsync(Api + page.ToString(System.Globalization.CultureInfo.InvariantCulture), 8 * 1024 * 1024, token);
+            var parsed = UpdateReleaseSelection.ParsePage(metadata);
+            if (parsed.Highest != null && (newest == null || parsed.Highest > newest)) newest = parsed.Highest;
+            if (parsed.Count < UpdateReleaseSelection.PageSize) { completed = true; break; }
         }
-        if (tag == null || !Regex.IsMatch(tag, @"^v(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})$", RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100)))
-        {
-            LastProblem = "The latest release does not have a version this build understands.";
-            return null;
-        }
-        // Newest release first. If it is older than or equal to this build, nothing is newer.
-        if (!Version.TryParse(tag[1..], out var newest) || newest <= current) { LastCheckSucceeded = true; return null; }
+        if (!completed) throw new InvalidDataException("Release list exceeds the supported page limit.");
+        if (newest == null) throw new InvalidDataException("No valid stable release found.");
+        if (newest <= current || (alreadyStaged != null && newest <= alreadyStaged)) { LastCheckSucceeded = true; return null; }
+        string tag = "v" + newest.ToString();
         string root = "https://github.com/vish-io/Ivy-say-v0.1/releases/download/" + tag + "/";
         // Construct fixed URLs instead of trusting URLs from release metadata.
         byte[] manifest = await ReadBoundedAsync(root + "IvySay-update.json", 4096, token);
@@ -113,6 +146,7 @@ internal sealed class AutomaticUpdates : IDisposable
                 while (true) { int n = await source.ReadAsync(buffer, token); if (n == 0) break; length += n; if (length > MaxInstallerBytes) throw new InvalidDataException("Installer too large."); await target.WriteAsync(buffer.AsMemory(0, n), token); }
             }
             using (var input = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read)) if (!SignedUpdateManifest.VerifyPayload(input, release)) throw new InvalidDataException("Installer hash mismatch.");
+            LastCheckSucceeded = true;
             return new Staged(file, dir, release.Sha256, release.Version);
         }
         catch { DeleteStage(dir); throw; }

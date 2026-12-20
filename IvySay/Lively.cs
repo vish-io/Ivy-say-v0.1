@@ -1,90 +1,99 @@
+using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 
 namespace IvySay;
 
-// Small motion that makes a static UI feel inhabited: press-in on buttons, hover on cards.
-//
-// The rule this file exists to enforce is that animation is never a gate. Every method checks
-// reduced-motion and high-contrast first, and the un-animated state is always the correct final
-// state, so a user who turns animations off gets a calm, complete interface rather than a broken
-// one. Nothing here changes layout, focus or hit-testing.
-//
-// Everything is a scale transform on a container that already exists, because scaling a frozen
-// transform on a border is cheap enough to run on every hover without a visible cost.
+// Native, purpose-led motion. The real state changes immediately; animations are optional.
+// Owned transforms are composed with existing transforms, and interrupted transitions are
+// replaced rather than queued. Disabling Windows animations or using high contrast makes all
+// paths settle immediately at the final state.
 internal static class Lively
 {
-    public static bool MotionAllowed => SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast;
-
-    // 0.97 on press is the smallest change the eye reliably reads as "it moved".
-    public static void PressScale(UIElement element, double to = 0.97)
+    internal static bool? MotionOverride { get; set; } // deterministic UI tests only
+    public static bool MotionAllowed => MotionOverride ?? MotionSpec.Allowed(SystemParameters.ClientAreaAnimation, SystemParameters.HighContrast);
+    private sealed class MotionNode
     {
-        if (!MotionAllowed || element.RenderTransform is not ScaleTransform scale) return;
-        var duration = TimeSpan.FromMilliseconds(90);
-        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
-        scale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(to, duration) { EasingFunction = ease });
-        scale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(to, duration) { EasingFunction = ease });
+        public readonly TranslateTransform Shift = new();
+        public readonly ScaleTransform Scale = new(1, 1);
+        public readonly TransformGroup Group = new();
+        public MotionNode(Transform original) { Group.Children.Add(original); Group.Children.Add(Scale); Group.Children.Add(Shift); }
     }
-
-    public static void ReleaseScale(UIElement element)
+    private static readonly ConditionalWeakTable<UIElement, MotionNode> Nodes = new();
+    private static MotionNode Node(UIElement element)
     {
-        if (element.RenderTransform is not ScaleTransform scale) return;
-        if (!MotionAllowed) { scale.ScaleX = 1; scale.ScaleY = 1; return; }
-        // A slight overshoot on release: it reads as spring, not as a bounce.
-        var duration = TimeSpan.FromMilliseconds(220);
-        var ease = new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.25 };
-        scale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(1, duration) { EasingFunction = ease });
-        scale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(1, duration) { EasingFunction = ease });
+        if (Nodes.TryGetValue(element, out var found) && ReferenceEquals(element.RenderTransform, found.Group)) return found;
+        Nodes.Remove(element);
+        var node = new MotionNode(element.RenderTransform ?? Transform.Identity);
+        Nodes.Add(element, node);
+        element.RenderTransform = node.Group;
+        return node;
     }
-
-    // For a control that is about to be replaced by something else: it leaves quickly, so the
-    // next thing can arrive without the two fighting for the same space.
-    public static void FadeOut(UIElement element, Action? then = null)
+    private static DoubleAnimation Tween(double from, double to, int ms) => new(from, to, TimeSpan.FromMilliseconds(ms))
+    { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }, FillBehavior = FillBehavior.Stop };
+    private static void Fade(UIElement element, double from, int ms)
     {
-        if (!MotionAllowed) { element.Opacity = 0; then?.Invoke(); return; }
-        var animation = new DoubleAnimation(0, TimeSpan.FromMilliseconds(120)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseIn } };
-        animation.Completed += (_, _) => then?.Invoke();
-        element.BeginAnimation(UIElement.OpacityProperty, animation);
+        element.BeginAnimation(UIElement.OpacityProperty, null);
+        element.Opacity = 1;
+        if (MotionAllowed) element.BeginAnimation(UIElement.OpacityProperty, Tween(from, 1, ms));
     }
-
-    public static void FadeIn(UIElement element, int milliseconds = 180)
+    private static void Shift(UIElement element, double x, double y, int ms)
     {
-        if (!MotionAllowed) { element.Opacity = 1; return; }
-        element.BeginAnimation(UIElement.OpacityProperty,
-            new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(milliseconds)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
-    }
-
-    // A gentle lift when a panel appears: 6px, never more. Anything further starts to feel slow.
-    public static void RiseIn(UIElement element)
-    {
+        var shift = Node(element).Shift;
+        shift.BeginAnimation(TranslateTransform.XProperty, null); shift.BeginAnimation(TranslateTransform.YProperty, null);
+        shift.X = shift.Y = 0;
         if (!MotionAllowed) return;
-        var transform = element.RenderTransform as TranslateTransform ?? new TranslateTransform();
-        if (element.RenderTransform != transform) element.RenderTransform = transform;
-        transform.BeginAnimation(TranslateTransform.YProperty,
-            new DoubleAnimation(6, 0, TimeSpan.FromMilliseconds(220)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+        shift.BeginAnimation(TranslateTransform.XProperty, Tween(x, 0, ms));
+        shift.BeginAnimation(TranslateTransform.YProperty, Tween(y, 0, ms));
     }
-
-    // Attaches press feedback and cursor to a button-like element in one line, for controls built
-    // in code rather than XAML.
-    public static void MakeTactile(UIElement element)
+    public static void Page(UIElement element, int direction)
     {
-        var scale = new ScaleTransform(1, 1);
-        element.RenderTransform = scale;
-        element.RenderTransformOrigin = new Point(0.5, 0.5);
-        if (element is FrameworkElement framework) framework.Cursor = AppCursors.Hand;
-        switch (element)
-        {
-            case System.Windows.Controls.Primitives.ButtonBase button:
-                button.PreviewMouseLeftButtonDown += (_, _) => PressScale(element);
-                button.PreviewMouseLeftButtonUp += (_, _) => ReleaseScale(element);
-                button.MouseLeave += (_, _) => { if (button.IsPressed) ReleaseScale(element); };
-                break;
-            case System.Windows.Controls.Border border:
-                border.MouseLeftButtonDown += (_, _) => PressScale(element);
-                border.MouseLeftButtonUp += (_, _) => ReleaseScale(element);
-                border.MouseLeave += (_, _) => ReleaseScale(element);
-                break;
-        }
+        Fade(element, .88, MotionSpec.PageMs);
+        Shift(element, direction < 0 ? -MotionSpec.PageDistance : MotionSpec.PageDistance, 0, MotionSpec.PageMs);
     }
+    public static void Panel(UIElement element) { Fade(element, .9, MotionSpec.DialogMs); Shift(element, 0, MotionSpec.PanelDistance, MotionSpec.DialogMs); }
+    public static void Menu(UIElement element) { Fade(element, .9, MotionSpec.MenuMs); Shift(element, 0, -MotionSpec.PanelDistance, MotionSpec.MenuMs); }
+    public static void State(UIElement element) { Fade(element, .78, MotionSpec.StateMs); Shift(element, 0, 3, MotionSpec.StateMs); }
+    public static void MoveIndicator(TranslateTransform shift, double target, bool animate)
+    {
+        double from = shift.Y;
+        shift.BeginAnimation(TranslateTransform.YProperty, null);
+        shift.Y = target;
+        if (animate && MotionAllowed && Math.Abs(from - target) > .01)
+            shift.BeginAnimation(TranslateTransform.YProperty, Tween(from, target, MotionSpec.PageMs));
+    }
+    public static void Dialog(UIElement element)
+    {
+        Fade(element, .9, MotionSpec.DialogMs);
+        Shift(element, 0, MotionSpec.PanelDistance, MotionSpec.DialogMs);
+    }
+    public static void PressScale(UIElement element, double to = MotionSpec.PressScale) => Scale(element, MotionAllowed ? to : 1, MotionSpec.PressMs);
+    public static void ReleaseScale(UIElement element) => Scale(element, 1, MotionSpec.ReleaseMs);
+    private static void Scale(UIElement element, double target, int duration)
+    {
+        var scale = Node(element).Scale;
+        double fromX = scale.ScaleX, fromY = scale.ScaleY;
+        scale.BeginAnimation(ScaleTransform.ScaleXProperty, null); scale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+        scale.ScaleX = scale.ScaleY = target;
+        if (!MotionAllowed) return;
+        scale.BeginAnimation(ScaleTransform.ScaleXProperty, Tween(fromX, target, duration));
+        scale.BeginAnimation(ScaleTransform.ScaleYProperty, Tween(fromY, target, duration));
+    }
+    // Layered entrance durations provide a gentle visual hierarchy without delaying usability.
+    public static void GardenEntrance(UIElement element, int milliseconds)
+    {
+        Fade(element, .86, milliseconds);
+        Shift(element, 0, 9, milliseconds);
+    }
+    public static void Progress(ScaleTransform scale, double target, bool animate)
+    {
+        double from = scale.ScaleX;
+        scale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+        scale.ScaleX = target;
+        if (animate && MotionAllowed && Math.Abs(from - target) > .001)
+            scale.BeginAnimation(ScaleTransform.ScaleXProperty, Tween(from, target, 520));
+    }
+    public static void FadeIn(UIElement element, int milliseconds = MotionSpec.StateMs) => Fade(element, .88, milliseconds);
+    public static void RiseIn(UIElement element) => Shift(element, 0, MotionSpec.PanelDistance, MotionSpec.DialogMs);
 }
