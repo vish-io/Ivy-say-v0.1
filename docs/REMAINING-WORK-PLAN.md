@@ -1,5 +1,7 @@
 # Ivy Say — Remaining Work Plan
 
+> **Superseded for implementation:** use `docs/REMAINING-WORK-PRD.md`. This file is retained only as the original sequencing note.
+
 **Status:** Execution plan for founder review  
 **Base:** `main` at `53717b2`  
 **Scope:** The eight outstanding product items: atomic commit and one-click undo, memory-only failed-audio retry, pre-roll offer, earlier transcription, per-app language, eight-language UI localization, verified code-switching and RTL, and the offline engine/model manager.  
