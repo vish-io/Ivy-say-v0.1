@@ -1,4 +1,4 @@
-﻿using Forms = System.Windows.Forms;
+using Forms = System.Windows.Forms;
 using Drawing = System.Drawing;
 using System.Drawing.Drawing2D;
 
@@ -26,6 +26,11 @@ internal sealed class NotificationArea : IDisposable
     public NotificationArea(Action openSettings, Action quit, Action recover, Action cycleStyle, Func<bool> hasRecovery, Func<string> styleLabel, Action openMenu, Action openNotes, Action openGarden, Action undo, Func<bool> canUndo)
         : this(openSettings, quit, recover, cycleStyle, hasRecovery, styleLabel, openMenu, openNotes, openGarden, undo, canUndo, () => "Undo last dictation") { }
     public NotificationArea(Action openSettings, Action quit, Action recover, Action cycleStyle, Func<bool> hasRecovery, Func<string> styleLabel, Action openMenu, Action openNotes, Action openGarden, Action undo, Func<bool> canUndo, Func<string> undoLabel)
+        : this(openSettings, quit, recover, cycleStyle, hasRecovery, styleLabel, openMenu, openNotes, openGarden, undo, canUndo, undoLabel, () => { }, () => { }, () => false) { }
+    // The retry rows exist only while a failed recording is still in memory. They are in the tray
+    // as well as the pill because the tray survives a hidden or broken pill, which is exactly when
+    // a user is looking for a way to send the words they already spoke.
+    public NotificationArea(Action openSettings, Action quit, Action recover, Action cycleStyle, Func<bool> hasRecovery, Func<string> styleLabel, Action openMenu, Action openNotes, Action openGarden, Action undo, Func<bool> canUndo, Func<string> undoLabel, Action retry, Action discard, Func<bool> hasFailedAudio)
     {
         this.openMenu = openMenu;
         var resource = System.Windows.Application.GetResourceStream(new Uri("pack://application:,,,/IvySay;component/IvySay.ico"))
@@ -45,11 +50,15 @@ internal sealed class NotificationArea : IDisposable
         var notes = Item("Notes", "✎", openNotes);
         notes.ToolTipText = "Write a note by typing or dictating";
         var undoItem = Item("Undo last dictation", "↶", undo);
+        var retryItem = Item("Retry failed dictation", "↻", retry);
+        retryItem.ToolTipText = "Send the same recording again; nothing is recorded twice";
+        var discardItem = Item("Discard failed recording", "✕", discard);
+        discardItem.ToolTipText = "Let the failed recording go; nothing was saved";
         var recovery = Item("Get last text back", "↶", recover);
         var style = Item("Tone of the tidy-up", "❞", cycleStyle);
         var exit = Item("Quit Ivy Say", "⏻", quit);
-        menu.Items.AddRange(new Forms.ToolStripItem[] { openPillMenu, garden, settings, notes, undoItem, recovery, style, new Forms.ToolStripSeparator(), exit });
-        menu.Opening += (_, _) => { undoItem.Text = undoLabel(); undoItem.Enabled = canUndo(); recovery.Tag = new MenuInfo("↶", hasRecovery() ? "1 available" : "", false); style.Tag = new MenuInfo("❞", styleLabel(), true); };
+        menu.Items.AddRange(new Forms.ToolStripItem[] { openPillMenu, garden, settings, notes, undoItem, retryItem, discardItem, recovery, style, new Forms.ToolStripSeparator(), exit });
+        menu.Opening += (_, _) => { undoItem.Text = undoLabel(); undoItem.Enabled = canUndo(); retryItem.Visible = hasFailedAudio(); discardItem.Visible = hasFailedAudio(); recovery.Tag = new MenuInfo("↶", hasRecovery() ? "1 available" : "", false); style.Tag = new MenuInfo("❞", styleLabel(), true); };
         // The tray icon is the fallback that does not depend on the pill window at all.
         // Its tooltip and its first menu item both say how to reach the menu from the
         // keyboard, and it is never removed while the app runs.
@@ -139,6 +148,9 @@ internal sealed class NotificationArea : IDisposable
     }
     public void ShowBalloonTip(string title, string text) { try { icon.ShowBalloonTip(5000, title, text, Forms.ToolTipIcon.Info); } catch { } }
     public void ShowRecoveryAvailable() { try { icon.ShowBalloonTip(4000, "Ivy Say", "A dictation needs a look. Right-click Ivy Say and choose Session Recovery.", Forms.ToolTipIcon.Info); } catch { } }
+    // Told once, when the audio becomes retryable: it explains why the recording was not lost and
+    // that it is held in memory only.
+    public void ShowRetryAvailable() { try { icon.ShowBalloonTip(4000, "Ivy Say", "Your recording is still here. Right-click Ivy Say and choose Retry failed dictation.", Forms.ToolTipIcon.Info); } catch { } }
     public void Dispose()
     {
         TaskbarCreatedFilter.Instance.TaskbarCreated -= RestoreAfterExplorerRestart;

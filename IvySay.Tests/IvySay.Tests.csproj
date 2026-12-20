@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><TargetFramework>net8.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable><IsPackable>false</IsPackable>
     <!-- Ten xUnit1031 hints about the notes tests' deliberate blocking reads filled GitHub's
          ten-annotation budget, which is the only channel that survives this repo's log storage.
@@ -42,6 +42,9 @@
     <Compile Include="../IvySay/ShortcutBinding.cs" Link="ShortcutBinding.cs" />
     <Compile Include="../IvySay/ShortcutNames.cs" Link="ShortcutNames.cs" />
     <Compile Include="../IvySay/UndoBuffer.cs" Link="UndoBuffer.cs" />
+    <!-- A2: the failed recording that lives in memory only. Linked so its retention, expiry and
+         classification rules are tested without a window, a microphone or a network. -->
+    <Compile Include="../IvySay/FailedDictation.cs" Link="FailedDictation.cs" />
     <Compile Include="../IvySay/PillVisibilityPolicy.cs" Link="PillVisibilityPolicy.cs" />
     <Compile Include="../IvySay/IslandGeometry.cs" Link="IslandGeometry.cs" />
     <Compile Include="../IvySay/IslandMorph.cs" Link="IslandMorph.cs" />

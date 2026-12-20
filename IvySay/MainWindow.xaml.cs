@@ -54,6 +54,24 @@ public partial class MainWindow : Window
     // Quick undo: the last insertion this app made, so "that came out wrong" has an answer.
     private readonly UndoBuffer undoBuffer = new();
     private ShortcutBinding undoShortcut = ShortcutBinding.Default;
+    // A2: the one failed recording that may still be retried. Memory only — there is no file, no
+    // history entry, no diagnostic record and no crash-report attachment for this audio anywhere.
+    private readonly FailedAudioStore failedAudio = new();
+    // Checked often enough that expired audio is released on time, and cheap enough to run while
+    // the app is idle: one field read until the ten minutes are up.
+    private readonly DispatcherTimer retryExpiryTimer = new() { Interval = TimeSpan.FromSeconds(20) };
+    // Set when this attempt put a recording back into the store, so cleanup cannot throw away the
+    // retry it just offered.
+    private bool retryOffered;
+    // Set when the user stopped a retry, which keeps the audio rather than discarding it.
+    private bool retryCancelled;
+    // True while the pipeline is running a retry: its copy and its cleanup differ from a fresh
+    // dictation.
+    private bool retryAttempt;
+    // The vocabulary and spelling hints captured when the recording started, kept for the snapshot
+    // a retry reuses.
+    private string recordingHints = "";
+    private enum RetryOffer { None, Offered, TooLarge }
     private int learningGeneration;
     private int hotkeyId = 1;
     private ShortcutBinding currentShortcut;
@@ -115,7 +133,7 @@ public partial class MainWindow : Window
         InitializeComponent();
         // The tray icon must exist before anything that can be slow or throw, and the pill
         // fallback is wired into it so a broken pill never strands the user.
-        try { notificationArea = new NotificationArea(ShowSettingsFromMenu, () => Application.Current.Shutdown(), RecoverLast, ChangeMode, () => pendingRecovery != null, () => FormattingModes.Label(Preferences.Load().FormattingMode), ShowRecoveryMenu, ToggleNotes, ShowGarden, UndoOrCopyLast, HasUndoOrCopy, UndoActionLabel); }
+        try { notificationArea = new NotificationArea(ShowSettingsFromMenu, () => Application.Current.Shutdown(), RecoverLast, ChangeMode, () => pendingRecovery != null, () => FormattingModes.Label(Preferences.Load().FormattingMode), ShowRecoveryMenu, ToggleNotes, ShowGarden, UndoOrCopyLast, HasUndoOrCopy, UndoActionLabel, RetryFailedDictation, DiscardFailedDictation, HasFailedAudio); }
         catch { notificationArea = null; } // Do not hide the only UI if the tray icon cannot be created.
         double startAnchor = SystemParameters.WorkArea.Left + SystemParameters.WorkArea.Width / 2;
         try
@@ -152,6 +170,7 @@ public partial class MainWindow : Window
             else chunkSession.Update(recorder.SnapshotPcm());
         };
         undoVisibilityTimer.Tick += (_, _) => { undoVisibilityTimer.Stop(); UndoButton.Visibility = Visibility.Collapsed; };
+        retryExpiryTimer.Tick += (_, _) => PruneFailedAudio();
         recordingTimer.Tick += async (_, _) => { recordingTimer.Stop(); if (recorder != null) { memorySafetyStop = true; await ToggleAsync(); } };
         historyCleanupTimer.Tick += (_, _) => _ = CleanupHistoryAsync();
         historyCleanupTimer.Start();
@@ -191,6 +210,9 @@ public partial class MainWindow : Window
             var loaded = Preferences.Load();
             if (loaded.KeepMicrophoneReady) microphoneKeeper.Start(loaded.Microphone);
             keeperTimer.Start();
+            // Ten-minute retention is the only thing this timer does, and it does nothing at all
+            // until a recording has failed.
+            retryExpiryTimer.Start();
             PillSurface.UpdateLayout();
             // Always appear expanded for a moment on every launch, so the version and build
             // are readable. Then rest in the natural shape.
@@ -206,7 +228,7 @@ public partial class MainWindow : Window
             // the bottom of the screen instead, and StartsExpanded (above) still shows the version first.
             else ScheduleIdleHide();
         };
-        Closed += (_, _) => { updateCheckTimer.Stop(); updateInstallTimer.Stop(); if (stagedUpdate != null) AutomaticUpdates.DeleteStage(stagedUpdate.Directory); updater.Dispose(); levelTimer.Stop(); keeperTimer.Stop(); microphoneKeeper.Dispose(); notificationArea?.Dispose(); holdShortcut?.Dispose(); idleHideTimer.Stop(); undoVisibilityTimer.Stop(); StopMorph(); hoverTimer.Stop(); recordingTimer.Stop(); chunkTimer.Stop(); historyCleanupTimer.Stop(); DictationHistory.Invalidate(); lifetime.Cancel(); recordingCancellation?.Cancel(); recorder?.Dispose(); if (hotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, hotkeyId); if (undoHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, undoHotkeyId); if (menuHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, menuHotkeyId); if (commandHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, commandHotkeyId); SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged; source?.RemoveHook(Hook); provider.Dispose(); lifetime.Dispose(); };
+        Closed += (_, _) => { updateCheckTimer.Stop(); updateInstallTimer.Stop(); if (stagedUpdate != null) AutomaticUpdates.DeleteStage(stagedUpdate.Directory); updater.Dispose(); levelTimer.Stop(); keeperTimer.Stop(); retryExpiryTimer.Stop(); failedAudio.Clear(); microphoneKeeper.Dispose(); notificationArea?.Dispose(); holdShortcut?.Dispose(); idleHideTimer.Stop(); undoVisibilityTimer.Stop(); StopMorph(); hoverTimer.Stop(); recordingTimer.Stop(); chunkTimer.Stop(); historyCleanupTimer.Stop(); DictationHistory.Invalidate(); lifetime.Cancel(); recordingCancellation?.Cancel(); recorder?.Dispose(); if (hotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, hotkeyId); if (undoHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, undoHotkeyId); if (menuHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, menuHotkeyId); if (commandHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, commandHotkeyId); SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged; source?.RemoveHook(Hook); provider.Dispose(); lifetime.Dispose(); };
     }
     // See UpdateSchedule: the interval widens while nothing changes and retries quickly after a
     // transient failure.
@@ -522,6 +544,10 @@ public partial class MainWindow : Window
         {
             HideUndoButton();
             undoBuffer.Clear();
+            // RT-05/RT-06: a new recording replaces whatever was waiting to be retried. The
+            // previous audio is released here, before the microphone opens.
+            failedAudio.Clear();
+            RefreshRetryAffordances();
             LearningFeedback.Cancel("Learning check stopped because a new dictation started.");
             learningGeneration++; // A new dictation invalidates any pending edit observation.
             if (!KeyStore.Exists) { Diagnostics.Record(DiagnosticKind.DictationFailed, DiagnosticStage.Setup, categoryOverride: DiagnosticError.MissingKey); commandRecording = false; noteInsertTarget = null; practiceInsert = false; ShowPill(); ShowGarden(); garden?.FocusKey(); return; }
@@ -584,6 +610,9 @@ public partial class MainWindow : Window
                 string vocabulary = string.Join("\n", new[] { settingsSnapshot.UsePersonalization ? personal.Vocabulary : "", settingsSnapshot.LearnCorrections ? personal.LearnedWords : "" }.Where(x => x.Length > 0));
                 string hints = vocabulary.Length > 0 ? PersonalizationRules.BuildPrompt(vocabulary, settingsSnapshot.SpellingHints) : settingsSnapshot.SpellingHints;
                 recordingPreferences = settingsSnapshot;
+                // The hints are part of the snapshot a retry reuses, so they are captured now,
+                // while the recording exists, rather than re-derived from later settings.
+                recordingHints = hints;
                 // History shows which app the text went into, so resolve the name whenever any of
                 // the three features that can read it is on.
                 recordingAppName = (settingsSnapshot.UseAppContext || settingsSnapshot.LearnAppStyles || settingsSnapshot.HistoryEnabled) && (settingsSnapshot.Polish || settingsSnapshot.HistoryEnabled) && captured.ProcessId != 0
@@ -645,6 +674,20 @@ public partial class MainWindow : Window
         session.BeginProcessing();
         var current = recorder;
         recorder = null;
+        // The stop-and-process half is a method of its own so a retry runs exactly the same
+        // pipeline over audio that was captured earlier, with the settings captured with it.
+        await ProcessDictationAsync(current, null, retried: false);
+    }
+
+    // Stops and processes one dictation. `current` is the recorder holding the words; `savedWav`
+    // is the memory-only recording a retry re-sends instead of capturing again. Everything else
+    // comes from the fields the caller restored: target, snapshot, key, cancellation, chunks.
+    private async Task ProcessDictationAsync(AudioRecorder? current, byte[]? savedWav, bool retried)
+    {
+        // A new attempt starts with no offer of its own: whatever happens below decides.
+        retryOffered = false;
+        retryCancelled = false;
+        byte[]? capturedAudio = savedWav; // null until the recorder hands the audio over
         string? recoverableText = null;
         string? formattingError = null;
         bool allowUnsafeCopy = false;
@@ -660,16 +703,25 @@ public partial class MainWindow : Window
                 ? CorrectionReader.TryAsync(() => NearbyContextReader.Verify(nearbyTarget, nearbyControl, capturedNearby)) : null;
             byte[] wav;
             double recordingMs = listeningStartedAt?.Elapsed.TotalMilliseconds ?? 0;
-            try { wav = await current.StopAsync(); }
-            catch (InvalidOperationException ex) when (ex.Message == "Recording was too short. Please try again.")
+            // A retry already holds the audio in memory: the recorder stopped when the user
+            // finished speaking, so nothing is captured a second time.
+            if (savedWav != null) wav = savedWav;
+            else
             {
-                // "Too short" is almost never a microphone fault. Say what actually happened,
-                // using the real elapsed time and captured size.
-                var advice = ShortRecordingGuide.Explain(recordingMs, current.SnapshotPcm().Length);
-                Diagnostics.Record(DiagnosticKind.DictationFailed, DiagnosticStage.Microphone, ex, durationMs: diagnosticDictationTimer?.ElapsedMilliseconds, categoryOverride: DiagnosticError.NoSpeech);
-                SetStatus("Didn't catch that", advice.Explanation, PillState.Problem);
-                return;
+                try { wav = await current!.StopAsync(); }
+                catch (InvalidOperationException ex) when (ex.Message == "Recording was too short. Please try again.")
+                {
+                    // "Too short" is almost never a microphone fault. Say what actually happened,
+                    // using the real elapsed time and captured size.
+                    var advice = ShortRecordingGuide.Explain(recordingMs, current!.SnapshotPcm().Length);
+                    Diagnostics.Record(DiagnosticKind.DictationFailed, DiagnosticStage.Microphone, ex, durationMs: diagnosticDictationTimer?.ElapsedMilliseconds, categoryOverride: DiagnosticError.NoSpeech);
+                    SetStatus("Didn't catch that", advice.Explanation, PillState.Problem);
+                    return;
+                }
             }
+            // From here the capture has succeeded, which is the precondition for keeping it (RT-02).
+            capturedAudio = wav;
+            bool limitReached = current?.LimitReached == true;
             // Audio is 16 kHz, mono, 16-bit PCM with a 44-byte WAV header.
             TimeSpan recordingDuration = TimeSpan.FromSeconds((wav.Length - 44) / 32000d);
             var preferences = recordingPreferences!;
@@ -688,9 +740,9 @@ public partial class MainWindow : Window
             }
             else chunkSession!.Update(wav[44..]);
             string raw = await chunkSession!.FinishAsync(wav);
-            if (chunkSession.NeedsReview || current.LimitReached)
+            if (chunkSession.NeedsReview || limitReached)
             {
-                SaveRecovery(raw, current.LimitReached
+                SaveRecovery(raw, limitReached
                     ? "The recording reached its memory limit and may be cut off. Nothing was inserted. Review the marked sections before copying."
                     : "Some audio segments could not be joined confidently or transcribed. Nothing was inserted. Review the marked sections before copying.", false);
                 return;
@@ -1033,7 +1085,7 @@ public partial class MainWindow : Window
             if (polishedText != null) firstWordTimer?.Complete();
             _ = UsageStatistics.Default.RecordAsync(resultText, recordingDuration, DateTime.Now);
             SproutHistory.Default.Record(WordCount.Count(resultText), DateTime.Now);
-            if (preferences.HistoryEnabled && !isSnippet) _ = SaveHistoryAsync(raw, resultText, wav, preferences.HistoryAudioEnabled, recordingHistoryTarget, recordingHistoryGeneration, lifetime.Token);
+            if (preferences.HistoryEnabled && !isSnippet && !retried) _ = SaveHistoryAsync(raw, resultText, wav, preferences.HistoryAudioEnabled, recordingHistoryTarget, recordingHistoryGeneration, lifetime.Token);
             recoverableText = null;
             if (formattingError != null) SetStatus("Typed untidied", usedFallback ? $"{formattingError} · cleanup failed" : formattingError, PillState.Done);
             else if (isSnippet) SetStatus("Phrase typed", "AI formatting skipped", PillState.Done);
@@ -1047,7 +1099,20 @@ public partial class MainWindow : Window
         {
             Diagnostics.Record(DiagnosticKind.DictationFailed, stage == "Microphone" ? DiagnosticStage.Microphone : stage == "Transcription" ? DiagnosticStage.Transcription : stage == "Formatting" ? DiagnosticStage.Formatting : DiagnosticStage.Insertion, ex, durationMs: diagnosticDictationTimer?.ElapsedMilliseconds);
             if (recoverableText != null) { SaveRecovery(recoverableText, "Processing was cancelled or timed out. Check the target before copying; text may already have been sent.", allowUnsafeCopy); recoverableText = null; }
-            else SetStatus("Cancelled", "Stopped", PillState.Idle);
+            else if (ex is TimeoutException)
+            {
+                // A budget running out is transient: offer the same recording again.
+                if (OfferRetry(capturedAudio, ex, stage, userCancelled: false) == RetryOffer.None)
+                    SetStatus("Timed out", "Nothing was typed. Try again", PillState.Problem);
+            }
+            else
+            {
+                // The user stopped this attempt. The recording stays in memory, because cancelling
+                // a retry is not the same as throwing the words away (RT-11).
+                retryCancelled = true;
+                if (retryAttempt) SetStatus(RetryCopy.CancelledTitle, RetryCopy.CancelledDetail, PillState.Problem);
+                else SetStatus("Cancelled", "Stopped", PillState.Idle);
+            }
         }
         catch (Exception ex)
         {
@@ -1058,9 +1123,12 @@ public partial class MainWindow : Window
                 SetStatus("Check this over", "Some text may not have been typed", PillState.Problem);
                 SaveRecovery(recoverableText, "Text could not be fully inserted into the original window. Some text may already have been inserted.", allowUnsafeCopy);
             }
-            else ShowError(ex, stage);
+            // RT-02: the recording is kept only when capture finished and the failure is one that
+            // can plausibly answer on a second attempt. Everything else keeps its own message.
+            else if (OfferRetry(capturedAudio, ex, stage, sessionToken.IsCancellationRequested || lifetime.IsCancellationRequested) == RetryOffer.None)
+                ShowError(ex, stage);
         }
-        finally { commandRecording = false; commandSelection = null; listeningStartedAt = null; ResumeMicrophoneKeeper(); recordingCancellation?.Cancel(); recordingCancellation?.Dispose(); recordingCancellation = null; chunkSession = null; recordingPreferences = null; recordingPersonal = null; recordingKey = null; recordingAppName = null; recordingNearby = null; recordingHistoryTarget = null; settingsTargetElement = null; noteInsertTarget = null; practiceInsert = false; current.Dispose(); session.Complete(); if (undoBuffer.Peek != null) ShowUndoButton(); ScheduleIdleHide(); }
+        finally { commandRecording = false; commandSelection = null; listeningStartedAt = null; ResumeMicrophoneKeeper(); recordingCancellation?.Cancel(); recordingCancellation?.Dispose(); recordingCancellation = null; chunkSession = null; recordingPreferences = null; recordingPersonal = null; recordingKey = null; recordingAppName = null; recordingNearby = null; recordingHistoryTarget = null; settingsTargetElement = null; noteInsertTarget = null; practiceInsert = false; current?.Dispose(); recordingHints = ""; session.Complete(); if (undoBuffer.Peek != null) ShowUndoButton(); RefreshRetryAffordances(); ScheduleIdleHide(); }
     }
 
     private void SaveRecovery(string text, string explanation, bool allowUnsafeCopy)
@@ -1069,6 +1137,223 @@ public partial class MainWindow : Window
         ShowPill();
         SetStatus("Needs a quick look", "Right-click the bar and choose Recover last dictation", PillState.Problem);
         notificationArea?.ShowRecoveryAvailable();
+    }
+
+    // ---- Memory-only failed-audio retry ------------------------------------------------------
+    //
+    // One recording, in memory, for ten minutes. The pill and the tray both offer Retry and
+    // Discard while it is held; nothing here writes, serializes or reports the audio.
+
+    private bool HasFailedAudio() => failedAudio.Live(DateTimeOffset.UtcNow) != null;
+
+    // Shows Retry and Discard wherever a failed recording is still held, and hides them the moment
+    // it is gone. Never shown while recording or while text is being prepared: an action that
+    // cannot run must not be offered.
+    private void RefreshRetryAffordances()
+    {
+        bool held = HasFailedAudio();
+        bool offered = held && recorder == null && !busy;
+        if (RetryButton != null) RetryButton.Visibility = offered ? Visibility.Visible : Visibility.Collapsed;
+        if (DiscardButton != null) DiscardButton.Visibility = offered ? Visibility.Visible : Visibility.Collapsed;
+        if (RetryMenuItem != null) RetryMenuItem.Visibility = held ? Visibility.Visible : Visibility.Collapsed;
+        if (DiscardMenuItem != null) DiscardMenuItem.Visibility = held ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    // The ten minutes ran out while the offer was still on screen.
+    private void PruneFailedAudio()
+    {
+        if (!failedAudio.HasAudio) return;
+        if (failedAudio.Live(DateTimeOffset.UtcNow) != null) return;
+        RefreshRetryAffordances();
+        if (recorder != null || busy) return;
+        ShowPill();
+        SetStatus(RetryCopy.ExpiredTitle, RetryCopy.ExpiredDetail, PillState.Idle);
+        ScheduleIdleHide();
+    }
+
+    // RT-02 to RT-04 and RT-13: the recording is kept only when capture finished and the failure
+    // is one a second attempt can plausibly get past. Every other failure keeps its own message.
+    private RetryOffer OfferRetry(byte[]? audio, Exception? error, string stage, bool userCancelled)
+    {
+        var verdict = RetryPolicy.Classify(error, stage, userCancelled);
+        var settingsSnapshot = recordingPreferences;
+        if (audio == null || !verdict.Retryable || settingsSnapshot == null) return RetryOffer.None;
+        string? appName = recordingAppName is { IsCompletedSuccessfully: true } ? recordingAppName.Result : null;
+        var failed = new FailedDictation(audio, settingsSnapshot, recordingHints, target, targetControl, targetProcessId,
+            appName, GroqClient.DefaultModel, verdict.Category, DateTimeOffset.UtcNow, recordingPersonal);
+        if (failedAudio.Keep(failed) == FailedAudioKeep.TooLarge)
+        {
+            // Nothing is held, and the pill says why. Keeping a trimmed recording would type a
+            // different dictation than the one the user spoke.
+            RefreshRetryAffordances();
+            ShowPill();
+            SetStatus(RetryCopy.TooLargeTitle, RetryCopy.TooLargeDetail, PillState.Problem);
+            return RetryOffer.TooLarge;
+        }
+        retryOffered = true;
+        ShowPill();
+        SetStatus(retryAttempt ? RetryCopy.RetryFailedTitle : RetryCopy.FailureTitle, RetryCopy.FailureDetail, PillState.Problem);
+        RefreshRetryAffordances();
+        notificationArea?.ShowRetryAvailable();
+        return RetryOffer.Offered;
+    }
+
+    private void RetryFailedClicked(object sender, RoutedEventArgs e) => RetryFailedDictation();
+
+    private void DiscardFailedClicked(object sender, RoutedEventArgs e) => DiscardFailedDictation();
+
+    // Menu and tray entry point, so the action is reachable without touching the pill.
+    private void RetryFailedDictation()
+    {
+        if (PillMenu.IsOpen) PillMenu.IsOpen = false;
+        _ = RetryFailedDictationAsync();
+    }
+
+    // RT-11: discarding clears the buffer and the offer together, and says so. A button that
+    // appears to do nothing reads as a button that does not work.
+    private void DiscardFailedDictation()
+    {
+        if (PillMenu.IsOpen) PillMenu.IsOpen = false;
+        bool held = failedAudio.HasAudio;
+        failedAudio.Clear();
+        RefreshRetryAffordances();
+        ShowPill();
+        SetStatus(held ? RetryCopy.DiscardedTitle : "Nothing to discard", held ? RetryCopy.DiscardedDetail : "No failed recording is waiting",
+            held ? PillState.Done : PillState.Idle);
+        ScheduleIdleHide();
+    }
+
+    // A retry re-sends the audio the user already spoke, through the same pipeline, with the
+    // snapshot that was taken when it failed (RT-08). It is user-initiated only: nothing re-uploads
+    // on its own when the network comes back (RT-12).
+    private async Task RetryFailedDictationAsync()
+    {
+        var failed = failedAudio.Live(DateTimeOffset.UtcNow);
+        RefreshRetryAffordances();
+        if (failed == null)
+        {
+            ShowPill();
+            SetStatus(RetryCopy.ExpiredTitle, RetryCopy.ExpiredDetail, PillState.Idle);
+            return;
+        }
+        if (busy || recorder != null || holdSession || commandRecording || shortcutCapture)
+        {
+            ShowPill();
+            SetStatus("One at a time", "Finish this dictation first", PillState.Problem);
+            return;
+        }
+        string key;
+        try
+        {
+            if (!KeyStore.Exists) throw new InvalidOperationException("A key is needed before a retry can be sent.");
+            key = KeyStore.Load();
+        }
+        catch
+        {
+            // RT-03: a missing or unreadable key cannot succeed on a second attempt, so the
+            // recording is released instead of being kept for a retry that cannot work.
+            failedAudio.Clear();
+            RefreshRetryAffordances();
+            ShowPill();
+            ShowGarden();
+            garden?.FocusKey();
+            SetStatus(RetryCopy.MissingKeyTitle, RetryCopy.MissingKeyDetail, PillState.Problem);
+            return;
+        }
+        if (!session.TryBegin()) return;
+        try
+        {
+            retryAttempt = true;
+            retryOffered = false;
+            retryCancelled = false;
+            memorySafetyStop = false;
+            recordingPaused = false;
+            // The snapshot, not today's settings: language, hints, microphone, model, compression
+            // and formatting style all come from the session that failed.
+            recordingPreferences = failed.Settings;
+            recordingPersonal = failed.Personal as PersonalizationData ?? new PersonalizationData();
+            recordingKey = key;
+            recordingHints = failed.Snapshot.Hints;
+            recordingAppName = failed.Snapshot.AppName == null ? null : Task.FromResult<string?>(failed.Snapshot.AppName);
+            recordingNearby = null;
+            recordingHistoryTarget = null;
+            recordingHistoryGeneration = DictationHistory.Generation;
+            settingsTargetElement = null;
+            noteInsertTarget = null;
+            practiceInsert = false;
+            commandRecording = false;
+            commandSelection = null;
+            listeningStartedAt = null;
+            target = failed.Window;
+            targetControl = failed.Control;
+            targetProcessId = failed.ProcessId;
+            recordingCancellation = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+            chunkSession = new ChunkedTranscription(Preferences.TranscribeAfterSeconds, failed.Snapshot.CompressionKbps, failed.Snapshot.Hints,
+                (audio, opus, prompt, token) => session.TranscribeAsync(audio, opus, key, failed.Snapshot.Language, prompt, token), recordingCancellation.Token);
+            diagnosticDictationTimer = Stopwatch.StartNew();
+            ShowPill();
+            SetStatus(RetryCopy.RetryingTitle, RetryCopy.RetryingDetail, PillState.Working);
+            session.Prepared(true);
+            session.BeginProcessing();
+            // RT-09/RT-10: the words go back into the field that failed, or to recovery when that
+            // field is no longer in front. Never into whatever the user happens to be looking at.
+            if (RetryTargetPolicy.Decide(target, targetControl, Native.GetForegroundWindow(), Native.FocusedControl(target)) == RetryTarget.SameField)
+                await ProcessDictationAsync(null, failed.Audio, retried: true);
+            else await TranscribeToRecoveryAsync(failed);
+        }
+        catch (Exception ex)
+        {
+            CrashGuard.Report(ex, "retrying a failed dictation");
+        }
+        finally
+        {
+            retryAttempt = false;
+            // RT-06/RT-11: kept while the failure is still transient or the user cancelled,
+            // released for everything else, including a successful insertion.
+            if (!retryOffered && !retryCancelled) failedAudio.Clear();
+            ResumeMicrophoneKeeper();
+            recordingCancellation?.Cancel();
+            recordingCancellation?.Dispose();
+            recordingCancellation = null;
+            chunkSession = null;
+            recordingPreferences = null;
+            recordingPersonal = null;
+            recordingKey = null;
+            recordingAppName = null;
+            recordingNearby = null;
+            recordingHistoryTarget = null;
+            settingsTargetElement = null;
+            recordingHints = "";
+            session.Complete();
+            if (undoBuffer.Peek != null) ShowUndoButton();
+            RefreshRetryAffordances();
+            ScheduleIdleHide();
+        }
+    }
+
+    // RT-10: the app the user started in is no longer in front, so nothing is typed anywhere. The
+    // same recording is transcribed with the same snapshot and handed over for review instead.
+    private async Task TranscribeToRecoveryAsync(FailedDictation failed)
+    {
+        SetStatus(RetryCopy.RetryingTitle, RetryCopy.RetryingDetail, PillState.Working);
+        try
+        {
+            var single = new ChunkedTranscription(Preferences.TranscribeAfterSeconds, failed.Snapshot.CompressionKbps, failed.Snapshot.Hints,
+                (audio, opus, prompt, token) => session.TranscribeAsync(audio, opus, recordingKey!, failed.Snapshot.Language, prompt, token),
+                recordingCancellation!.Token);
+            string text = (await single.FinishAsync(failed.Audio)).Trim();
+            if (text.Length == 0) throw new InvalidOperationException("A transcription chunk was empty.");
+            SaveRecovery(text, RetryCopy.TargetChangedDetail, false);
+            new RecoveryWindow(text, RetryCopy.TargetChangedDetail).Show();
+            failedAudio.Clear();
+            RefreshRetryAffordances();
+        }
+        catch (Exception ex)
+        {
+            // A second transient failure keeps the audio and offers another attempt; anything else
+            // says what went wrong and stops offering.
+            if (OfferRetry(failed.Audio, ex, "Transcription", userCancelled: false) == RetryOffer.None) ShowError(ex, "Transcription");
+        }
     }
     // Runs on every right-click. Anything thrown here used to propagate on the UI thread and
     // close the app, which is why opening the menu could look like Ivy Say quitting.
@@ -1081,9 +1366,16 @@ public partial class MainWindow : Window
         Lively.Menu(PillMenu);
         // The user is here and looking at the pill; if an update is waiting, notice it now.
         WakeUpdateCheck();
-        try { CancelProcessingMenu.Visibility = session.State == SessionCoordinator.Phase.Processing ? Visibility.Visible : Visibility.Collapsed; }
+        try
+        {
+            CancelProcessingMenu.Visibility = session.State == SessionCoordinator.Phase.Processing ? Visibility.Visible : Visibility.Collapsed;
+            // Cancelling a retry keeps the recording; cancelling a fresh dictation throws it away.
+            // The row says which one it is.
+            CancelProcessingMenu.Header = retryAttempt ? "Cancel retry" : "Cancel processing";
+        }
         catch { CancelProcessingMenu.Visibility = Visibility.Collapsed; }
         RecoveryBadge.Visibility = pendingRecovery != null ? Visibility.Visible : Visibility.Collapsed;
+        RefreshRetryAffordances();
         try { StyleBadge.Text = FormattingModes.Label(Preferences.Load().FormattingMode); }
         catch { StyleBadge.Text = "Clean"; }
         // The running version is always reachable here, even when the bar never shows.
@@ -1389,6 +1681,9 @@ public partial class MainWindow : Window
         StopButton.Visibility = listening && !currentShortcut.Hold ? Visibility.Visible : Visibility.Collapsed;
         PauseButton.Visibility = listening && !currentShortcut.Hold ? Visibility.Visible : Visibility.Collapsed;
         RecoveryButton.Visibility = problem && pendingRecovery != null ? Visibility.Visible : Visibility.Collapsed;
+        // Retry and Discard follow the buffer, never the status text: they are visible exactly
+        // while a failed recording is still held and nothing else is running.
+        RefreshRetryAffordances();
         if (undoBuffer.Peek != null && undoVisibilityTimer.IsEnabled)
         {
             var currentUndo = EvaluateUndoPolicy();
