@@ -726,7 +726,7 @@ public partial class MainWindow : Window
                 {
                     // "Too short" is almost never a microphone fault. Say what actually happened,
                     // using the real elapsed time and captured size.
-                    var advice = ShortRecordingGuide.Explain(recordingMs, current!.SnapshotPcm().Length);
+                    var advice = ShortRecordingGuide.Explain(recordingMs, current!.NewCapturedBytes);
                     Diagnostics.Record(DiagnosticKind.DictationFailed, DiagnosticStage.Microphone, ex, durationMs: diagnosticDictationTimer?.ElapsedMilliseconds, categoryOverride: DiagnosticError.NoSpeech);
                     SetStatus("Didn't catch that", advice.Explanation, PillState.Problem);
                     QueuePreRollOffer();

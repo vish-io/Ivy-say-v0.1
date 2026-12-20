@@ -160,6 +160,7 @@ internal sealed class MicrophoneKeeper : IDisposable
     public bool LimitReached { get { lock (sync) return limitReached; } }
     public bool HasAudio { get { lock (sync) return captured.Length > 0; } }
     public int CapturedBytes { get { lock (sync) return (int)captured.Length; } }
+    public int NewCapturedBytes { get { lock (sync) return Math.Max(0, (int)captured.Length - prependedBytes); } }
     public byte[] SnapshotPcm() { lock (sync) return captured.ToArray(); }
     public byte[] SnapshotFrom(int offset)
     {
