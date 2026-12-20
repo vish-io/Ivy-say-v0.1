@@ -28,7 +28,7 @@ public class PreRollOfferTests
         var directory = new DirectoryInfo(AppContext.BaseDirectory);
         while (directory != null && !File.Exists(Path.Combine(directory.FullName, "IvySay", "MainWindow.xaml.cs"))) directory = directory.Parent;
         Assert.NotNull(directory);
-        string window = File.ReadAllText(Path.Combine(directory!.FullName, "IvySay", "MainWindow.xaml.cs"));
+        string window = File.ReadAllText(Path.Combine(directory!.FullName, "IvySay", "MainWindow.xaml.cs")).Replace("\r\n", "\n");
         string menu = File.ReadAllText(Path.Combine(directory.FullName, "IvySay", "MainWindow.xaml"));
         Assert.Contains("recovery.Closed += (_, _) => QueuePreRollOffer();", window);
         Assert.Contains("MissedFirstWordClicked(object sender, RoutedEventArgs e) => QueuePreRollOffer();", window);
