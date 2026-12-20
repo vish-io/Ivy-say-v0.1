@@ -10,6 +10,11 @@ internal sealed class ChunkedTranscription
     private readonly string hints;
     private readonly CancellationToken token;
     private readonly List<Task<string>> parts = new();
+    private readonly List<(int Start, int End)> ranges = new();
+    private bool longMode;
+    public bool NeedsReview { get; private set; }
+    public int WindowStart => Math.Max(0, end - (longMode ? 2 * BytesPerSecond : Overlap));
+    public void EnableLongMode() => longMode = true;
     private int end;
     private bool finished;
     public bool UsedFullRecordingFallback { get; private set; }
@@ -31,12 +36,30 @@ internal sealed class ChunkedTranscription
             // fragments are particularly prone to spurious Whisper output.
             if (cut <= end || pcm.Length - cut < 2 * BytesPerSecond) break;
             int start = end == 0 ? 0 : Math.Max(0, end - Overlap);
-            Queue(pcm[start..cut]);
+            Queue(pcm[start..cut], start, cut);
             end = cut;
         }
     }
-    private void Queue(byte[] pcm)
+    // Receives only the unprocessed tail. Long continuous speech is forced into bounded
+    // segments; a quiet boundary is preferred but never required to keep a session moving.
+    public void UpdateWindow(byte[] pcm, int origin)
     {
+        if (finished || !longMode || pcm.Length == 0) return;
+        while (true)
+        {
+            int localEnd = end - origin;
+            int cut = FindPause(pcm, Math.Max(0, localEnd + 12 * BytesPerSecond));
+            int max = Math.Max(0, localEnd + 25 * BytesPerSecond);
+            if (cut < 0 || cut > max) cut = pcm.Length >= max + 2 * BytesPerSecond ? max : -1;
+            if (cut <= localEnd || pcm.Length - cut < 2 * BytesPerSecond) break;
+            int start = Math.Max(0, localEnd - 2 * BytesPerSecond);
+            Queue(pcm[start..cut], origin + start, origin + cut);
+            end = origin + cut;
+        }
+    }
+    private void Queue(byte[] pcm, int start, int stop)
+    {
+        ranges.Add((start, stop));
         Task<string>? previous = parts.Count == 0 ? null : parts[^1];
         parts.Add(Task.Run(async () =>
         {
@@ -60,8 +83,9 @@ internal sealed class ChunkedTranscription
         finished = true;
         if (wav.Length < 44) throw new ArgumentException("Invalid WAV.");
         byte[] pcm = wav[44..];
-        if (parts.Count == 0) return await FullAsync(pcm, pcm.Length >= 8 * BytesPerSecond ? kbps : 0);
-        if (end < pcm.Length) Queue(pcm[Math.Max(0, end - Overlap)..]);
+        if (!longMode && parts.Count == 0) return await FullAsync(pcm, pcm.Length >= 8 * BytesPerSecond ? kbps : 0);
+        if (longMode) return await FinishLongAsync(pcm).ConfigureAwait(false);
+        if (end < pcm.Length) Queue(pcm[Math.Max(0, end - Overlap)..], Math.Max(0, end - Overlap), pcm.Length);
         try
         {
             string[] results = await Task.WhenAll(parts).ConfigureAwait(false);
@@ -80,6 +104,39 @@ internal sealed class ChunkedTranscription
             // The fallback is deliberately lossless and is the same selected Whisper model.
             return await FullAsync(pcm, 0).ConfigureAwait(false);
         }
+    }
+    private async Task<string> FinishLongAsync(byte[] pcm)
+    {
+        if (end < pcm.Length)
+        {
+            int start = Math.Max(0, end - 2 * BytesPerSecond);
+            if (!AudioSignal.Measure(pcm.AsSpan(start)).IsAlmostSilent)
+                Queue(pcm[start..], start, pcm.Length);
+        }
+        if (parts.Count == 0) throw new InvalidOperationException("No speech was captured.");
+        var results = new List<string>();
+        for (int i = 0; i < parts.Count; i++)
+        {
+            token.ThrowIfCancellationRequested();
+            try { results.Add(await parts[i].ConfigureAwait(false)); }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+            catch
+            {
+                // A failed request must not poison later segments. Retry just this bounded
+                // segment rather than uploading an entire half-hour recording again.
+                var (start, stop) = ranges[i];
+                try { results.Add(await FullAsync(pcm[start..stop], kbps).ConfigureAwait(false)); }
+                catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+                catch { NeedsReview = true; results.Add($"[Audio segment {i + 1} could not be transcribed]"); }
+            }
+        }
+        string joined = results[0];
+        foreach (var part in results.Skip(1))
+        {
+            if (TryJoin(joined, part, out var merged)) joined = merged;
+            else { NeedsReview = true; joined = joined.TrimEnd() + "\n\n[Review this join]\n" + part.TrimStart(); }
+        }
+        return joined;
     }
     private async Task<string> FullAsync(byte[] pcm, int bitrate)
     {

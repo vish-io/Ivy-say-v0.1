@@ -14,8 +14,9 @@ internal sealed class AudioRecorder : IDisposable
     private int level;
     // Latest microphone RMS only; not retained or sent as telemetry.
     public double Level => borrowed != null ? borrowed.Level : paused ? 0 : Math.Min(1.0, System.Threading.Volatile.Read(ref level) / 7000.0);
-    // Bound memory usage and upload size to two minutes of 16 kHz mono PCM.
-    private const int MaxBytes = 16000 * 2 * 120;
+    // A bounded in-memory safety ceiling: over 32 minutes of 16 kHz mono PCM.
+    // No audio is written to disk. The UI stops before the hard limit is reached.
+    internal const int MaxBytes = 16000 * 2 * 32 * 60;
     // Which input the last recorder actually opened, and why it differs from the saved choice.
     // The pill reports this so a fallback is never silent.
     public static string LastSelectionDetail { get; private set; } = "";
@@ -246,7 +247,20 @@ internal sealed class AudioRecorder : IDisposable
         lock (sync) { paused = value; if (value) System.Threading.Volatile.Write(ref level, 0); }
     }
     public byte[] SnapshotPcm() => borrowed?.SnapshotPcm() ?? SnapshotOwn();
+    public byte[] SnapshotFrom(int offset)
+    {
+        if (borrowed != null) return borrowed.SnapshotFrom(offset);
+        lock (sync)
+        {
+            int start = Math.Clamp(offset, 0, (int)pcm.Length);
+            int length = (int)pcm.Length - start;
+            var data = new byte[length];
+            Buffer.BlockCopy(pcm.GetBuffer(), start, data, 0, length);
+            return data;
+        }
+    }
     private byte[] SnapshotOwn() { lock (sync) return pcm.ToArray(); }
+    public bool LimitReached { get { if (borrowed != null) return borrowed.LimitReached; lock (sync) return limitReached; } }
     public int CapturedBytes => borrowed?.CapturedBytes ?? CapturedOwn();
     private int CapturedOwn() { lock (sync) return (int)pcm.Length; }
     public async Task<byte[]> StopAsync()
@@ -274,7 +288,6 @@ internal sealed class AudioRecorder : IDisposable
         }
         lock (sync)
         {
-            if (limitReached) throw new InvalidOperationException("Recording exceeded the two-minute limit. Please try a shorter dictation.");
             if (pcm.Length < 3200) throw new InvalidOperationException("Recording was too short. Please try again.");
             return WavEncoder.Encode16KhzMono(pcm.ToArray());
         }

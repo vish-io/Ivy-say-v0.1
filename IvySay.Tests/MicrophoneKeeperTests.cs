@@ -126,7 +126,7 @@ public class SingleMicrophoneHandleTests
         Assert.Contains("if (!paused) { int remaining", recorder);
         Assert.Contains("borrowed.SetPaused(value)", recorder);
         string window = File.ReadAllText(Path.Combine(RepoRoot(), "IvySay", "MainWindow.xaml.cs"));
-        Assert.Contains("115 - recorder.CapturedBytes / 32000d", window);
+        Assert.Contains("CaptureSafetySeconds - recorder.CapturedBytes / 32000d", window);
     }
 
     [Fact]

@@ -40,8 +40,8 @@ internal sealed class MicrophoneKeeper : IDisposable
     private TaskCompletionSource<bool>? firstBuffer;
     private TaskCompletionSource<Exception?>? stopped;
 
-    // Bound memory use to two minutes of 16 kHz mono PCM, the same ceiling a dictation had.
-    private const int MaxBytes = 16000 * 2 * 120;
+    // The recorder and borrowed handle share the same bounded in-memory ceiling.
+    private const int MaxBytes = AudioRecorder.MaxBytes;
     internal const int MinimumUsefulBytes = 3200;
 
     // Latest microphone RMS while a dictation is active; zero otherwise.
@@ -144,9 +144,21 @@ internal sealed class MicrophoneKeeper : IDisposable
 
     public void SetPaused(bool value) { lock (sync) { paused = value; if (value) level = 0; } }
 
+    public bool LimitReached { get { lock (sync) return limitReached; } }
     public bool HasAudio { get { lock (sync) return captured.Length > 0; } }
     public int CapturedBytes { get { lock (sync) return (int)captured.Length; } }
     public byte[] SnapshotPcm() { lock (sync) return captured.ToArray(); }
+    public byte[] SnapshotFrom(int offset)
+    {
+        lock (sync)
+        {
+            int start = Math.Clamp(offset, 0, (int)captured.Length);
+            int length = (int)captured.Length - start;
+            var data = new byte[length];
+            Buffer.BlockCopy(captured.GetBuffer(), start, data, 0, length);
+            return data;
+        }
+    }
 
     // A dictation finished: stop keeping samples and hand back the audio. The handle stays open.
     public byte[] EndCapture()
@@ -154,7 +166,6 @@ internal sealed class MicrophoneKeeper : IDisposable
         lock (sync)
         {
             capturing = false;
-            if (limitReached) throw new InvalidOperationException("Recording exceeded the two-minute limit. Please try a shorter dictation.");
             if (captured.Length < MinimumUsefulBytes) throw new InvalidOperationException("Recording was too short. Please try again.");
             return WavEncoder.Encode16KhzMono(captured.ToArray());
         }
@@ -163,7 +174,7 @@ internal sealed class MicrophoneKeeper : IDisposable
     // Abandon a borrowed capture without returning or retaining its samples.
     internal void DiscardCapture()
     {
-        lock (sync) { capturing = false; captured.SetLength(0); level = 0; }
+        lock (sync) { capturing = false; captured.SetLength(0); captured.Capacity = 0; level = 0; }
     }
 
     // Waits for the first buffer, so "Listening" is only shown once audio is actually flowing.

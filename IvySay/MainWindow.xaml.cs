@@ -99,7 +99,9 @@ public partial class MainWindow : Window
     // to be noticed; a 15 s poll against a 15 s gate would need thirty seconds of quiet in the
     // worst case and would read as "it still never installs".
     private readonly DispatcherTimer updateInstallTimer = new() { Interval = TimeSpan.FromSeconds(5) };
-    private readonly DispatcherTimer recordingTimer = new() { Interval = TimeSpan.FromSeconds(115) };
+    // Stop just before the bounded 32-minute in-memory safety ceiling.
+    private const double CaptureSafetySeconds = 32 * 60 - 5;
+    private readonly DispatcherTimer recordingTimer = new() { Interval = TimeSpan.FromSeconds(CaptureSafetySeconds) };
     private bool onboarding;
     public MainWindow(bool startupLaunch = false) : this(startupLaunch, false, null, null, null) { }
     internal MainWindow(bool startupLaunch, bool onboarding) : this(startupLaunch, onboarding, null, null, null) { }
@@ -136,7 +138,18 @@ public partial class MainWindow : Window
             // While the room is quiet the bars still move gently: a dead meter reads as a dead app.
             if (Lively.MotionAllowed) InputMeter.Repaint();
         };
-        chunkTimer.Tick += (_, _) => { if (recorder != null) chunkSession?.Update(recorder.SnapshotPcm()); };
+        chunkTimer.Tick += (_, _) =>
+        {
+            if (recorder == null || chunkSession == null || recordingPaused) return;
+            if (recorder.CapturedBytes >= 100 * 32000)
+            {
+                chunkSession.EnableLongMode();
+                int start = chunkSession.WindowStart;
+                chunkSession.UpdateWindow(recorder.SnapshotFrom(start), start);
+                TimerChip.ToolTip = $"Long recording · {recorder.CapturedBytes / (1024 * 1024)} MiB in memory · no audio on disk. Stops before 32 minutes for safety.";
+            }
+            else chunkSession.Update(recorder.SnapshotPcm());
+        };
         recordingTimer.Tick += async (_, _) => { recordingTimer.Stop(); if (recorder != null) await ToggleAsync(); };
         historyCleanupTimer.Tick += (_, _) => _ = CleanupHistoryAsync();
         historyCleanupTimer.Start();
@@ -593,7 +606,8 @@ public partial class MainWindow : Window
                 PauseGlyph.Text = "Ⅱ";
                 PauseButton.ToolTip = "Pause recording";
                 System.Windows.Automation.AutomationProperties.SetName(PauseButton, "Pause recording");
-                recordingTimer.Interval = TimeSpan.FromSeconds(115);
+                recordingTimer.Interval = TimeSpan.FromSeconds(CaptureSafetySeconds);
+                TimerChip.ToolTip = "Up to 32 minutes in memory; audio is not saved to disk.";
                 recordingTimer.Start();
                 chunkTimer.Start();
                 CancellationToken token = lifetime.Token;
@@ -661,8 +675,21 @@ public partial class MainWindow : Window
             // stays because it is what makes direct streaming impossible, which is the point.
             stage = "Transcription";
             var transcriptionTimer = Stopwatch.StartNew();
-            chunkSession!.Update(wav[44..]);
+            if (wav.Length - 44 >= 100 * 32000)
+            {
+                chunkSession!.EnableLongMode();
+                int start = chunkSession.WindowStart;
+                chunkSession.UpdateWindow(wav[(44 + start)..], start);
+            }
+            else chunkSession!.Update(wav[44..]);
             string raw = await chunkSession!.FinishAsync(wav);
+            if (chunkSession.NeedsReview || current.LimitReached)
+            {
+                SaveRecovery(raw, current.LimitReached
+                    ? "The recording reached its memory limit and may be cut off. Nothing was inserted. Review the marked sections before copying."
+                    : "Some audio segments could not be joined confidently or transcribed. Nothing was inserted. Review the marked sections before copying.", false);
+                return;
+            }
             if (chunkSession.UsedFullRecordingFallback) { Diagnostics.Record(DiagnosticKind.TranscriptionFallback, DiagnosticStage.Transcription); SetStatus("Heard you", "Full recording retry used", PillState.Working); }
             transcriptionTimer.Stop();
             Diagnostics.Record(DiagnosticKind.TranscriptionComplete, DiagnosticStage.Transcription, durationMs: (long)transcriptionTimer.Elapsed.TotalMilliseconds);
@@ -1429,8 +1456,8 @@ public partial class MainWindow : Window
         else
         {
             listeningStartedAt?.Start();
-            // Resume only the remaining capture time, not another full 115 seconds.
-            recordingTimer.Interval = TimeSpan.FromSeconds(Math.Max(.1, 115 - recorder.CapturedBytes / 32000d));
+            // Resume only the remaining capture time, not a fresh safety window.
+            recordingTimer.Interval = TimeSpan.FromSeconds(Math.Max(.1, CaptureSafetySeconds - recorder.CapturedBytes / 32000d));
             recordingTimer.Start();
             PauseGlyph.Text = "Ⅱ";
             PauseButton.ToolTip = "Pause recording";
@@ -1446,12 +1473,11 @@ public partial class MainWindow : Window
     // When the user was told "Listening" — the moment speech (or a chime they can beat) began.
     private Stopwatch? listeningStartedAt;
     private Stopwatch? diagnosticDictationTimer;
-    // m:ss, capped the way the recorder is capped. The chip is monospaced so a 9 -> 10 change
+    // m:ss; the chip is monospaced so a 9 -> 10 change
     // does not shift everything beside it.
     private string ElapsedLabel()
     {
         var elapsed = listeningStartedAt?.Elapsed ?? TimeSpan.Zero;
-        if (elapsed > TimeSpan.FromMinutes(2)) elapsed = TimeSpan.FromMinutes(2);
         return $"{(int)elapsed.TotalMinutes}:{elapsed.Seconds:00}";
     }
     private void ShowError(Exception ex, string stage)
