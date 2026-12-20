@@ -821,6 +821,7 @@ internal static class Program
         var withoutAudio = read.GetType().GetProperty("Result")!.GetValue(read)!;
         if (withoutAudio.GetType().GetProperty("Audio")!.GetValue(withoutAudio) != null) throw new Exception("Saved audio not deleted");
         if (withoutAudio.GetType().GetProperty("AudioOmittedReason")!.GetValue(withoutAudio) != null) throw new Exception("Deleted audio must not acquire an omission reason");
+        generation = (long)store.GetProperty("Generation")!.GetValue(null)!;
         var preRollSave = store.GetMethod("RecordAsync")!.Invoke(null, new object?[] { "pre-roll heard", "pre-roll result", Array.Empty<byte>(), false, generation, null, "PreRoll" })!;
         ((Task)preRollSave).GetAwaiter().GetResult();
         if (!(bool)preRollSave.GetType().GetProperty("Result")!.GetValue(preRollSave)!) throw new Exception("Pre-roll text history save failed");
@@ -835,6 +836,21 @@ internal static class Program
         if ((bool)preRollEntry.GetType().GetProperty("HasAudio")!.GetValue(preRollEntry)! || (string?)preRollEntry.GetType().GetProperty("AudioOmittedReason")!.GetValue(preRollEntry) != "PreRoll") throw new Exception("Pre-roll history omission was not recorded");
         var normalEntry = entries.Single(e => (string)e.GetType().GetProperty("Raw")!.GetValue(e)! == "normal heard");
         if (normalEntry.GetType().GetProperty("AudioOmittedReason")!.GetValue(normalEntry) != null) throw new Exception("Text-only normal history falsely claims pre-roll");
+        var historyWindow = new HistoryWindow();
+        var rowType = typeof(HistoryWindow).GetNestedType("Row", System.Reflection.BindingFlags.NonPublic)!;
+        object MakeRow(object historyEntry) => Activator.CreateInstance(rowType,
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic,
+            null, new object[] { historyEntry, "test" }, null)!;
+        var entryList = (ListBox)historyWindow.FindName("Entries");
+        var preRollRow = MakeRow(preRollEntry);
+        var normalRow = MakeRow(normalEntry);
+        entryList.Items.Add(preRollRow); entryList.Items.Add(normalRow);
+        entryList.SelectedItem = preRollRow;
+        var explanation = (TextBlock)historyWindow.FindName("AudioExplanation");
+        if (explanation.Text != "Audio was not saved for this dictation because pre-roll was used.") throw new Exception("History does not explain pre-roll audio omission");
+        entryList.SelectedItem = normalRow;
+        if (explanation.Text != "") throw new Exception("History falsely explains a normal text-only entry as pre-roll");
+        historyWindow.Close();
         ((Task)store.GetMethod("ClearAsync")!.Invoke(null, null)!).GetAwaiter().GetResult();
         if (System.IO.Directory.GetFiles(dir, "*.dat").Length != 0) throw new Exception("History not deleted");
         var stale = store.GetMethod("RecordAsync")!.Invoke(null, new object[] { "old", "old", new byte[44], false, generation, null!, null! })!;
