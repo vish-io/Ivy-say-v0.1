@@ -63,6 +63,28 @@ internal static class Program
                 if (processingDetail.Visibility != Visibility.Visible || processingDetail.Text != "Not inserted yet")
                     throw new Exception("Processing detail must be visible in the pill, not only in its tooltip");
                 setStatus.Invoke(main, new[] { "Ready", "", Enum.Parse(pillStateType, "Idle") });
+                // A2: the retry chips are pointer-only and live in a fixed-width pill. Measure the
+                // real row with both chips and the longest retry status instead of trusting a font
+                // size: a clipped action is invisible to every other check in this file.
+                var retryAction = main.FindName("RetryButton") as Button ?? throw new Exception("Retry action missing");
+                var discardAction = main.FindName("DiscardButton") as Button ?? throw new Exception("Discard action missing");
+                if (retryAction.Focusable || retryAction.IsTabStop || discardAction.Focusable || discardAction.IsTabStop)
+                    throw new Exception("The retry actions must stay pointer-only, like undo");
+                if (!System.Windows.Automation.AutomationProperties.GetHelpText(retryAction).Contains("menu", StringComparison.Ordinal))
+                    throw new Exception("The retry action must name the menu route for keyboard users");
+                setStatus.Invoke(main, new[] { "Recording too large to retry", "This recording is over the retry limit. Nothing was saved.", Enum.Parse(pillStateType, "Problem") });
+                retryAction.Visibility = Visibility.Visible;
+                discardAction.Visibility = Visibility.Visible;
+                var pillRow = main.FindName("PillContent") as StackPanel ?? throw new Exception("Pill content missing");
+                pillRow.Measure(new Size(double.PositiveInfinity, 44));
+                // 28 px is the row's own inset; 480 - 2 * 20 is the widest surface the fixed window
+                // can hold (IslandGeometry.ContentInset and WindowPadding).
+                double rowWidth = pillRow.DesiredSize.Width + 28;
+                // "measure:" lines become annotations in CI, because this repository's step logs
+                // are not always fetchable and the number is the evidence for the review.
+                Say($"measure: retry chips {rowWidth:F0} px of 440 available at {rowWidth / 440:P0}");
+                if (rowWidth > 440) throw new Exception($"Retry chips need {rowWidth:F0} px and the pill holds 440");
+                setStatus.Invoke(main, new[] { "Ready", "", Enum.Parse(pillStateType, "Idle") });
                 var garden = app.Windows.OfType<GardenWindow>().Single(w => w.IsVisible);
                 var title = (TextBlock)garden.FindName("OnboardingTitle");
                 if (!title.Text.Contains("Step 1 of 3")) throw new Exception("Clean startup did not enter key step");
