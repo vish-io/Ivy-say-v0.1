@@ -1,4 +1,4 @@
-﻿using System.Windows;
+using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Controls.Primitives;
@@ -72,6 +72,7 @@ public partial class MainWindow : Window
     private (string Text, string Explanation, bool AllowUnsafeCopy)? pendingRecovery;
     private HwndSource? source;
     private readonly DispatcherTimer idleHideTimer = new() { Interval = TimeSpan.FromSeconds(5) };
+    private readonly DispatcherTimer undoVisibilityTimer = new() { Interval = TimeSpan.FromSeconds(10) };
     // 80 ms is imperceptible to the user and costs nothing: the check is one GetCursorPos call.
     private readonly DispatcherTimer hoverTimer = new() { Interval = TimeSpan.FromMilliseconds(80) };
     // Whether the pointer is currently holding the pill open. Separate from islandExpanded, so a
@@ -114,7 +115,7 @@ public partial class MainWindow : Window
         InitializeComponent();
         // The tray icon must exist before anything that can be slow or throw, and the pill
         // fallback is wired into it so a broken pill never strands the user.
-        try { notificationArea = new NotificationArea(ShowSettingsFromMenu, () => Application.Current.Shutdown(), RecoverLast, ChangeMode, () => pendingRecovery != null, () => FormattingModes.Label(Preferences.Load().FormattingMode), ShowRecoveryMenu, ToggleNotes, ShowGarden); }
+        try { notificationArea = new NotificationArea(ShowSettingsFromMenu, () => Application.Current.Shutdown(), RecoverLast, ChangeMode, () => pendingRecovery != null, () => FormattingModes.Label(Preferences.Load().FormattingMode), ShowRecoveryMenu, ToggleNotes, ShowGarden, UndoOrCopyLast, HasUndoOrCopy); }
         catch { notificationArea = null; } // Do not hide the only UI if the tray icon cannot be created.
         double startAnchor = SystemParameters.WorkArea.Left + SystemParameters.WorkArea.Width / 2;
         try
@@ -150,6 +151,7 @@ public partial class MainWindow : Window
             }
             else chunkSession.Update(recorder.SnapshotPcm());
         };
+        undoVisibilityTimer.Tick += (_, _) => { undoVisibilityTimer.Stop(); UndoButton.Visibility = Visibility.Collapsed; };
         recordingTimer.Tick += async (_, _) => { recordingTimer.Stop(); if (recorder != null) { memorySafetyStop = true; await ToggleAsync(); } };
         historyCleanupTimer.Tick += (_, _) => _ = CleanupHistoryAsync();
         historyCleanupTimer.Start();
@@ -167,7 +169,7 @@ public partial class MainWindow : Window
             if (hoverExpanded) return;
             // Resting comes first: a finished dictation shrinks back to the bar, and only a
             // user who asked for "hide when idle" never sees it happen.
-            if (islandExpanded) ApplyIslandShape(false, animate: true);
+            if (islandExpanded) { HideUndoButton(); ApplyIslandShape(false, animate: true); }
             if (PillVisibilityPolicy.ShouldHide(Preferences.Load().HidePillWhenIdle, hotkeyRegistered, recorder != null, busy, SettingsOpen, notificationArea != null)) Hide();
         };
         // Whenever nothing is recording, make sure the endpoint is held open. Cheap: it only
@@ -204,7 +206,7 @@ public partial class MainWindow : Window
             // the bottom of the screen instead, and StartsExpanded (above) still shows the version first.
             else ScheduleIdleHide();
         };
-        Closed += (_, _) => { updateCheckTimer.Stop(); updateInstallTimer.Stop(); if (stagedUpdate != null) AutomaticUpdates.DeleteStage(stagedUpdate.Directory); updater.Dispose(); levelTimer.Stop(); keeperTimer.Stop(); microphoneKeeper.Dispose(); notificationArea?.Dispose(); holdShortcut?.Dispose(); idleHideTimer.Stop(); StopMorph(); hoverTimer.Stop(); recordingTimer.Stop(); chunkTimer.Stop(); historyCleanupTimer.Stop(); DictationHistory.Invalidate(); lifetime.Cancel(); recordingCancellation?.Cancel(); recorder?.Dispose(); if (hotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, hotkeyId); if (undoHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, undoHotkeyId); if (menuHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, menuHotkeyId); if (commandHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, commandHotkeyId); SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged; source?.RemoveHook(Hook); provider.Dispose(); lifetime.Dispose(); };
+        Closed += (_, _) => { updateCheckTimer.Stop(); updateInstallTimer.Stop(); if (stagedUpdate != null) AutomaticUpdates.DeleteStage(stagedUpdate.Directory); updater.Dispose(); levelTimer.Stop(); keeperTimer.Stop(); microphoneKeeper.Dispose(); notificationArea?.Dispose(); holdShortcut?.Dispose(); idleHideTimer.Stop(); undoVisibilityTimer.Stop(); StopMorph(); hoverTimer.Stop(); recordingTimer.Stop(); chunkTimer.Stop(); historyCleanupTimer.Stop(); DictationHistory.Invalidate(); lifetime.Cancel(); recordingCancellation?.Cancel(); recorder?.Dispose(); if (hotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, hotkeyId); if (undoHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, undoHotkeyId); if (menuHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, menuHotkeyId); if (commandHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, commandHotkeyId); SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged; source?.RemoveHook(Hook); provider.Dispose(); lifetime.Dispose(); };
     }
     // See UpdateSchedule: the interval widens while nothing changes and retries quickly after a
     // transient failure.
@@ -477,7 +479,7 @@ public partial class MainWindow : Window
         if (msg == Native.WM_HOTKEY && wParam.ToInt32() == undoHotkeyId && undoHotkeyRegistered && !shortcutCapture)
         {
             handled = true;
-            UndoLastDictation();
+            UndoOrCopyLast();
             return IntPtr.Zero;
         }
         if (msg == Native.WM_HOTKEY && wParam.ToInt32() == commandHotkeyId && commandHotkeyRegistered && !shortcutCapture)
@@ -518,6 +520,7 @@ public partial class MainWindow : Window
         idleHideTimer.Stop();
         if (recorder == null)
         {
+            HideUndoButton();
             LearningFeedback.Cancel("Learning check stopped because a new dictation started.");
             learningGeneration++; // A new dictation invalidates any pending edit observation.
             if (!KeyStore.Exists) { Diagnostics.Record(DiagnosticKind.DictationFailed, DiagnosticStage.Setup, categoryOverride: DiagnosticError.MissingKey); commandRecording = false; noteInsertTarget = null; practiceInsert = false; ShowPill(); ShowGarden(); garden?.FocusKey(); return; }
@@ -785,7 +788,7 @@ public partial class MainWindow : Window
             string? editSummary = null;
             if (preferences.Polish && preferences.EditBasedFormatting && !isSnippet && !localFormatting && smartSnippets == null)
             {
-                SetStatus("One moment…", "Tidying your words", PillState.Working);
+                SetStatus("Tidying…", "Not inserted yet", PillState.Working);
                 try
                 {
                     // Never wait for context lookup; omission beats delaying dictation.
@@ -828,8 +831,10 @@ public partial class MainWindow : Window
             }
             if (preferences.Polish && !isSnippet && !localFormatting && !preferences.EditBasedFormatting)
             {
-                SetStatus("One moment…", "Tidying your words", PillState.Working);
-                bool direct = noteInsertTarget == null && !Native.AssessTarget(target).risky && spokenCommand == null && !smartEnabled && NearbyContext.CanStreamDirect(preferences.StreamDirect, allowUnsafeCopy, guardedQuestion, sharedNearby);
+                SetStatus("Tidying…", "Not inserted yet", PillState.Working);
+                // Atomic commit is a safety invariant, not a user preference. Never expose generated text
+                // to the target until the complete transcription/formatting result is ready.
+                bool direct = AtomicCommitPolicy.StreamDirect && noteInsertTarget == null && !Native.AssessTarget(target).risky && spokenCommand == null && !smartEnabled && NearbyContext.CanStreamDirect(preferences.StreamDirect, allowUnsafeCopy, guardedQuestion, sharedNearby);
                 bool directAttempted = false;
                 var streamed = new StringBuilder();
                 try
@@ -1016,6 +1021,7 @@ public partial class MainWindow : Window
             // The text is in and the target is unchanged, so this is the one insertion quick undo
             // may take back. Remember the raw words too: undo puts those back verbatim.
             undoBuffer.Remember(target, targetControl, targetProcessId, insertedText, raw);
+            if (undoBuffer.Peek != null) ShowUndoButton();
             if (learningSnapshot != null)
             {
                 LearningFeedback.Start();
@@ -1053,7 +1059,7 @@ public partial class MainWindow : Window
             }
             else ShowError(ex, stage);
         }
-        finally { commandRecording = false; commandSelection = null; listeningStartedAt = null; ResumeMicrophoneKeeper(); recordingCancellation?.Cancel(); recordingCancellation?.Dispose(); recordingCancellation = null; chunkSession = null; recordingPreferences = null; recordingPersonal = null; recordingKey = null; recordingAppName = null; recordingNearby = null; recordingHistoryTarget = null; settingsTargetElement = null; noteInsertTarget = null; practiceInsert = false; current.Dispose(); session.Complete(); ScheduleIdleHide(); }
+        finally { commandRecording = false; commandSelection = null; listeningStartedAt = null; ResumeMicrophoneKeeper(); recordingCancellation?.Cancel(); recordingCancellation?.Dispose(); recordingCancellation = null; chunkSession = null; recordingPreferences = null; recordingPersonal = null; recordingKey = null; recordingAppName = null; recordingNearby = null; recordingHistoryTarget = null; settingsTargetElement = null; noteInsertTarget = null; practiceInsert = false; current.Dispose(); session.Complete(); if (undoBuffer.Peek != null) ShowUndoButton(); ScheduleIdleHide(); }
     }
 
     private void SaveRecovery(string text, string explanation, bool allowUnsafeCopy)
@@ -1123,17 +1129,58 @@ public partial class MainWindow : Window
     // to be at the end of the insertion, which is where typing leaves it; the text is removed from
     // the end backwards, one backspace at a time, so no clipboard and no selection is involved and
     // nothing but our own characters is touched.
-    private void UndoLastDictation()
+    private UndoDecision EvaluateUndoPolicy()
     {
         var entry = undoBuffer.Peek;
-        if (!UndoBuffer.CanUndo(entry, busy, recorder != null, Native.GetForegroundWindow(), Native.FocusedControl(entry?.Window ?? IntPtr.Zero), DateTimeOffset.UtcNow))
+        return UndoPolicy.Evaluate(entry, busy, recorder != null, Native.GetForegroundWindow(),
+            Native.FocusedControl(entry?.Window ?? IntPtr.Zero), DateTimeOffset.UtcNow);
+    }
+
+    private bool HasUndoOrCopy() => EvaluateUndoPolicy().Action is UndoAction.Undo or UndoAction.Copy;
+
+    private void HideUndoButton()
+    {
+        undoVisibilityTimer.Stop();
+        UndoButton.Visibility = Visibility.Collapsed;
+    }
+
+    private void ShowUndoButton()
+    {
+        var decision = EvaluateUndoPolicy();
+        if (decision.Action is not (UndoAction.Undo or UndoAction.Copy)) { HideUndoButton(); return; }
+        UndoButton.Content = decision.Action == UndoAction.Copy ? "Copy original" : "Undo";
+        System.Windows.Automation.AutomationProperties.SetName(UndoButton, "Undo last dictation");
+        UndoButton.Visibility = Visibility.Visible;
+        undoVisibilityTimer.Stop();
+        undoVisibilityTimer.Start();
+    }
+
+    private void UndoOrCopyLastClicked(object sender, RoutedEventArgs e) => UndoOrCopyLast();
+
+    private void UndoOrCopyLast()
+    {
+        var decision = EvaluateUndoPolicy();
+        if (decision.Action == UndoAction.Undo) { UndoLastDictation(); return; }
+        if (decision.Action == UndoAction.Copy)
+        {
+            var entry = undoBuffer.Peek!;
+            HideUndoButton();
+            try { Clipboard.SetText(entry.Original); SetStatus("Original words copied", "Paste them where you need them", PillState.Done); }
+            catch { SetStatus("Could not copy original words", "Try Session recovery instead", PillState.Problem); }
+            return;
+        }
+        SetStatus("Nothing undone", decision.Reason, PillState.Problem);
+    }
+
+    private void UndoLastDictation()
+    {
+        HideUndoButton();
+        var entry = undoBuffer.Peek;
+        var decision = EvaluateUndoPolicy();
+        if (decision.Action != UndoAction.Undo)
         {
             // Say why in the user's terms. Every branch here means "nothing was removed".
-            string reason = entry == null ? "Nothing to undo yet"
-                : busy || recorder != null ? "Finish, then undo"
-                : DateTimeOffset.UtcNow - entry.InsertedAt > UndoBuffer.Window ? "Too long ago to undo"
-                : "Click back where the text went, then undo";
-            ShowPill(); SetStatus("Nothing undone", reason, PillState.Problem); ScheduleIdleHide();
+            ShowPill(); SetStatus("Nothing undone", decision.Reason, PillState.Problem); ScheduleIdleHide();
             return;
         }
         var undo = entry!;
@@ -1336,6 +1383,13 @@ public partial class MainWindow : Window
         StopButton.Visibility = listening && !currentShortcut.Hold ? Visibility.Visible : Visibility.Collapsed;
         PauseButton.Visibility = listening && !currentShortcut.Hold ? Visibility.Visible : Visibility.Collapsed;
         RecoveryButton.Visibility = problem && pendingRecovery != null ? Visibility.Visible : Visibility.Collapsed;
+        if (undoBuffer.Peek != null && undoVisibilityTimer.IsEnabled)
+        {
+            var currentUndo = EvaluateUndoPolicy();
+            UndoButton.Visibility = currentUndo.Action is UndoAction.Undo or UndoAction.Copy ? Visibility.Visible : Visibility.Collapsed;
+            UndoButton.Content = currentUndo.Action == UndoAction.Copy ? "Copy original" : "Undo";
+            System.Windows.Automation.AutomationProperties.SetName(UndoButton, "Undo last dictation");
+        }
         // The Bud's rim carries the state too, but only as a second cue: the shape above already
         // differs, which is what makes this readable without colour.
         PillSurface.BorderBrush = Palette.Brush(problem ? Palette.BudDanger : listening || done ? Palette.BudAccent : Palette.BudBorder);
@@ -1929,6 +1983,7 @@ public partial class MainWindow : Window
     // state change lands back on a fully consistent shape, opacity and visibility.
     private void ApplyIslandShape(bool expanded, bool animate)
     {
+        if (!expanded) HideUndoButton();
         islandExpanded = expanded;
         if (animate && IslandMotionAllowed && IsVisible && PillSurface.IsLoaded)
         {
