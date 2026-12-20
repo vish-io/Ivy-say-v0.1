@@ -47,12 +47,11 @@ internal static class Program
             try
             {
                 var main = app.MainWindow ?? throw new Exception("Main window missing");
-                // The pill is deliberately non-activated; keyboard users are given the registered
-                // undo shortcut and tray menu as explicit access paths when the transient button
-                // cannot take focus without stealing the target app's caret.
+                // The pill is deliberately non-activated and its button is pointer-only; keyboard
+                // users use the registered shortcut or tray menu so the target app keeps its caret.
                 var undoAction = main.FindName("UndoButton") as Button ?? throw new Exception("Undo action missing");
                 string helpText = System.Windows.Automation.AutomationProperties.GetHelpText(undoAction);
-                if (!undoAction.Focusable || !undoAction.IsTabStop || main.ShowActivated ||
+                if (undoAction.Focusable || undoAction.IsTabStop || main.ShowActivated ||
                     !helpText.Contains("Ctrl+Alt+Z", StringComparison.Ordinal) ||
                     System.Windows.Automation.AutomationProperties.GetAcceleratorKey(undoAction) != "Ctrl+Alt+Z")
                     throw new Exception("Non-activated undo action must expose the keyboard shortcut and tray route");
