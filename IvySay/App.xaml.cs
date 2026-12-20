@@ -17,6 +17,7 @@ public partial class App : Application
         {
             // Decide and persist first-run state before MainWindow can write preferences.
             bool onboarding = FirstRunSession.Prepare();
+            LocalActivation.Observe(KeyStore.Exists);
             window = new MainWindow(startupLaunch, onboarding);
         }
         catch (Exception exception)

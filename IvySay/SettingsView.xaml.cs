@@ -379,6 +379,7 @@ public partial class SettingsView : UserControl
                 IvyDialog.Show(restored ? "Could not save preferences." : "Could not save preferences or restore Windows startup. Check Windows startup settings.", "Ivy Say");
                 return;
             }
+            LocalActivation.Observe(KeyStore.Exists);
             if (proposed != oldShortcut && proposed.Valid) Diagnostics.Record(DiagnosticKind.ShortcutSet, DiagnosticStage.Setup);
             DictationHistory.Invalidate();
             _ = CleanupHistoryAsync();
@@ -754,7 +755,7 @@ public partial class SettingsView : UserControl
     {
         string key = (VisibleApiKey.Visibility == Visibility.Visible ? VisibleApiKey.Text : ApiKey.Password).Trim();
         if (key.Length < 10 || key.Length > 512 || key.Any(char.IsWhiteSpace) || key.Any(char.IsControl)) { IvyDialog.Show("Enter a valid Groq API key without spaces.", "Ivy Say"); return; }
-        try { KeyStore.Save(key); Diagnostics.Record(DiagnosticKind.KeySaved, DiagnosticStage.Setup); ClearKeyEditors(); RefreshStatus(); ShowKeyPanel(false); IvyDialog.Show("Key saved securely.", "Ivy Say"); }
+        try { KeyStore.Save(key); LocalActivation.Observe(keyReady: true); Diagnostics.Record(DiagnosticKind.KeySaved, DiagnosticStage.Setup); ClearKeyEditors(); RefreshStatus(); ShowKeyPanel(false); IvyDialog.Show("Key saved securely.", "Ivy Say"); }
         catch { IvyDialog.Show("Couldn't save the key for this Windows account.", "Ivy Say"); }
     }
     private void RemoveKey(object sender, RoutedEventArgs e)
@@ -835,13 +836,20 @@ public partial class SettingsView : UserControl
         b.AppendLine("Install: " + SupportInstallKind());
         b.AppendLine("Key: " + (KeyStore.Exists ? "saved" : "not saved"));
         b.AppendLine(DiagnosticsRuntimeStatus?.Invoke() ?? "Shortcut and update status: unavailable in this window");
-        b.AppendLine("Microphone: " + (includeDeviceName ? (string.IsNullOrWhiteSpace(p.Microphone) ? "Windows default" : p.Microphone) : (string.IsNullOrWhiteSpace(p.Microphone) ? "Windows default" : "custom device (name omitted)")));
+        b.AppendLine("Microphone: " + (includeDeviceName ? (string.IsNullOrWhiteSpace(p.Microphone) ? DefaultMicrophoneName() : p.Microphone) : (string.IsNullOrWhiteSpace(p.Microphone) ? "Windows default" : "custom device (name omitted)")));
         b.AppendLine("Last microphone: " + DescribeDiagnostic(Diagnostics.LastMicrophone));
         b.AppendLine("Last dictation: " + DescribeDiagnostic(Diagnostics.LastDictation));
         var failures = Diagnostics.RecentFailures();
         b.AppendLine("Recent failures: " + (failures.Count == 0 ? "none recorded" : ""));
         foreach (var item in failures) b.AppendLine("  " + DescribeDiagnostic(item));
         b.AppendLine("Diagnostic history: " + (p.DiagnosticsEnabled ? "on" : "off") + ". Nothing is uploaded automatically.");
+        if (LocalActivation.Read() is { } activation)
+        {
+            b.AppendLine("Local activation since opt-in: started " + activation.StartedUtc.ToString("yyyy-MM-dd") +
+                "; key " + (activation.KeyReadyUtc.HasValue ? "observed" : "not observed") +
+                "; first dictation " + (activation.FirstDictationUtc.HasValue ? "observed" : "not observed") +
+                "; return after 7 days " + (activation.ReturnedDay7Utc.HasValue ? "observed" : "not observed"));
+        }
         if (includeDeviceName)
         {
             b.AppendLine("Last 20 state transitions (duration is time in the previous state):");
@@ -858,6 +866,16 @@ public partial class SettingsView : UserControl
             (e.HttpStatus is int code ? $" HTTP {code}" : "") + (e.DurationMs is long duration ? $" · {duration} ms" : "") +
             (e.Model != DiagnosticModel.Unknown ? " · model " + e.Model : "") + (e.MicrophoneFault != DiagnosticMicrophoneFault.None ? " · microphone " + e.MicrophoneFault : "") +
             (e.ExceptionTypes != null ? " · " + e.ExceptionTypes : "") + (e.StackHash != null ? " · stack " + e.StackHash : "");
+    }
+    private static string DefaultMicrophoneName()
+    {
+        try
+        {
+            using var devices = new NAudio.CoreAudioApi.MMDeviceEnumerator();
+            using var device = devices.GetDefaultAudioEndpoint(NAudio.CoreAudioApi.DataFlow.Capture, NAudio.CoreAudioApi.Role.Multimedia);
+            return "Windows default: " + device.FriendlyName;
+        }
+        catch { return "Windows default (name unavailable)"; }
     }
     private static string SupportInstallKind()
     {
@@ -881,6 +899,17 @@ public partial class SettingsView : UserControl
     {
         try { Clipboard.SetText(DiagnosticsReport(includeDeviceName: true)); DiagnosticsAction.Text = "Copied with microphone name. Review before sharing."; }
         catch { DiagnosticsAction.Text = "Could not copy diagnostics."; }
+    }
+    private void SaveDiagnostics(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var dialog = new Microsoft.Win32.SaveFileDialog { Title = "Save diagnostics for support", Filter = "Text file (*.txt)|*.txt", FileName = "ivy-diagnostics.txt", AddExtension = true };
+            if (dialog.ShowDialog() != true) return;
+            System.IO.File.WriteAllText(dialog.FileName, DiagnosticsReport(includeDeviceName: true), System.Text.Encoding.UTF8);
+            DiagnosticsAction.Text = "Saved with microphone name. Review before attaching.";
+        }
+        catch { DiagnosticsAction.Text = "Could not save diagnostics."; }
     }
     private void OpenGroqStatus(object sender, RoutedEventArgs e)
     {

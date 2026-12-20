@@ -22,7 +22,7 @@ body:
     id: diagnostics
     attributes:
       label: Diagnostics
-      description: In Ivy Say, open Settings → Advanced → This PC, choose Copy diagnostics, review it, and paste it here. Optional.
+      description: In Ivy Say, open Settings → Advanced → This PC, choose Copy diagnostics and paste it here, or save a report and attach it. Review it before sharing. Optional.
       render: text
     validations:
       required: false

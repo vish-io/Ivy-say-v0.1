@@ -167,6 +167,7 @@ internal static class Diagnostics
     internal static void Clear()
     {
         sink.Clear();
+        LocalActivation.Clear();
         lock (recentGate) { sessionFailures.Clear(); sessionTransitions.Clear(); }
         lastDictation = null; lastMicrophone = null;
     }

@@ -4,6 +4,22 @@ using Xunit;
 public class DiagnosticsStoreTests
 {
     [Fact]
+    public void LocalActivationOnlyObservesActionsAfterConsentAndDaySeven()
+    {
+        DateTime start = new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        var initial = new ActivationProgress(start);
+        var key = initial.Observe(start.AddDays(1), true, false);
+        Assert.NotNull(key.KeyReadyUtc);
+        Assert.Null(key.FirstDictationUtc);
+        Assert.Null(key.ReturnedDay7Utc);
+        var first = key.Observe(start.AddDays(2), true, true);
+        Assert.NotNull(first.FirstDictationUtc);
+        Assert.Null(first.Observe(start.AddDays(6), true, false).ReturnedDay7Utc);
+        Assert.NotNull(first.Observe(start.AddDays(7), true, false).ReturnedDay7Utc);
+        Assert.Equal(first, first.Observe(start.AddDays(-1), true, true));
+    }
+
+    [Fact]
     public void DefaultsOff() => Assert.False(new Preferences().DiagnosticsEnabled);
 
     [Fact]

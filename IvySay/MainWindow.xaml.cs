@@ -694,6 +694,7 @@ public partial class MainWindow : Window
                 }
                 recoverableText = null;
                 Diagnostics.Record(DiagnosticKind.DictationSucceeded, DiagnosticStage.Insertion, durationMs: diagnosticDictationTimer?.ElapsedMilliseconds);
+                LocalActivation.Observe(keyReady: true, dictationSucceeded: true);
                 SetStatus("Done", "Command complete", PillState.Done);
                 return;
             }
@@ -901,6 +902,7 @@ public partial class MainWindow : Window
             if (directComplete)
             {
                 Diagnostics.Record(DiagnosticKind.DictationSucceeded, DiagnosticStage.Insertion, durationMs: diagnosticDictationTimer?.ElapsedMilliseconds);
+                LocalActivation.Observe(keyReady: true, dictationSucceeded: true);
                 if (preferences.LearnCorrections || preferences.LearnAppStyles) LearningFeedback.Finish("Direct streaming skips learning; choose Wait until the text is ready to learn from edits.");
                 _ = UsageStatistics.Default.RecordAsync(polishedText!, recordingDuration, DateTime.Now);
                 SproutHistory.Default.Record(WordCount.Count(polishedText!), DateTime.Now);
@@ -968,12 +970,14 @@ public partial class MainWindow : Window
             {
                 noteInsertTarget(insertedText);
                 Diagnostics.Record(DiagnosticKind.DictationSucceeded, DiagnosticStage.Insertion, durationMs: diagnosticDictationTimer?.ElapsedMilliseconds);
+                LocalActivation.Observe(keyReady: true, dictationSucceeded: true);
                 noteInsertTarget = null;
                 SetStatus(practiceInsert ? "Practice text ready" : "Note updated", practiceInsert ? "Try another style or sentence" : "Saved automatically", PillState.Done);
                 return;
             }
             session.Insert(insertedText, target, targetControl, polishedText != null && firstWordTimer != null ? firstWordTimer.Observe : null, ValidateSettingsTarget);
             Diagnostics.Record(DiagnosticKind.DictationSucceeded, DiagnosticStage.Insertion, durationMs: diagnosticDictationTimer?.ElapsedMilliseconds);
+            LocalActivation.Observe(keyReady: true, dictationSucceeded: true);
             // The text is in and the target is unchanged, so this is the one insertion quick undo
             // may take back. Remember the raw words too: undo puts those back verbatim.
             undoBuffer.Remember(target, targetControl, targetProcessId, insertedText, raw);
