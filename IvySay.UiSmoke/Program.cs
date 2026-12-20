@@ -49,6 +49,10 @@ internal static class Program
                 var main = app.MainWindow ?? throw new Exception("Main window missing");
                 var garden = app.Windows.OfType<GardenWindow>().Single(w => w.IsVisible);
                 var title = (TextBlock)garden.FindName("OnboardingTitle");
+                if (!((FrameworkElement)garden.FindName("OnboardingCard")).IsVisible ||
+                    !((FrameworkElement)garden.FindName("PageHome")).IsVisible ||
+                    ((FrameworkElement)garden.FindName("PageSettings")).IsVisible)
+                    throw new Exception("Clean startup must show Home onboarding, not Settings");
                 if (!title.Text.Contains("Step 1 of 3")) throw new Exception("Clean startup did not enter key step");
                 if (!File.Exists(Path.Combine(root, "onboarding.pending"))) throw new Exception("Missing pending marker");
                 var firstRun = typeof(GardenWindow).Assembly.GetType("IvySay.FirstRunSession")!;
@@ -60,9 +64,29 @@ internal static class Program
                 if (!title.Text.Contains("Step 2 of 3")) throw new Exception("Saving the key did not enter shortcut step");
                 var flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
                 if (!(bool)main.GetType().GetField("hotkeyRegistered", flags)!.GetValue(main)!) throw new Exception("Default shortcut was not registered");
+                var detail = (TextBlock)garden.FindName("OnboardingDetail");
+                if (!detail.Text.Contains("Space") || detail.Text.Contains("unavailable", StringComparison.OrdinalIgnoreCase))
+                    throw new Exception("Onboarding did not describe the registered shortcut");
+                var problem = typeof(GardenWindow).GetProperty("ShortcutProblem", flags)!;
+                problem.SetValue(garden, "Windows could not register that shortcut.");
+                typeof(GardenWindow).GetMethod("RefreshStatus", flags)!.Invoke(garden, null);
+                if (!detail.Text.Contains("Shortcut unavailable")) throw new Exception("Shortcut conflict was not explained");
+                problem.SetValue(garden, null);
+                typeof(GardenWindow).GetMethod("RefreshStatus", flags)!.Invoke(garden, null);
                 garden.Activate();
                 int hotkeyId = (int)main.GetType().GetField("hotkeyId", flags)!.GetValue(main)!;
                 object?[] hookArgs = { IntPtr.Zero, 0x0312, new IntPtr(hotkeyId), IntPtr.Zero, false };
+                var registered = main.GetType().GetField("hotkeyRegistered", flags)!;
+                registered.SetValue(main, false);
+                try
+                {
+                    main.GetType().GetMethod("Hook", flags)!.Invoke(main, hookArgs);
+                    if (!title.Text.Contains("Step 2 of 3") || (bool)hookArgs[4]!) throw new Exception("Unregistered shortcut advanced onboarding");
+                }
+                finally { registered.SetValue(main, true); }
+                // This exercises the hook using a synthetic message; registration itself was
+                // checked above. It is not a physical keyboard or SendInput test.
+                hookArgs[4] = false;
                 main.GetType().GetMethod("Hook", flags)!.Invoke(main, hookArgs);
                 if (!title.Text.Contains("Step 3 of 3") || !(bool)hookArgs[4]!) throw new Exception("Registered shortcut did not advance to practice");
                 // Substitute the output of transcription while still exercising the real practice target.
@@ -557,8 +581,8 @@ internal static class Program
                 }
                 garden.Close();
                 phase = 17; var historyWindow = new HistoryWindow(); historyWindow.Show(); historyWindow.UpdateLayout(); historyWindow.Close();
-                // The welcome screen is the entire first run, so it has to lay out and be readable
-                // on its own: no owner, no key in the store, nothing else on screen.
+                // The retired welcome window remains renderable; first-run startup itself is
+                // exercised separately by FirstRunIntegration above.
                 phase = 18; var welcome = new WelcomeWindow(); welcome.Show(); welcome.UpdateLayout(); Check(welcome, "Welcome");
                 if (((TextBlock)welcome.FindName("Headline")).Text.Length == 0) throw new Exception("The welcome screen has no headline");
                 // A wrong key must be refused here rather than at the first dictation.

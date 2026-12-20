@@ -491,8 +491,8 @@ public partial class MainWindow : Window
             }
             return IntPtr.Zero;
         }
-        if (msg == Native.WM_HOTKEY && wParam.ToInt32() == hotkeyId && !currentShortcut.Hold && !shortcutCapture && !commandRecording && onboarding && garden is { AwaitingShortcutTest: true }) { handled = true; garden.ShortcutTested(); return IntPtr.Zero; }
-        if (msg == Native.WM_HOTKEY && wParam.ToInt32() == hotkeyId && !currentShortcut.Hold && !shortcutCapture && !commandRecording) { handled = true; var captured = recorder == null && !busy ? Native.CaptureForeground() : default; _ = ToggleAsync(captured); }
+        if (msg == Native.WM_HOTKEY && wParam.ToInt32() == hotkeyId && hotkeyRegistered && !currentShortcut.Hold && !shortcutCapture && !commandRecording && onboarding && garden is { AwaitingShortcutTest: true }) { handled = true; garden.ShortcutTested(); return IntPtr.Zero; }
+        if (msg == Native.WM_HOTKEY && wParam.ToInt32() == hotkeyId && hotkeyRegistered && !currentShortcut.Hold && !shortcutCapture && !commandRecording) { handled = true; var captured = recorder == null && !busy ? Native.CaptureForeground() : default; _ = ToggleAsync(captured); }
         return IntPtr.Zero;
     }
     private async void HoldPressed((IntPtr Window, uint ProcessId) captured)
