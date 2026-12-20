@@ -22,6 +22,8 @@ internal sealed class NotificationArea : IDisposable
     // The tray is the one entry point that survives a hidden or broken pill, so Notes belongs in it:
     // a new user must never have to know a shortcut to find the feature.
     public NotificationArea(Action openSettings, Action quit, Action recover, Action cycleStyle, Func<bool> hasRecovery, Func<string> styleLabel, Action openMenu, Action openNotes, Action openGarden)
+        : this(openSettings, quit, recover, cycleStyle, hasRecovery, styleLabel, openMenu, openNotes, openGarden, () => { }, () => false) { }
+    public NotificationArea(Action openSettings, Action quit, Action recover, Action cycleStyle, Func<bool> hasRecovery, Func<string> styleLabel, Action openMenu, Action openNotes, Action openGarden, Action undo, Func<bool> canUndo)
     {
         this.openMenu = openMenu;
         var resource = System.Windows.Application.GetResourceStream(new Uri("pack://application:,,,/IvySay;component/IvySay.ico"))
@@ -40,11 +42,12 @@ internal sealed class NotificationArea : IDisposable
         settings.ToolTipText = "Open Ivy Say Settings";
         var notes = Item("Notes", "✎", openNotes);
         notes.ToolTipText = "Write a note by typing or dictating";
+        var undoItem = Item("Undo last dictation", "↶", undo);
         var recovery = Item("Get last text back", "↶", recover);
         var style = Item("Tone of the tidy-up", "❞", cycleStyle);
         var exit = Item("Quit Ivy Say", "⏻", quit);
-        menu.Items.AddRange(new Forms.ToolStripItem[] { openPillMenu, garden, settings, notes, recovery, style, new Forms.ToolStripSeparator(), exit });
-        menu.Opening += (_, _) => { recovery.Tag = new MenuInfo("↶", hasRecovery() ? "1 available" : "", false); style.Tag = new MenuInfo("❞", styleLabel(), true); };
+        menu.Items.AddRange(new Forms.ToolStripItem[] { openPillMenu, garden, settings, notes, undoItem, recovery, style, new Forms.ToolStripSeparator(), exit });
+        menu.Opening += (_, _) => { undoItem.Enabled = canUndo(); recovery.Tag = new MenuInfo("↶", hasRecovery() ? "1 available" : "", false); style.Tag = new MenuInfo("❞", styleLabel(), true); };
         // The tray icon is the fallback that does not depend on the pill window at all.
         // Its tooltip and its first menu item both say how to reach the menu from the
         // keyboard, and it is never removed while the app runs.

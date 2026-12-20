@@ -1,76 +1,64 @@
 ﻿using IvySay;
 using Xunit;
 
-/// <summary>
-/// Quick undo replaces the last insertion with what was actually said. Every test here is about
-/// refusing: an undo that removes the wrong text is worse than no undo at all.
-/// </summary>
 public class UndoBufferTests
 {
     private static readonly IntPtr Window = new(42), Control = new(7);
     private static readonly IntPtr OtherWindow = new(43), OtherControl = new(8);
     private static readonly DateTimeOffset Now = new(2026, 1, 1, 12, 0, 0, TimeSpan.Zero);
+    private static UndoBuffer.Entry Entry(string inserted = "The tidy sentence.", string original = "the um tidy sentence", DateTimeOffset? at = null) =>
+        new(Window, Control, 11, inserted, original, at ?? Now.AddSeconds(-1));
+    private static UndoDecision Decide(UndoBuffer.Entry? entry, bool busy = false, bool recording = false,
+        IntPtr? window = null, IntPtr? focus = null, DateTimeOffset? now = null) =>
+        UndoPolicy.Evaluate(entry, busy, recording, window ?? Window, focus ?? Control, now ?? Now);
 
-    private static UndoBuffer.Entry Entry(DateTimeOffset at, string inserted = "The tidy sentence.") =>
-        new(Window, Control, 11, inserted, "the um tidy sentence", at);
-
-    [Fact] public void UndoIsOfferedInTheSameFieldSoonAfter()
+    [Fact] public void SavedPreferencesCanNeverEnableDirectStreaming() => Assert.False(AtomicCommitPolicy.StreamDirect);
+    [Fact] public void NoEntryReportsReason() { var d = Decide(null); Assert.Equal(UndoAction.None, d.Action); Assert.Equal("Nothing to undo yet", d.Reason); }
+    [Fact] public void BusyAndRecordingRefuseUndo()
     {
-        Assert.True(UndoBuffer.CanUndo(Entry(Now.AddSeconds(-5)), false, false, Window, Control, Now));
+        Assert.Equal(UndoAction.None, Decide(Entry(), busy: true).Action);
+        Assert.Equal("Finish, then undo", Decide(Entry(), recording: true).Reason);
     }
-
-    [Fact] public void NothingToUndoIsSilentlyUnavailable()
+    [Fact] public void ExpiryAtSixtySecondsIsAllowedButAfterIsNot()
     {
-        Assert.False(UndoBuffer.CanUndo(null, false, false, Window, Control, Now));
+        Assert.Equal(UndoAction.Undo, Decide(Entry(at: Now.AddSeconds(-60))).Action);
+        Assert.Equal("Too long ago to undo", Decide(Entry(at: Now.AddSeconds(-60).AddTicks(-1))).Reason);
     }
-
-    [Fact] public void AnotherWindowOrFieldIsNeverTouched()
+    [Fact] public void WrongWindowAndControlRefuseWithoutTouchingText()
     {
-        var entry = Entry(Now.AddSeconds(-1));
-        Assert.False(UndoBuffer.CanUndo(entry, false, false, OtherWindow, Control, Now));
-        // A different field in the same window is a different place to have typed.
-        Assert.False(UndoBuffer.CanUndo(entry, false, false, Window, OtherControl, Now));
+        Assert.Equal(UndoAction.None, Decide(Entry(), window: OtherWindow).Action);
+        Assert.Equal("Click back where the text went, then undo.", Decide(Entry(), focus: OtherControl).Reason);
     }
-
-    [Fact] public void AnUnknownControlFallsBackToTheWindow()
+    [Fact] public void UnknownControlUsesWindowAsTheOnlyAvailableFocusGuard()
     {
-        // Quick Notes and some apps expose no focused control; the window check is all there is.
-        var entry = Entry(Now.AddSeconds(-1)) with { Control = IntPtr.Zero };
-        Assert.True(UndoBuffer.CanUndo(entry, false, false, Window, OtherControl, Now));
+        var unknownControl = Entry() with { Control = IntPtr.Zero };
+        Assert.Equal(UndoAction.Undo, Decide(unknownControl, focus: OtherControl).Action);
+        Assert.Equal(UndoAction.None, Decide(unknownControl, window: OtherWindow).Action);
     }
-
-    [Fact] public void UndoExpiresAndWaitsWhileBusy()
+    [Fact] public void NoOpTextIsNotRemembered()
     {
-        Assert.False(UndoBuffer.CanUndo(Entry(Now.AddSeconds(-61)), false, false, Window, Control, Now));
-        Assert.True(UndoBuffer.CanUndo(Entry(Now.AddSeconds(-59)), false, false, Window, Control, Now));
-        Assert.False(UndoBuffer.CanUndo(Entry(Now.AddSeconds(-1)), true, false, Window, Control, Now));
-        Assert.False(UndoBuffer.CanUndo(Entry(Now.AddSeconds(-1)), false, true, Window, Control, Now));
+        var buffer = new UndoBuffer(); buffer.Remember(Window, Control, 11, "same words", "same words");
+        Assert.Null(buffer.Peek); Assert.Equal(UndoAction.None, Decide(buffer.Peek).Action);
     }
-
-    [Fact] public void OnlyTheLastDictationIsRemembered()
+    [Fact] public void ExactlyOneThousandElementsCanBeAutomaticallyUndone()
     {
-        var buffer = new UndoBuffer();
-        buffer.Remember(Window, Control, 11, "first", "first raw");
+        Assert.Equal(1000, UndoBuffer.AutomaticUndoLimit);
+        Assert.Equal(UndoAction.Undo, Decide(Entry(new string('a', 1000))).Action);
+    }
+    [Fact] public void MoreThanOneThousandElementsOnlyAllowsCopy()
+    {
+        var d = Decide(Entry(new string('a', 1001)));
+        Assert.Equal(UndoAction.Copy, d.Action); Assert.Equal("Copy original words", d.Reason);
+    }
+    [Fact] public void EmojiSurrogatePairCountsAsOneTextElement()
+    {
+        var entry = Entry("a🙂b");
+        Assert.Equal(3, entry.InsertedLength); Assert.Equal(UndoAction.Undo, Decide(entry).Action);
+    }
+    [Fact] public void OneRecentEntryOnlyAndClear()
+    {
+        var buffer = new UndoBuffer(); buffer.Remember(Window, Control, 11, "first", "first raw");
         buffer.Remember(Window, Control, 11, "second", "second raw");
-        Assert.Equal("second raw", buffer.Peek!.Original);
-        buffer.Clear();
-        Assert.Null(buffer.Peek);
-    }
-
-    [Fact] public void AnInsertionThatMatchedTheRawTextIsNotWorthUndoing()
-    {
-        // Tidy-up changed nothing, so undo would delete the text and type it back unchanged.
-        var buffer = new UndoBuffer();
-        buffer.Remember(Window, Control, 11, "same words", "same words");
-        Assert.Null(buffer.Peek);
-    }
-
-    [Fact] public void AnEmojiCountsAsOneBackspace()
-    {
-        // "🙂" is a surrogate pair: two chars in memory, one character on screen. Counting it as
-        // two backspaces would delete a character that Ivy Say never typed.
-        var buffer = new UndoBuffer();
-        buffer.Remember(Window, Control, 11, "hi 🙂 ok", "hi smiley ok");
-        Assert.Equal(7, buffer.Peek!.InsertedLength);
+        Assert.Equal("second raw", buffer.Peek!.Original); buffer.Clear(); Assert.Null(buffer.Peek);
     }
 }
