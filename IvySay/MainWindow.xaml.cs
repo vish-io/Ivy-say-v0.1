@@ -1819,6 +1819,7 @@ public partial class MainWindow : Window
         microphoneKeeper.SetPreRollEnabled(preferences.KeepMicrophoneReady && preferences.PreRollEnabled);
         microphoneKeeper.ResumePreRoll();
         if (preferences.KeepMicrophoneReady) microphoneKeeper.EnsureRunning(preferences.Microphone);
+        else microphoneKeeper.Stop();
     }
     // The resting mark is a 34 x 12 capsule. When the pointer comes near it, the full pill opens,
     // so the status, stop button and menu are reachable without landing on a few pixels; when the

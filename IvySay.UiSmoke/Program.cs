@@ -232,6 +232,21 @@ internal static class Program
                     if (saved.RootElement.GetProperty("ShareNearbyText").GetBoolean()) throw new Exception("Nearby sharing opt-out did not save");
                 var disabledSettings = new SettingsView();
                 if (((CheckBox)disabledSettings.FindName("ShareNearbyText")).IsChecked != false) throw new Exception("Nearby sharing opt-out did not reload");
+                var preRoll = (CheckBox)window.Page.FindName("PreRollEnabled");
+                if (preRoll.IsChecked != false) throw new Exception("Pre-roll must default off");
+                if (System.Windows.Automation.AutomationProperties.GetName(preRoll) != "Keep the first word (pre-roll)") throw new Exception("Pre-roll switch needs an accessible name");
+                preRoll.IsChecked = true;
+                save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                if (((CheckBox)new SettingsView().FindName("PreRollEnabled")).IsChecked != true) throw new Exception("Pre-roll opt-in did not persist");
+                int deleted = 0;
+                typeof(SettingsView).GetProperty("DeletePreRoll", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.SetValue(window.Page, (Action)(() => deleted++));
+                ((Button)window.Page.FindName("DeletePreRollButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                if (deleted != 1 || preRoll.IsChecked != true) throw new Exception("Delete buffered audio must clear without disabling pre-roll");
+                preRoll.IsChecked = false;
+                using (var saved = System.Text.Json.JsonDocument.Parse(File.ReadAllText(settingsFile)))
+                    if (saved.RootElement.GetProperty("PreRollEnabled").GetBoolean()) throw new Exception("Pre-roll opt-out did not save immediately");
+                save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                if (((CheckBox)new SettingsView().FindName("PreRollEnabled")).IsChecked != false) throw new Exception("Pre-roll opt-out did not reload");
                 CheckStartupSetting(window.Page, startupSwitch, save);
 
                 var comparisonSwitch = (CheckBox)window.Page.FindName("ShowComparison");
@@ -785,7 +800,7 @@ internal static class Program
         prefsType.GetProperty("HistoryAudioEnabled")!.SetValue(prefs, true);
         prefsType.GetMethod("Save")!.Invoke(prefs, null);
         long generation = (long)store.GetProperty("Generation")!.GetValue(null)!;
-        var save = store.GetMethod("RecordAsync")!.Invoke(null, new object[] { "private transcript marker", "private result marker", new byte[44], true, generation, "whatsapp" })!;
+        var save = store.GetMethod("RecordAsync")!.Invoke(null, new object[] { "private transcript marker", "private result marker", new byte[44], true, generation, "whatsapp", null! })!;
         ((Task)save).GetAwaiter().GetResult();
         if (!(bool)save.GetType().GetProperty("Result")!.GetValue(save)!) throw new Exception("History save failed");
         string dir = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "IvySay", "history");
@@ -805,9 +820,24 @@ internal static class Program
         ((Task)read).GetAwaiter().GetResult();
         var withoutAudio = read.GetType().GetProperty("Result")!.GetValue(read)!;
         if (withoutAudio.GetType().GetProperty("Audio")!.GetValue(withoutAudio) != null) throw new Exception("Saved audio not deleted");
+        if (withoutAudio.GetType().GetProperty("AudioOmittedReason")!.GetValue(withoutAudio) != null) throw new Exception("Deleted audio must not acquire an omission reason");
+        var preRollSave = store.GetMethod("RecordAsync")!.Invoke(null, new object?[] { "pre-roll heard", "pre-roll result", Array.Empty<byte>(), false, generation, null, "PreRoll" })!;
+        ((Task)preRollSave).GetAwaiter().GetResult();
+        if (!(bool)preRollSave.GetType().GetProperty("Result")!.GetValue(preRollSave)!) throw new Exception("Pre-roll text history save failed");
+        var noAudioSave = store.GetMethod("RecordAsync")!.Invoke(null, new object?[] { "normal heard", "normal result", Array.Empty<byte>(), false, generation, null, null })!;
+        ((Task)noAudioSave).GetAwaiter().GetResult();
+        if (!(bool)noAudioSave.GetType().GetProperty("Result")!.GetValue(noAudioSave)!) throw new Exception("Text-only history save failed");
+        listTask = store.GetMethod("ListAsync")!.Invoke(null, new object[] { 30 })!;
+        ((Task)listTask).GetAwaiter().GetResult();
+        list = (System.Collections.IList)listTask.GetType().GetProperty("Result")!.GetValue(listTask)!;
+        var entries = list.Cast<object>().ToArray();
+        var preRollEntry = entries.Single(e => (string)e.GetType().GetProperty("Raw")!.GetValue(e)! == "pre-roll heard");
+        if ((bool)preRollEntry.GetType().GetProperty("HasAudio")!.GetValue(preRollEntry)! || (string?)preRollEntry.GetType().GetProperty("AudioOmittedReason")!.GetValue(preRollEntry) != "PreRoll") throw new Exception("Pre-roll history omission was not recorded");
+        var normalEntry = entries.Single(e => (string)e.GetType().GetProperty("Raw")!.GetValue(e)! == "normal heard");
+        if (normalEntry.GetType().GetProperty("AudioOmittedReason")!.GetValue(normalEntry) != null) throw new Exception("Text-only normal history falsely claims pre-roll");
         ((Task)store.GetMethod("ClearAsync")!.Invoke(null, null)!).GetAwaiter().GetResult();
         if (System.IO.Directory.GetFiles(dir, "*.dat").Length != 0) throw new Exception("History not deleted");
-        var stale = store.GetMethod("RecordAsync")!.Invoke(null, new object[] { "old", "old", new byte[44], false, generation, null! })!;
+        var stale = store.GetMethod("RecordAsync")!.Invoke(null, new object[] { "old", "old", new byte[44], false, generation, null!, null! })!;
         ((Task)stale).GetAwaiter().GetResult();
         if ((bool)stale.GetType().GetProperty("Result")!.GetValue(stale)!) throw new Exception("A cleared pending record reappeared");
         prefsType.GetProperty("HistoryEnabled")!.SetValue(prefs, false); prefsType.GetProperty("HistoryAudioEnabled")!.SetValue(prefs, false); prefsType.GetMethod("Save")!.Invoke(prefs, null);

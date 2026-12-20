@@ -166,7 +166,7 @@
                   <StackPanel>
                     <TextBlock Text="Keep the first word (pre-roll)" Style="{StaticResource RowLabel}"/>
                     <TextBlock Text="Holds 500 ms of audio in memory before you press the shortcut. Never saved. Requires Keep Microphone Ready." Style="{StaticResource HintText}" TextWrapping="Wrap"/>
-                    <Button Content="Delete buffered audio" Click="DeleteBufferedAudio" Style="{StaticResource QuietButton}" HorizontalAlignment="Left"/>
+                    <Button x:Name="DeletePreRollButton" Content="Delete buffered audio" Click="DeleteBufferedAudio" Style="{StaticResource QuietButton}" HorizontalAlignment="Left"/>
                   </StackPanel>
                   <CheckBox x:Name="PreRollEnabled" Grid.Column="1" VerticalAlignment="Center" AutomationProperties.Name="Keep the first word (pre-roll)"/>
                 </Grid>
