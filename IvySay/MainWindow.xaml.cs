@@ -20,7 +20,7 @@ public partial class MainWindow : Window
     private readonly SessionCoordinator session;
     private readonly CancellationTokenSource lifetime = new();
     private AudioRecorder? recorder;
-    private bool recordingPaused;
+    private bool recordingPaused, memorySafetyStop;
     private ChunkedTranscription? chunkSession;
     private CancellationTokenSource? recordingCancellation;
     private Preferences? recordingPreferences;
@@ -150,7 +150,7 @@ public partial class MainWindow : Window
             }
             else chunkSession.Update(recorder.SnapshotPcm());
         };
-        recordingTimer.Tick += async (_, _) => { recordingTimer.Stop(); if (recorder != null) await ToggleAsync(); };
+        recordingTimer.Tick += async (_, _) => { recordingTimer.Stop(); if (recorder != null) { memorySafetyStop = true; await ToggleAsync(); } };
         historyCleanupTimer.Tick += (_, _) => _ = CleanupHistoryAsync();
         historyCleanupTimer.Start();
         _ = CleanupHistoryAsync();
@@ -603,6 +603,7 @@ public partial class MainWindow : Window
                 await recorder.StartAsync(lifetime.Token);
                 Diagnostics.Record(recorder.SelectionFellBack ? DiagnosticKind.MicrophoneFallback : DiagnosticKind.MicrophoneOpened, DiagnosticStage.Microphone);
                 recordingPaused = false;
+                memorySafetyStop = false;
                 PauseGlyph.Text = "Ⅱ";
                 PauseButton.ToolTip = "Pause recording";
                 System.Windows.Automation.AutomationProperties.SetName(PauseButton, "Pause recording");
@@ -647,7 +648,7 @@ public partial class MainWindow : Window
         CancellationToken sessionToken = recordingCancellation!.Token;
         try
         {
-            SetStatus("One moment…", "Transcribing your voice", PillState.Working);
+            SetStatus("One moment…", memorySafetyStop ? "Memory safety stop reached; transcribing your voice" : "Transcribing your voice", PillState.Working);
             var nearbyTarget = Native.CaptureForeground();
             var nearbyControl = targetControl;
             var capturedNearby = recordingNearby is { IsCompletedSuccessfully: true } ? recordingNearby.Result : null;

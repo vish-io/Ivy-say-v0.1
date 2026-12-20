@@ -109,7 +109,7 @@ The classification is carried out as a **type** (`AudioCaptureException`), not a
 
 Per buffer the recorder computes RMS in integer arithmetic and stores it in a single `int` for the level meter — **no audio is retained for the meter, and nothing about the level leaves the process**.
 
-A hard ceiling of `16000 × 2 × 120` bytes (two minutes) caps memory and upload size. `recordingTimer` (115 s) triggers an automatic stop just under it.
+A ceiling of `16000 × 2 × 32 × 60` bytes bounds retained PCM; the recording timer stops just under 32 minutes. Long sessions are sent in bounded segments and use incremental snapshots. Quiet intervals are preferred, with forced cuts when necessary; this is an energy gate, not a speech-classifying VAD. Failed or ambiguous joins are surfaced for review, not silently inserted. No audio is spilled to disk.
 
 ---
 

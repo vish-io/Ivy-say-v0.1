@@ -143,6 +143,30 @@ public class ChunkedTranscriptionTests
         Assert.True(calls > 60);
         Assert.True(largest <= 28 * 32000 + 44);
     }
+    [Fact] public async Task EarlySilenceDoesNotPoisonLaterLongChunks()
+    {
+        var pcm = Speech(55);
+        Array.Clear(pcm, 0, 26 * 32000);
+        int calls = 0;
+        var session = new ChunkedTranscription(14, 0, "", (_, _, _, _) => { Interlocked.Increment(ref calls); return Task.FromResult("alpha beta"); }, CancellationToken.None);
+        session.EnableLongMode();
+        session.UpdateWindow(pcm, 0);
+        string result = await session.FinishAsync(WavEncoder.Encode16KhzMono(pcm));
+        Assert.Equal("alpha beta", result);
+        Assert.False(session.NeedsReview);
+        Assert.True(calls > 0);
+    }
+    [Fact] public async Task FailedLongChunksAreExplicitlyMarkedForReview()
+    {
+        var pcm = Speech(55);
+        var session = new ChunkedTranscription(14, 0, "", (_, _, _, _) => throw new HttpRequestException("offline"), CancellationToken.None);
+        session.EnableLongMode();
+        session.UpdateWindow(pcm, 0);
+        string result = await session.FinishAsync(WavEncoder.Encode16KhzMono(pcm));
+        Assert.True(session.NeedsReview);
+        Assert.Contains("could not be transcribed", result);
+        Assert.False(session.UsedFullRecordingFallback);
+    }
     [Fact] public async Task LongSessionMarksAmbiguousJoinsInsteadOfSilentlyDroppingWords()
     {
         var pcm = Speech(55);

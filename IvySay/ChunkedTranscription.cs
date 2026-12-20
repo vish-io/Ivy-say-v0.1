@@ -11,7 +11,7 @@ internal sealed class ChunkedTranscription
     private readonly CancellationToken token;
     private readonly List<Task<string>> parts = new();
     private readonly List<(int Start, int End)> ranges = new();
-    private bool longMode;
+    private volatile bool longMode;
     public bool NeedsReview { get; private set; }
     public int WindowStart => Math.Max(0, end - (longMode ? 2 * BytesPerSecond : Overlap));
     public void EnableLongMode() => longMode = true;
@@ -63,11 +63,16 @@ internal sealed class ChunkedTranscription
         Task<string>? previous = parts.Count == 0 ? null : parts[^1];
         parts.Add(Task.Run(async () =>
         {
-            if (previous != null) await previous.ConfigureAwait(false);
+            if (previous != null)
+            {
+                try { await previous.ConfigureAwait(false); }
+                catch when (longMode && !token.IsCancellationRequested) { /* Continue with later audio; failed chunks are retried at finish. */ }
+            }
             // Previous output can bias a quiet tail into repeating invented words.
             // Use only the user's explicit vocabulary/spelling hints.
             string prompt = hints;
             token.ThrowIfCancellationRequested();
+            if (longMode && AudioSignal.Measure(pcm).IsAlmostSilent) return "";
             AudioSignal.RequireSignal(pcm);
             byte[] payload;
             bool compressed = kbps != 0;
@@ -118,18 +123,24 @@ internal sealed class ChunkedTranscription
         for (int i = 0; i < parts.Count; i++)
         {
             token.ThrowIfCancellationRequested();
-            try { results.Add(await parts[i].ConfigureAwait(false)); }
+            try
+            {
+                string result = await parts[i].ConfigureAwait(false);
+                if (!string.IsNullOrWhiteSpace(result)) results.Add(result);
+            }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
             catch
             {
                 // A failed request must not poison later segments. Retry just this bounded
                 // segment rather than uploading an entire half-hour recording again.
                 var (start, stop) = ranges[i];
+                if (AudioSignal.Measure(pcm.AsSpan(start, stop - start)).IsAlmostSilent) continue;
                 try { results.Add(await FullAsync(pcm[start..stop], kbps).ConfigureAwait(false)); }
                 catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
                 catch { NeedsReview = true; results.Add($"[Audio segment {i + 1} could not be transcribed]"); }
             }
         }
+        if (results.Count == 0) throw new InvalidOperationException("No speech was captured.");
         string joined = results[0];
         foreach (var part in results.Skip(1))
         {
