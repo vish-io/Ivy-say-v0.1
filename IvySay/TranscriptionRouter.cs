@@ -1,3 +1,6 @@
+using System.IO;
+using System.Net.Http;
+
 namespace IvySay;
 
 // One route for every dictation. The mode is read per attempt so changing it in Settings applies
