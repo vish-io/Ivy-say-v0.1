@@ -1105,14 +1105,15 @@ internal static class Program
         var garden = new GardenWindow();
         garden.Show();
         garden.UpdateLayout();
-        if (garden.Foreground is not SolidColorBrush brush)
+        if (garden.Foreground is not SolidColorBrush original)
             throw new Exception("The Garden does not use a theme brush");
-        Color before = brush.Color;
+        Color before = original.Color;
         try
         {
             force.SetValue(null, true);
             apply.Invoke(null, new object[] { garden });
-            if (brush.Color != SystemColors.WindowTextColor) throw new Exception("High contrast did not recolor theme text");
+            if (garden.Foreground is not SolidColorBrush changed || changed.Color != SystemColors.WindowTextColor)
+                throw new Exception("High contrast did not recolor theme text");
         }
         finally
         {
@@ -1120,7 +1121,8 @@ internal static class Program
             apply.Invoke(null, new object[] { garden });
             garden.Close();
         }
-        if (brush.Color != before) throw new Exception("Leaving high contrast did not restore the theme text");
+        if (garden.Foreground is not SolidColorBrush restored || restored.Color != before)
+            throw new Exception("Leaving high contrast did not restore the theme text");
         if (Application.Current.MainWindow is MainWindow main)
         {
             var surface = (Border)(main.FindName("PillSurface") ?? throw new Exception("Pill surface missing"));
