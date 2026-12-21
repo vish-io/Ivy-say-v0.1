@@ -12,9 +12,12 @@ public partial class ReviewWindow : Window
     private WaveOutEvent? player;
     private WaveFileReader? reader;
     private bool inserting;
-    public ReviewWindow(string draft, string transcript, string explanation, byte[]? wav, Func<string, CancellationToken, Task<string?>>? insert, bool editBased = false)
+    private readonly FrameworkElement? anchor;
+    public ReviewWindow(string draft, string transcript, string explanation, byte[]? wav, Func<string, CancellationToken, Task<string?>>? insert, bool editBased = false, FrameworkElement? anchor = null)
     {
         InitializeComponent();
+        this.anchor = anchor;
+        PeekPlacement.Attach(this, anchor);
         // Escape closes, the way it closes every other window here. Review is a decision, and
         // dismissing a decision without acting on it is a valid choice: nothing is inserted.
         PreviewKeyDown += (_, key) => { if (key.Key == Key.Escape && !Draft.IsKeyboardFocusWithin) { key.Handled = true; Close(); } };
@@ -44,7 +47,17 @@ public partial class ReviewWindow : Window
         PlayButton.IsEnabled = wav != null;
         if (wav == null) AudioNote.Text = PlaybackPrivacy.UnavailableMessage;
         InsertButton.IsEnabled = insert != null;
-        if (insert == null) Explanation.Text += " Insert is unavailable for this target; review and copy instead.";
+        if (insert == null)
+        {
+            // A terminal or other copy-only target has no Insert decision. Make Copy the one
+            // filled action and keep the rest of the card out of its way.
+            InsertButton.Visibility = Visibility.Collapsed;
+            InsertButton.IsDefault = false;
+            CopyButton.Style = (Style)FindResource("PrimaryButton");
+            CopyButton.IsDefault = true;
+            ShortcutHint.Text = "Enter copies · Esc dismisses";
+            Explanation.Text += " Insert is unavailable for this target; review and copy instead.";
+        }
         Draft.TextChanged += (_, _) => { if (DiffExpander.IsExpanded) UpdateDiff(); };
         if (editBased)
         {
@@ -54,9 +67,28 @@ public partial class ReviewWindow : Window
             DiffExpander.IsExpanded = true;
             DiffExpander.Header = "Every change made to your words";
         }
+        Loaded += (_, _) =>
+        {
+            // A peek should fit above the pill even on a short display, and its primary action
+            // should already have focus so Enter is enough.
+            MaxHeight = Math.Max(320, SystemParameters.WorkArea.Height - 48);
+            if (editBased) ShowDetails(true);
+            if (insert != null) InsertButton.Focus(); else CopyButton.Focus();
+        };
         Closed += (_, _) => { closing.Cancel(); StopPlayback(); audio = null; closing.Dispose(); };
     }
     private void RefreshDiff(object sender, RoutedEventArgs e) => UpdateDiff();
+
+    private void ToggleDetails(object sender, RoutedEventArgs e) => ShowDetails(DetailsPanel.Visibility != Visibility.Visible);
+
+    private void ShowDetails(bool show)
+    {
+        DetailsPanel.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        DetailsButton.Content = show ? "Hide details" : "Details";
+        DetailsButton.ToolTip = show ? "Hide audio, the words heard and changes" : "Show audio, the words heard and changes";
+        UpdateLayout();
+        PeekPlacement.Place(this, anchor);
+    }
 
     // B9 in the design: when the cleanup changed what a sentence means, the two versions are the
     // choice, and "keep mine" is a real answer — it puts the words back exactly as they were heard,

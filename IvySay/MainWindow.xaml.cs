@@ -769,7 +769,7 @@ public partial class MainWindow : Window
                 bool needsSearch = CommandInstruction.NeedsWebSearch(next, selection.Text.Length > 0);
                 return await provider.RunCommandAsync(next, selection.Text, needsSearch, key, token, appName, appStyle);
             },
-            text => InsertCommandResultAsync(selection, text, pressEnter, token));
+            text => InsertCommandResultAsync(selection, text, pressEnter, token), PillSurface);
         commandPreview = preview;
         preview.Closed += (_, _) => { if (ReferenceEquals(commandPreview, preview)) commandPreview = null; };
         try
@@ -1359,7 +1359,7 @@ public partial class MainWindow : Window
                 // Console output is shown for manual review/copy only; never offer automatic
                 // insertion back into a shell, including for matched snippets.
                 string editNote = editSummary != null ? $" Edits applied to your words: {editSummary}." : "";
-                new ReviewWindow(resultText, raw, reviewReason + editNote + " Review before copying.", PlaybackPrivacy.ForWindow(wav, preRollUsed), null, preferences.EditBasedFormatting).Show();
+                new ReviewWindow(resultText, raw, reviewReason + editNote + " Review before copying.", PlaybackPrivacy.ForWindow(wav, preRollUsed), null, preferences.EditBasedFormatting, PillSurface).Show();
                 recoverableText = null;
                 return;
             }

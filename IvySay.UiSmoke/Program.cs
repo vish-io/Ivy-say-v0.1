@@ -491,6 +491,9 @@ internal static class Program
                 recovery.Close();
                 phase = 15; var review = new ReviewWindow("sample draft", "sample transcript", "Review", new byte[44], null);
                 review.Show(); review.UpdateLayout();
+                if (!review.Topmost || review.WindowStartupLocation != WindowStartupLocation.Manual) throw new Exception("Review must be a topmost peek above the pill");
+                if (review.FindName("DetailsPanel") is not StackPanel { Visibility: Visibility.Collapsed } || review.FindName("DetailsButton") is not Button { Content: "Details" })
+                    throw new Exception("Review must start as a compact peek with details on demand");
                 if (!((Button)review.FindName("PlayButton")).IsEnabled) throw new Exception("Normal review audio should remain playable");
                 if (((TextBlock)review.FindName("EditBadge")).Visibility != Visibility.Collapsed) throw new Exception("Edit badge must stay hidden for prose results");
                 review.Close();
@@ -1157,6 +1160,8 @@ internal static class Program
                 throw new Exception("Ask Ivy preview has no translation choices");
             if (preview.FindName("AcceptButton") is not Button accept || accept.Content as string != "Accept")
                 throw new Exception("Ask Ivy preview has no Accept action");
+            if (preview.FindName("DetailsPanel") is not StackPanel { Visibility: Visibility.Collapsed } || preview.FindName("DetailsButton") is not Button { Content: "Details" })
+                throw new Exception("Ask Ivy should start as a compact peek with details on demand");
         }
         finally { preview.Close(); }
         CheckSelectionBubble();

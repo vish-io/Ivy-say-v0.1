@@ -23,6 +23,7 @@ public partial class CommandPreviewWindow : Window
     private bool busy;
     private bool closeAllowed;
     private bool forceClose;
+    private readonly FrameworkElement? anchor;
 
     public bool Accepted { get; private set; }
     public bool Discarded { get; private set; }
@@ -31,9 +32,11 @@ public partial class CommandPreviewWindow : Window
     internal Task Completion => completion.Task;
 
     public CommandPreviewWindow(string original, string result, string instruction, string? appName, bool pressEnter,
-        Func<string, Task<string>> regenerate, Func<string, Task<CommandAcceptResult>> accept)
+        Func<string, Task<string>> regenerate, Func<string, Task<CommandAcceptResult>> accept, FrameworkElement? anchor = null)
     {
         InitializeComponent();
+        this.anchor = anchor;
+        PeekPlacement.Attach(this, anchor);
         this.original = original ?? "";
         this.result = result ?? "";
         this.regenerate = regenerate;
@@ -49,15 +52,47 @@ public partial class CommandPreviewWindow : Window
         AppLabel.Text = appLabel == null ? "" : "for " + appLabel;
         AppLabel.Visibility = AppLabel.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         EnterNote.Visibility = pressEnter ? Visibility.Visible : Visibility.Collapsed;
+        if (pressEnter)
+            StatusText.Text = "Enter will be pressed after the text is inserted. Nothing happens until you accept.";
         TranslateLanguage.ItemsSource = CommandPresets.Languages;
         TranslateLanguage.SelectedIndex = 0;
         SetResult(this.result);
         PreviewKeyDown += (_, key) =>
         {
-            if (key.Key == Key.Escape && !busy && Keyboard.FocusedElement is not ComboBox) { key.Handled = true; Discarded = true; Close(); }
-            else if (key.Key == Key.Enter && (Keyboard.Modifiers & ModifierKeys.Control) != 0 && !busy) { key.Handled = true; Accept(this, new RoutedEventArgs()); }
+            var focused = Keyboard.FocusedElement;
+            if (key.Key == Key.Escape && !busy && focused is not ComboBox) { key.Handled = true; Discarded = true; Close(); }
+            else if (key.Key == Key.Enter && (Keyboard.Modifiers & ModifierKeys.Control) != 0 && !busy)
+            {
+                key.Handled = true;
+                Accept(this, new RoutedEventArgs());
+            }
+            else if (key.Key == Key.Enter && Keyboard.Modifiers == ModifierKeys.None && !busy &&
+                     (ReferenceEquals(focused, AcceptButton) || focused is not Button and not ComboBox and not ComboBoxItem))
+            {
+                // Enter is the approval key. It is deliberately not a default button: a default
+                // would also fire while the translation list has focus, which would accept a
+                // change the user was still choosing a language for.
+                key.Handled = true;
+                Accept(this, new RoutedEventArgs());
+            }
+        };
+        Loaded += (_, _) =>
+        {
+            MaxHeight = Math.Max(320, SystemParameters.WorkArea.Height - 48);
+            AcceptButton.Focus();
         };
         Closed += (_, _) => { closing.Cancel(); completion.TrySetResult(); };
+    }
+
+    private void ToggleDetails(object sender, RoutedEventArgs e) => ShowDetails(DetailsPanel.Visibility != Visibility.Visible);
+
+    private void ShowDetails(bool show)
+    {
+        DetailsPanel.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        DetailsButton.Content = show ? "Hide details" : "Details";
+        DetailsButton.ToolTip = show ? "Hide the original, tones and translation" : "Show the original, tones and translation";
+        UpdateLayout();
+        PeekPlacement.Place(this, anchor);
     }
 
     private void SetResult(string next)
@@ -219,6 +254,7 @@ public partial class CommandPreviewWindow : Window
         RetryButton.IsEnabled = !value;
         DiscardButton.IsEnabled = !value;
         CloseButton.IsEnabled = !value;
+        DetailsButton.IsEnabled = !value;
         PresetPanel.IsEnabled = !value;
         TranslateLanguage.IsEnabled = !value;
     }

@@ -27,7 +27,7 @@ one; where a mock showed something that does not exist, the UI says so instead o
 | History (opt-in, encrypted) | Settings → Advanced | unchanged; the Garden's Today page links straight to it |
 | Updates | Settings → Advanced | unchanged |
 | Comparison window (diagnostics) | Settings → Advanced switch | unchanged |
-| Review window | own window | restyled: warning banner, Keep mine / Use cleaned, Ctrl+Enter to insert |
+| Review peek | compact window above the pill | warning banner, Keep mine / Use cleaned, Enter to insert, Details on demand |
 | Onboarding | Welcome window | restyled: the Bud is the mark, and the last step shows the before-and-after sentence |
 | Tray menu | WinForms menu | Moss colours, and "Open Ivy Say" is the first row |
 | Reduced motion, high contrast | everywhere | honoured by the Bud's growth, the drawer, the tab underline and the pill morph |
@@ -101,9 +101,10 @@ Each of these is now either implemented honestly or shown as absent in the UI. N
 
 - The Garden's Voice page has no microphone level meter of its own; "Test mic" opens Settings,
   where the test lives.
-- History, Notes, Review, Recovery and the comparison view keep their own windows rather than
-  becoming Garden pages. Settings is the one surface the design puts inside the Garden, and it is
-  the one that moved.
+- History, Notes, Recovery and the comparison view keep their own windows rather than becoming
+  Garden pages. Review and Ask Ivy now open as compact peeks anchored above the pill, with the
+  full transcript, change list, audio and tone controls behind one Details action. Settings is
+  the one surface the design puts inside the Garden, and it is the one that moved.
 - The drawer's Plan row is not shown: the mock's quota card describes a product that does not
   exist (see 2 above). The Garden's Settings page has no Plan tab for the same reason.
 - The mock's per-section vine is a stem that runs the length of each section. It is drawn that way
