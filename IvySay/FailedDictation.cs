@@ -204,13 +204,13 @@ internal static class RetryTargetPolicy
 // disagree. English literals, because the localization layer lands later (Group B).
 internal static class RetryCopy
 {
-    public const string FailureTitle = "Couldn't reach Groq";
-    public const string FailureDetail = "Your recording is still here";
-    public const string RetryFailedTitle = "Still couldn't send it";
+    public const string FailureTitle = "Couldn't send that";
+    public const string FailureDetail = "Your recording is still safe here";
+    public const string RetryFailedTitle = "Still not sent";
     public const string RetryingTitle = "Retrying…";
     public const string RetryingDetail = "Sending the same recording again";
     public const string CancelledTitle = "Retry cancelled";
-    public const string CancelledDetail = "Your recording is still here";
+    public const string CancelledDetail = "Your recording is still safe here";
     public const string TargetChangedTitle = "Your words are ready";
     public const string TargetChangedDetail = "The app you started in is no longer active. Review before pasting.";
     public const string TooLargeTitle = "Recording too large to retry";
@@ -219,7 +219,7 @@ internal static class RetryCopy
     public const string ExpiredDetail = "Failed recordings are kept for 10 minutes";
     public const string RetryAction = "Retry failed dictation";
     public const string DiscardAction = "Discard failed recording";
-    public const string DiscardedTitle = "Recording discarded";
+    public const string DiscardedTitle = "Recording removed";
     public const string DiscardedDetail = "Nothing was kept";
     public const string MissingKeyTitle = "Add your key first";
     public const string MissingKeyDetail = "A retry needs the key that was missing";
