@@ -365,15 +365,20 @@ internal static class Program
                 // A tab, a switch or an explanation for either would be a regression.
                 if (window.Page.FindName("SecurityLevel") != null || window.Page.FindName("SecurityDescription") != null || window.Page.FindName("Polish") != null)
                     throw new Exception("Removed Writing controls are still on the page");
-                // Exactly two shortcuts are pre-assigned, and both are on this tab: start and undo.
-                // A missing undo picker would mean the feature exists without a way to change it.
-                if (window.Page.FindName("ShortcutCapture") == null || window.Page.FindName("UndoShortcutCapture") == null)
-                    throw new Exception("Both shortcut pickers must be on the page");
+                // Three shortcuts are deliberate product defaults on this tab: dictation (unset
+                // until chosen), Ask Ivy and undo. A missing picker would mean the feature exists
+                // without a way to change it.
+                if (window.Page.FindName("ShortcutCapture") == null || window.Page.FindName("UndoShortcutCapture") == null || window.Page.FindName("CommandShortcutCapture") == null)
+                    throw new Exception("All three shortcut pickers must be on the page");
                 // An unchosen dictation shortcut must read as an instruction, not a blank button.
                 if (((Button)window.Page.FindName("ShortcutCapture")).Content is not string startLabel || !startLabel.Contains("Not set", StringComparison.OrdinalIgnoreCase))
                     throw new Exception("An unset dictation shortcut must say so");
                 if (((Button)window.Page.FindName("UndoShortcutCapture")).Content is not string undoLabel || undoLabel != "Ctrl + Alt + Z")
                     throw new Exception("The undo shortcut must use Ctrl + Alt + Z");
+                if (((Button)window.Page.FindName("CommandShortcutCapture")).Content is not string commandLabel || commandLabel != "Ctrl + Alt + R")
+                    throw new Exception("Ask Ivy must be bound to Ctrl + Alt + R by default");
+                if (window.Page.FindName("ShowSelectionBubble") is not CheckBox bubbleSwitch || bubbleSwitch.IsChecked != true)
+                    throw new Exception("Ask Ivy selection bubble must be offered and on by default");
                 phase = 9; tabs.SelectedIndex = 3;
                 window.UpdateLayout();
                 Check(window.Page, "Updates");
@@ -814,6 +819,7 @@ internal static class Program
                 phase = 29; CheckDialog(MessageBoxResult.OK, "OkButton");
                 phase = 30; CheckPreRollOfferButtons();
                 phase = 31; CheckHighContrast();
+                phase = 32; CheckCommandPreview();
                 result = 0;
             }
             catch (Exception ex)
@@ -844,7 +850,7 @@ internal static class Program
             .Where(p => p.CanRead && p.CanWrite && p.GetIndexParameters().Length == 0).ToArray();
         var edited = new HashSet<string>(StringComparer.Ordinal) {
             "ShortcutKey", "ShortcutModifiers", "ShortcutMode", "Shortcut", "UndoShortcutKey", "UndoShortcutModifiers",
-            "CommandShortcutKey", "CommandShortcutModifiers", "StartOnLogin", "KeepMicrophoneReady", "CompressionKbps",
+            "CommandShortcutKey", "CommandShortcutModifiers", "ShowSelectionBubble", "StartOnLogin", "KeepMicrophoneReady", "CompressionKbps",
             "QuickNotesFolder", "Language", "SpellingHints", "Microphone", "ShowVine", "ShowComparison",
             "ComparisonSettingMigrated", "ShowTestingTools", "DiagnosticsEnabled", "ShareNearbyText", "TranscriptionMode", "RecentLanguages"
         };
@@ -1138,6 +1144,66 @@ internal static class Program
                 apply.Invoke(null, new object[] { main });
             }
         }
+    }
+
+    private static void CheckCommandPreview()
+    {
+        var preview = new CommandPreviewWindow("The quick brown fox", "The quick red fox", "Make it shorter", "chrome", true,
+            _ => Task.FromResult("The quick red fox."),
+            _ => Task.FromResult(new CommandAcceptResult(false, "not inserted in this check"))) { ShowInTaskbar = false };
+        try
+        {
+            preview.Show();
+            preview.UpdateLayout();
+            Check(preview, "Ask Ivy preview");
+            if (preview.FindName("DiffText") is not TextBlock diff || diff.Inlines.Count == 0)
+                throw new Exception("Ask Ivy preview has no diff");
+            if (preview.FindName("EnterNote") is not Border note || note.Visibility != Visibility.Visible)
+                throw new Exception("Ask Ivy preview lost the Enter notice");
+            if (preview.FindName("TranslateLanguage") is not ComboBox languages || languages.Items.Count < 5)
+                throw new Exception("Ask Ivy preview has no translation choices");
+            if (preview.FindName("AcceptButton") is not Button accept || accept.Content as string != "Accept")
+                throw new Exception("Ask Ivy preview has no Accept action");
+        }
+        finally { preview.Close(); }
+        CheckSelectionBubble();
+    }
+
+    private static void CheckSelectionBubble()
+    {
+        var type = typeof(SettingsView).Assembly.GetType("IvySay.SelectionBubble")
+            ?? throw new Exception("Ask Ivy selection bubble missing");
+        var constructor = type.GetConstructor(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic,
+            null, new[] { typeof(Action), typeof(Action) }, null)
+            ?? throw new Exception("Ask Ivy selection bubble cannot be constructed");
+        var bubble = (Window)constructor.Invoke(new object[] { new Action(() => { }), null });
+        try
+        {
+            bubble.Show();
+            bubble.UpdateLayout();
+            // The bubble is intentionally smaller than a page, so Check's page-sized threshold
+            // does not apply. Assert its own content and the non-activation contract instead.
+            if (bubble.ActualWidth < 100 || bubble.ActualHeight < 24)
+                throw new Exception("Ask Ivy selection bubble has no layout");
+            if (bubble.FindName("AskButton") is not Button ask || ask.Content == null)
+                throw new Exception("Ask Ivy selection bubble has no Ask action");
+            if (bubble.FindName("ShortcutHint") is not TextBlock hint || string.IsNullOrWhiteSpace(hint.Text))
+                throw new Exception("Ask Ivy selection bubble has no hint");
+            if (bubble.ShowActivated || bubble.Focusable)
+                throw new Exception("Ask Ivy selection bubble could take focus");
+            var previewType = type.Assembly.GetType("IvySay.CommandSelection+SelectionPreview")
+                ?? throw new Exception("Ask Ivy selection preview type missing");
+            var selection = Activator.CreateInstance(previewType, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic,
+                null, new object[] { "Selected text", 100d, 100d, 200d, 120d }, null)
+                ?? throw new Exception("Ask Ivy selection preview cannot be constructed");
+            var showAt = type.GetMethod("ShowAt", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
+                ?? throw new Exception("Ask Ivy selection bubble cannot be placed");
+            showAt.Invoke(bubble, new[] { selection, "Ctrl + Alt + R" });
+            bubble.UpdateLayout();
+            if (bubble.Opacity != 1)
+                throw new Exception("Ask Ivy selection bubble did not become visible");
+        }
+        finally { bubble.Close(); }
     }
 
     private static void CheckPillShape()

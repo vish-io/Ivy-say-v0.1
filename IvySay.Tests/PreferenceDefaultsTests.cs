@@ -16,6 +16,10 @@ public class PreferenceDefaultsTests
         // Standalone defaults start unbound; first-run setup binds a modified dictation shortcut.
         Assert.False(shortcut.Valid);
         Assert.Equal(0x5A, p.UndoShortcutKey); Assert.Equal(3u, p.UndoShortcutModifiers);
+        // Ask Ivy is a product feature, so it ships bound; the bubble is on by default.
+        Assert.Equal(ShortcutBinding.CommandDefaultKey, p.CommandShortcutKey);
+        Assert.Equal(ShortcutBinding.CommandDefaultModifiers, p.CommandShortcutModifiers);
+        Assert.True(p.ShowSelectionBubble);
         Assert.Equal("Guarded", p.SecurityLevel); Assert.True(p.UseAppContext); Assert.True(p.StatusSounds);
         Assert.False(p.StreamDirect);
         Assert.False(p.HistoryEnabled); Assert.False(p.HistoryAudioEnabled); Assert.Equal(30, p.HistoryDays);
@@ -64,6 +68,21 @@ public class PreferenceDefaultsTests
         Assert.True(Preferences.TranscribeWhileSpeaking);
         Assert.Equal(14, Preferences.TranscribeAfterSeconds);
         Assert.Contains("TranscriptionModel", JsonSerializer.Serialize(p));
+    }
+
+    [Fact] public void ACommandShortcutNeverStealsDictationOrUndo()
+    {
+        // A saved command key that equals undo (or dictation) must not shadow it. If the shipped
+        // Ask Ivy default is the colliding key, leave Ask Ivy unbound instead.
+        var undoCollision = Preferences.ParseExisting("""{"UndoShortcutKey":82,"UndoShortcutModifiers":3,"CommandShortcutKey":82,"CommandShortcutModifiers":3}""");
+        Assert.Equal(0, undoCollision.CommandShortcutKey);
+        Assert.Equal(0u, undoCollision.CommandShortcutModifiers);
+        var dictationCollision = Preferences.ParseExisting("""{"ShortcutKey":82,"ShortcutModifiers":3,"CommandShortcutKey":82,"CommandShortcutModifiers":3}""");
+        Assert.Equal(0, dictationCollision.CommandShortcutKey);
+        // A different saved command key that collides falls back to the shipped default.
+        var otherCollision = Preferences.ParseExisting("""{"UndoShortcutKey":90,"UndoShortcutModifiers":3,"CommandShortcutKey":90,"CommandShortcutModifiers":3}""");
+        Assert.Equal(ShortcutBinding.CommandDefaultKey, otherCollision.CommandShortcutKey);
+        Assert.Equal(ShortcutBinding.CommandDefaultModifiers, otherCollision.CommandShortcutModifiers);
     }
 
     [Fact] public void OlderMissingValuesKeepOldDefaults()

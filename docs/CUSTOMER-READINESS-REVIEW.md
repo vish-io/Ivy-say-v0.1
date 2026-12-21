@@ -237,6 +237,8 @@ Keep BYO key for developers and privacy purists; do not make it the default. Add
 
 **Why:** It is the highest-value differentiated feature in the app and is unbound by default and buried in a settings row. Competitors charge for this.
 
+**Status: shipped as Ask Ivy.** It is bound to `Ctrl + Alt + R`, the selection bubble is on by default, and the preview shows a word-level diff with Accept, Try again, Discard, five tone presets, translation and a press-Enter notice. The flow reuses the existing focus, terminal, password, selection and insertion checks; per-app style hints come from the existing learned-style store when that switch is on. Manual microphone/desktop acceptance remains outstanding.
+
 #### 15. Close the correction loop and build Dictionary 2.0 — M
 **What:** after insertion, show a small "Heard / Wrote" card with one-click edit and "remember this". Make on-device learning opt-in but genuinely automatic, with a review queue; add import/export and a larger vocabulary budget (the current prompt hints cap at 160 characters; the vocabulary box caps at 1,000). Keep corrections local and encrypted.
 
@@ -314,7 +316,7 @@ The strategic tension to resolve: **"no account" is a differentiator, but it is 
 - Language expansion and UI localization (#9).
 - Local/offline engine and provider choice (#10).
 - Long-form/continuous dictation (#11).
-- Command Mode as "Rewrite selection" (#14).
+- Command Mode as **Ask Ivy** (#14) — shipped; manual desktop acceptance remains.
 - Dictionary 2.0 and correction loop (#15).
 - Encrypted notes (#18).
 - ARM64 + winget/Store + delta updates (#20).

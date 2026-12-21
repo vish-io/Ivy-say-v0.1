@@ -42,7 +42,7 @@ public partial class SettingsView : UserControl
     private void CaptureCommandShortcut(object sender, RoutedEventArgs e)
     {
         if (capturingShortcut || capturingUndo || capturingCommand) { EndCapture(); return; }
-        if (CanCaptureShortcut?.Invoke() == false) return;
+        if (CanCaptureShortcut?.Invoke() == false) { IvyDialog.Show("Finish this dictation before changing the shortcut.", "Ivy Say"); return; }
         capturingCommand = true; ShortcutCaptureChanged?.Invoke(true);
         CommandShortcutCapture.Content = "Press shortcut… (click to cancel)"; CommandShortcutCapture.Focus();
     }
@@ -85,6 +85,7 @@ public partial class SettingsView : UserControl
             var chosenCommand = new ShortcutBinding(vk, mask, false);
             if (!chosenCommand.Valid || chosenCommand == selectedUndoShortcut || (chosenCommand.Key == selectedShortcut.Key && chosenCommand.Modifiers == selectedShortcut.Modifiers)) return;
             selectedCommandShortcut = chosenCommand;
+            CommandShortcutStatus.Text = "Ask Ivy shortcut not checked until saved.";
         }
         else if (capturingUndo)
         {
@@ -255,6 +256,7 @@ public partial class SettingsView : UserControl
         ShowComparison.IsChecked = preferences.ShowComparison;
         ShowTestingTools.IsChecked = preferences.ShowTestingTools;
         ShareNearbyText.IsChecked = preferences.ShareNearbyText;
+        ShowSelectionBubble.IsChecked = preferences.ShowSelectionBubble;
         DiagnosticsEnabled.IsChecked = preferences.DiagnosticsEnabled;
         TestingTools.Visibility = preferences.ShowTestingTools ? Visibility.Visible : Visibility.Collapsed;
         chosenNotesFolder = preferences.QuickNotesFolder ?? "";
@@ -374,6 +376,7 @@ public partial class SettingsView : UserControl
                 existing.KeepMicrophoneReady = KeepMicrophoneReady.IsChecked == true;
                 if (preRollEdited) existing.PreRollEnabled = PreRollEnabled.IsChecked == true;
                 existing.CompressionKbps = Compression.SelectedIndex switch { 1 => 24, 2 => 32, 3 => 48, _ => 0 };
+                existing.ShowSelectionBubble = ShowSelectionBubble.IsChecked == true;
                 existing.QuickNotesFolder = chosenNotesFolder;
                 if (existing.Language != selectedLanguage && SpeechLanguages.IsHint(selectedLanguage))
                     existing.RecentLanguages = SpeechLanguages.Remember(existing.RecentLanguages, selectedLanguage);
@@ -600,10 +603,11 @@ public partial class SettingsView : UserControl
         ShortcutProblem.Visibility = string.IsNullOrEmpty(problem) ? Visibility.Collapsed : Visibility.Visible;
     }
 
-    internal void ReportRegistration(bool dictationRegistered, bool undoRegistered)
+    internal void ReportRegistration(bool dictationRegistered, bool undoRegistered, bool commandRegistered)
     {
         ShortcutStatus.Text = dictationRegistered ? "Dictation shortcut registered with Windows." : "Dictation shortcut is not registered.";
         UndoStatus.Text = undoRegistered ? "Undo shortcut registered with Windows." : "Undo shortcut is not registered; choose another.";
+        CommandShortcutStatus.Text = commandRegistered ? "Ask Ivy shortcut registered with Windows." : "Ask Ivy shortcut is not registered; choose another.";
     }
 
     internal void RefreshMicrophones()

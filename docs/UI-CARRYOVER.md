@@ -14,9 +14,9 @@ one; where a mock showed something that does not exist, the UI says so instead o
 | Feature | Was | Now |
 | --- | --- | --- |
 | Dictation status, stop, level, elapsed | pill only | pill (Bud + state word + meter + timer + stop) and the Garden's Canopy card |
-| Right-click menu | pill | pill: Open Ivy Say, Settings, Session recovery, Formatting style, Notes, How to use, Cancel processing, version, Quit |
+| Right-click menu | pill | pill: Open Ivy Say, Settings, Session recovery (only while there is text to recover), Notes, Cancel processing, version, Quit |
 | Session recovery / "Get last text back" | pill chip, menu, tray | unchanged, plus the Garden's Canopy card |
-| Formatting style (Clean / Concise / Structured) | pill menu | pill menu, and the Garden's Voice page explains what the three do |
+| Formatting style (Clean / Concise / Structured) | pill menu | the pill's style chip and the Garden's Voice page (which explains what the three do); the menu row was removed |
 | Settings: 5 tabs | Settings window | **a page of the Garden** (`SettingsView`, hosted in `SettingsHost`), reached from the Garden drawer, the tray and the pill menu; no second window, no native title bar |
 | Shortcut and undo-shortcut capture | Settings → Start here | unchanged; the Garden shows the current shortcut as a fact, not a control |
 | Microphone picker, language, trigger mode | Settings → Start here | unchanged; the Garden's Voice page shows what they are set to and links to them |

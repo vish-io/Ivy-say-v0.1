@@ -70,6 +70,8 @@
   <CornerRadius x:Key="LeafCorners">12</CornerRadius>
   <CornerRadius x:Key="ControlCorners">8</CornerRadius>
   <CornerRadius x:Key="PanelCorners">12</CornerRadius>
+  <!-- The floating Ask Ivy selection bubble is the one chip that stays a capsule. Fact chips
+       below use ControlCorners instead, so an app name or a mode reads as a rounded control. -->
   <CornerRadius x:Key="ChipCorners">9999</CornerRadius>
 
   <FontFamily x:Key="DisplayFont">Fonts/#Afacad Flux, Segoe UI, Nirmala UI</FontFamily>
@@ -402,12 +404,14 @@
   </Style>
 
   <!-- ===== Chips and segmented controls ===== -->
-  <!-- A chip states a fact (a device, a language, an app name). Never a button that looks like one. -->
+  <!-- A chip states a fact (a device, a language, an app name). Never a button that looks like one.
+       It is 8 px round, the same as a control: a 22 px capsule turns every app name into a
+       lozenge and stops the chip nesting with the rows around it. -->
   <Style x:Key="Chip" TargetType="Border">
     <Setter Property="Background" Value="{StaticResource secondary}"/>
     <Setter Property="BorderBrush" Value="{StaticResource border}"/>
     <Setter Property="BorderThickness" Value="1"/>
-    <Setter Property="CornerRadius" Value="{StaticResource ChipCorners}"/>
+    <Setter Property="CornerRadius" Value="{StaticResource ControlCorners}"/>
     <Setter Property="Padding" Value="8,2"/>
     <Setter Property="VerticalAlignment" Value="Center"/>
   </Style>
@@ -504,11 +508,13 @@
     <Setter Property="FontFamily" Value="{StaticResource BodyFont}"/>
     <Setter Property="Padding" Value="12,0"/>
     <Setter Property="Height" Value="32"/>
-    <Setter Property="Margin" Value="0,0,8,0"/>
+    <!-- The 8 px gap is on the template Border, not TabItem.Margin: TabPanel subtracts a tab's
+         margin from both Measure and Arrange, which squeezes the template by 8 px and clips the
+         selected chip's right border while leaving its left border visible. -->
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="TabItem">
-          <Border x:Name="Chip" CornerRadius="8" Background="Transparent" BorderBrush="Transparent" BorderThickness="1" Padding="{TemplateBinding Padding}">
+          <Border x:Name="Chip" CornerRadius="8" Background="Transparent" BorderBrush="Transparent" BorderThickness="1" Margin="0,0,8,0" Padding="{TemplateBinding Padding}">
             <ContentPresenter ContentSource="Header" VerticalAlignment="Center" TextElement.Foreground="{TemplateBinding Foreground}"/>
           </Border>
           <ControlTemplate.Triggers>
