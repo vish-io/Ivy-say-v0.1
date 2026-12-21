@@ -1823,6 +1823,11 @@ public partial class MainWindow : Window
         ProcessingDetail.Text = showingPreview ? detail : "Not inserted yet";
         ProcessingDetail.Visibility = processing ? Visibility.Visible : Visibility.Collapsed;
         ProcessingDetail.MaxWidth = showingPreview ? IslandGeometry.PreviewDetailMaxWidth : IslandGeometry.DetailMaxWidth;
+        // A preview can be Arabic, Hebrew or Urdu even while the app's own labels stay English.
+        // The pill's two dynamic lines follow the text instead of hugging the left edge, exactly
+        // as the review and recovery windows already do.
+        TextDirection.Apply(StatusTitle, StatusTitle.Text);
+        TextDirection.Apply(ProcessingDetail, ProcessingDetail.Text);
         System.Windows.Automation.AutomationProperties.SetName(ProcessingDetail, showingPreview ? "Draft preview, not inserted" : "Processing detail");
         System.Windows.Automation.AutomationProperties.SetHelpText(ProcessingDetail, showingPreview ? "Draft preview, not inserted. This text is not in the target." : "Not inserted yet.");
         if (stateChanged && !listening) Lively.State(StatusTitle);
@@ -2518,6 +2523,55 @@ public partial class MainWindow : Window
         }
         ApplyShape(shape, final: false);
     }
+    // The pill inlines its dark palette so it can sit over any application. High contrast is the
+    // one caller that gets to replace that palette: the surface becomes the system window, its
+    // rim and text become the system window text, and the menu follows. Every assignment records
+    // its previous value so turning high contrast off restores the design system in place.
+    private readonly List<Action> highContrastRestore = new();
+    internal void ApplyHighContrast(bool enabled)
+    {
+        if (!enabled)
+        {
+            foreach (Action restore in highContrastRestore) restore();
+            highContrastRestore.Clear();
+            return;
+        }
+        if (highContrastRestore.Count > 0) return;
+        void Set(FrameworkElement element, DependencyProperty property, object value)
+        {
+            object original = element.GetValue(property);
+            highContrastRestore.Add(() => element.SetValue(property, original));
+            element.SetValue(property, value);
+        }
+        Set(PillSurface, Border.BackgroundProperty, SystemColors.WindowBrush);
+        Set(PillSurface, Border.BorderBrushProperty, SystemColors.WindowTextBrush);
+        foreach (TextBlock text in Descendants<TextBlock>(PillSurface)) Set(text, TextBlock.ForegroundProperty, SystemColors.WindowTextBrush);
+        foreach (Button button in Descendants<Button>(PillSurface))
+        {
+            Set(button, Control.BackgroundProperty, SystemColors.ControlBrush);
+            Set(button, Control.ForegroundProperty, SystemColors.ControlTextBrush);
+            Set(button, Control.BorderBrushProperty, SystemColors.WindowTextBrush);
+        }
+        Set(PillMenu, Control.BackgroundProperty, SystemColors.WindowBrush);
+        Set(PillMenu, Control.ForegroundProperty, SystemColors.WindowTextBrush);
+        Set(PillMenu, Control.BorderBrushProperty, SystemColors.WindowTextBrush);
+        foreach (MenuItem item in PillMenu.Items.OfType<MenuItem>())
+        {
+            Set(item, Control.ForegroundProperty, SystemColors.WindowTextBrush);
+            Set(item, Control.BackgroundProperty, SystemColors.WindowBrush);
+        }
+    }
+
+    private static IEnumerable<T> Descendants<T>(DependencyObject root) where T : DependencyObject
+    {
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+        {
+            DependencyObject child = VisualTreeHelper.GetChild(root, i);
+            if (child is T match) yield return match;
+            foreach (T descendant in Descendants<T>(child)) yield return descendant;
+        }
+    }
+
     // The horizontal offset is interpolated in the same shape as everything else, so the surface
     // slides as it grows instead of snapping to centre when the morph ends.
     private IslandShape CurrentShape() => new(
@@ -2537,7 +2591,7 @@ public partial class MainWindow : Window
         // Bottom-align the surface in the fixed window as it changes height, so the resting
         // capsule and the open pill both sit on the same line above the taskbar, and the pill
         // grows upward from where the capsule was rather than drifting away from it.
-        Canvas.SetTop(PillSurface, IslandGeometry.WindowHeight - IslandGeometry.WindowPadding - shape.Height);
+        Canvas.SetTop(PillSurface, IslandGeometry.WindowHeight - IslandGeometry.WindowBottomPadding - shape.Height);
         PillContent.Opacity = shape.TextOpacity;
         IslandDots.Opacity = shape.DotsOpacity;
         // The resting bar only ever shows its dots; the open pill only ever its content. During

@@ -127,6 +127,8 @@ internal static class Program
                 pillRow.Arrange(new Rect(0, 0, contentBox, expandedHeight));
                 if (pillRow.DesiredSize.Width > contentBox + 0.5)
                     throw new Exception($"Preview plus Copy original needs {pillRow.DesiredSize.Width:F0} px; the content box holds {contentBox:F0}");
+                if (undoAction.ActualHeight < 28 || undoAction.ActualWidth < 28)
+                    throw new Exception($"Undo action is {undoAction.ActualWidth:F0}x{undoAction.ActualHeight:F0}, below the 28 px target");
                 double actionRight = pillActions.TransformToAncestor(pillRow).Transform(new Point(pillActions.ActualWidth, 0)).X;
                 if (actionRight > contentBox + 0.5)
                     throw new Exception($"Preview plus Copy original puts the actions {actionRight:F0} px into a {contentBox:F0} px content box");
@@ -161,6 +163,10 @@ internal static class Program
                 // are not always fetchable and the number is the evidence for the review.
                 Say($"measure: retry chips {rowWidth:F0} px of {maxPillWidth:F0} available at {rowWidth / maxPillWidth:P0}");
                 if (rowWidth > maxPillWidth) throw new Exception($"Retry chips need {rowWidth:F0} px and the pill holds {maxPillWidth:F0}");
+                pillRow.Arrange(new Rect(0, 0, rowWidth, expandedHeight));
+                if (retryAction.ActualHeight < 28 || discardAction.ActualHeight < 28 ||
+                    retryAction.ActualWidth < 28 || discardAction.ActualWidth < 28)
+                    throw new Exception("Retry or Discard is below the 28 px target");
                 setStatus.Invoke(main, new[] { "Ready", "", Enum.Parse(pillStateType, "Idle") });
                 var garden = app.Windows.OfType<GardenWindow>().Single(w => w.IsVisible);
                 var title = (TextBlock)garden.FindName("OnboardingTitle");
@@ -807,6 +813,7 @@ internal static class Program
                 phase = 28; CheckDialog(MessageBoxResult.Yes, "YesButton");
                 phase = 29; CheckDialog(MessageBoxResult.OK, "OkButton");
                 phase = 30; CheckPreRollOfferButtons();
+                phase = 31; CheckHighContrast();
                 result = 0;
             }
             catch (Exception ex)
@@ -1086,6 +1093,53 @@ internal static class Program
     // The pill must be a capsule at every point of its morph, must rest small, and must rest
     // again quickly after an insertion. The old geometry animated the corner radius from a
     // small fixed value while the height grew, so a tall pill passed through a square shape.
+    // High contrast is a Windows setting, not a CI runner setting. Force the palette through its
+    // test hook, then verify both the theme brushes and the pill's inlined surface take the system
+    // colours and give the design system back when the hook is cleared.
+    private static void CheckHighContrast()
+    {
+        var type = typeof(SettingsView).Assembly.GetType("IvySay.HighContrastPalette") ?? throw new Exception("HighContrastPalette missing");
+        var flags = System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic;
+        var force = type.GetField("ForTests", flags) ?? throw new Exception("High contrast test hook missing");
+        var apply = type.GetMethod("Apply", flags, null, new[] { typeof(Window) }, null) ?? throw new Exception("High contrast apply missing");
+        var garden = new GardenWindow();
+        garden.Show();
+        garden.UpdateLayout();
+        if (garden.Foreground is not SolidColorBrush original)
+            throw new Exception("The Garden does not use a theme brush");
+        Color before = original.Color;
+        try
+        {
+            force.SetValue(null, true);
+            apply.Invoke(null, new object[] { garden });
+            if (garden.Foreground is not SolidColorBrush changed || changed.Color != SystemColors.WindowTextColor)
+                throw new Exception("High contrast did not recolor theme text");
+        }
+        finally
+        {
+            force.SetValue(null, null);
+            apply.Invoke(null, new object[] { garden });
+            garden.Close();
+        }
+        if (garden.Foreground is not SolidColorBrush restored || restored.Color != before)
+            throw new Exception("Leaving high contrast did not restore the theme text");
+        if (Application.Current.MainWindow is MainWindow main)
+        {
+            var surface = (Border)(main.FindName("PillSurface") ?? throw new Exception("Pill surface missing"));
+            force.SetValue(null, true);
+            try
+            {
+                apply.Invoke(null, new object[] { main });
+                if (surface.Background != SystemColors.WindowBrush) throw new Exception("High contrast did not recolor the pill surface");
+            }
+            finally
+            {
+                force.SetValue(null, null);
+                apply.Invoke(null, new object[] { main });
+            }
+        }
+    }
+
     private static void CheckPillShape()
     {
         // IslandGeometry is internal to the app, so reflect on it the way the rest of this file
@@ -1321,6 +1375,9 @@ internal static class Program
         try
         {
             Check(dialog, "Dialog");
+            var scrollers = Descendants<ScrollViewer>(dialog).ToArray();
+            if (scrollers.Length != 1 || scrollers[0].VerticalScrollBarVisibility != ScrollBarVisibility.Auto)
+                throw new Exception("Dialog must have exactly one scrolling body");
             var button = (Button)(dialog.FindName(buttonName) ?? throw new Exception($"{buttonName} is missing"));
             if (!button.IsVisible) throw new Exception($"{buttonName} is not visible");
             // Keyboard safety: a Yes/No prompt defaults to No, and Escape chooses No. The OK
