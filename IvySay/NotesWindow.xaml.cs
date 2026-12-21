@@ -388,7 +388,7 @@ public partial class NotesWindow : Window
 
     internal void FocusNoteBody() => BodyBox.Focus();
 
-    // Called when the user arrives from Settings → My words → "Make snippets from a note…":
+    // Called when the user arrives from Your words → "Make a phrase from a note…":
     // they asked for snippets, so open that dialog rather than making them find the button.
     internal void PromptSnippets()
     {

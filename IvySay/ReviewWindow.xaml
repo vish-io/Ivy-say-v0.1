@@ -1,25 +1,26 @@
-<Window Icon="/IvySay;component/IvySay.ico" x:Class="IvySay.ReviewWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:IvySay" Cursor="{x:Static local:AppCursors.Arrow}" Title="Ivy Say · Review" Width="640" Height="560" MinWidth="500" MinHeight="440" WindowStartupLocation="CenterScreen" WindowStyle="None" AllowsTransparency="True" ResizeMode="CanResizeWithGrip" Background="Transparent" Foreground="{DynamicResource foreground}" FontFamily="Fonts/#Instrument Sans, Segoe UI, Nirmala UI" UseLayoutRounding="True" SnapsToDevicePixels="True">
+<Window Icon="/IvySay;component/IvySay.ico" x:Class="IvySay.ReviewWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:IvySay" Cursor="{x:Static local:AppCursors.Arrow}" Title="Ivy Say · Review" Width="540" MinWidth="520" MaxWidth="620" SizeToContent="Height" MaxHeight="760" MinHeight="260" WindowStartupLocation="Manual" WindowStyle="None" AllowsTransparency="True" Topmost="True" ShowInTaskbar="False" ResizeMode="NoResize" Background="Transparent" Foreground="{DynamicResource foreground}" FontFamily="Fonts/#Instrument Sans, Segoe UI, Nirmala UI" UseLayoutRounding="True" SnapsToDevicePixels="True">
  <Window.Resources><ResourceDictionary><ResourceDictionary.MergedDictionaries><ResourceDictionary Source="LivingIvyTheme.xaml"/></ResourceDictionary.MergedDictionaries></ResourceDictionary></Window.Resources>
- <Border Background="{StaticResource card}" BorderBrush="{StaticResource border}" BorderThickness="1" CornerRadius="{StaticResource LeafCorners}" Padding="24">
-  <Grid><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+ <Border Background="{StaticResource card}" BorderBrush="{StaticResource border}" BorderThickness="1" CornerRadius="{StaticResource LeafCorners}" Padding="20">
+  <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+  <Grid><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
 
-   <!-- Header: the Bud, the promise this window keeps, and the way out. -->
+   <!-- Header: the Bud, the promise this peek keeps, and the way out. -->
    <Grid MouseLeftButtonDown="DragHeader"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
     <StackPanel Orientation="Horizontal">
      <Border Width="34" Height="34" CornerRadius="{StaticResource LeafCorners}" Background="{StaticResource budSurface}" BorderBrush="{StaticResource budBorder}" BorderThickness="1" Margin="0,0,10,0">
       <local:IvyBudView x:Name="Bud" Width="16" Height="16" State="Leaf" Growth="1"/>
      </Border>
      <StackPanel VerticalAlignment="Center">
-      <TextBlock Text="Review before insert" Style="{StaticResource Title}"/>
-      <TextBlock Text="Esc keeps your text safe" Style="{StaticResource HintText}"/>
+      <TextBlock Text="Review before typing" Style="{StaticResource Title}"/>
+      <TextBlock Text="A quick look. Enter inserts; Esc keeps it out." Style="{StaticResource HintText}"/>
      </StackPanel>
     </StackPanel>
     <Button Grid.Column="1" Content="×" Width="32" Height="32" Padding="0" Click="CloseWindow" Style="{StaticResource QuietButton}" FontSize="17" ToolTip="Discard" AutomationProperties.Name="Discard and close"/>
    </Grid>
 
-   <!-- The reason this window opened, when there is one. It is a banner and not a colour on the
-        whole window: the draft below has to stay readable. -->
-   <Border x:Name="RiskBanner" Grid.Row="1" Background="{StaticResource muted}" BorderBrush="{StaticResource StatusWarning}" BorderThickness="1" CornerRadius="{StaticResource PanelCorners}" Padding="12,10" Margin="0,16,0,0" Visibility="Collapsed">
+   <!-- The reason this peek opened, when there is one. It is a banner and not a colour on the
+        whole card: the draft below has to stay readable. -->
+   <Border x:Name="RiskBanner" Grid.Row="1" Background="{StaticResource muted}" BorderBrush="{StaticResource StatusWarning}" BorderThickness="1" CornerRadius="{StaticResource PanelCorners}" Padding="12,10" Margin="0,14,0,0" Visibility="Collapsed">
     <StackPanel Orientation="Horizontal">
      <TextBlock Text="!" Foreground="{StaticResource StatusWarning}" FontWeight="Bold" FontSize="15" VerticalAlignment="Center" Margin="0,0,10,0"/>
      <StackPanel>
@@ -35,47 +36,59 @@
     </StackPanel>
    </Border>
 
-   <!-- Playback: one row, because hearing the recording back is a check, not a feature. -->
-   <Border x:Name="AudioBar" Grid.Row="2" Background="{StaticResource background}" BorderBrush="{StaticResource border}" BorderThickness="1" CornerRadius="{StaticResource PanelCorners}" Padding="8" Margin="0,12,0,0">
-    <StackPanel Orientation="Horizontal">
-     <Button x:Name="PlayButton" Content="▷ Play" Click="PlayAudio" Style="{StaticResource SecondaryButton}"/>
-     <Button Content="Stop" Click="StopAudio" Style="{StaticResource QuietButton}" Margin="6,0,0,0"/>
-     <TextBlock x:Name="AudioNote" Text="Your recording, never uploaded for review." Style="{StaticResource HintText}" VerticalAlignment="Center" Margin="10,0,0,0"/>
-    </StackPanel>
-   </Border>
-
-   <!-- Draft and transcript: the two things a person compares. The draft is editable; the
-        transcript is what was heard, and is read-only because editing it would be a lie. -->
-   <Grid Grid.Row="3" Margin="0,16,0,0">
-    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="2*"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+   <!-- The draft is the decision. It stays editable in the peek, with the full transcript and
+        change list one click away rather than in the way of the sentence. -->
+   <Grid Grid.Row="2" Margin="0,14,0,0">
+    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
     <DockPanel Margin="0,0,0,6">
      <TextBlock Text="What will be inserted" Style="{StaticResource FieldLabel}" DockPanel.Dock="Left"/>
      <TextBlock x:Name="EditBadge" DockPanel.Dock="Right" HorizontalAlignment="Right" Style="{StaticResource Eyebrow}" Visibility="Collapsed"/>
     </DockPanel>
-    <TextBox x:Name="Draft" Grid.Row="1" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" FontSize="14" AutomationProperties.Name="Text to insert"/>
-    <TextBlock Grid.Row="2" x:Name="HeardLabel" Text="What was heard" Style="{StaticResource FieldLabel}" Margin="0,14,0,6"/>
-    <TextBox x:Name="Transcript" Grid.Row="3" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" FontSize="14" AutomationProperties.Name="Original transcript"/>
+    <TextBox x:Name="Draft" Grid.Row="1" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="72" MaxHeight="120" VerticalScrollBarVisibility="Auto" FontSize="14" AutomationProperties.Name="Text to insert"/>
    </Grid>
 
-   <Expander x:Name="DiffExpander" Grid.Row="4" Header="Every change made to your words" Foreground="{StaticResource mutedForeground}" Margin="0,12,0,0" Expanded="RefreshDiff">
-    <StackPanel>
-     <TextBlock Text="This shows what changed, not whether it is right." Style="{StaticResource HintText}" TextWrapping="Wrap" Margin="0,8,0,4"/>
-     <TextBlock Text="Taken out" Style="{StaticResource FieldLabel}" Margin="0,6,0,4"/>
-     <TextBox x:Name="Removed" IsReadOnly="True" TextWrapping="Wrap" MaxHeight="55" VerticalScrollBarVisibility="Auto"/>
-     <TextBlock Text="Put in" Style="{StaticResource FieldLabel}" Margin="0,6,0,4"/>
-     <TextBox x:Name="Added" IsReadOnly="True" TextWrapping="Wrap" MaxHeight="55" VerticalScrollBarVisibility="Auto"/>
-    </StackPanel>
-   </Expander>
+   <!-- Full detail stays in the same peek. Audio, the words Ivy heard, and the exact change list
+        are evidence for the decision, not a second window. -->
+   <StackPanel x:Name="DetailsPanel" Grid.Row="3" Visibility="Collapsed">
+    <Border x:Name="AudioBar" Background="{StaticResource background}" BorderBrush="{StaticResource border}" BorderThickness="1" CornerRadius="{StaticResource PanelCorners}" Padding="8" Margin="0,14,0,0">
+     <StackPanel Orientation="Horizontal">
+      <Button x:Name="PlayButton" Content="▷ Play" Click="PlayAudio" Style="{StaticResource SecondaryButton}"/>
+      <Button Content="Stop" Click="StopAudio" Style="{StaticResource QuietButton}" Margin="6,0,0,0"/>
+      <TextBlock x:Name="AudioNote" Text="Your recording, never uploaded for review." Style="{StaticResource HintText}" VerticalAlignment="Center" Margin="10,0,0,0"/>
+     </StackPanel>
+    </Border>
 
-   <Grid Grid.Row="5" Margin="0,14,0,0">
-    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-    <TextBlock x:Name="Explanation" TextWrapping="Wrap" Foreground="{StaticResource mutedForeground}" FontSize="12" VerticalAlignment="Center" Margin="0,0,12,0"/>
-    <StackPanel Grid.Column="1" Orientation="Horizontal">
-     <Button Content="Discard" Click="CloseWindow" Style="{StaticResource QuietButton}"/>
-     <Button Content="Copy" Click="CopyText" Style="{StaticResource SecondaryButton}" Margin="6,0,0,0"/>
-     <Button x:Name="InsertButton" Content="Insert" Click="Insert" Margin="6,0,0,0" IsDefault="True" ToolTip="Insert (Ctrl+Enter)"/>
-    </StackPanel>
+    <TextBlock x:Name="HeardLabel" Text="What was heard" Style="{StaticResource FieldLabel}" Margin="0,12,0,6"/>
+    <TextBox x:Name="Transcript" Height="88" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" FontSize="14" AutomationProperties.Name="Original words"/>
+
+    <Expander x:Name="DiffExpander" Header="Every change made to your words" Foreground="{StaticResource mutedForeground}" Margin="0,12,0,0" Expanded="RefreshDiff">
+     <StackPanel>
+      <TextBlock Text="This shows what changed, not whether it is right." Style="{StaticResource HintText}" TextWrapping="Wrap" Margin="0,8,0,4"/>
+      <TextBlock Text="Taken out" Style="{StaticResource FieldLabel}" Margin="0,6,0,4"/>
+      <TextBox x:Name="Removed" IsReadOnly="True" TextWrapping="Wrap" MaxHeight="55" VerticalScrollBarVisibility="Auto"/>
+      <TextBlock Text="Put in" Style="{StaticResource FieldLabel}" Margin="0,6,0,4"/>
+      <TextBox x:Name="Added" IsReadOnly="True" TextWrapping="Wrap" MaxHeight="55" VerticalScrollBarVisibility="Auto"/>
+     </StackPanel>
+    </Expander>
+   </StackPanel>
+
+   <Grid Grid.Row="4" Margin="0,14,0,0">
+    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+    <TextBlock x:Name="Explanation" TextWrapping="Wrap" Foreground="{StaticResource mutedForeground}" FontSize="12" Margin="0,0,0,10"/>
+    <Grid Grid.Row="1">
+     <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+     <StackPanel Orientation="Horizontal">
+      <Button x:Name="DetailsButton" Content="Details" Click="ToggleDetails" Style="{StaticResource QuietButton}" ToolTip="Show audio, the words heard and changes" AutomationProperties.Name="Show full review details"/>
+      <TextBlock x:Name="ShortcutHint" Text="Enter inserts" Style="{StaticResource HintText}" VerticalAlignment="Center" Margin="10,0,0,0"/>
+     </StackPanel>
+     <StackPanel Grid.Column="1" Orientation="Horizontal">
+      <Button Content="Discard" Click="CloseWindow" Style="{StaticResource QuietButton}"/>
+      <Button x:Name="CopyButton" Content="Copy" Click="CopyText" Style="{StaticResource SecondaryButton}" Margin="6,0,0,0"/>
+      <Button x:Name="InsertButton" Content="Insert" Click="Insert" Margin="6,0,0,0" IsDefault="True" ToolTip="Insert (Ctrl+Enter)"/>
+     </StackPanel>
+    </Grid>
    </Grid>
   </Grid>
+  </ScrollViewer>
  </Border>
 </Window>

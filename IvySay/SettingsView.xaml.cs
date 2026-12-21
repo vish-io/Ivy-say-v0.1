@@ -4,7 +4,6 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
-using System.Windows.Threading;
 using NAudio.Wave;
 
 namespace IvySay;
@@ -13,18 +12,16 @@ namespace IvySay;
 //
 // It used to be a separate 900x760 window with a native frame: a second OS window with a blue
 // title bar, its own wordmark and its own Esc contract, which is exactly what the v3 design does
-// not do. Everything here — the tabs, the five pages, the save bar, all of the behaviour — is
+// not do. Everything here — the tabs, the three pages, the save bar, all of the behaviour — is
 // unchanged; what changed is that the Garden hosts it inside its own frame, beside its own vine,
 // so there is one window and one palette. The only seams are Detached when the host puts the page
 // away (the same cleanup a close did) and Exit.
 public partial class SettingsView : UserControl
 {
-    private bool personalizationReadable = true;
     private bool initialized;
     private int previousSettingsTab = -1;
-    private bool settingsDirty, personalDirty;
+    private bool settingsDirty;
     private bool preRollEdited, updatingPreRoll;
-    private string? editingHeard;
     private bool capturingShortcut, capturingUndo, capturingCommand;
     private ShortcutBinding selectedShortcut, selectedUndoShortcut, selectedCommandShortcut;
     internal Func<ShortcutBinding, string?>? ApplyShortcut { get; set; }
@@ -115,39 +112,14 @@ public partial class SettingsView : UserControl
     private void DeleteBufferedAudio(object sender, RoutedEventArgs e) => DeletePreRoll?.Invoke();
     private int saveVersion;
     internal bool IsSecretEditor(TextBoxBase editor) => ReferenceEquals(editor, VisibleApiKey);
-    // "Save" is easy to forget when the app has been quietly saving other things for years. A
-    // change on a number or a switch applies itself a moment after the last edit; the bar says so,
-    // and the button is still there for anybody who would rather press it. Words and corrections
-    // stay manual: they are a deliberately separate store with their own delete.
-    private readonly DispatcherTimer autoSave = new() { Interval = TimeSpan.FromMilliseconds(900) };
     // Typed numbers wait for the Save button: they can be half-finished. The history
     // switches live on the History page now, so nothing here needs a confirmation dialog.
     private static bool NeedsConfirmation(object source) => source is TextBox;
-    private void ScheduleAutoSave()
-    {
-        if (!initialized) return;
-        autoSave.Stop();
-        autoSave.Tick -= AutoSaveElapsed;
-        autoSave.Tick += AutoSaveElapsed;
-        autoSave.Start();
-    }
-    private void AutoSaveElapsed(object? sender, EventArgs e)
-    {
-        autoSave.Stop();
-        if (!settingsDirty || HasCorrectionDraft()) return;
-        // Reuses the exact path a click on Save takes, so confirmations, validation and the
-        // restart-a-shortcut behaviour cannot diverge between the two.
-        SavePreferences(this, new RoutedEventArgs());
-        if (!settingsDirty) SaveState.Text = "Saved";
-    }
     private void MarkDirty(object sender, RoutedEventArgs e)
     {
-        if (!initialized || e.OriginalSource is not (ComboBox or CheckBox or TextBox) || e.OriginalSource == VisibleApiKey || e.OriginalSource == HeardInput || e.OriginalSource == WrittenInput) return;
-        bool personal = e.OriginalSource == Vocabulary || e.OriginalSource == Corrections || e.OriginalSource == Snippets || e.OriginalSource == UseSnippets || e.OriginalSource == SmartSnippetsEnabled || e.OriginalSource == UsePersonalization || e.OriginalSource == LearnCorrections || e.OriginalSource == LearnedWords || e.OriginalSource == LearnAppStyles;
-        if (e.OriginalSource == AppStyleList) return;
-        if (personal) personalDirty = true; else settingsDirty = true;
+        if (!initialized || e.OriginalSource is not (ComboBox or CheckBox or TextBox) || e.OriginalSource == VisibleApiKey) return;
+        settingsDirty = true;
         RefreshSaveState();
-        if (personal) { ScheduleAutoSave(); return; }
         // Some switches ask a question before they can be saved. Those wait for the Save button:
         // a confirmation dialog appearing while somebody is still reading a paragraph is worse
         // than the click it saves.
@@ -234,7 +206,7 @@ public partial class SettingsView : UserControl
         SpokenLanguage.SelectedItem = SpeechLanguages.All.FirstOrDefault(x => x.Code == preferences.Language) ?? SpeechLanguages.All[0];
         TranscriptionMode.SelectedIndex = TranscriptionModes.Normalize(preferences.TranscriptionMode) switch { "cloud" => 1, "local" => 2, _ => 0 };
         RefreshLocalSpeech();
-        RefreshStatus(); RefreshStats(); ShowKeyPanel(!KeyStore.Exists && !TranscriptionSetup.IsReady(preferences, false)); RefreshUpdateStatus();
+        RefreshStatus(); ShowKeyPanel(!KeyStore.Exists && !TranscriptionSetup.IsReady(preferences, false)); RefreshUpdateStatus();
         SpellingHints.Text = preferences.SpellingHints;
         Compression.SelectedIndex = preferences.CompressionKbps switch { 24 => 1, 32 => 2, 48 => 3, _ => 0 };
         RefreshMicrophoneList(preferences.Microphone);
@@ -261,16 +233,8 @@ public partial class SettingsView : UserControl
         TestingTools.Visibility = preferences.ShowTestingTools ? Visibility.Visible : Visibility.Collapsed;
         chosenNotesFolder = preferences.QuickNotesFolder ?? "";
         ShowNotesFolder(chosenNotesFolder);
-        UsePersonalization.IsChecked = preferences.UsePersonalization;
-        LearnCorrections.IsChecked = preferences.LearnCorrections;
-        LearningStatus.Text = LearningFeedback.Message;
-        LearnAppStyles.IsChecked = preferences.LearnAppStyles;
         using (var updates = new AutomaticUpdates())
             UpdateStatus.Text = UpdateDescription(updates);
-        UseSnippets.IsChecked = preferences.UseSnippets;
-        SmartSnippetsEnabled.IsChecked = preferences.SmartSnippets;
-        try { var data = PersonalizationStore.Load(); Vocabulary.Text = data.Vocabulary; LearnedWords.Text = data.LearnedWords; Corrections.Text = data.Corrections; Snippets.Text = data.Snippets; RefreshAppStyles(data); }
-        catch { personalizationReadable = false; IvyDialog.Show("Your saved words can't be opened. Delete them before saving new ones.", "Ivy Say"); }
         selectedShortcut = ShortcutBinding.From(preferences);
         selectedUndoShortcut = new ShortcutBinding(preferences.UndoShortcutKey, preferences.UndoShortcutModifiers, false);
         selectedCommandShortcut = new ShortcutBinding(preferences.CommandShortcutKey, preferences.CommandShortcutModifiers, false);
@@ -484,15 +448,10 @@ public partial class SettingsView : UserControl
 
     private void SettingsTabChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (SettingsTabs == null || GeneralSettingsSave == null || PersonalSettingsSave == null || e.Source != SettingsTabs) return;
-        if (SettingsTabs.SelectedIndex == 4) RefreshDiagnostics();
-        // Tabs are Start here · Extras · My words · Updates · Advanced. My words has its
-        // own save and delete actions, so the shared Save button stands down there.
-        bool wordsTab = SettingsTabs.SelectedIndex == 2;
-        GeneralSettingsSave.Visibility = wordsTab ? Visibility.Collapsed : Visibility.Visible;
-        PersonalSettingsSave.Visibility = wordsTab ? Visibility.Visible : Visibility.Collapsed;
+        if (SettingsTabs == null || GeneralSettingsSave == null || e.Source != SettingsTabs) return;
+        if (SettingsTabs.SelectedIndex == 2) RefreshDiagnostics();
         RefreshSaveState();
-        // Every tab starts at its own top. One scroll region is shared by all five tabs, so
+        // Every tab starts at its own top. One scroll region is shared by all three tabs, so
         // without this, scrolling halfway down Advanced and then opening Start here would land
         // in the middle of a page that has nothing above the fold to explain the offset.
         if (SettingsTabs.Template?.FindName("TabScroll", SettingsTabs) is ScrollViewer tabScroll) tabScroll.ScrollToTop();
@@ -504,19 +463,13 @@ public partial class SettingsView : UserControl
     private void RefreshSaveState()
     {
         if (SaveState == null) return;
-        SaveState.Text = HasCorrectionDraft() ? "Add or clear the entry below"
-            : settingsDirty && personalDirty ? "Not saved yet. Press Save."
-            : settingsDirty ? "Not saved yet. Press Save."
-            : personalDirty ? "Your words aren't saved yet"
-            : "All changes saved";
+        SaveState.Text = settingsDirty ? "Not saved yet. Press Save." : "All changes saved";
         if (SaveDot != null)
-            SaveDot.Fill = Palette.Brush(HasCorrectionDraft() || personalDirty ? Palette.Warning : settingsDirty ? Palette.MutedForeground : Palette.Success);
+            SaveDot.Fill = Palette.Brush(settingsDirty ? Palette.MutedForeground : Palette.Success);
         // The Garden's header Bud holds the same state as this dot: a knot while something is
         // wrong or unsaved, a landed leaf when everything is saved. Two places, one meaning, and
         // the page owns the value so the shell never has to guess it.
-        bool draft = HasCorrectionDraft();
-        bool unsavedNow = settingsDirty || personalDirty;
-        var next = draft ? IvyBudView.BudState.Knot : unsavedNow ? IvyBudView.BudState.Grow : IvyBudView.BudState.Leaf;
+        var next = settingsDirty ? IvyBudView.BudState.Grow : IvyBudView.BudState.Leaf;
         if (SaveStateBud != next)
         {
             SaveStateBud = next;
@@ -571,9 +524,9 @@ public partial class SettingsView : UserControl
     private void LetGo() => CloseRequested?.Invoke(this, EventArgs.Empty);
     internal void Detach() => Detached?.Invoke(this, EventArgs.Empty);
 
-    // The Garden can be asked to show a specific page, so "Manage words" lands on My words rather
+    // The Garden can be asked to show a specific page, so a named link lands on its own tab rather
     // than at the top of Start here.
-    internal bool HasUnsavedChanges => initialized && (settingsDirty || personalDirty || HasCorrectionDraft());
+    internal bool HasUnsavedChanges => initialized && settingsDirty;
 
     // What the page's own state means, in the shape the shell draws beside the title.
     internal IvyBudView.BudState SaveStateBud { get; private set; } = IvyBudView.BudState.Leaf;
@@ -630,156 +583,17 @@ public partial class SettingsView : UserControl
     {
         int index = page switch
         {
+            // Words moved to the Garden's own Your words page. The update controls now live on
+            // Advanced, so both old names land there rather than on a tab that no longer exists.
             "words" => 2,
-            "updates" => 3,
-            "advanced" => 4,
+            "updates" => 2,
+            "advanced" => 2,
             // The mocks' drawer groups map here too, so "More" and "All settings" land where the
             // control they describe actually lives.
             "extras" => 1,
             _ => 0,
         };
         if (SettingsTabs != null && index < SettingsTabs.Items.Count) SettingsTabs.SelectedIndex = index;
-    }
-    private void RefreshStats()
-    {
-        try
-        {
-            double? average = UsageStatistics.Default.SevenDayAverage(DateTime.Now);
-            StatsValue.Text = average.HasValue ? $"{average.Value:F0} WPM" : "— WPM";
-            StatsDetail.Text = average.HasValue ? "Average words per minute" : "Your average will appear after you start dictating.";
-        }
-        catch { StatsValue.Text = "— WPM"; StatsDetail.Text = "Statistics unavailable on this device."; }
-    }
-    private void ClearStats(object sender, RoutedEventArgs e)
-    {
-        if (IvyDialog.Show("Clear your local dictation statistics?", "Ivy Say", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
-        try { UsageStatistics.Default.Clear(); RefreshStats(); }
-        catch { IvyDialog.Show("Could not clear local statistics.", "Ivy Say"); }
-    }
-    private bool HasCorrectionDraft() => editingHeard != null || !string.IsNullOrWhiteSpace(HeardInput?.Text) || !string.IsNullOrWhiteSpace(WrittenInput?.Text);
-    private void CorrectionDraftChanged(object sender, TextChangedEventArgs e)
-    {
-        if (CancelCorrectionEdit != null) CancelCorrectionEdit.Visibility = HasCorrectionDraft() ? Visibility.Visible : Visibility.Collapsed;
-        if (initialized) RefreshSaveState();
-    }
-    private void CancelCorrectionDraft(object sender, RoutedEventArgs e) => ClearCorrectionDraft();
-    private void CorrectionsChanged(object sender, TextChangedEventArgs e) => RefreshCorrectionCards();
-    private void RefreshCorrectionCards()
-    {
-        if (CorrectionCards == null || CorrectionCount == null || Corrections == null) return;
-        CorrectionCards.Children.Clear();
-        var lines = Corrections.Text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        CorrectionCount.Text = lines.Length == 0 ? "No corrections yet — add the words you use." : $"{lines.Length} {(lines.Length == 1 ? "correction" : "corrections")} · save to apply";
-        foreach (string line in lines)
-        {
-            string[] parts = line.Split("=>", StringSplitOptions.None);
-            if (parts.Length != 2) continue; // Preserve invalid bulk entries for the existing save validation.
-            string heard = parts[0].Trim(), written = parts[1].Trim();
-            var row = new Grid { Margin = new Thickness(0, 4, 0, 0) };
-            row.ColumnDefinitions.Add(new ColumnDefinition()); row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            var label = new TextBlock { Text = heard + "  →  " + written, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 4, 8, 4) };
-            // Quiet buttons: the row is the content, and two filled buttons on every line would
-            // turn the list into a wall of green.
-            var edit = new Button { Content = "Edit", Style = TryStyle("QuietButton"), ToolTip = "Edit " + heard };
-            var remove = new Button { Content = "Remove", Style = TryStyle("QuietButton"), Margin = new Thickness(6, 0, 0, 0), ToolTip = "Remove " + heard };
-            edit.Click += (_, _) => { editingHeard = heard; HeardInput.Text = heard; WrittenInput.Text = written; AddCorrectionButton.Content = "Update"; ShowCorrectionMessage("Editing this entry. Update it, or clear it to cancel."); HeardInput.Focus(); };
-            remove.Click += (_, _) => { var current = Corrections.Text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Where(x => !string.Equals(x, line, StringComparison.Ordinal)).ToArray(); Corrections.Text = string.Join("\n", current); if (editingHeard == heard) ClearCorrectionDraft(); };
-            Grid.SetColumn(edit, 1); Grid.SetColumn(remove, 2); row.Children.Add(label); row.Children.Add(edit); row.Children.Add(remove);
-            // A correction is a leaf-shaped card, the same shape as every other row in the app.
-            CorrectionCards.Children.Add(new Border { Background = Palette.Brush(Palette.Card), BorderBrush = Palette.Brush(Palette.Border), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(12), Padding = new Thickness(6, 4, 6, 4), Child = row, Margin = new Thickness(0, 0, 0, 6) });
-        }
-    }
-    // Styles live in the merged theme, so a code-painted button asks for one by key. A missing
-    // key must not throw: the default style is still a usable button.
-    private Style? TryStyle(string key) => TryFindResource(key) as Style;
-    // A correction can be quoted Arabic or Hebrew. The message follows its own text so an
-    // inline error does not read as left-aligned English inside a right-to-left entry.
-    private void ShowCorrectionMessage(string message)
-    {
-        CorrectionMessage.Text = message;
-        TextDirection.Apply(CorrectionMessage, message);
-    }
-    private void ClearCorrectionDraft() { editingHeard = null; HeardInput.Clear(); WrittenInput.Clear(); AddCorrectionButton.Content = "Add"; CancelCorrectionEdit.Visibility = Visibility.Collapsed; ShowCorrectionMessage(""); RefreshSaveState(); }
-    private void AddCorrection(object sender, RoutedEventArgs e)
-    {
-        string heard = HeardInput.Text.Trim(), written = WrittenInput.Text.Trim();
-        if (heard.Contains("=>") || written.Contains("=>")) { ShowCorrectionMessage("Phrases cannot contain the correction separator."); return; }
-        var lines = Corrections.Text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
-        if (editingHeard != null)
-        {
-            int index = lines.FindIndex(x => x.Split("=>", StringSplitOptions.None) is var parts && parts.Length == 2 && string.Equals(parts[0].Trim(), editingHeard, StringComparison.OrdinalIgnoreCase));
-            if (index < 0) { ShowCorrectionMessage("That entry changed. Select it again before updating."); return; }
-            lines.RemoveAt(index);
-        }
-        lines.Add(heard + " => " + written);
-        string candidate = string.Join("\n", lines);
-        try
-        {
-            if (candidate.Length > 4500) throw new ArgumentException("Corrections are too long.");
-            PersonalizationRules.Parse(candidate);
-            Corrections.Text = candidate; ClearCorrectionDraft();
-        }
-        catch (ArgumentException ex) { ShowCorrectionMessage(ex.Message); }
-    }
-    private void SavePersonalization(object sender, RoutedEventArgs e)
-    {
-        if (HasCorrectionDraft()) { ShowCorrectionMessage("Add or clear the current entry before saving."); SettingsTabs.SelectedIndex = 2; return; }
-        if (!personalizationReadable) { IvyDialog.Show("Your saved words can't be read. Delete them before saving new ones.", "Ivy Say"); return; }
-        try
-        {
-            var data = PersonalizationStore.Load();
-            data.Vocabulary = Vocabulary.Text.Trim(); data.LearnedWords = LearnedWords.Text.Trim(); data.Corrections = Corrections.Text.Trim(); data.Snippets = Snippets.Text.Trim();
-            var names = SnippetRules.Parse(data.Snippets).Entries.Select(x => x.Key).ToArray();
-            string approved = string.Join("\n", names);
-            if (SmartSnippetsEnabled.IsChecked == true && (approved != data.ApprovedSnippetNames || !Preferences.Load().SmartSnippets))
-            {
-                if (names.Length == 0) { IvyDialog.Show("Add a snippet before enabling matching by meaning.", "Ivy Say"); return; }
-                if (IvyDialog.Show("These snippet names will be sent to Groq as descriptions when matching is enabled:\n\n" + approved + "\n\nCheck that none contain secrets or sensitive details. Snippet contents stay on this device. Approve sharing these names?", "Ivy Say", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
-            }
-            data.ApprovedSnippetNames = SmartSnippetsEnabled.IsChecked == true ? approved : "";
-            PersonalizationStore.Save(data);
-            var preferences = Preferences.Load();
-            preferences.UsePersonalization = UsePersonalization.IsChecked == true;
-            preferences.LearnCorrections = LearnCorrections.IsChecked == true;
-            preferences.LearnAppStyles = LearnAppStyles.IsChecked == true;
-            preferences.UseSnippets = UseSnippets.IsChecked == true;
-            preferences.SmartSnippets = SmartSnippetsEnabled.IsChecked == true;
-            preferences.Save();
-            personalDirty = false; RefreshSaveState();
-            IvyDialog.Show("Saved. It applies from your next dictation.", "Ivy Say");
-        }
-        catch (ArgumentException ex) { IvyDialog.Show(ex.Message, "Ivy Say"); }
-        catch { IvyDialog.Show("Could not securely save personalization.", "Ivy Say"); }
-    }
-    private void RefreshAppStyles(PersonalizationData data)
-    {
-        AppStyleList.Items.Clear();
-        foreach (var profile in data.AppStyles.OrderBy(p => p.App, StringComparer.OrdinalIgnoreCase))
-            AppStyleList.Items.Add(new ComboBoxItem { Content = AppStyleProfiles.Summary(profile), Tag = profile.App });
-        if (AppStyleList.Items.Count > 0) AppStyleList.SelectedIndex = 0;
-    }
-    private void RemoveAppStyle(object sender, RoutedEventArgs e)
-    {
-        if (!personalizationReadable || AppStyleList.SelectedItem is not ComboBoxItem item || item.Tag is not string name) return;
-        try { var data = PersonalizationStore.Load(); data.AppStyles.RemoveAll(p => p.App == name); PersonalizationStore.Save(data); RefreshAppStyles(data); }
-        catch { IvyDialog.Show("Could not remove the app profile.", "Ivy Say"); }
-    }
-    private void ClearAppStyles(object sender, RoutedEventArgs e)
-    {
-        if (!personalizationReadable || IvyDialog.Show("Delete all learned app profiles?", "Ivy Say", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
-        try { var data = PersonalizationStore.Load(); data.AppStyles.Clear(); PersonalizationStore.Save(data); RefreshAppStyles(data); }
-        catch { IvyDialog.Show("Could not remove app profiles.", "Ivy Say"); }
-    }
-    private void DeletePersonalization(object sender, RoutedEventArgs e)
-    {
-        if (IvyDialog.Show("Delete all your saved words, rules and snippets from this device?", "Ivy Say", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
-        try
-        {
-            PersonalizationStore.Delete();
-            var preferences = Preferences.Load(); preferences.UsePersonalization = false; preferences.LearnCorrections = false; preferences.LearnAppStyles = false; preferences.UseSnippets = false; preferences.SmartSnippets = false; preferences.Save();
-            Vocabulary.Clear(); LearnedWords.Clear(); Corrections.Clear(); Snippets.Clear(); UseSnippets.IsChecked = false; SmartSnippetsEnabled.IsChecked = false; UsePersonalization.IsChecked = false; LearnCorrections.IsChecked = false; LearnAppStyles.IsChecked = false; AppStyleList.Items.Clear(); ClearCorrectionDraft(); personalizationReadable = true; personalDirty = false; RefreshSaveState();
-        }
-        catch { IvyDialog.Show("Couldn't delete your saved words. Nothing else changed.", "Ivy Say"); }
     }
     private void RefreshStatus()
     {
@@ -813,7 +627,7 @@ public partial class SettingsView : UserControl
     internal Action? Exit { get; set; }
     private void Quit(object sender, RoutedEventArgs e)
     {
-        if (settingsDirty || personalDirty)
+        if (settingsDirty)
         {
             if (IvyDialog.Show("You have unsaved changes. Quit anyway?", "Ivy Say · Quit", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
         }
@@ -988,7 +802,6 @@ public partial class SettingsView : UserControl
         catch { DiagnosticsAction.Text = "Microphone test failed."; }
         finally { TestMicrophoneButton.IsEnabled = true; RefreshDiagnostics(); }
     }
-    private void CheckUpdatesFromDiagnostics(object sender, RoutedEventArgs e) => CheckForUpdatesNow(sender, e);
     private void OpenSupportReport(object sender, RoutedEventArgs e)
     {
         try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://github.com/vish-io/Ivy-say-v0.1/issues/new?template=bug_report.yml") { UseShellExecute = true }); }

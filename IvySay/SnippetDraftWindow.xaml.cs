@@ -7,7 +7,7 @@ namespace IvySay;
 
 // Turning notes into snippets, with the friction removed rather than explained.
 //
-// The old path was: find Settings → My words, scroll to Snippets, type "spoken phrase => text" by
+// The old path was: open Your words, scroll to Saved phrases, type "spoken phrase => text" by
 // hand, save, tick a checkbox, save again. This dialog starts from notes the user already wrote,
 // fills both halves in, shows what will happen in words ("say this, get that"), and saves in one
 // press. Every field stays editable because an automatic phrase is a guess.
@@ -143,7 +143,7 @@ public partial class SnippetDraftWindow : Window
         string message = $"{added} snippet{(added == 1 ? "" : "s")} added";
         if (skipped.Count > 0) message += $"; {skipped.Count} skipped because the phrase already exists";
         IvyDialog.Show(message + ". Say the phrase in any app to insert the note's text. Snippet expansion is " +
-            (EnableExpansion.IsChecked == true ? "on." : "off — turn it on in Settings → My words."), "Ivy Say · Snippets");
+            (EnableExpansion.IsChecked == true ? "on." : "off — turn it on in Your words."), "Ivy Say · Snippets");
         DialogResult = true;
     }
 

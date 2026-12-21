@@ -32,6 +32,8 @@ public partial class GardenWindow : Window
     private const int SettingsIndex = 5;
     private int currentPage;
     private string? editingCorrection;
+    private bool wordsDirty;
+    private bool fillingWords;
     private bool editingHomeKey;
     private string? homeKeyMessage;
     private bool? lastHomeKeyExists;
@@ -96,6 +98,7 @@ public partial class GardenWindow : Window
             else if (!SetupReady(SafeLoadPreferences())) FocusKey();
         };
         PreviewKeyDown += OnPreviewKey;
+        Closing += (_, e) => { if (!ConfirmLeaveWords()) e.Cancel = true; };
         Closed += (_, _) => { StopHistoryPlayback(); settingsPage = null; };
     }
 
@@ -121,6 +124,17 @@ public partial class GardenWindow : Window
         ShowPage(HistoryIndex);
     }
 
+    private bool ConfirmLeaveWords()
+    {
+        if (!wordsDirty) return true;
+        if (IvyDialog.Show("Leave your words without saving?", "Ivy Say", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+            return false;
+        wordsDirty = false;
+        WordsSaveButton.Visibility = Visibility.Collapsed;
+        WordsSaveState.Text = "All changes saved";
+        return true;
+    }
+
     // ---------- pages ----------
 
     private void Navigate(object sender, RoutedEventArgs e)
@@ -133,6 +147,9 @@ public partial class GardenWindow : Window
     private void ShowPage(int index)
     {
         index = Math.Clamp(index, 0, PageNames.Length - 1);
+        // Your words is the only page that can hold unsaved edits. Leaving it asks first, and a
+        // "no" keeps the user where the edits are rather than silently discarding them.
+        if (currentPage == 1 && index != 1 && !ConfirmLeaveWords()) return;
         bool leavingSettings = currentPage == SettingsIndex && index != SettingsIndex;
         if (leavingSettings && settingsPage is { } open)
         {
@@ -356,26 +373,41 @@ public partial class GardenWindow : Window
 
     private void FillWords(Preferences preferences)
     {
-        string corrections = "";
-        try
+        // The page has a real Save button, so a background refresh must never overwrite words the
+        // user is still editing. Loading runs once on entry and again after a successful save.
+        if (!wordsDirty)
         {
-            var data = PersonalizationStore.Load();
-            corrections = data.Corrections ?? "";
-            Vocabulary.Text = data.Vocabulary;
-            LearnedWords.Text = data.LearnedWords;
-            Snippets.Text = data.Snippets;
-            UsePersonalization.IsChecked = preferences.UsePersonalization;
-            LearnCorrections.IsChecked = preferences.LearnCorrections;
-            LearnAppStyles.IsChecked = preferences.LearnAppStyles;
-            UseSnippets.IsChecked = preferences.UseSnippets;
-            SmartSnippetsEnabled.IsChecked = preferences.SmartSnippets;
-            RefreshAppStyles(data);
+            fillingWords = true;
+            try
+            {
+                var data = PersonalizationStore.Load();
+                string corrections = data.Corrections ?? "";
+                Corrections.Text = corrections;
+                Vocabulary.Text = data.Vocabulary;
+                LearnedWords.Text = data.LearnedWords;
+                Snippets.Text = data.Snippets;
+                UsePersonalization.IsChecked = preferences.UsePersonalization;
+                LearnCorrections.IsChecked = preferences.LearnCorrections;
+                LearnAppStyles.IsChecked = preferences.LearnAppStyles;
+                UseSnippets.IsChecked = preferences.UseSnippets;
+                SmartSnippetsEnabled.IsChecked = preferences.SmartSnippets;
+                LearningStatus.Text = LearningFeedback.Message;
+                RefreshAppStyles(data);
+            }
+            catch (Exception) { }
+            finally { fillingWords = false; }
         }
-        catch (Exception) { }
+        FillCorrectionRows();
+        FillStats();
+    }
+
+    private void FillCorrectionRows()
+    {
         CorrectionRows.Children.Clear();
         List<KeyValuePair<string, string>> all;
+        string corrections = Corrections.Text;
         try { all = CorrectionList.Read(corrections); }
-        catch (ArgumentException) { CorrectionEmpty.Text = "Could not read saved corrections. Open My words in Settings to review them."; all = new(); }
+        catch (ArgumentException) { CorrectionEmpty.Text = "Could not read these corrections. Fix the text below, then save."; all = new(); }
         string filter = WordsSearch.Text.Trim();
         var pairs = all.Where(p => p.Key.Contains(filter, StringComparison.OrdinalIgnoreCase) || p.Value.Contains(filter, StringComparison.OrdinalIgnoreCase)).ToList();
         foreach (var pair in pairs) CorrectionRows.Children.Add(CorrectionRow(pair.Key, pair.Value, pair.Key, pair.Value));
@@ -383,7 +415,6 @@ public partial class GardenWindow : Window
         else if (corrections.Length == 0) CorrectionEmpty.Text = "No corrections yet. Add the words Ivy gets wrong.";
         CorrectionEmpty.Visibility = pairs.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         CorrectionCount.Text = filter.Length == 0 ? $"{all.Count} of 25" : $"{pairs.Count} shown · {all.Count} of 25";
-        FillStats();
     }
 
     // The two actions remain visible and focusable for mouse, touch and keyboard users.
@@ -446,6 +477,9 @@ public partial class GardenWindow : Window
         if (heard.Contains('=') || written.Contains('=')) { CorrectionMessage.Text = "Phrases cannot contain the equals sign."; return; }
         try
         {
+            // If the user is also editing the raw text, apply this row change to their draft as
+            // well. Reloading the store over it would silently discard what they typed.
+            string? draft = wordsDirty ? CorrectionList.Save(Corrections.Text, editingCorrection, heard, written) : null;
             var data = PersonalizationStore.Load();
             data.Corrections = CorrectionList.Save(data.Corrections ?? "", editingCorrection, heard, written);
             PersonalizationStore.Save(data);
@@ -453,6 +487,9 @@ public partial class GardenWindow : Window
             editingCorrection = null;
             HeardInput.Clear(); WrittenInput.Clear();
             ShowCorrectionDraft(false);
+            fillingWords = true;
+            Corrections.Text = draft ?? data.Corrections ?? "";
+            fillingWords = false;
             FillWords(SafeLoadPreferences());
         }
         catch (ArgumentException ex) { CorrectionMessage.Text = ex.Message; }
@@ -464,9 +501,13 @@ public partial class GardenWindow : Window
         if (IvyDialog.Show($"Remove “{heard} → {written}”?", "Ivy Say", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
         try
         {
+            string? draft = wordsDirty ? CorrectionList.Remove(Corrections.Text, heard, written) : null;
             var data = PersonalizationStore.Load();
             data.Corrections = CorrectionList.Remove(data.Corrections ?? "", heard, written);
             PersonalizationStore.Save(data);
+            fillingWords = true;
+            Corrections.Text = draft ?? data.Corrections ?? "";
+            fillingWords = false;
             FillWords(SafeLoadPreferences());
         }
         catch (Exception) { IvyDialog.Show("Could not remove that correction.", "Ivy Say"); }
@@ -482,7 +523,65 @@ public partial class GardenWindow : Window
 
     private void WordsSearchChanged(object sender, TextChangedEventArgs e)
     {
-        if (IsLoaded) FillWords(SafeLoadPreferences());
+        if (IsLoaded) FillCorrectionRows();
+    }
+
+    private void WordsTextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (fillingWords || !IsLoaded) return;
+        MarkWordsDirty();
+        if (ReferenceEquals(sender, Corrections)) FillCorrectionRows();
+    }
+
+    private void WordsToggleChanged(object sender, RoutedEventArgs e)
+    {
+        if (fillingWords || !IsLoaded) return;
+        MarkWordsDirty();
+    }
+
+    private void MarkWordsDirty()
+    {
+        wordsDirty = true;
+        WordsSaveState.Text = "Not saved yet. Press Save words.";
+        WordsSaveButton.Visibility = Visibility.Visible;
+    }
+
+    private void SaveWords(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            string corrections = Corrections.Text.Trim();
+            if (corrections.Length > 4500) throw new ArgumentException("Corrections are too long.");
+            PersonalizationRules.Parse(corrections);
+            var data = PersonalizationStore.Load();
+            data.Vocabulary = Vocabulary.Text.Trim();
+            data.LearnedWords = LearnedWords.Text.Trim();
+            data.Corrections = corrections;
+            data.Snippets = Snippets.Text.Trim();
+            var names = SnippetRules.Parse(data.Snippets).Entries.Select(x => x.Key).ToArray();
+            string approved = string.Join("\n", names);
+            if (SmartSnippetsEnabled.IsChecked == true && (approved != data.ApprovedSnippetNames || !Preferences.Load().SmartSnippets))
+            {
+                if (names.Length == 0) { IvyDialog.Show("Add a snippet before enabling matching by meaning.", "Ivy Say"); return; }
+                if (IvyDialog.Show("These snippet names will be sent to Groq as descriptions when matching is enabled:\n\n" + approved + "\n\nCheck that none contain secrets or sensitive details. Snippet contents stay on this device. Approve sharing these names?", "Ivy Say", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+            }
+            data.ApprovedSnippetNames = SmartSnippetsEnabled.IsChecked == true ? approved : "";
+            PersonalizationStore.Save(data);
+            var preferences = SafeLoadPreferences();
+            preferences.UsePersonalization = UsePersonalization.IsChecked == true;
+            preferences.LearnCorrections = LearnCorrections.IsChecked == true;
+            preferences.LearnAppStyles = LearnAppStyles.IsChecked == true;
+            preferences.UseSnippets = UseSnippets.IsChecked == true;
+            preferences.SmartSnippets = SmartSnippetsEnabled.IsChecked == true;
+            preferences.Save();
+            wordsDirty = false;
+            WordsSaveButton.Visibility = Visibility.Collapsed;
+            WordsSaveState.Text = "Saved. It applies from your next dictation.";
+            FillWords(preferences);
+            OptionsChanged?.Invoke(this, EventArgs.Empty);
+        }
+        catch (ArgumentException ex) { IvyDialog.Show(ex.Message, "Ivy Say"); }
+        catch { IvyDialog.Show("Could not securely save your words.", "Ivy Say"); }
     }
 
     // Words · Corrections · Saved phrases, in the mock's order. Corrections opens first because
@@ -625,6 +724,7 @@ public partial class GardenWindow : Window
             SetLiveStatus(HistoryStatus, "");
             if (!preferences.HistoryEnabled)
             {
+                HistoryListCard.Visibility = Visibility.Collapsed;
                 HistoryEmpty.Text = "History is off. New dictations are not saved here. Existing entries stay until you delete them.";
                 if (focus) FocusHistory();
                 return;
@@ -632,18 +732,64 @@ public partial class GardenWindow : Window
             var entries = await DictationHistory.ListAsync(preferences.HistoryDays);
             if (load != historyLoadVersion || !IsLoaded) return;
             HistoryEmpty.Text = entries.Count == 0 ? "Nothing saved yet. Your next dictation appears here." : "";
-            foreach (var entry in entries.Take(100)) HistoryRows.Children.Add(HistoryRow(entry));
+            HistoryListCard.Visibility = entries.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+            bool firstGroup = true;
+            foreach (var group in entries.Take(100).GroupBy(e => e.CreatedUtc.ToLocalTime().Date).OrderByDescending(g => g.Key))
+            {
+                HistoryRows.Children.Add(HistoryDayHeader(group.Key, group.Count(), firstGroup));
+                firstGroup = false;
+                foreach (var entry in group.OrderByDescending(e => e.CreatedUtc)) HistoryRows.Children.Add(HistoryRow(entry));
+            }
             if (focus) FocusHistory();
         }
         catch (Exception)
         {
+            HistoryListCard.Visibility = Visibility.Collapsed;
             HistoryEmpty.Text = "Couldn't read your history. You can delete it and start again.";
             if (focus) FocusHistory();
         }
     }
 
-    // One entry: time, the app it was typed into, the text, and play/copy/delete. The first entry
-    // also shows what was heard beside what was typed, because that is the question history answers.
+    // A small day divider inside the one grouped list. It turns a flat log into a timeline and
+    // answers the question the timestamp alone cannot: was this today, or last week?
+    private Border HistoryDayHeader(DateTime day, int count, bool first)
+    {
+        var grid = new Grid();
+        grid.ColumnDefinitions.Add(new ColumnDefinition());
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var label = new TextBlock { Text = HistoryDayLabel(day), Style = (Style)FindResource("RowLabel") };
+        var total = new TextBlock
+        {
+            Text = count == 1 ? "1 dictation" : $"{count} dictations",
+            Style = (Style)FindResource("HintText"),
+            HorizontalAlignment = HorizontalAlignment.Right,
+        };
+        Grid.SetColumn(total, 1);
+        grid.Children.Add(label); grid.Children.Add(total);
+        return new Border
+        {
+            Background = (Brush)FindResource("secondary"),
+            BorderBrush = (Brush)FindResource("border"),
+            BorderThickness = new Thickness(0, 0, 0, 1),
+            CornerRadius = first ? new CornerRadius(12, 12, 0, 0) : new CornerRadius(0),
+            Padding = new Thickness(16, 8, 16, 8),
+            Child = grid,
+        };
+    }
+
+    private static string HistoryDayLabel(DateTime day)
+    {
+        DateTime today = DateTime.Today;
+        if (day.Date == today) return "Today";
+        if (day.Date == today.AddDays(-1)) return "Yesterday";
+        return day.Year == today.Year
+            ? day.ToString("dddd, d MMMM", CultureInfo.CurrentCulture)
+            : day.ToString("d MMMM yyyy", CultureInfo.CurrentCulture);
+    }
+
+    // One entry: time, the app it was typed into, the text, and play/copy/delete. When the raw
+    // transcript differs from what was typed, the pair is shown once in a quiet well instead of
+    // repeating the result in the header.
     internal Border HistoryRow(HistoryEntry entry)
     {
         var content = new StackPanel();
@@ -655,11 +801,20 @@ public partial class GardenWindow : Window
         var time = new TextBlock { Text = entry.CreatedUtc.ToLocalTime().ToString("HH:mm", CultureInfo.InvariantCulture), Style = (Style)FindResource("HintText"), Margin = new Thickness(0, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center };
         // The app the words were typed into, as the mock's chips show it. Entries saved before
         // Ivy Say recorded the app, or ones where the target was a protected field, have none.
-        var app = new Border { Style = (Style)FindResource("Chip"), Margin = new Thickness(0, 0, 12, 0) };
+        var app = new Border { Style = (Style)FindResource("Chip"), Margin = new Thickness(0, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center };
         app.Child = new TextBlock { Text = AppLabels.For(entry.App) ?? "Ivy Say", Style = (Style)FindResource("ChipText") };
-        var text = new TextBlock { Text = entry.Result, Style = (Style)FindResource("Body"), VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+        bool changed = !string.IsNullOrWhiteSpace(entry.Raw) && entry.Raw != entry.Result;
+        var text = new TextBlock
+        {
+            Text = entry.Result,
+            Style = (Style)FindResource("Body"),
+            VerticalAlignment = VerticalAlignment.Center,
+            TextWrapping = TextWrapping.NoWrap,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            Visibility = changed ? Visibility.Collapsed : Visibility.Visible,
+        };
         TextDirection.Apply(text, entry.Result);
-        var actions = new StackPanel { Orientation = Orientation.Horizontal };
+        var actions = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Top };
 
         Button? play = null;
         if (entry.HasAudio)
@@ -688,31 +843,40 @@ public partial class GardenWindow : Window
         content.Children.Add(top);
         historyFirstAction ??= (Button?)play ?? copy;
 
-        if (!string.IsNullOrWhiteSpace(entry.Raw) && entry.Raw != entry.Result)
+        if (changed)
         {
-            var pair = new Grid { Margin = new Thickness(0, 12, 0, 0) };
+            var pair = new Grid { Margin = new Thickness(0, 10, 0, 0) };
             pair.ColumnDefinitions.Add(new ColumnDefinition());
             pair.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             pair.ColumnDefinitions.Add(new ColumnDefinition());
             var raw = new StackPanel();
-            raw.Children.Add(new TextBlock { Text = "Raw", Style = (Style)FindResource("HintText"), Margin = new Thickness(0) });
-            var rawText = new TextBlock { Text = entry.Raw, Style = (Style)FindResource("Mono"), Margin = new Thickness(0, 2, 0, 0) };
+            raw.Children.Add(new TextBlock { Text = "Heard", Style = (Style)FindResource("FieldLabel"), Margin = new Thickness(0, 0, 0, 4) });
+            var rawText = new TextBlock { Text = entry.Raw, Style = (Style)FindResource("Mono") };
             TextDirection.Apply(rawText, entry.Raw);
             raw.Children.Add(rawText);
             var cleaned = new StackPanel { Margin = new Thickness(16, 0, 0, 0) };
-            cleaned.Children.Add(new TextBlock { Text = "Cleaned", Style = (Style)FindResource("HintText"), Foreground = (Brush)FindResource("leaf"), Margin = new Thickness(0) });
-            var cleanedText = new TextBlock { Text = entry.Result, Style = (Style)FindResource("Body"), Margin = new Thickness(0, 2, 0, 0) };
+            cleaned.Children.Add(new TextBlock { Text = "Typed", Style = (Style)FindResource("FieldLabel"), Foreground = (Brush)FindResource("leaf"), Margin = new Thickness(0, 0, 0, 4) });
+            var cleanedText = new TextBlock { Text = entry.Result, Style = (Style)FindResource("Body") };
             TextDirection.Apply(cleanedText, entry.Result);
             cleaned.Children.Add(cleanedText);
-            var divider = new Rectangle { Width = 1, Fill = (Brush)FindResource("border"), Margin = new Thickness(0) };
+            var divider = new Rectangle { Width = 1, Fill = (Brush)FindResource("border"), Margin = new Thickness(0, 2, 0, 2) };
             Grid.SetColumn(cleaned, 2); Grid.SetColumn(divider, 1);
             pair.Children.Add(raw); pair.Children.Add(divider); pair.Children.Add(cleaned);
-            content.Children.Add(new Border { Style = (Style)FindResource("Well"), Margin = new Thickness(0, 10, 0, 0), Child = pair });
+            content.Children.Add(new Border { Style = (Style)FindResource("Well"), Margin = new Thickness(0, 8, 0, 0), Padding = new Thickness(14), Child = pair });
         }
 
         string audioExplanation = HistoryEntry.AudioExplanation(entry);
         if (audioExplanation.Length > 0)
-            content.Children.Add(new TextBlock { Text = audioExplanation, Style = (Style)FindResource("HintText"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0) });
+        {
+            var note = new Grid { Margin = new Thickness(0, 10, 0, 0) };
+            note.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            note.ColumnDefinitions.Add(new ColumnDefinition());
+            var icon = new TextBlock { Text = "♪", Foreground = (Brush)FindResource("leaf"), FontSize = 12, Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Top };
+            var explanation = new TextBlock { Text = audioExplanation, Style = (Style)FindResource("HintText"), Margin = new Thickness(0), VerticalAlignment = VerticalAlignment.Top };
+            Grid.SetColumn(explanation, 1);
+            note.Children.Add(icon); note.Children.Add(explanation);
+            content.Children.Add(note);
+        }
         return new Border { Style = (Style)FindResource("Row"), Child = content };
     }
 
@@ -879,6 +1043,28 @@ public partial class GardenWindow : Window
             RefreshAppStyles(data);
         }
         catch (Exception) { IvyDialog.Show("Couldn't clear the app styles.", "Ivy Say"); }
+    }
+
+    private void DeletePersonalization(object sender, RoutedEventArgs e)
+    {
+        if (IvyDialog.Show("Delete all your saved words, rules and snippets from this device?", "Ivy Say", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+        try
+        {
+            PersonalizationStore.Delete();
+            var preferences = SafeLoadPreferences();
+            preferences.UsePersonalization = false;
+            preferences.LearnCorrections = false;
+            preferences.LearnAppStyles = false;
+            preferences.UseSnippets = false;
+            preferences.SmartSnippets = false;
+            preferences.Save();
+            wordsDirty = false;
+            WordsSaveButton.Visibility = Visibility.Collapsed;
+            WordsSaveState.Text = "Deleted. Nothing learned is left on this device.";
+            FillWords(preferences);
+            OptionsChanged?.Invoke(this, EventArgs.Empty);
+        }
+        catch { IvyDialog.Show("Couldn't delete your saved words. Nothing else changed.", "Ivy Say"); }
     }
 
     // ---------- the Settings page ----------
@@ -1094,7 +1280,11 @@ public partial class GardenWindow : Window
     private void OpenStartSettings(object sender, RoutedEventArgs e) => OpenSettings("start");
     private void OpenStartupSettings(object sender, RoutedEventArgs e) => OpenSettings("start");
     private void OpenNotesFromSettings(object sender, RoutedEventArgs e) => OpenSettings("extras");
-    private void OpenNotesForSnippets(object sender, RoutedEventArgs e) => OpenSettings("words");
+    private void OpenNotesForSnippets(object sender, RoutedEventArgs e)
+    {
+        if (OpenNotesForSnippetsRequested == null) { IvyDialog.Show("Open Notes to turn a note into a saved phrase.", "Ivy Say"); return; }
+        OpenNotesForSnippetsRequested();
+    }
 
     private void ExplainSafety(object sender, RoutedEventArgs e) =>
         IvyDialog.Show("Guarded holds text if a sentence flips a negation or retracts itself, so you decide before it is typed. Unrestricted types straight away. Review all asks every time.", "Safety review", MessageBoxButton.OK, MessageBoxImage.None);
@@ -1142,6 +1332,7 @@ public partial class GardenWindow : Window
     internal string? RecoverableText { get; set; }
     internal event EventHandler<string>? DictationRequested;
     internal event EventHandler? RecoveryRequested;
+    internal Action? OpenNotesForSnippetsRequested { get; set; }
     // Raised after a preference is written from this window, so the host can re-register the hotkey
     // and repaint the pill without the window knowing how either is done.
     internal event EventHandler? OptionsChanged;
