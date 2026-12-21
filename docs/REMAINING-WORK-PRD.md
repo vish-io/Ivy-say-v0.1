@@ -1,4 +1,4 @@
-# Ivy Say — Remaining Features PRD
+﻿# Ivy Say — Remaining Features PRD
 
 **Product:** Ivy Say for Windows  
 **Document:** Product requirements for the eight outstanding features  
@@ -366,12 +366,16 @@ When a recording has been captured but transcription or formatting fails for a t
 
 | State | Title | Detail | Action |
 |---|---|---|---|
-| Failure, retryable | “Couldn’t reach Groq” | “Your recording is still here” | `Retry` / `Discard` |
+| Failure, retryable | “Couldn’t send that” | “Your recording is still safe here” | `Retry` / `Discard` |
 | Retrying | “Retrying…” | “Sending the same recording again” | `Cancel` |
-| Retry failed | “Still couldn’t send it” | “Your recording is still here” | `Retry` / `Discard` |
+| Retry failed | “Still not sent” | “Your recording is still safe here” | `Retry` / `Discard` |
 | Target changed | “Your words are ready” | “The app you started in is no longer active. Review before pasting.” | `Review` |
 | Too large | “Recording too large to retry” | “This recording is over the retry limit. Nothing was saved.” | none |
 | Expired | “Recording released” | “Failed recordings are kept for 10 minutes” | none |
+| Retry cancelled | “Retry cancelled” | “Your recording is still safe here” | `Retry` / `Discard` |
+| Discarded | “Recording removed” | “Nothing was kept” | none |
+
+While the pill is working, including while a retry is running, it MUST show a visible `Cancel` control in the pill itself, not only in the context menu. The control MUST be pointer-only so it does not move focus away from the target application; the context-menu row remains the keyboard route.
 
 #### 9.2.5 Acceptance criteria
 
@@ -869,11 +873,11 @@ All strings are English source text and MUST go through `Strings.resx`.
 
 ### 11.2 Retry
 
-- `Couldn’t reach Groq` / `Your recording is still here`
+- `Couldn’t send that` / `Your recording is still safe here`
 - `Retry`
 - `Discard`
 - `Retrying…` / `Sending the same recording again`
-- `Still couldn’t send it` / `Your recording is still here`
+- `Still not sent` / `Your recording is still safe here`
 - `Your words are ready` / `The app you started in is no longer active. Review before pasting.`
 - `Recording too large to retry`
 - `Recording released` / `Failed recordings are kept for 10 minutes`
