@@ -14,7 +14,7 @@
    <!-- Canvas.Left must stay 0: SurfaceShift is the only horizontal offset, and it is
       computed as "(WindowWidth - width) / 2" to centre the surface. A static Left here
       would be added on top and push the pill right of centre. -->
-   <Border x:Name="PillSurface" Canvas.Left="0" Canvas.Top="20" Width="48" Height="16" Padding="12,0" CornerRadius="8" BorderThickness="1" BorderBrush="#2E3238" MouseLeftButtonDown="DragPill" Cursor="{x:Static local:AppCursors.Hand}" ToolTip="Drag to move · right-click for recovery, style and Settings">
+   <Border x:Name="PillSurface" Canvas.Left="0" Canvas.Top="20" Width="48" Height="16" CornerRadius="8" Padding="12,0" BorderThickness="1" BorderBrush="#2E3238" MouseLeftButtonDown="DragPill" Cursor="{x:Static local:AppCursors.Hand}" ToolTip="Drag to move · right-click for recovery, style and Settings">
     <Border.RenderTransform><TranslateTransform x:Name="SurfaceShift"/></Border.RenderTransform>
     <!-- The mock's ambient shadow for a floating overlay: 0 8px 24px rgba(0,0,0,0.30). It is
          drawn by the pill itself and follows its capsule outline as it morphs. -->
