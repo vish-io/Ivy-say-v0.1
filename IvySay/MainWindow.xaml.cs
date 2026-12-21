@@ -1744,10 +1744,8 @@ public partial class MainWindow : Window
         catch { CancelProcessingMenu.Visibility = Visibility.Collapsed; }
         try { MissedFirstWordMenu.Visibility = PreRollOffer.ShowMenu(Preferences.Load(), recorder != null || session.State != SessionCoordinator.Phase.Idle || holdSession, preRollOfferPending) ? Visibility.Visible : Visibility.Collapsed; }
         catch { MissedFirstWordMenu.Visibility = Visibility.Collapsed; }
-        RecoveryBadge.Visibility = pendingRecovery != null ? Visibility.Visible : Visibility.Collapsed;
+        RecoveryMenuItem.Visibility = pendingRecovery != null ? Visibility.Visible : Visibility.Collapsed;
         RefreshRetryAffordances();
-        try { StyleBadge.Text = FormattingModes.Label(Preferences.Load().FormattingMode); }
-        catch { StyleBadge.Text = "Clean"; }
         // The running version is always reachable here, even when the bar never shows.
         VersionBadge.Text = "Ivy Say " + AppVersion.Stamp;
         // Opening the menu is user activity, so an idle update must not start under it. The
@@ -1779,9 +1777,6 @@ public partial class MainWindow : Window
             finally { preRollOfferPending = false; }
         }));
     }
-    // The first-run screen is also the clearest explanation of the app anybody has written, so it
-    // stays one click away instead of being shown once and lost.
-    private void ShowWelcome(object sender, RoutedEventArgs e) => ShowGarden();
     private void RecoverLast()
     {
         if (pendingRecovery is not { } item) { ShowPill(); SetStatus("Nothing to recover", "There's nothing waiting to recover", PillState.Idle); return; }

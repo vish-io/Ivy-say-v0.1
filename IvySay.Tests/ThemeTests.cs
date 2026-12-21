@@ -161,21 +161,41 @@ public class ThemeTests
     [Fact]
     public void EveryRadiusStaysInTheScale()
     {
-        // Cards take the panel corner (12), controls 8, and only a chip or a capsule may go fully
-        // round. A radius past 20 in a hand-written window is a shape nobody designed.
+        // Cards take the panel corner (12), controls 8, and a fact chip takes the control corner
+        // too. A literal radius past 20 in a hand-written window is a shape nobody designed; the
+        // Ask Ivy selection bubble is the one capsule, and it takes ChipCorners by name.
         var offenders = new List<string>();
         foreach (var window in Windows)
             foreach (Match radius in Regex.Matches(Read("IvySay/" + window), "CornerRadius=\"([0-9,]+)\""))
                 foreach (var part in radius.Groups[1].Value.Split(','))
                 {
                     int value = int.Parse(part);
-                    // 9999 is the deliberate "fully rounded" chip: a capsule is not an accident.
-                    if (value != 9999 && value > 20) offenders.Add($"{window}:{radius.Groups[1].Value}");
+                    if (value > 20) offenders.Add($"{window}:{radius.Groups[1].Value}");
                 }
         Assert.True(offenders.Count == 0, "Corner radii outside the Living Ivy scale: " + string.Join(", ", offenders));
         // The named radii must exist and agree with the shape language.
-        Assert.Contains("<CornerRadius x:Key=\"LeafCorners\">12</CornerRadius>", Read("IvySay/LivingIvyTheme.xaml"));
-        Assert.Contains("<CornerRadius x:Key=\"ControlCorners\">8</CornerRadius>", Read("IvySay/LivingIvyTheme.xaml"));
+        var theme = Read("IvySay/LivingIvyTheme.xaml");
+        Assert.Contains("<CornerRadius x:Key=\"LeafCorners\">12</CornerRadius>", theme);
+        Assert.Contains("<CornerRadius x:Key=\"ControlCorners\">8</CornerRadius>", theme);
+        // A fact chip (the Edge badge in history, a language, a device) is a control, not a
+        // capsule, so it must share ControlCorners rather than hand-picking a radius.
+        var chip = Regex.Match(theme, "<Style x:Key=\"Chip\"[^>]*>.*?</Style>", RegexOptions.Singleline).Value;
+        Assert.Contains("Value=\"{StaticResource ControlCorners}\"", chip);
+    }
+
+    [Fact]
+    public void PillMenuKeepsOnlyTheSessionActions()
+    {
+        // The menu had grown into a second navigation pane. Opening the Garden covers How to use,
+        // the style chip in the pill cycles the mode, and Settings / Notes each keep one row.
+        var markup = Read("IvySay/MainWindow.xaml");
+        Assert.DoesNotContain("Formatting style", markup);
+        Assert.DoesNotContain("How to use Ivy Say", markup);
+        foreach (var kept in new[] { "Open Ivy Say", "Settings", "Session recovery", "Notes", "Quit Ivy Say" })
+            Assert.Contains(kept, markup);
+        // Recovery is a row only while there is something to recover, not a permanent badge.
+        Assert.Contains("x:Name=\"RecoveryMenuItem\" Visibility=\"Collapsed\"", markup);
+        Assert.DoesNotContain("RecoveryBadge", markup);
     }
 
     [Fact]
