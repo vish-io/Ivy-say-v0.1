@@ -9,6 +9,9 @@ public partial class App : Application
         base.OnStartup(e);
         // Before any window exists: a failed menu or tray action must not look like a quit.
         CrashGuard.Install(this);
+        // Windows high contrast is a user choice, not a theme variant. Apply it to every window
+        // as it loads and again when the setting changes while Ivy Say is running.
+        HighContrastPalette.Install(this);
         instance = new System.Threading.Mutex(true, @"Local\IvySay.SingleInstance", out bool created);
         bool startupLaunch = e.Args.Contains(StartupCommand.Argument, StringComparer.OrdinalIgnoreCase);
         if (!created) { if (!startupLaunch) IvyDialog.Show("Ivy Say is already running.", "Ivy Say"); Shutdown(); return; }

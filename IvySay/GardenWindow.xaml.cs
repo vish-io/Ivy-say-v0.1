@@ -274,8 +274,9 @@ public partial class GardenWindow : Window
     // without moving focus away from the page.
     private void SetLiveStatus(TextBlock target, string text)
     {
-        if (target.Text == text) return;
+        if (target.Text == text) { TextDirection.Apply(target, text); return; }
         target.Text = text;
+        TextDirection.Apply(target, text);
         if (!IsLoaded) return;
         var peer = UIElementAutomationPeer.FromElement(target) ?? UIElementAutomationPeer.CreatePeerForElement(target);
         peer?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);

@@ -81,7 +81,8 @@ public class ThemeTests
             // The floating pill, and the tray icon beside it.
             "#1A1C20", // budSurface
             "#23262B", // budRaised
-            "#2E3238", // budBorder
+            "#2E3238", // pill hover and dividers
+            "#6B7078", // budBorder: 3.4:1 on the pill and 4.2:1 on black
             "#F4F2EE", // budText
             "#A6A9B0", // budMutedForeground
             "#FFB454", // budAccent
@@ -115,7 +116,7 @@ public class ThemeTests
         var markup = Read("IvySay/MainWindow.xaml");
         var pill = Regex.Match(markup, "<Border x:Name=\"PillSurface\"[^>]*>").Value;
         Assert.Contains("Canvas.Left=\"0\"", pill);
-        Assert.Contains("BorderBrush=\"#2E3238\"", pill);
+        Assert.Contains("BorderBrush=\"#6B7078\"", pill);
         Assert.Contains("<SolidColorBrush Color=\"#1A1C20\"/>", markup);
         Assert.DoesNotContain("Gradient", markup);
         // The menu is a dark popover with a hairline border and no shadow; the pill's own
@@ -221,7 +222,7 @@ public class ThemeTests
                  })
             Assert.Contains($"x:Key=\"{token}\" Color=\"{hex}\"", theme);
         // The dark set is only ever the floating surfaces, and it is exactly the mock's dark set.
-        foreach (var (token, hex) in new[] { ("budSurface", "#1A1C20"), ("budBorder", "#2E3238"), ("budText", "#F4F2EE"), ("budAccent", "#FFB454"), ("budLeaf", "#5FD39A"), ("budDanger", "#FF6B6B") })
+        foreach (var (token, hex) in new[] { ("budSurface", "#1A1C20"), ("budBorder", "#6B7078"), ("budText", "#F4F2EE"), ("budAccent", "#FFB454"), ("budLeaf", "#5FD39A"), ("budDanger", "#FF6B6B") })
             Assert.Contains($"x:Key=\"{token}\" Color=\"{hex}\"", theme);
         // The pill draws its own colours inline (it merges no dictionary), so its file is the one
         // place outside the theme that has to agree with the dark tokens.

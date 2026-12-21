@@ -596,6 +596,7 @@ public partial class SettingsView : UserControl
     internal void ReportShortcutProblem(string? problem)
     {
         ShortcutProblem.Text = problem ?? "";
+        TextDirection.Apply(ShortcutProblem, ShortcutProblem.Text);
         ShortcutProblem.Visibility = string.IsNullOrEmpty(problem) ? Visibility.Collapsed : Visibility.Visible;
     }
 
@@ -677,7 +678,7 @@ public partial class SettingsView : UserControl
             // turn the list into a wall of green.
             var edit = new Button { Content = "Edit", Style = TryStyle("QuietButton"), ToolTip = "Edit " + heard };
             var remove = new Button { Content = "Remove", Style = TryStyle("QuietButton"), Margin = new Thickness(6, 0, 0, 0), ToolTip = "Remove " + heard };
-            edit.Click += (_, _) => { editingHeard = heard; HeardInput.Text = heard; WrittenInput.Text = written; AddCorrectionButton.Content = "Update"; CorrectionMessage.Text = "Editing this entry. Update it, or clear it to cancel."; HeardInput.Focus(); };
+            edit.Click += (_, _) => { editingHeard = heard; HeardInput.Text = heard; WrittenInput.Text = written; AddCorrectionButton.Content = "Update"; ShowCorrectionMessage("Editing this entry. Update it, or clear it to cancel."); HeardInput.Focus(); };
             remove.Click += (_, _) => { var current = Corrections.Text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Where(x => !string.Equals(x, line, StringComparison.Ordinal)).ToArray(); Corrections.Text = string.Join("\n", current); if (editingHeard == heard) ClearCorrectionDraft(); };
             Grid.SetColumn(edit, 1); Grid.SetColumn(remove, 2); row.Children.Add(label); row.Children.Add(edit); row.Children.Add(remove);
             // A correction is a leaf-shaped card, the same shape as every other row in the app.
@@ -687,16 +688,23 @@ public partial class SettingsView : UserControl
     // Styles live in the merged theme, so a code-painted button asks for one by key. A missing
     // key must not throw: the default style is still a usable button.
     private Style? TryStyle(string key) => TryFindResource(key) as Style;
-    private void ClearCorrectionDraft() { editingHeard = null; HeardInput.Clear(); WrittenInput.Clear(); AddCorrectionButton.Content = "Add"; CancelCorrectionEdit.Visibility = Visibility.Collapsed; CorrectionMessage.Text = ""; RefreshSaveState(); }
+    // A correction can be quoted Arabic or Hebrew. The message follows its own text so an
+    // inline error does not read as left-aligned English inside a right-to-left entry.
+    private void ShowCorrectionMessage(string message)
+    {
+        CorrectionMessage.Text = message;
+        TextDirection.Apply(CorrectionMessage, message);
+    }
+    private void ClearCorrectionDraft() { editingHeard = null; HeardInput.Clear(); WrittenInput.Clear(); AddCorrectionButton.Content = "Add"; CancelCorrectionEdit.Visibility = Visibility.Collapsed; ShowCorrectionMessage(""); RefreshSaveState(); }
     private void AddCorrection(object sender, RoutedEventArgs e)
     {
         string heard = HeardInput.Text.Trim(), written = WrittenInput.Text.Trim();
-        if (heard.Contains("=>") || written.Contains("=>")) { CorrectionMessage.Text = "Phrases cannot contain the correction separator."; return; }
+        if (heard.Contains("=>") || written.Contains("=>")) { ShowCorrectionMessage("Phrases cannot contain the correction separator."); return; }
         var lines = Corrections.Text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
         if (editingHeard != null)
         {
             int index = lines.FindIndex(x => x.Split("=>", StringSplitOptions.None) is var parts && parts.Length == 2 && string.Equals(parts[0].Trim(), editingHeard, StringComparison.OrdinalIgnoreCase));
-            if (index < 0) { CorrectionMessage.Text = "That entry changed. Select it again before updating."; return; }
+            if (index < 0) { ShowCorrectionMessage("That entry changed. Select it again before updating."); return; }
             lines.RemoveAt(index);
         }
         lines.Add(heard + " => " + written);
@@ -707,11 +715,11 @@ public partial class SettingsView : UserControl
             PersonalizationRules.Parse(candidate);
             Corrections.Text = candidate; ClearCorrectionDraft();
         }
-        catch (ArgumentException ex) { CorrectionMessage.Text = ex.Message; }
+        catch (ArgumentException ex) { ShowCorrectionMessage(ex.Message); }
     }
     private void SavePersonalization(object sender, RoutedEventArgs e)
     {
-        if (HasCorrectionDraft()) { CorrectionMessage.Text = "Add or clear the current entry before saving."; SettingsTabs.SelectedIndex = 2; return; }
+        if (HasCorrectionDraft()) { ShowCorrectionMessage("Add or clear the current entry before saving."); SettingsTabs.SelectedIndex = 2; return; }
         if (!personalizationReadable) { IvyDialog.Show("Your saved words can't be read. Delete them before saving new ones.", "Ivy Say"); return; }
         try
         {
