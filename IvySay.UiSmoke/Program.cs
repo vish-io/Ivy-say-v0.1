@@ -72,6 +72,13 @@ internal static class Program
                     !helpText.Contains("Ctrl+Alt+Z", StringComparison.Ordinal) ||
                     System.Windows.Automation.AutomationProperties.GetAcceleratorKey(undoAction) != "Ctrl+Alt+Z")
                     throw new Exception("Non-activated undo action must expose the keyboard shortcut and tray route");
+                // Shrink only the painted fill: the existing 44 x 28 hit target and text remain.
+                undoAction.ApplyTemplate();
+                var undoFill = undoAction.Template.FindName("UndoFill", undoAction) as Border ?? throw new Exception("Undo fill missing");
+                if (undoFill.RenderTransform is not ScaleTransform fillScale ||
+                    Math.Abs(fillScale.ScaleX * fillScale.ScaleY - 0.8) > 0.001 ||
+                    undoAction.MinWidth < 44 || undoAction.Height < 28)
+                    throw new Exception("Undo fill must use 80% of its original area without shrinking its hit target");
                 var pillStateType = main.GetType().Assembly.GetType("IvySay.PillState")!;
                 var setStatus = main.GetType().GetMethod("SetStatus", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic, null,
                     new[] { typeof(string), typeof(string), pillStateType }, null)!;
@@ -148,6 +155,34 @@ internal static class Program
                 if (cancelAction.Visibility != Visibility.Visible) throw new Exception("Cancel must return after the undo probe");
                 setStatus.Invoke(main, new[] { "Ready", "", Enum.Parse(pillStateType, "Idle") });
                 if (cancelAction.Visibility != Visibility.Collapsed) throw new Exception("Cancel must disappear when the pill is idle");
+                // The popup remains anchored and ordinary dismissal remains available while idle.
+                var menuFlags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+                var mainType = main.GetType();
+                var menu = (ContextMenu)mainType.GetField("PillMenu", menuFlags)!.GetValue(main)!;
+                var idleTimer = (DispatcherTimer)mainType.GetField("idleHideTimer", menuFlags)!.GetValue(main)!;
+                var expanded = mainType.GetField("islandExpanded", menuFlags)!;
+                mainType.GetMethod("ApplyIslandShape", menuFlags)!.Invoke(main, new object[] { true, false });
+                mainType.GetField("hoverExpanded", menuFlags)!.SetValue(main, false);
+                idleTimer.Start();
+                menu.IsOpen = true;
+                if (idleTimer.IsEnabled) throw new Exception("Opening the pill menu must stop the idle timer");
+                menu.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+                if (menu.DesiredSize.Width >= 280)
+                    throw new Exception($"The resting menu is unexpectedly wide: {menu.DesiredSize.Width:F0} px");
+                foreach (var item in menu.Items.OfType<MenuItem>().Where(item => item.Visibility == Visibility.Visible))
+                {
+                    item.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+                    if (item.DesiredSize.Height < 30) throw new Exception("A menu action is too short to target");
+                }
+                mainType.GetMethod("ScheduleIdleHide", menuFlags)!.Invoke(main, new object?[] { null });
+                if (idleTimer.IsEnabled) throw new Exception("Idle collapse was scheduled under an open menu");
+                mainType.GetMethod("UpdateIslandShape", menuFlags)!.Invoke(main, new object[] { false });
+                if (!(bool)expanded.GetValue(main)!) throw new Exception("The pill collapsed while the popup was open");
+                var version = (TextBlock)mainType.GetField("VersionBadge", menuFlags)!.GetValue(main)!;
+                if (!version.Text.StartsWith("v", StringComparison.Ordinal) || version.ToolTip is not string stamp || !stamp.StartsWith("Ivy Say ", StringComparison.Ordinal))
+                    throw new Exception("The menu must expose the compact version and full build stamp");
+                menu.IsOpen = false;
+                if (menu.IsOpen) throw new Exception("The pill menu did not close");
                 // A2: the retry chips are pointer-only and live in a fixed-width pill. Measure the
                 // real row with both chips and the longest retry status instead of trusting a font
                 // size: a clipped action is invisible to every other check in this file.

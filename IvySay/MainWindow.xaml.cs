@@ -208,7 +208,7 @@ public partial class MainWindow : Window
         idleHideTimer.Tick += (_, _) =>
         {
             idleHideTimer.Stop();
-            if (recorder != null || busy) return; // Still working: the status path reschedules.
+            if (recorder != null || busy || MenuOpen()) return; // The menu closed/status path reschedules.
             // A pointer resting near the bar is the user looking at it. Do not pull it back down
             // from under them; the hover poll re-arms this when the pointer leaves.
             if (hoverExpanded) return;
@@ -1752,6 +1752,8 @@ public partial class MainWindow : Window
     private void PillMenuClosed(object sender, RoutedEventArgs e) { updateInstallTimer.Start(); ScheduleIdleHide(); }
     private void PillMenuOpened(object sender, RoutedEventArgs e)
     {
+        // Keep the placement target steady while WPF owns the open popup.
+        idleHideTimer.Stop();
         // A short entrance is decorative; menu commands are immediately available.
         Lively.Menu(PillMenu);
         // The user is here and looking at the pill; if an update is waiting, notice it now.
@@ -1769,7 +1771,9 @@ public partial class MainWindow : Window
         RecoveryMenuItem.Visibility = pendingRecovery != null ? Visibility.Visible : Visibility.Collapsed;
         RefreshRetryAffordances();
         // The running version is always reachable here, even when the bar never shows.
-        VersionBadge.Text = "Ivy Say " + AppVersion.Stamp;
+        VersionBadge.Text = "v" + AppVersion.Short;
+        VersionBadge.ToolTip = "Ivy Say " + AppVersion.Stamp;
+        System.Windows.Automation.AutomationProperties.SetName(VersionBadge, "Ivy Say version " + AppVersion.Stamp);
         // Opening the menu is user activity, so an idle update must not start under it. The
         // install is also blocked while a menu is open (see CanApplyUpdate).
         updateInstallTimer.Stop();
@@ -2102,7 +2106,7 @@ public partial class MainWindow : Window
             : IvyBudView.BudState.Rest;
         // A state that is worth looking at gets a bigger vine: the shape says how much attention
         // it wants, so a failure is not the same size as a resting seed.
-        double budScale = problem || done ? 1.0 : listening ? 0.92 : processing ? 0.7 : 0.55;
+        double budScale = problem || done ? 1.0 : listening || processing ? 0.92 : 0.55;
         Bud.Width = 22 * budScale; Bud.Height = 22 * budScale;
         // A streaming preview is display-only: it replaces the secondary line while processing and
         // never reaches insertion. "Not inserted" stays in the state word so the safety message is
@@ -2129,9 +2133,9 @@ public partial class MainWindow : Window
         InputMeter.Visibility = listening && !recordingPaused ? Visibility.Visible : Visibility.Collapsed;
         Bud.Visibility = listening ? Visibility.Collapsed : Visibility.Visible;
         StatusTitle.Visibility = listening && !recordingPaused ? Visibility.Collapsed : Visibility.Visible;
-        ModeChip.Visibility = !showingPreview && (listening || processing || state == PillState.Idle) ? Visibility.Visible : Visibility.Collapsed;
+        ModeChip.Visibility = listening || state == PillState.Idle ? Visibility.Visible : Visibility.Collapsed;
         ModeChipText.Text = FormattingModes.Label(Preferences.Load().FormattingMode);
-        TimerChip.Visibility = !showingPreview && (listening || processing) ? Visibility.Visible : Visibility.Collapsed;
+        TimerChip.Visibility = listening ? Visibility.Visible : Visibility.Collapsed;
         StopButton.Visibility = listening && !currentShortcut.Hold ? Visibility.Visible : Visibility.Collapsed;
         PauseButton.Visibility = listening && !currentShortcut.Hold ? Visibility.Visible : Visibility.Collapsed;
         // Working is the one state with no visible way out. The menu has had Cancel all along;
@@ -2149,7 +2153,7 @@ public partial class MainWindow : Window
         RefreshUndoVisibility();
         // The Bud's rim carries the state too, but only as a second cue: the shape above already
         // differs, which is what makes this readable without colour.
-        PillSurface.BorderBrush = Palette.Brush(problem ? Palette.BudDanger : listening || done ? Palette.BudAccent : Palette.BudBorder);
+        PillSurface.BorderBrush = Palette.Brush(problem ? Palette.BudDanger : Palette.BudBorder);
         PillSurface.Background = Palette.Brush(Palette.BudSurface);
         // A finished dictation gets one small breath outward and back. It is the difference between
         // "the text was typed" and "the app noticed and is pleased about it".
@@ -2249,7 +2253,7 @@ public partial class MainWindow : Window
         idleHideTimer.Stop();
         // Resting applies even when the bar is never hidden; "hide when not in use" only
         // decides whether the bar disappears entirely instead of shrinking.
-        if (recorder == null && !busy && !SettingsOpen && notificationArea != null)
+        if (recorder == null && !busy && !SettingsOpen && notificationArea != null && !MenuOpen())
         {
             idleHideTimer.Interval = after ?? IslandGeometry.RestWhenIdle;
             idleHideTimer.Start();
@@ -2957,6 +2961,8 @@ public partial class MainWindow : Window
         bool shouldExpand = !PillVisibilityPolicy.IsCollapsed(pillVisualState ?? "idle", Preferences.Load().HidePillWhenIdle, hotkeyRegistered, notificationArea != null);
         // Hover opens the resting bar; it never collapses an active pill.
         shouldExpand = PillHoverPolicy.ShouldExpand(shouldExpand, hoverExpanded, pillHidden: !IsVisible);
+        // Hover/status changes must not shrink the popup placement target while the menu is open.
+        if (MenuOpen() && islandExpanded && !shouldExpand) return;
         if (!IsVisible) { ApplyIslandShape(shouldExpand, animate: false); return; }
         if (shouldExpand == islandExpanded)
         {
