@@ -1,4 +1,5 @@
 ﻿using System.Windows;
+using System.Windows.Automation.Peers;
 using System.Windows.Input;
 namespace IvySay;
 public partial class RecoveryWindow : Window
@@ -14,14 +15,42 @@ public partial class RecoveryWindow : Window
         // assume is stuck.
         PreviewKeyDown += EscapeCloses;
         ResultText.Text = text;
-        Explanation.Text = explanation + " Review or copy it below. This window does not save text. A recovered failure stays in memory until replaced or Ivy Say exits.";
+        Explanation.Text = explanation;
+        // "Nothing was typed" is only true when the failure happened before insertion started.
+        // A partial insert is the other case, and claiming otherwise would make the app less
+        // trustworthy at exactly the moment trust matters.
+        bool mayHaveTyped = explanation.Contains("already", StringComparison.OrdinalIgnoreCase);
+        Promise.Text = mayHaveTyped
+            ? "Some text may already be there. Check the app, then copy what is missing."
+            : "Nothing was typed. Your words are here to copy.";
+        CopyState.Text = "Not saved. This text stays in memory until replaced or Ivy Say exits.";
     }
     private void CopyText(object sender, RoutedEventArgs e)
     {
-        if (!allowUnsafeCopy && InsertionGuard.HasUnsafeCharacters(ResultText.Text)) { IvyDialog.Show("This text contains unsafe control characters. Remove them before copying.", "Ivy Say"); return; }
-        if (string.IsNullOrEmpty(ResultText.Text)) return;
-        try { Clipboard.SetText(ResultText.Text); }
-        catch (System.Runtime.InteropServices.ExternalException) { IvyDialog.Show("The clipboard is busy. Please try again.", "Ivy Say"); }
+        if (!allowUnsafeCopy && InsertionGuard.HasUnsafeCharacters(ResultText.Text))
+        {
+            SetCopyState("This text contains unsafe control characters. Remove them before copying.");
+            return;
+        }
+        if (string.IsNullOrEmpty(ResultText.Text)) { SetCopyState("There is nothing to copy."); return; }
+        try
+        {
+            Clipboard.SetText(ResultText.Text);
+            SetCopyState("Copied. Paste it where you need it.");
+        }
+        catch (System.Runtime.InteropServices.ExternalException)
+        {
+            SetCopyState("The clipboard is busy. Try Copy again, or select the text and press Ctrl+C.");
+        }
+    }
+    // WPF has no built-in live-region announcement: setting the text is not enough. Raising the
+    // event on the TextBlock's own peer is what makes "Copied" reach a screen reader without
+    // moving focus away from the window.
+    private void SetCopyState(string message)
+    {
+        CopyState.Text = message;
+        var peer = UIElementAutomationPeer.FromElement(CopyState) ?? UIElementAutomationPeer.CreatePeerForElement(CopyState);
+        peer?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
     }
     private void DragHeader(object sender, MouseButtonEventArgs e) { if (e.ButtonState == MouseButtonState.Pressed) DragMove(); }
     private void CloseWindow(object sender, RoutedEventArgs e) => Close();

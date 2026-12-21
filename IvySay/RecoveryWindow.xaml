@@ -8,13 +8,23 @@
           <Border Width="36" Height="36" CornerRadius="{StaticResource LeafCorners}" Background="{StaticResource budSurface}" BorderBrush="{StaticResource StatusDanger}" BorderThickness="1" Margin="0,0,10,0">
             <local:IvyBudView x:Name="Bud" Width="18" Height="18" State="Knot" Growth="1"/>
           </Border>
-          <StackPanel VerticalAlignment="Center"><TextBlock Text="Your words are safe" Style="{StaticResource Title}"/><TextBlock Text="Nothing was typed. Copy it, or try again." Style="{StaticResource HintText}"/></StackPanel>
+          <StackPanel VerticalAlignment="Center"><TextBlock x:Name="Headline" Text="Your words are safe" Style="{StaticResource Title}"/><TextBlock x:Name="Promise" Text="Nothing was typed. Your words are here to copy." Style="{StaticResource HintText}"/></StackPanel>
         </StackPanel>
         <Button Grid.Column="1" Content="×" Click="CloseWindow" Width="34" Height="34" Padding="0" Style="{StaticResource QuietButton}" FontSize="18" ToolTip="Close" AutomationProperties.Name="Close window" VerticalAlignment="Top"/>
       </Grid>
       <TextBlock x:Name="Explanation" Grid.Row="1" TextWrapping="Wrap" Style="{StaticResource HintText}" Margin="0,14,0,12"/>
       <TextBox x:Name="ResultText" Grid.Row="2" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" Padding="12" FontSize="14"/>
-      <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0"><Button Content="Close" Click="CloseWindow" Style="{StaticResource QuietButton}"/><Button Content="Copy text" Click="CopyText" Margin="8,0,0,0"/></StackPanel>
+      <!-- Copy is the one thing this window exists for, so it is the filled action. Close stays
+           quiet and secondary; nothing is saved by closing. CopyState is a polite live region so
+           a screen reader hears the confirmation without the window stealing focus. -->
+      <Grid Grid.Row="3" Margin="0,16,0,0">
+        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+        <TextBlock x:Name="CopyState" Text="Nothing here is saved to disk." Style="{StaticResource HintText}" VerticalAlignment="Center" Margin="0,0,12,0" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+        <StackPanel Grid.Column="1" Orientation="Horizontal">
+          <Button Content="Close" Click="CloseWindow" Style="{StaticResource QuietButton}"/>
+          <Button x:Name="CopyButton" Content="Copy words" Click="CopyText" Style="{StaticResource PrimaryButton}" Margin="8,0,0,0" IsDefault="True" AutomationProperties.Name="Copy words"/>
+        </StackPanel>
+      </Grid>
     </Grid>
   </Border>
 </Window>

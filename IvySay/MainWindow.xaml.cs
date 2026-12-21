@@ -1604,7 +1604,12 @@ public partial class MainWindow : Window
 
     private void CancelProcessing(object sender, RoutedEventArgs e)
     {
-        if (session.State == SessionCoordinator.Phase.Processing) recordingCancellation?.Cancel();
+        if (session.State != SessionCoordinator.Phase.Processing) return;
+        // The click has to land immediately even when the request takes a moment to unwind.
+        // The button stays in place, disabled, until the cancelled state replaces it.
+        CancelButton.IsEnabled = false;
+        System.Windows.Automation.AutomationProperties.SetName(CancelButton, "Cancelling");
+        recordingCancellation?.Cancel();
     }
 
     private static async Task CleanupHistoryAsync()
@@ -1771,6 +1776,14 @@ public partial class MainWindow : Window
         TimerChip.Visibility = listening || processing ? Visibility.Visible : Visibility.Collapsed;
         StopButton.Visibility = listening && !currentShortcut.Hold ? Visibility.Visible : Visibility.Collapsed;
         PauseButton.Visibility = listening && !currentShortcut.Hold ? Visibility.Visible : Visibility.Collapsed;
+        // Working is the one state with no visible way out. The menu has had Cancel all along;
+        // the pill shows it too, so leaving does not require knowing to right-click.
+        if (CancelButton != null)
+        {
+            CancelButton.Visibility = processing ? Visibility.Visible : Visibility.Collapsed;
+            CancelButton.IsEnabled = processing;
+            System.Windows.Automation.AutomationProperties.SetName(CancelButton, "Cancel processing");
+        }
         RecoveryButton.Visibility = problem && pendingRecovery != null ? Visibility.Visible : Visibility.Collapsed;
         // Retry and Discard follow the buffer, never the status text: they are visible exactly
         // while a failed recording is still held and nothing else is running.
@@ -1936,7 +1949,7 @@ public partial class MainWindow : Window
     private void ShowError(Exception ex, string stage)
     {
         string message = FailureDetails.Explain(ex, stage);
-        SetStatus("Something went wrong", message, PillState.Problem);
+        SetStatus("Couldn't finish that", message, PillState.Problem);
         bool repeated = message == lastReportedProblem;
         lastReportedProblem = message;
         // A repeated problem only re-raises the dialog after a pause, so recovery is visible

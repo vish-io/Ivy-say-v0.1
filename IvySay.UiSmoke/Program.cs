@@ -62,7 +62,12 @@ internal static class Program
                 var processingDetail = main.FindName("ProcessingDetail") as TextBlock ?? throw new Exception("Processing detail missing");
                 if (processingDetail.Visibility != Visibility.Visible || processingDetail.Text != "Not inserted yet")
                     throw new Exception("Processing detail must be visible in the pill, not only in its tooltip");
+                var cancelAction = main.FindName("CancelButton") as Button ?? throw new Exception("Cancel action missing");
+                if (cancelAction.Visibility != Visibility.Visible || cancelAction.Focusable || cancelAction.IsTabStop ||
+                    System.Windows.Automation.AutomationProperties.GetName(cancelAction) != "Cancel processing")
+                    throw new Exception("Working pill must show a pointer-only Cancel action");
                 setStatus.Invoke(main, new[] { "Ready", "", Enum.Parse(pillStateType, "Idle") });
+                if (cancelAction.Visibility != Visibility.Collapsed) throw new Exception("Cancel must disappear when the pill is idle");
                 // A2: the retry chips are pointer-only and live in a fixed-width pill. Measure the
                 // real row with both chips and the longest retry status instead of trusting a font
                 // size: a clipped action is invisible to every other check in this file.
@@ -369,6 +374,16 @@ internal static class Program
                 var recoveryText = (TextBox)recovery.FindName("ResultText"); recoveryText.ApplyTemplate();
                 if (recovery.WindowStyle != WindowStyle.None || recoveryText.Template.FindName("Surface", recoveryText) is not Border { BorderBrush: SolidColorBrush { Color: var inputRim } } || inputRim != Color.FromRgb(0x85, 0x82, 0x7B))
                     throw new Exception("Recovery styling must use the Paper control hairline");
+                var copyAction = (Button)recovery.FindName("CopyButton");
+                if (copyAction.Content?.ToString() != "Copy words" || !copyAction.IsDefault ||
+                    copyAction.Background is not SolidColorBrush { Color: var copyFill } || copyFill != Color.FromRgb(0xA2, 0x57, 0x00))
+                    throw new Exception("Recovery must make Copy the filled, default action");
+                if (!((TextBlock)recovery.FindName("Promise")).Text.StartsWith("Nothing was typed", StringComparison.Ordinal))
+                    throw new Exception("Recovery must not claim a partial insert typed nothing");
+                var partial = new RecoveryWindow("sample", "Some text may already have been inserted."); partial.Show(); partial.UpdateLayout();
+                if (!((TextBlock)partial.FindName("Promise")).Text.StartsWith("Some text may already", StringComparison.Ordinal))
+                    throw new Exception("Recovery must describe a partial insert honestly");
+                partial.Close();
                 recovery.Close();
                 phase = 15; var review = new ReviewWindow("sample draft", "sample transcript", "Review", new byte[44], null);
                 review.Show(); review.UpdateLayout();
