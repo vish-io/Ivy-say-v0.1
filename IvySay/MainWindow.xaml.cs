@@ -717,6 +717,9 @@ public partial class MainWindow : Window
     // comes from the fields the caller restored: target, snapshot, key, cancellation, chunks.
     private async Task ProcessDictationAsync(AudioRecorder? current, byte[]? savedWav, bool retried, bool savedPreRollUsed = false)
     {
+        // Stop-to-insertion is measured from the moment processing starts. A retry starts a new
+        // measurement rather than inheriting the original attempt's wait.
+        var stopToInsertion = Stopwatch.StartNew();
         // A new attempt starts with no offer of its own: whatever happens below decides.
         retryOffered = false;
         retryCancelled = false;
@@ -953,9 +956,9 @@ public partial class MainWindow : Window
                     {
                         firstDeltaTime ??= formattingTimer.Elapsed;
                         streamed.Append(fragment);
-                        int start = Math.Max(0, streamed.Length - 90);
-                        string preview = streamed.ToString(start, streamed.Length - start).Replace('\r', ' ').Replace('\n', ' ').Replace('\t', ' ');
-                        SetStatus(direct ? "Typing…" : "Tidying…", (smartEnabled ? "Checking snippets" : guardedQuestion ? "Checking your dictation" : preview) ?? "", PillState.Working);
+                        string preview = DraftPreview.Tail(streamed.ToString());
+                        SetStatus(direct ? "Typing…" : smartEnabled || guardedQuestion ? "Tidying…" : "Preview · not inserted",
+                            smartEnabled ? "Checking snippets" : guardedQuestion ? "Checking your dictation" : preview, PillState.Working);
                         if (direct)
                         {
                             await directBuffer.AppendAsync(fragment);
@@ -1034,6 +1037,7 @@ public partial class MainWindow : Window
             {
                 Diagnostics.Record(DiagnosticKind.DictationSucceeded, DiagnosticStage.Insertion, durationMs: diagnosticDictationTimer?.ElapsedMilliseconds);
                 LocalActivation.Observe(keyReady: true, dictationSucceeded: true);
+                Diagnostics.Record(DiagnosticKind.OutputLatency, DiagnosticStage.Insertion, durationMs: stopToInsertion.ElapsedMilliseconds);
                 if (preferences.LearnCorrections || preferences.LearnAppStyles) LearningFeedback.Finish("Direct streaming skips learning; choose Wait until the text is ready to learn from edits.");
                 _ = UsageStatistics.Default.RecordAsync(polishedText!, recordingDuration, DateTime.Now);
                 SproutHistory.Default.Record(WordCount.Count(polishedText!), DateTime.Now);
@@ -1103,6 +1107,7 @@ public partial class MainWindow : Window
                 noteInsertTarget(insertedText);
                 Diagnostics.Record(DiagnosticKind.DictationSucceeded, DiagnosticStage.Insertion, durationMs: diagnosticDictationTimer?.ElapsedMilliseconds);
                 LocalActivation.Observe(keyReady: true, dictationSucceeded: true);
+                Diagnostics.Record(DiagnosticKind.OutputLatency, DiagnosticStage.Insertion, durationMs: stopToInsertion.ElapsedMilliseconds);
                 noteInsertTarget = null;
                 SetStatus(practiceInsert ? "Practice text ready" : "Note updated", practiceInsert ? "Try another style or sentence" : "Saved automatically", PillState.Done);
                 return;
@@ -1114,6 +1119,7 @@ public partial class MainWindow : Window
             session.Insert(insertedText, target, targetControl, polishedText != null && firstWordTimer != null ? firstWordTimer.Observe : null, ValidateSettingsTarget);
             Diagnostics.Record(DiagnosticKind.DictationSucceeded, DiagnosticStage.Insertion, durationMs: diagnosticDictationTimer?.ElapsedMilliseconds);
             LocalActivation.Observe(keyReady: true, dictationSucceeded: true);
+            Diagnostics.Record(DiagnosticKind.OutputLatency, DiagnosticStage.Insertion, durationMs: stopToInsertion.ElapsedMilliseconds);
             // The text is in and the target is unchanged, so this is the one insertion quick undo
             // may take back. Remember the raw words too: undo puts those back verbatim.
             undoBuffer.Remember(target, targetControl, targetProcessId, insertedText, raw);
@@ -1791,11 +1797,18 @@ public partial class MainWindow : Window
         // it wants, so a failure is not the same size as a resting seed.
         double budScale = problem || done ? 1.0 : listening ? 0.92 : processing ? 0.7 : 0.55;
         Bud.Width = 22 * budScale; Bud.Height = 22 * budScale;
-        StatusTitle.Text = listening ? (recordingPaused ? "Paused" : "Listening") : processing ? "Working" : title;
-        ProcessingDetail.Text = "Not inserted yet";
+        // A streaming preview is display-only: it replaces the secondary line while processing and
+        // never reaches insertion. "Not inserted" stays in the state word so the safety message is
+        // still visible; the full sentence remains in the accessible help text.
+        bool showingPreview = processing && title == "Preview · not inserted" && !string.IsNullOrWhiteSpace(detail);
+        StatusTitle.Text = showingPreview ? "Not inserted" : listening ? (recordingPaused ? "Paused" : "Listening") : processing ? "Working" : title;
+        ProcessingDetail.Text = showingPreview ? detail : "Not inserted yet";
         ProcessingDetail.Visibility = processing ? Visibility.Visible : Visibility.Collapsed;
+        ProcessingDetail.MaxWidth = showingPreview ? 220 : 132;
+        System.Windows.Automation.AutomationProperties.SetName(ProcessingDetail, showingPreview ? "Draft preview, not inserted" : "Processing detail");
+        System.Windows.Automation.AutomationProperties.SetHelpText(ProcessingDetail, showingPreview ? "Draft preview, not inserted. This text is not in the target." : "Not inserted yet.");
         if (stateChanged && !listening) Lively.State(StatusTitle);
-        StatusTitle.ToolTip = title + " · " + detail;
+        StatusTitle.ToolTip = showingPreview ? "Draft preview, not inserted · " + detail : title + " · " + detail;
         // The mock's listening pill is the tone chip, the amber voice wave, the timer and the
         // stop: it does not repeat "Listening" in words, because the moving wave and the stop
         // button already say it. Every other state keeps the Bud and its word, which is what
@@ -1804,9 +1817,9 @@ public partial class MainWindow : Window
         InputMeter.Visibility = listening && !recordingPaused ? Visibility.Visible : Visibility.Collapsed;
         Bud.Visibility = listening ? Visibility.Collapsed : Visibility.Visible;
         StatusTitle.Visibility = listening && !recordingPaused ? Visibility.Collapsed : Visibility.Visible;
-        ModeChip.Visibility = listening || processing || state == PillState.Idle ? Visibility.Visible : Visibility.Collapsed;
+        ModeChip.Visibility = !showingPreview && (listening || processing || state == PillState.Idle) ? Visibility.Visible : Visibility.Collapsed;
         ModeChipText.Text = FormattingModes.Label(Preferences.Load().FormattingMode);
-        TimerChip.Visibility = listening || processing ? Visibility.Visible : Visibility.Collapsed;
+        TimerChip.Visibility = !showingPreview && (listening || processing) ? Visibility.Visible : Visibility.Collapsed;
         StopButton.Visibility = listening && !currentShortcut.Hold ? Visibility.Visible : Visibility.Collapsed;
         PauseButton.Visibility = listening && !currentShortcut.Hold ? Visibility.Visible : Visibility.Collapsed;
         // Working is the one state with no visible way out. The menu has had Cancel all along;

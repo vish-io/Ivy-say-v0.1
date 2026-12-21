@@ -876,6 +876,10 @@ public partial class SettingsView : UserControl
         b.AppendLine("Recent failures: " + (failures.Count == 0 ? "none recorded" : ""));
         foreach (var item in failures) b.AppendLine("  " + DescribeDiagnostic(item));
         b.AppendLine("Diagnostic history: " + (p.DiagnosticsEnabled ? "on" : "off") + ". Nothing is uploaded automatically.");
+        var latency = LatencySummary.From(Diagnostics.Recent().Where(x => x.Kind == DiagnosticKind.OutputLatency && x.DurationMs.HasValue).Select(x => x.DurationMs!.Value));
+        b.AppendLine(latency is { } summary
+            ? $"Stop-to-insertion: p50 {summary.P50} ms, p95 {summary.P95} ms ({summary.Count} local samples)."
+            : "Stop-to-insertion: no local samples recorded.");
         if (LocalActivation.Read() is { } activation)
         {
             b.AppendLine("Local activation since opt-in: started " + activation.StartedUtc.ToString("yyyy-MM-dd") +
