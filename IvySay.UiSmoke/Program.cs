@@ -13,6 +13,17 @@ internal static class Program
     // Write and flush one line. Buffered output is lost when the CI watchdog kills this process,
     // and the lines before a hang are exactly the ones worth keeping.
     private static void Say(string line) { Console.WriteLine(line); Console.Out.Flush(); }
+    // The smoke host has no microphone and no reliable speech language pack. Pin the model
+    // catalogue to empty so the first-run checks exercise the key path on every runner; the
+    // Windows-speech path has its own manual checklist.
+    private static void DisableLocalSpeech()
+    {
+        var assembly = typeof(App).Assembly;
+        var models = assembly.GetType("IvySay.LocalSpeechModels")!;
+        var model = assembly.GetType("IvySay.LocalSpeechModel")!;
+        models.GetField("cached", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!
+            .SetValue(null, Array.CreateInstance(model, 0));
+    }
     // Which check is running. The step's stderr is only reachable through the job's blob storage,
     // which is not always fetchable, so the exit code carries the number instead: an annotation
     // reading "smoke test failed: 37" says exactly which check to look at.
@@ -38,6 +49,7 @@ internal static class Program
     {
         string root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "IvySay");
         if (Directory.Exists(root)) { Console.Error.WriteLine("First-run test requires a clean LOCALAPPDATA."); return 1; }
+        DisableLocalSpeech();
         var app = new App(); app.InitializeComponent();
         int result = 1;
         var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
@@ -171,6 +183,7 @@ internal static class Program
             }
         }) { IsBackground = true };
         watchdog.Start();
+        DisableLocalSpeech();
         var app = new App();
         app.InitializeComponent();
         // Settings is a page of the Garden now, so the harness hosts it exactly as the app does:
@@ -195,7 +208,13 @@ internal static class Program
                     throw new Exception("Startup must default on; the retired hide switch must remain absent");
                 if (window.Page.FindName("StartupStatus") == null) throw new Exception("Startup status is missing");
                 phase = 3; CheckStartupRegistration();
-                phase = 4; if (((ComboBox)window.Page.FindName("SpokenLanguage")).SelectedIndex != 1) throw new Exception("New installation general defaults are incorrect");
+                phase = 4;
+                var spokenLanguage = (ComboBox)window.Page.FindName("SpokenLanguage");
+                if (spokenLanguage.SelectedIndex != 1) throw new Exception("New installation general defaults are incorrect");
+                if (spokenLanguage.Items.Count != 9) throw new Exception("Spoken language picker must offer eight languages plus Auto");
+                var mode = (ComboBox)window.Page.FindName("TranscriptionMode");
+                if (mode == null || mode.SelectedIndex != 0 || mode.Items.Count != 3) throw new Exception("Speech engine picker is missing or has the wrong default");
+                if (window.Page.FindName("LocalSpeechStatus") == null || window.Page.FindName("LocalSpeechList") == null) throw new Exception("Offline speech status is missing");
                 phase = 5; if (AppCursors.Arrow == System.Windows.Input.Cursors.Arrow || AppCursors.Hand == System.Windows.Input.Cursors.Hand)
                     throw new Exception("Custom cursor resource failed to load");
                 if (((Border)window.Page.FindName("ConnectionCard")).Background == null) throw new Exception("Connection surface missing");
@@ -223,6 +242,10 @@ internal static class Program
                     throw new Exception("Primary button is not the flat green Ivy surface");
                 phase = 7; CheckNotificationArea();
                 var language = (ComboBox)window.Page.FindName("SpokenLanguage");
+                language.SelectedValue = "ar";
+                window.UpdateLayout();
+                if (language.SelectedIndex != 6 || language.SelectedItem == null) throw new Exception("Arabic was not selectable in the searchable picker");
+                language.SelectedValue = "en";
                 language.IsDropDownOpen = true;
                 window.UpdateLayout();
                 language.IsDropDownOpen = false;
@@ -733,7 +756,7 @@ internal static class Program
             "ShortcutKey", "ShortcutModifiers", "ShortcutMode", "Shortcut", "UndoShortcutKey", "UndoShortcutModifiers",
             "CommandShortcutKey", "CommandShortcutModifiers", "StartOnLogin", "KeepMicrophoneReady", "CompressionKbps",
             "QuickNotesFolder", "Language", "SpellingHints", "Microphone", "ShowVine", "ShowComparison",
-            "ComparisonSettingMigrated", "ShowTestingTools", "DiagnosticsEnabled", "ShareNearbyText"
+            "ComparisonSettingMigrated", "ShowTestingTools", "DiagnosticsEnabled", "ShareNearbyText", "TranscriptionMode", "RecentLanguages"
         };
         string path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "IvySay", "preferences.json");
         byte[]? original = File.Exists(path) ? File.ReadAllBytes(path) : null;

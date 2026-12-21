@@ -12,5 +12,12 @@ internal sealed class GroqDictationProvider : ITranscriber, IFormatter, IDisposa
 }
 internal sealed class WindowsTextInserter : ITextInserter
 {
-    public void Insert(string text, IntPtr window, IntPtr control, Action<char>? accepted = null, Action? validate = null) => Native.TypeTextBatch(text, window, control, accepted, validate);
+    public void Insert(string text, IntPtr window, IntPtr control, Action<char>? accepted = null, Action? validate = null)
+    {
+        // A recognizer can return bidi override characters; those are never typed, even when a
+        // target would render them invisibly. The Review and Recovery paths already say no.
+        if (InsertionGuard.HasUnsafeCharacters(text))
+            throw new InvalidOperationException("Text contained unsafe control characters, so it was not inserted.");
+        Native.TypeTextBatch(text, window, control, accepted, validate);
+    }
 }

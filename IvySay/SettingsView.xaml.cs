@@ -227,9 +227,13 @@ public partial class SettingsView : UserControl
     }
     public SettingsView()
     {
-        InitializeComponent(); RefreshStatus(); RefreshStats(); ShowKeyPanel(!KeyStore.Exists); RefreshUpdateStatus();
+        InitializeComponent();
         var preferences = Preferences.Load();
-        SpokenLanguage.SelectedIndex = preferences.Language switch { "en" => 1, "hi" => 2, "pa" => 3, _ => 0 };
+        SpokenLanguage.ItemsSource = SpeechLanguages.Choices(preferences.RecentLanguages);
+        SpokenLanguage.SelectedItem = SpeechLanguages.All.FirstOrDefault(x => x.Code == preferences.Language) ?? SpeechLanguages.All[0];
+        TranscriptionMode.SelectedIndex = TranscriptionModes.Normalize(preferences.TranscriptionMode) switch { "cloud" => 1, "local" => 2, _ => 0 };
+        RefreshLocalSpeech();
+        RefreshStatus(); RefreshStats(); ShowKeyPanel(!KeyStore.Exists && !TranscriptionSetup.IsReady(preferences, false)); RefreshUpdateStatus();
         SpellingHints.Text = preferences.SpellingHints;
         Compression.SelectedIndex = preferences.CompressionKbps switch { 24 => 1, 32 => 2, 48 => 3, _ => 0 };
         RefreshMicrophoneList(preferences.Microphone);
@@ -291,6 +295,18 @@ public partial class SettingsView : UserControl
     {
         try
         {
+            string selectedLanguage = SpokenLanguage.SelectedValue as string ?? "";
+            string selectedMode = TranscriptionMode.SelectedIndex switch { 1 => TranscriptionModes.Cloud, 2 => TranscriptionModes.Local, _ => TranscriptionModes.Auto };
+            if (!SpeechLanguages.Supported(selectedLanguage))
+            {
+                IvyDialog.Show("Choose a spoken language from the list.", "Ivy Say · Language");
+                return;
+            }
+            if (selectedMode == TranscriptionModes.Local && !LocalSpeechModels.CanHandle(selectedLanguage))
+            {
+                IvyDialog.Show("Offline speech is not installed for that language. Add it in Windows speech settings, or choose Auto or Cloud.", "Ivy Say · Offline speech");
+                return;
+            }
             if (!Preferences.TryLoad(out var existing))
             {
                 IvyDialog.Show("Could not read your preferences. Nothing was changed; check file access and try again.", "Ivy Say");
@@ -304,6 +320,7 @@ public partial class SettingsView : UserControl
                 { IvyDialog.Show("The notes folder can't be created. Choose another one.", "Ivy Say · Notes"); return; }
             }
             EndCapture();
+            string previousTranscriptionMode = existing.TranscriptionMode;
             var proposed = selectedShortcut with { Hold = ShortcutMode.SelectedIndex == 1 };
             var oldShortcut = ShortcutBinding.From(existing);
             // An unbound dictation shortcut is a valid state: the user is asked to pick one, not
@@ -358,7 +375,10 @@ public partial class SettingsView : UserControl
                 if (preRollEdited) existing.PreRollEnabled = PreRollEnabled.IsChecked == true;
                 existing.CompressionKbps = Compression.SelectedIndex switch { 1 => 24, 2 => 32, 3 => 48, _ => 0 };
                 existing.QuickNotesFolder = chosenNotesFolder;
-                existing.Language = SpokenLanguage.SelectedIndex switch { 1 => "en", 2 => "hi", 3 => "pa", _ => "auto" };
+                if (existing.Language != selectedLanguage && SpeechLanguages.IsHint(selectedLanguage))
+                    existing.RecentLanguages = SpeechLanguages.Remember(existing.RecentLanguages, selectedLanguage);
+                existing.Language = selectedLanguage;
+                existing.TranscriptionMode = selectedMode;
                 existing.SpellingHints = SpellingHints.Text.Trim();
                 existing.Microphone = (Microphone.SelectedItem as MicrophoneOption)?.DeviceName;
                 existing.ShowVine = ShowVine.IsChecked == true;
@@ -384,10 +404,15 @@ public partial class SettingsView : UserControl
             updatingPreRoll = true;
             try { PreRollEnabled.IsChecked = existing.PreRollEnabled; } finally { updatingPreRoll = false; }
             preRollEdited = false;
-            LocalActivation.Observe(KeyStore.Exists);
+            LocalActivation.Observe(TranscriptionSetup.IsReady(existing, KeyStore.Exists));
             if (proposed != oldShortcut && proposed.Valid) Diagnostics.Record(DiagnosticKind.ShortcutSet, DiagnosticStage.Setup);
             selectedShortcut = proposed;
             RefreshStartupStatus(StartOnLogin.IsChecked == true);
+            if (previousTranscriptionMode != selectedMode)
+                Diagnostics.Record(DiagnosticKind.EngineChanged, DiagnosticStage.Setup,
+                    model: selectedMode == TranscriptionModes.Local ? DiagnosticModel.WindowsSpeech : DiagnosticModel.Unknown);
+            RefreshStatus();
+            RefreshLocalSpeech();
             RefreshDiagnostics();
             SavedFeedback();
             PreferencesSaved?.Invoke(this, EventArgs.Empty);
@@ -496,6 +521,28 @@ public partial class SettingsView : UserControl
         }
     }
     private void BackToGarden(object sender, RoutedEventArgs e) => LetGo();
+
+    private void TranscriptionModeChanged(object sender, SelectionChangedEventArgs e) => RefreshLocalSpeech();
+
+    private void RefreshLocalSpeech()
+    {
+        if (LocalSpeechStatus == null || LocalSpeechList == null) return;
+        var models = LocalSpeechModels.Installed();
+        LocalSpeechStatus.Text = models.Count == 0
+            ? "No Windows speech engine found. Add one in Windows settings, or use a Groq key."
+            : $"{models.Count} Windows speech {(models.Count == 1 ? "engine" : "engines")} installed.";
+        LocalSpeechList.Children.Clear();
+        foreach (var model in models)
+            LocalSpeechList.Children.Add(new TextBlock { Text = model.Display, Style = (Style)FindResource("HintText"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 1, 0, 1) });
+    }
+
+    private void RefreshLocalSpeechModels(object sender, RoutedEventArgs e) { LocalSpeechModels.Refresh(); RefreshLocalSpeech(); }
+
+    private void OpenSpeechSettings(object sender, RoutedEventArgs e)
+    {
+        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("ms-settings:speech") { UseShellExecute = true }); }
+        catch { IvyDialog.Show("Open Windows Settings, then Time and language, then Speech.", "Ivy Say · Offline speech"); }
+    }
 
     // The key fields are the one thing that used to hide behind an expander's header. A button
     // that says what it does is the same affordance without a control that looks like a label.
@@ -722,7 +769,21 @@ public partial class SettingsView : UserControl
         }
         catch { IvyDialog.Show("Couldn't delete your saved words. Nothing else changed.", "Ivy Say"); }
     }
-    private void RefreshStatus() => KeyStatus.Text = KeyStore.Exists ? "A key is saved. Enter a new one to replace it." : "Paste your Groq key to start. It stays on this device.";
+    private void RefreshStatus()
+    {
+        bool hasKey = KeyStore.Exists;
+        var preferences = Preferences.Load();
+        string mode = TranscriptionModes.Normalize(preferences.TranscriptionMode);
+        bool localReady = LocalSpeechModels.CanHandle(preferences.Language);
+        bool ready = TranscriptionSetup.IsReady(preferences, hasKey);
+        bool localOnly = ready && mode == TranscriptionModes.Local;
+        KeyStatus.Text = mode == TranscriptionModes.Local && !localReady
+            ? "Offline speech is not installed for this language. Add it in Windows speech settings, or choose Auto or Cloud."
+            : hasKey ? "A key is saved. Enter a new one to replace it."
+            : localOnly ? "No key is needed for offline speech. Add one only for the cloud."
+            : ready ? "Offline speech is ready. Add a key only to use the cloud as well."
+            : "Paste your Groq key to start. It stays on this device.";
+    }
     private void SaveKey(object sender, RoutedEventArgs e)
     {
         string key = (VisibleApiKey.Visibility == Visibility.Visible ? VisibleApiKey.Text : ApiKey.Password).Trim();

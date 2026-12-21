@@ -9,10 +9,10 @@ using System.Text.Json.Serialization;
 namespace IvySay;
 
 // This schema deliberately has no free-text field for user content, paths, or exception messages.
-internal enum DiagnosticKind { WelcomeShown, KeySaved, ShortcutSet, DictationSucceeded, DictationFailed, MicrophoneOpened, MicrophoneFallback, MicrophoneFailed, TranscriptionComplete, TranscriptionFallback, FormattingComplete, FormattingFailed, FormattingFallback, Crash, StateIdle, StateListening, StateWorking, StateDone, StateProblem, UpdateSucceeded, UpdateFailed }
+internal enum DiagnosticKind { WelcomeShown, KeySaved, EngineChanged, ShortcutSet, DictationSucceeded, DictationFailed, MicrophoneOpened, MicrophoneFallback, MicrophoneFailed, TranscriptionComplete, TranscriptionFallback, FormattingComplete, FormattingFailed, FormattingFallback, Crash, StateIdle, StateListening, StateWorking, StateDone, StateProblem, UpdateSucceeded, UpdateFailed }
 internal enum DiagnosticStage { None, Setup, Microphone, Transcription, Formatting, Insertion, Update, Application }
 internal enum DiagnosticError { None, Network, Http, Timeout, Cancelled, Microphone, InvalidData, NoSpeech, MissingKey, ReviewRequired, Other }
-internal enum DiagnosticModel { Unknown, WhisperTurbo, WhisperLarge, FormattingFast, FormattingQuality, FormattingLastResort }
+internal enum DiagnosticModel { Unknown, WhisperTurbo, WhisperLarge, WindowsSpeech, FormattingFast, FormattingQuality, FormattingLastResort }
 internal enum DiagnosticMicrophoneFault { None, DeviceRemoved, DeviceBusy, PermissionDenied, UnsupportedFormat, NoDevice, Timeout, Interrupted, Unknown }
 internal sealed record DiagnosticEvent(DateTime TimestampUtc, DiagnosticKind Kind, DiagnosticStage Stage = DiagnosticStage.None,
     DiagnosticError Error = DiagnosticError.None, int? HttpStatus = null, long? DurationMs = null,

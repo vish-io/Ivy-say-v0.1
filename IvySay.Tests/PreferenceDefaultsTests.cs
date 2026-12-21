@@ -7,6 +7,7 @@ public class PreferenceDefaultsTests
     {
         var p = new Preferences(); var shortcut = ShortcutBinding.From(p);
         Assert.Equal("en", p.Language);
+        Assert.Equal("auto", p.TranscriptionMode);
         Assert.Equal(24, p.CompressionKbps);
         // Speaking-length transcription is fixed on, starting at 14 seconds. The setting and its
         // seconds box left Settings, so these are the product's values, not somebody's file.

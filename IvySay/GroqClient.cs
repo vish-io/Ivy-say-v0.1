@@ -162,7 +162,7 @@ internal sealed class GroqClient : IDisposable
             audio.Add(file, "file", opus ? "audio.ogg" : "audio.wav");
             audio.Add(new StringContent(model), "model");
             audio.Add(new StringContent("json"), "response_format");
-            if (language is "en" or "hi" or "pa") audio.Add(new StringContent(language), "language");
+            if (SpeechLanguages.IsHint(language)) audio.Add(new StringContent(language), "language");
             if (!string.IsNullOrWhiteSpace(spellingHints)) audio.Add(new StringContent(spellingHints), "prompt");
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             timeout.CancelAfter(TimeSpan.FromSeconds(60));

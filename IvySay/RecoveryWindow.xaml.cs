@@ -5,7 +5,7 @@ namespace IvySay;
 public partial class RecoveryWindow : Window
 {
     private readonly bool allowUnsafeCopy;
-    public RecoveryWindow(string text, string explanation, bool allowUnsafeCopy = false)
+    public RecoveryWindow(string text, string explanation, bool allowUnsafeCopy = false, bool? mayHaveTyped = null)
     {
         this.allowUnsafeCopy = allowUnsafeCopy;
         InitializeComponent();
@@ -15,12 +15,13 @@ public partial class RecoveryWindow : Window
         // assume is stuck.
         PreviewKeyDown += EscapeCloses;
         ResultText.Text = text;
+        TextDirection.Apply(ResultText, text);
         Explanation.Text = explanation;
         // "Nothing was typed" is only true when the failure happened before insertion started.
         // A partial insert is the other case, and claiming otherwise would make the app less
         // trustworthy at exactly the moment trust matters.
-        bool mayHaveTyped = explanation.Contains("already", StringComparison.OrdinalIgnoreCase);
-        Promise.Text = mayHaveTyped
+        bool typed = mayHaveTyped ?? explanation.Contains("already", StringComparison.OrdinalIgnoreCase);
+        Promise.Text = typed
             ? "Some text may already be there. Check the app, then copy what is missing."
             : "Nothing was typed. Your words are here to copy.";
         CopyState.Text = "Not saved. This text stays in memory until replaced or Ivy Say exits.";

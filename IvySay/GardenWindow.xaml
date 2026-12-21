@@ -132,6 +132,7 @@
                       <Button x:Name="OnboardingSaveKey" Grid.Column="1" Content="Save key" Click="SaveOnboardingKey" Style="{StaticResource PrimaryButton}" AutomationProperties.Name="Save Groq key"/>
                     </Grid>
                   </StackPanel>
+                  <Button x:Name="OnboardingUseOffline" Content="Use offline speech" Click="UseOfflineSpeech" Style="{StaticResource QuietButton}" HorizontalAlignment="Left" Margin="0,6,0,0" Visibility="Collapsed" AutomationProperties.Name="Use offline speech"/>
                   <TextBlock x:Name="OnboardingKeyStatus" Text="Starts with gsk_. Get one at console.groq.com. It stays on this PC." Style="{StaticResource HintText}" TextWrapping="Wrap" Margin="0,8,0,0" AutomationProperties.LiveSetting="Polite"/>
                   <Button x:Name="OnboardingChangeKey" Content="Change key" Click="ChangeOnboardingKey" Style="{StaticResource QuietButton}" HorizontalAlignment="Left" Margin="0,6,0,0" Visibility="Collapsed" AutomationProperties.Name="Change Groq key"/>
 
@@ -165,7 +166,7 @@
                 <StackPanel>
                   <Grid>
                     <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                    <TextBlock Text="Groq key" Style="{StaticResource SectionTitle}"/>
+                    <TextBlock x:Name="HomeKeyTitle" Text="Groq key" Style="{StaticResource SectionTitle}"/>
                     <Button x:Name="HomeKeyChange" Grid.Column="1" Content="Change key" Click="ChangeHomeKey" Style="{StaticResource SecondaryButton}" AutomationProperties.Name="Change Groq key"/>
                   </Grid>
                   <StackPanel x:Name="HomeKeyPanel" Margin="0,10,0,0">
@@ -206,7 +207,7 @@
                     <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                     <StackPanel>
                       <TextBlock Text="Say something messy…" Style="{StaticResource SectionTitle}"/>
-                      <TextBlock Text="Try a quick sentence in English, Hindi, Punjabi, or Hinglish." Style="{StaticResource SectionLead}"/>
+                      <TextBlock Text="Try a sentence in any of eight languages, or mix two." Style="{StaticResource SectionLead}"/>
                     </StackPanel>
                     <Button x:Name="StartHereButton" Grid.Column="1" Click="StartDictation" Style="{StaticResource PrimaryButton}" VerticalAlignment="Top" Margin="12,0,0,0" ToolTip="Starts the same recording as your key">
                       <StackPanel Orientation="Horizontal">
@@ -215,7 +216,7 @@
                       </StackPanel>
                     </Button>
                   </Grid>
-                  <TextBlock Text="Press Try it, speak, then press Stop. Your audio is sent to Groq." Style="{StaticResource HintText}" TextWrapping="Wrap" Margin="0,10,0,0"/>
+                  <TextBlock Text="Press Try it, speak, then press Stop. Audio is used only for this dictation." Style="{StaticResource HintText}" TextWrapping="Wrap" Margin="0,10,0,0"/>
                   <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
                     <TextBlock Text="Style:" Style="{StaticResource HintText}" VerticalAlignment="Center" Margin="0,0,8,0"/>
                     <Button Content="Clean" Tag="clean" Click="ChooseTone" Style="{StaticResource SecondaryButton}" Margin="0,0,6,0"/>

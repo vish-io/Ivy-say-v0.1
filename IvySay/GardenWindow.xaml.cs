@@ -51,13 +51,13 @@ public partial class GardenWindow : Window
 
     // The one shortcut test is a real dictation. If somebody presses the shortcut while this is
     // true, MainWindow routes the recording into OnboardingPractice instead of advancing a step.
-    internal bool AwaitingPractice => onboarding && currentPage == 0 && IsVisible && KeyStore.Exists && !onboardingPracticeComplete;
+    internal bool AwaitingPractice => onboarding && currentPage == 0 && IsVisible && SetupReady(SafeLoadPreferences()) && !onboardingPracticeComplete;
 
     internal void BeginOnboarding()
     {
         onboarding = true;
         onboardingPracticeComplete = false;
-        editingOnboardingKey = !KeyStore.Exists;
+        editingOnboardingKey = !SetupReady(SafeLoadPreferences());
         Diagnostics.Record(DiagnosticKind.WelcomeShown, DiagnosticStage.Setup);
         if (currentPage != 0) ShowPage(0); else RefreshStatus();
     }
@@ -92,8 +92,8 @@ public partial class GardenWindow : Window
             // Reaching the window is a deliberate act, so this is one of the two places allowed to
             // take focus. The pages themselves never do.
             Activate();
-            if (onboarding) { if (KeyStore.Exists) FocusPractice(); else FocusKey(); }
-            else if (!KeyStore.Exists) FocusKey();
+            if (onboarding) { if (SetupReady(SafeLoadPreferences())) FocusPractice(); else FocusKey(); }
+            else if (!SetupReady(SafeLoadPreferences())) FocusKey();
         };
         PreviewKeyDown += OnPreviewKey;
         Closed += (_, _) => { StopHistoryPlayback(); settingsPage = null; };
@@ -223,31 +223,49 @@ public partial class GardenWindow : Window
     {
         bool hasKey = KeyStore.Exists;
         bool complete = onboardingPracticeComplete;
+        bool localReady = LocalSpeechModels.CanHandle(preferences.Language);
+        string mode = TranscriptionModes.Normalize(preferences.TranscriptionMode);
+        bool localMissing = mode == TranscriptionModes.Local && !localReady;
+        bool ready = TranscriptionSetup.IsReady(preferences, hasKey);
+        bool localOnly = ready && mode == TranscriptionModes.Local;
         string shortcut = ShortcutBinding.From(preferences).Valid ? ShortcutKey(preferences) : "your shortcut";
         OnboardingTitle.Text = complete ? "That's it. Ivy Say is ready." : "One sentence and you're in.";
         OnboardingDetail.Text = complete
             ? "Your words went into the box. Finish setup when you're ready."
-            : hasKey
+            : localMissing
+                ? "Offline speech is missing for this language. Add it in Windows settings, or choose Auto."
+            : ready
                 ? "Hold " + shortcut + " and say the sentence below. Or click Try it."
-                : "Paste your Groq key. Then hold " + shortcut + " and say the sentence below.";
-        OnboardingKeyPanel.Visibility = hasKey && !editingOnboardingKey ? Visibility.Collapsed : Visibility.Visible;
-        OnboardingChangeKey.Visibility = hasKey && !editingOnboardingKey ? Visibility.Visible : Visibility.Collapsed;
+                : "Paste your Groq key, or use offline speech. Then hold " + shortcut + " and say the sentence below.";
+        OnboardingKeyPanel.Visibility = editingOnboardingKey || (!hasKey && !localReady) ? Visibility.Visible : Visibility.Collapsed;
+        OnboardingUseOffline.Visibility = !hasKey && localReady && !localOnly ? Visibility.Visible : Visibility.Collapsed;
+        OnboardingChangeKey.Visibility = (hasKey || localReady) && !editingOnboardingKey ? Visibility.Visible : Visibility.Collapsed;
+        OnboardingChangeKey.Content = hasKey ? "Change key" : "Add key";
         SetLiveStatus(OnboardingKeyStatus, hasKey && !editingOnboardingKey
             ? "Key saved on this PC. It has not been checked with Groq."
-            : "Starts with gsk_. Get one at console.groq.com. It stays encrypted on this PC; audio goes to Groq.");
+            : localOnly
+                ? "Offline speech is on. No key is needed, and Ivy Say sends no audio to Groq."
+                : localReady
+                    ? "Offline speech is ready. Add a key only to use the cloud as well."
+                    : "Starts with gsk_. Get one at console.groq.com. It stays encrypted on this PC; audio goes to Groq.");
+        OnboardingPrompt.Text = SpeechLanguages.SentenceFor(preferences.Language);
+        TextDirection.Apply(OnboardingPrompt, OnboardingPrompt.Text);
         OnboardingShortcut.Text = shortcut;
-        OnboardingPractice.IsEnabled = hasKey;
-        OnboardingTryButton.Visibility = hasKey && !complete ? Visibility.Visible : Visibility.Collapsed;
-        OnboardingTryButton.IsEnabled = hasKey;
+        OnboardingPractice.IsEnabled = ready;
+        OnboardingTryButton.Visibility = ready && !complete ? Visibility.Visible : Visibility.Collapsed;
+        OnboardingTryButton.IsEnabled = ready;
         OnboardingTryButton.Content = CurrentState == PillState.Listening ? "Stop" : "Try it";
-        OnboardingChange.Visibility = hasKey ? Visibility.Visible : Visibility.Collapsed;
+        OnboardingChange.Visibility = ready ? Visibility.Visible : Visibility.Collapsed;
         OnboardingFinish.Visibility = complete ? Visibility.Visible : Visibility.Collapsed;
         SetLiveStatus(OnboardingStatus, complete
             ? "You can close this window or keep exploring."
             : !string.IsNullOrEmpty(ShortcutProblem) ? "Shortcut unavailable: " + ShortcutProblem + ". Choose another."
             : LastProblem is { Length: > 0 } problem ? problem
+            : localMissing ? "Offline speech is missing for this language. Add it in Windows settings, or choose Auto."
+            : !ready ? "Add a key or an offline speech language to begin."
+            : localOnly ? "Offline speech is ready. Press the shortcut anywhere, or click Try it."
             : hasKey ? "Press the shortcut anywhere, or click Try it. Audio goes to Groq."
-            : "");
+            : "Offline speech is ready. Press the shortcut anywhere, or click Try it.");
     }
 
     // WPF does not announce a changed TextBlock by itself. The onboarding and History status
@@ -271,17 +289,30 @@ public partial class GardenWindow : Window
         if (onboarding) FillOnboarding(preferences);
         if (lastHomeKeyExists is bool previous && previous != hasKey) homeKeyMessage = null;
         lastHomeKeyExists = hasKey;
-        HomeKeyPanel.Visibility = !hasKey || editingHomeKey ? Visibility.Visible : Visibility.Collapsed;
-        HomeKeyChange.Visibility = hasKey && !editingHomeKey ? Visibility.Visible : Visibility.Collapsed;
-        HomeKeyStatus.Text = homeKeyMessage ?? (hasKey ? "Key saved on this PC. It has not been checked with Groq." : "Paste your Groq key. It is encrypted on this PC; audio is sent to Groq.");
+        bool localReady = LocalSpeechModels.CanHandle(preferences.Language);
+        string mode = TranscriptionModes.Normalize(preferences.TranscriptionMode);
+        bool localMissing = mode == TranscriptionModes.Local && !localReady;
+        bool ready = TranscriptionSetup.IsReady(preferences, hasKey);
+        bool localOnly = ready && mode == TranscriptionModes.Local;
+        HomeKeyPanel.Visibility = editingHomeKey || (!hasKey && !localReady) ? Visibility.Visible : Visibility.Collapsed;
+        HomeKeyChange.Visibility = hasKey || localReady ? Visibility.Visible : Visibility.Collapsed;
+        HomeKeyChange.Content = hasKey ? "Change key" : "Add key";
+        HomeKeyTitle.Text = localReady && !hasKey ? "Offline speech" : "Groq key";
+        HomeKeyStatus.Text = homeKeyMessage ?? (hasKey
+            ? "Key saved on this PC. It has not been checked with Groq."
+            : localOnly && localReady ? "Offline speech is on. No key is needed, and Ivy Say sends no audio to Groq."
+            : localReady ? "Offline speech is available. Add a key to use the cloud as well."
+            : "Paste your Groq key. It is encrypted on this PC; audio is sent to Groq.");
         bool listening = CurrentState == PillState.Listening;
         bool working = CurrentState == PillState.Working;
         StatusLine.Text = LastProblem is { Length: > 0 } problem ? "Needs you. " + problem
             : listening ? "Listening. Speak normally."
             : working ? "Working. Tidying what you said."
-            : !hasKey ? "Add your Groq key to get started."
+            : localMissing ? "Offline speech is missing for this language. Add it in Windows settings, or choose Auto or Cloud."
+            : !ready ? "Add your Groq key or an offline speech language to get started."
             : !string.IsNullOrEmpty(ShortcutProblem) ? "Shortcut unavailable. Open Settings to choose another."
             : !ShortcutBinding.From(preferences).Valid ? "Ready. Try dictation below; choose a shortcut in Settings."
+            : localOnly ? "Ready. Press " + ShortcutKey(preferences) + " anywhere. Offline."
             : "Ready. Press " + ShortcutKey(preferences) + " anywhere.";
         string microphone = "your microphone";
         try
@@ -626,6 +657,7 @@ public partial class GardenWindow : Window
         var app = new Border { Style = (Style)FindResource("Chip"), Margin = new Thickness(0, 0, 12, 0) };
         app.Child = new TextBlock { Text = AppLabels.For(entry.App) ?? "Ivy Say", Style = (Style)FindResource("ChipText") };
         var text = new TextBlock { Text = entry.Result, Style = (Style)FindResource("Body"), VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+        TextDirection.Apply(text, entry.Result);
         var actions = new StackPanel { Orientation = Orientation.Horizontal };
 
         Button? play = null;
@@ -663,10 +695,14 @@ public partial class GardenWindow : Window
             pair.ColumnDefinitions.Add(new ColumnDefinition());
             var raw = new StackPanel();
             raw.Children.Add(new TextBlock { Text = "Raw", Style = (Style)FindResource("HintText"), Margin = new Thickness(0) });
-            raw.Children.Add(new TextBlock { Text = entry.Raw, Style = (Style)FindResource("Mono"), Margin = new Thickness(0, 2, 0, 0) });
+            var rawText = new TextBlock { Text = entry.Raw, Style = (Style)FindResource("Mono"), Margin = new Thickness(0, 2, 0, 0) };
+            TextDirection.Apply(rawText, entry.Raw);
+            raw.Children.Add(rawText);
             var cleaned = new StackPanel { Margin = new Thickness(16, 0, 0, 0) };
             cleaned.Children.Add(new TextBlock { Text = "Cleaned", Style = (Style)FindResource("HintText"), Foreground = (Brush)FindResource("leaf"), Margin = new Thickness(0) });
-            cleaned.Children.Add(new TextBlock { Text = entry.Result, Style = (Style)FindResource("Body"), Margin = new Thickness(0, 2, 0, 0) });
+            var cleanedText = new TextBlock { Text = entry.Result, Style = (Style)FindResource("Body"), Margin = new Thickness(0, 2, 0, 0) };
+            TextDirection.Apply(cleanedText, entry.Result);
+            cleaned.Children.Add(cleanedText);
             var divider = new Rectangle { Width = 1, Fill = (Brush)FindResource("border"), Margin = new Thickness(0) };
             Grid.SetColumn(cleaned, 2); Grid.SetColumn(divider, 1);
             pair.Children.Add(raw); pair.Children.Add(divider); pair.Children.Add(cleaned);
@@ -934,11 +970,28 @@ public partial class GardenWindow : Window
         }
         HomeKey.Clear();
         Diagnostics.Record(DiagnosticKind.KeySaved, DiagnosticStage.Setup);
+        // Saving a key does not change a working local-only choice. The one exception is a local
+        // mode with no engine for this language: that route cannot start, so a key is the only
+        // way forward and the mode has to allow the cloud it was just given.
+        RepairDeadLocalMode();
         editingHomeKey = false;
         lastHomeKeyExists = true;
         homeKeyMessage = "Key saved securely. It has not been checked with Groq.";
         RefreshStatus();
         FocusPractice();
+    }
+
+    private static void RepairDeadLocalMode()
+    {
+        try
+        {
+            var preferences = Preferences.Load();
+            if (TranscriptionModes.Normalize(preferences.TranscriptionMode) != TranscriptionModes.Local
+                || LocalSpeechModels.CanHandle(preferences.Language)) return;
+            preferences.TranscriptionMode = TranscriptionModes.Auto;
+            preferences.Save();
+        }
+        catch { }
     }
 
     private void ChangeOnboardingKey(object sender, RoutedEventArgs e)
@@ -972,6 +1025,7 @@ public partial class GardenWindow : Window
         }
         OnboardingKey.Clear();
         Diagnostics.Record(DiagnosticKind.KeySaved, DiagnosticStage.Setup);
+        RepairDeadLocalMode();
         lastHomeKeyExists = true;
         homeKeyMessage = "Key saved securely. It has not been checked with Groq.";
         editingOnboardingKey = false;
@@ -992,6 +1046,7 @@ public partial class GardenWindow : Window
         // Never redirect into some other window if the practice view disappears mid-recording.
         if (!IsLoaded || !IsVisible) throw new InvalidOperationException("The practice window is no longer open.");
         TextBox target = PracticeTarget;
+        TextDirection.Apply(target, text);
         target.SelectedText = text;
         target.CaretIndex = target.SelectionStart;
         if (onboarding)
@@ -1002,9 +1057,31 @@ public partial class GardenWindow : Window
         }
     }
 
+    private static bool SetupReady(Preferences preferences) => TranscriptionSetup.IsReady(preferences, KeyStore.Exists);
+
+    private void UseOfflineSpeech(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var preferences = Preferences.Load();
+            if (!LocalSpeechModels.CanHandle(preferences.Language))
+            {
+                SetLiveStatus(OnboardingKeyStatus, "No offline speech engine is installed for this language. Add one in Windows settings, or use a Groq key.");
+                return;
+            }
+            preferences.TranscriptionMode = TranscriptionModes.Local;
+            preferences.Save();
+            editingOnboardingKey = false;
+            Diagnostics.Record(DiagnosticKind.EngineChanged, DiagnosticStage.Setup, model: DiagnosticModel.WindowsSpeech);
+            RefreshStatus();
+            FocusPractice();
+        }
+        catch { SetLiveStatus(OnboardingKeyStatus, "Couldn't save the offline choice. Try again."); }
+    }
+
     private void StartDictation(object sender, RoutedEventArgs e)
     {
-        if (onboarding && !KeyStore.Exists) { FocusKey(); return; }
+        if (onboarding && !SetupReady(Preferences.Load())) { FocusKey(); return; }
         if (onboarding && onboardingPracticeComplete) return;
         DictationRequested?.Invoke(this, CurrentState == PillState.Listening ? "stop" : "start");
     }

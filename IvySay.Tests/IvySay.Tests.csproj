@@ -22,6 +22,10 @@
     <Compile Include="../IvySay/CorrectionLearning.cs" Link="CorrectionLearning.cs" />
     <Compile Include="../IvySay/DictationGuard.cs" Link="DictationGuard.cs" />
     <Compile Include="../IvySay/DictationPorts.cs" Link="DictationPorts.cs" />
+    <Compile Include="../IvySay/SpeechLanguages.cs" Link="SpeechLanguages.cs" />
+    <Compile Include="../IvySay/TextDirection.cs" Link="TextDirection.cs" />
+    <Compile Include="../IvySay/TranscriptionModes.cs" Link="TranscriptionModes.cs" />
+    <Compile Include="../IvySay/TranscriptionRouter.cs" Link="TranscriptionRouter.cs" />
     <Compile Include="../IvySay/SessionCoordinator.cs" Link="SessionCoordinator.cs" />
     <Compile Include="../IvySay/ShortcutReleaseWait.cs" Link="ShortcutReleaseWait.cs" />
     <Compile Include="../IvySay/DirectStreamBuffer.cs" Link="DirectStreamBuffer.cs" />
