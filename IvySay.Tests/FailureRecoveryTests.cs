@@ -61,7 +61,7 @@ public class FailureRecoveryTests
     public void RecoveryNeverClaimsNothingWasTypedAfterAPartialInsert()
     {
         string code = Read("IvySay/RecoveryWindow.xaml.cs");
-        Assert.Contains("bool mayHaveTyped = explanation.Contains(\"already\", StringComparison.OrdinalIgnoreCase);", code);
+        Assert.Contains("bool typed = mayHaveTyped ?? explanation.Contains(\"already\", StringComparison.OrdinalIgnoreCase);", code);
         Assert.Contains("Some text may already be there. Check the app, then copy what is missing.", code);
         Assert.Contains("Nothing was typed. Your words are here to copy.", code);
         Assert.DoesNotContain("Nothing was typed. Copy it, or try again.", Read("IvySay/RecoveryWindow.xaml"));

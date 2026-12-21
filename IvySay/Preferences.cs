@@ -8,6 +8,9 @@ namespace IvySay;
 internal sealed class Preferences
 {
     public string Language { get; set; } = "en";
+    // Auto = cloud, then Windows speech; cloud = Groq only; local = Windows speech only.
+    public string TranscriptionMode { get; set; } = "auto";
+    public List<string> RecentLanguages { get; set; } = new();
     public string SpellingHints { get; set; } = "";
     // Empty means the user has not chosen a dictation shortcut yet. Undo has its own.
     public string Shortcut { get; set; } = "";
@@ -128,7 +131,9 @@ internal sealed class Preferences
         value.FormattingMode = FormattingModes.Normalize(value.FormattingMode);
         value.HistoryDays = HistoryPolicy.Days(value.HistoryDays);
         value.QuickNotesFolder ??= "";
-        if (value.Language is not ("auto" or "en" or "hi" or "pa")) value.Language = "auto";
+        if (!SpeechLanguages.Supported(value.Language)) value.Language = "auto";
+        value.TranscriptionMode = TranscriptionModes.Normalize(value.TranscriptionMode);
+        value.RecentLanguages = SpeechLanguages.Remember(value.RecentLanguages, "auto");
         if (value.SpellingHints is null || value.SpellingHints.Length > 160) value.SpellingHints = "";
         if (value.CompressionKbps is not (0 or 24 or 32 or 48)) value.CompressionKbps = 0;
         if (value.FormatterWordThreshold is < 20 or > 500) value.FormatterWordThreshold = ProductDefaults.FormatterWordThreshold;

@@ -13,6 +13,17 @@ internal static class Program
     // Write and flush one line. Buffered output is lost when the CI watchdog kills this process,
     // and the lines before a hang are exactly the ones worth keeping.
     private static void Say(string line) { Console.WriteLine(line); Console.Out.Flush(); }
+    // The smoke host has no microphone and no reliable speech language pack. Pin the model
+    // catalogue to empty so the first-run checks exercise the key path on every runner; the
+    // Windows-speech path has its own manual checklist.
+    private static void DisableLocalSpeech()
+    {
+        var assembly = typeof(App).Assembly;
+        var models = assembly.GetType("IvySay.LocalSpeechModels")!;
+        var model = assembly.GetType("IvySay.LocalSpeechModel")!;
+        models.GetField("cached", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!
+            .SetValue(null, Array.CreateInstance(model, 0));
+    }
     // Which check is running. The step's stderr is only reachable through the job's blob storage,
     // which is not always fetchable, so the exit code carries the number instead: an annotation
     // reading "smoke test failed: 37" says exactly which check to look at.
@@ -38,6 +49,7 @@ internal static class Program
     {
         string root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "IvySay");
         if (Directory.Exists(root)) { Console.Error.WriteLine("First-run test requires a clean LOCALAPPDATA."); return 1; }
+        DisableLocalSpeech();
         var app = new App(); app.InitializeComponent();
         int result = 1;
         var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
@@ -96,27 +108,41 @@ internal static class Program
                 setStatus.Invoke(main, new[] { "Ready", "", Enum.Parse(pillStateType, "Idle") });
                 var garden = app.Windows.OfType<GardenWindow>().Single(w => w.IsVisible);
                 var title = (TextBlock)garden.FindName("OnboardingTitle");
-                if (!title.Text.Contains("Step 1 of 3")) throw new Exception("Clean startup did not enter key step");
+                if (!title.Text.Contains("One sentence")) throw new Exception("Clean startup did not enter the one-step receiver");
                 if (!File.Exists(Path.Combine(root, "onboarding.pending"))) throw new Exception("Missing pending marker");
                 var firstRun = typeof(GardenWindow).Assembly.GetType("IvySay.FirstRunSession")!;
                 if (!(bool)firstRun.GetMethod("Prepare")!.Invoke(null, null)!) throw new Exception("Interrupted setup did not resume");
                 using (var prefs = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(root, "preferences.json"))))
                     if (prefs.RootElement.GetProperty("ShortcutKey").GetInt32() != 32 || prefs.RootElement.GetProperty("ShortcutModifiers").GetUInt32() != 9) throw new Exception("First-run default shortcut was not saved");
-                ((PasswordBox)garden.FindName("HomeKey")).Password = "gsk_first_run_test_key";
-                ((Button)garden.FindName("HomeSaveKey")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                if (!title.Text.Contains("Step 2 of 3")) throw new Exception("Saving the key did not enter shortcut step");
+                var keyBox = (PasswordBox)garden.FindName("OnboardingKey");
+                var saveKey = (Button)garden.FindName("OnboardingSaveKey");
+                if (((Button)garden.FindName("OnboardingTryButton")).Visibility != Visibility.Collapsed) throw new Exception("The receiver was offered before a key existed");
+                keyBox.Password = "not-a-groq-key";
+                saveKey.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                if (!((TextBlock)garden.FindName("OnboardingKeyStatus")).Text.Contains("gsk_")) throw new Exception("An invalid key did not explain itself on the same page");
+                if (!title.Text.Contains("One sentence")) throw new Exception("An invalid key moved the user to a second step");
+                keyBox.Password = "gsk_first_run_test_key";
+                saveKey.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                if (!title.Text.Contains("One sentence")) throw new Exception("Saving the key moved the user to a second step");
+                var practice = (TextBox)garden.FindName("OnboardingPractice");
+                if (!practice.IsEnabled) throw new Exception("Saving the key did not unlock the receiver");
+                if (((Button)garden.FindName("OnboardingTryButton")).Visibility != Visibility.Visible) throw new Exception("Saving the key did not offer the first dictation");
+                if (((FrameworkElement)garden.FindName("OnboardingKeyPanel")).Visibility != Visibility.Collapsed) throw new Exception("Saved key panel stayed open");
+                var keyStatus = (TextBlock)garden.FindName("OnboardingKeyStatus");
+                if (keyStatus.Visibility != Visibility.Visible || !keyStatus.Text.Contains("Key saved")) throw new Exception("Saving the key did not keep its confirmation visible");
                 var flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
                 if (!(bool)main.GetType().GetField("hotkeyRegistered", flags)!.GetValue(main)!) throw new Exception("Default shortcut was not registered");
                 garden.Activate();
-                int hotkeyId = (int)main.GetType().GetField("hotkeyId", flags)!.GetValue(main)!;
-                object?[] hookArgs = { IntPtr.Zero, 0x0312, new IntPtr(hotkeyId), IntPtr.Zero, false };
-                main.GetType().GetMethod("Hook", flags)!.Invoke(main, hookArgs);
-                if (!title.Text.Contains("Step 3 of 3") || !(bool)hookArgs[4]!) throw new Exception("Registered shortcut did not advance to practice");
-                // Substitute the output of transcription while still exercising the real practice target.
+                if (!(bool)garden.GetType().GetProperty("AwaitingPractice", flags)!.GetValue(garden)!) throw new Exception("The saved key did not arm the shortcut");
+                // CI has no microphone. Substitute the output of transcription while still
+                // exercising the real receiver on the same page.
                 typeof(GardenWindow).GetMethod("InsertPracticeText", flags)!.Invoke(garden, new object[] { "Practice result" });
+                if (practice.Text != "Practice result") throw new Exception("The first dictation did not land in the receiver");
+                if (!title.Text.Contains("That's it")) throw new Exception("The first dictation did not finish the setup");
                 var finish = (Button)garden.FindName("OnboardingFinish");
                 if (finish.Visibility != Visibility.Visible) throw new Exception("Practice did not offer completion");
                 finish.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                if (((FrameworkElement)garden.FindName("NormalHome")).Visibility != Visibility.Visible) throw new Exception("Finishing did not return to the normal Home");
                 if (File.Exists(Path.Combine(root, "onboarding.pending"))) throw new Exception("Completion did not clear marker");
                 if ((bool)firstRun.GetMethod("Prepare")!.Invoke(null, null)!) throw new Exception("Completed setup would repeat");
                 result = 0;
@@ -157,6 +183,7 @@ internal static class Program
             }
         }) { IsBackground = true };
         watchdog.Start();
+        DisableLocalSpeech();
         var app = new App();
         app.InitializeComponent();
         // Settings is a page of the Garden now, so the harness hosts it exactly as the app does:
@@ -181,7 +208,13 @@ internal static class Program
                     throw new Exception("Startup must default on; the retired hide switch must remain absent");
                 if (window.Page.FindName("StartupStatus") == null) throw new Exception("Startup status is missing");
                 phase = 3; CheckStartupRegistration();
-                phase = 4; if (((ComboBox)window.Page.FindName("SpokenLanguage")).SelectedIndex != 1) throw new Exception("New installation general defaults are incorrect");
+                phase = 4;
+                var spokenLanguage = (ComboBox)window.Page.FindName("SpokenLanguage");
+                if (spokenLanguage.SelectedIndex != 1) throw new Exception("New installation general defaults are incorrect");
+                if (spokenLanguage.Items.Count != 9) throw new Exception("Spoken language picker must offer eight languages plus Auto");
+                var mode = (ComboBox)window.Page.FindName("TranscriptionMode");
+                if (mode == null || mode.SelectedIndex != 0 || mode.Items.Count != 3) throw new Exception("Speech engine picker is missing or has the wrong default");
+                if (window.Page.FindName("LocalSpeechStatus") == null || window.Page.FindName("LocalSpeechList") == null) throw new Exception("Offline speech status is missing");
                 phase = 5; if (AppCursors.Arrow == System.Windows.Input.Cursors.Arrow || AppCursors.Hand == System.Windows.Input.Cursors.Hand)
                     throw new Exception("Custom cursor resource failed to load");
                 if (((Border)window.Page.FindName("ConnectionCard")).Background == null) throw new Exception("Connection surface missing");
@@ -209,6 +242,10 @@ internal static class Program
                     throw new Exception("Primary button is not the flat green Ivy surface");
                 phase = 7; CheckNotificationArea();
                 var language = (ComboBox)window.Page.FindName("SpokenLanguage");
+                language.SelectedValue = "ar";
+                window.UpdateLayout();
+                if (language.SelectedIndex != 6 || language.SelectedItem == null) throw new Exception("Arabic was not selectable in the searchable picker");
+                language.SelectedValue = "en";
                 language.IsDropDownOpen = true;
                 window.UpdateLayout();
                 language.IsDropDownOpen = false;
@@ -372,7 +409,10 @@ internal static class Program
                 ((CheckBox)window.Page.FindName("ShowTestingTools")).IsChecked = true;
                 window.UpdateLayout();
                 if (((StackPanel)window.Page.FindName("TestingTools")).Visibility != Visibility.Visible) throw new Exception("Diagnostic controls did not appear");
-                if (((CheckBox)window.Page.FindName("HistoryEnabled")).IsChecked != false || ((CheckBox)window.Page.FindName("HistoryAudioEnabled")).IsChecked != false) throw new Exception("History must be opt-in");
+                if (window.Page.FindName("HistoryEnabled") != null || window.Page.FindName("HistoryAudioEnabled") != null || window.Page.FindName("HistoryDays") != null || window.Page.FindName("HistoryOptions") != null)
+                    throw new Exception("History settings must live only on the History page");
+                if (window.Page.FindName("OpenHistoryButton") is not Button historyLink || historyLink.Content?.ToString() != "Open History")
+                    throw new Exception("Settings does not link to the one History page");
                 CheckHistoryStorage();
                 phase = 14; var recovery = new RecoveryWindow("sample", "Test"); recovery.Show(); recovery.UpdateLayout();
                 var recoveryText = (TextBox)recovery.FindName("ResultText"); recoveryText.ApplyTemplate();
@@ -640,7 +680,13 @@ internal static class Program
                     if (!pixels.Where((_, i) => i % 4 == 3).Any(alpha => alpha > 0)) throw new Exception("Empty Bud state: " + state);
                 }
                 garden.Close();
-                phase = 17; var historyWindow = new HistoryWindow(); historyWindow.Show(); historyWindow.UpdateLayout(); historyWindow.Close();
+                phase = 17;
+                var historyGarden = new GardenWindow();
+                historyGarden.Show(); historyGarden.StartPage = 4; historyGarden.UpdateLayout();
+                if (((Grid)historyGarden.FindName("PageHistory")).Visibility != Visibility.Visible) throw new Exception("History is not a Garden page");
+                if (((TextBlock)historyGarden.FindName("HistoryHeading")).Text != "History") throw new Exception("History has no heading");
+                if (((Button)historyGarden.FindName("HistoryToggle")).Content is not string historyToggle || historyToggle.Length == 0) throw new Exception("History has no on/off action");
+                historyGarden.Close();
                 // The welcome screen is the entire first run, so it has to lay out and be readable
                 // on its own: no owner, no key in the store, nothing else on screen.
                 phase = 18; var welcome = new WelcomeWindow(); welcome.Show(); welcome.UpdateLayout(); Check(welcome, "Welcome");
@@ -664,13 +710,6 @@ internal static class Program
                 // has already answered.
                 foreach (string fixedChoice in new[] { "Model", "Accuracy", "EnableChunking", "ChunkOptions", "ChunkThreshold" })
                     if (window.Page.FindName(fixedChoice) != null) throw new Exception($"Retired option {fixedChoice} is still on the page");
-                ((CheckBox)window.Page.FindName("HistoryEnabled")).IsChecked = false;
-                window.UpdateLayout();
-                if (((StackPanel)window.Page.FindName("HistoryOptions")).IsEnabled) throw new Exception("History options must be disabled while history is off");
-                ((CheckBox)window.Page.FindName("HistoryEnabled")).IsChecked = true;
-                window.UpdateLayout();
-                if (!((StackPanel)window.Page.FindName("HistoryOptions")).IsEnabled) throw new Exception("History options did not enable");
-                if (((ComboBox)window.Page.FindName("HistoryDays")).SelectedIndex != 1) throw new Exception("History should default to 30 days");
                 phase = 19; var meter = new PillMeter { Width = 26, Height = 22, Level = 0.5 }; meter.Measure(new Size(26, 22)); meter.Arrange(new Rect(0, 0, 26, 22));
                 var meterBitmap = new RenderTargetBitmap(26, 22, 96, 96, PixelFormats.Pbgra32); meterBitmap.Render(meter);
                 if (meter.Level != 0.5) throw new Exception("Pill meter level incorrect");
@@ -707,6 +746,7 @@ internal static class Program
     }
     // Exercise the real Settings save with properties changed after the page was opened. New
     // properties automatically join this test unless they are intentionally owned by the page.
+    // History is owned by its own Garden page now, so Settings must preserve it untouched.
     private static void CheckPreferenceRoundTrip(SettingsView page, Button save)
     {
         var type = typeof(SettingsView).Assembly.GetType("IvySay.Preferences")!;
@@ -716,7 +756,7 @@ internal static class Program
             "ShortcutKey", "ShortcutModifiers", "ShortcutMode", "Shortcut", "UndoShortcutKey", "UndoShortcutModifiers",
             "CommandShortcutKey", "CommandShortcutModifiers", "StartOnLogin", "KeepMicrophoneReady", "CompressionKbps",
             "QuickNotesFolder", "Language", "SpellingHints", "Microphone", "ShowVine", "ShowComparison",
-            "ComparisonSettingMigrated", "ShowTestingTools", "DiagnosticsEnabled", "ShareNearbyText", "HistoryEnabled", "HistoryAudioEnabled", "HistoryDays"
+            "ComparisonSettingMigrated", "ShowTestingTools", "DiagnosticsEnabled", "ShareNearbyText", "TranscriptionMode", "RecentLanguages"
         };
         string path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "IvySay", "preferences.json");
         byte[]? original = File.Exists(path) ? File.ReadAllBytes(path) : null;
@@ -796,6 +836,16 @@ internal static class Program
             Directory.Delete(temp, true);
         }
     }
+    private static IEnumerable<T> LogicalChildren<T>(DependencyObject root) where T : DependencyObject
+    {
+        foreach (var child in LogicalTreeHelper.GetChildren(root))
+        {
+            if (child is T match) yield return match;
+            if (child is DependencyObject node)
+                foreach (var nested in LogicalChildren<T>(node)) yield return nested;
+        }
+    }
+
     private static void CheckStartupRegistration()
     {
         var type = typeof(SettingsView).Assembly.GetType("IvySay.StartupRegistration")!;
@@ -868,22 +918,23 @@ internal static class Program
         if ((bool)preRollEntry.GetType().GetProperty("HasAudio")!.GetValue(preRollEntry)! || (string?)preRollEntry.GetType().GetProperty("AudioOmittedReason")!.GetValue(preRollEntry) != "PreRoll") throw new Exception("Pre-roll history omission was not recorded");
         var normalEntry = entries.Single(e => (string)e.GetType().GetProperty("Raw")!.GetValue(e)! == "normal heard");
         if (normalEntry.GetType().GetProperty("AudioOmittedReason")!.GetValue(normalEntry) != null) throw new Exception("Text-only normal history falsely claims pre-roll");
-        var historyWindow = new HistoryWindow();
-        var rowType = typeof(HistoryWindow).GetNestedType("Row", System.Reflection.BindingFlags.NonPublic)!;
-        object MakeRow(object historyEntry) => Activator.CreateInstance(rowType,
-            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic,
-            null, new object[] { historyEntry, "test" }, null)!;
-        var entryList = (ListBox)historyWindow.FindName("Entries");
-        var preRollRow = MakeRow(preRollEntry);
-        var normalRow = MakeRow(normalEntry);
-        entryList.Items.Add(preRollRow); entryList.Items.Add(normalRow);
-        entryList.SelectedItem = preRollRow;
-        var explanation = (TextBlock)historyWindow.FindName("AudioExplanation");
-        if (Grid.GetRow(explanation) == Grid.GetRow((Button)historyWindow.FindName("CloseHistoryButton"))) throw new Exception("History explanation must have its own row");
-        if (explanation.Text != "Audio was not saved for this dictation because pre-roll was used.") throw new Exception("History does not explain pre-roll audio omission");
-        entryList.SelectedItem = normalRow;
-        if (explanation.Text != "") throw new Exception("History falsely explains a normal text-only entry as pre-roll");
-        historyWindow.Close();
+        // The Garden page is the only History UI now. Exercise its real row builder with the
+        // stored entries: pre-roll omission is explained in the row, a normal text-only entry is
+        // not mislabelled, and an entry that still has audio offers playback.
+        var historyGarden = new GardenWindow();
+        historyGarden.Show(); historyGarden.UpdateLayout();
+        var rowMethod = typeof(GardenWindow).GetMethod("HistoryRow", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        Border RowFor(object historyEntry) => (Border)rowMethod.Invoke(historyGarden, new[] { historyEntry })!;
+        string[] Texts(Border row) => LogicalChildren<TextBlock>(row).Select(t => t.Text).ToArray();
+        var preRollExplanation = "Audio was not saved for this dictation because pre-roll was used.";
+        var preRollRow = RowFor(preRollEntry);
+        if (!Texts(preRollRow).Contains(preRollExplanation)) throw new Exception("History does not explain pre-roll audio omission");
+        if (LogicalChildren<Button>(preRollRow).Any(b => Equals(b.ToolTip, "Play audio"))) throw new Exception("History offers playback for an entry without audio");
+        var normalRow = RowFor(normalEntry);
+        if (Texts(normalRow).Contains(preRollExplanation)) throw new Exception("History falsely explains a normal text-only entry as pre-roll");
+        var audioRow = RowFor(entry);
+        if (!LogicalChildren<Button>(audioRow).Any(b => Equals(b.ToolTip, "Play audio"))) throw new Exception("History row does not offer playback for saved audio");
+        historyGarden.Close();
         ((Task)store.GetMethod("ClearAsync")!.Invoke(null, null)!).GetAwaiter().GetResult();
         if (System.IO.Directory.GetFiles(dir, "*.dat").Length != 0) throw new Exception("History not deleted");
         var stale = store.GetMethod("RecordAsync")!.Invoke(null, new object[] { "old", "old", new byte[44], false, generation, null!, null! })!;

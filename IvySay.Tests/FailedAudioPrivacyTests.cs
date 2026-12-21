@@ -177,7 +177,7 @@ public class FailedAudioPrivacyTests
         // Reported in review: the buffer was released before the key check and before TryBegin, so
         // pressing the shortcut with no key configured threw away a retry that had been offered.
         string main = Read("IvySay/MainWindow.xaml.cs");
-        int keyCheck = main.IndexOf("if (!KeyStore.Exists)", StringComparison.Ordinal);
+        int keyCheck = main.IndexOf("if (!EngineReady()) { Diagnostics.Record(DiagnosticKind.DictationFailed, DiagnosticStage.Setup", StringComparison.Ordinal);
         int tryBegin = main.IndexOf("if (!session.TryBegin())", StringComparison.Ordinal);
         int release = main.IndexOf("// RT-05/RT-06: a new recording replaces whatever was waiting to be retried, and it is", StringComparison.Ordinal);
         Assert.True(keyCheck >= 0 && tryBegin > keyCheck, "The session is still started before the key is checked");
