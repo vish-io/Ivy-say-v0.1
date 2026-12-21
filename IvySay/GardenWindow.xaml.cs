@@ -724,6 +724,7 @@ public partial class GardenWindow : Window
             SetLiveStatus(HistoryStatus, "");
             if (!preferences.HistoryEnabled)
             {
+                HistoryListCard.Visibility = Visibility.Collapsed;
                 HistoryEmpty.Text = "History is off. New dictations are not saved here. Existing entries stay until you delete them.";
                 if (focus) FocusHistory();
                 return;
@@ -731,18 +732,64 @@ public partial class GardenWindow : Window
             var entries = await DictationHistory.ListAsync(preferences.HistoryDays);
             if (load != historyLoadVersion || !IsLoaded) return;
             HistoryEmpty.Text = entries.Count == 0 ? "Nothing saved yet. Your next dictation appears here." : "";
-            foreach (var entry in entries.Take(100)) HistoryRows.Children.Add(HistoryRow(entry));
+            HistoryListCard.Visibility = entries.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+            bool firstGroup = true;
+            foreach (var group in entries.Take(100).GroupBy(e => e.CreatedUtc.ToLocalTime().Date).OrderByDescending(g => g.Key))
+            {
+                HistoryRows.Children.Add(HistoryDayHeader(group.Key, group.Count(), firstGroup));
+                firstGroup = false;
+                foreach (var entry in group.OrderByDescending(e => e.CreatedUtc)) HistoryRows.Children.Add(HistoryRow(entry));
+            }
             if (focus) FocusHistory();
         }
         catch (Exception)
         {
+            HistoryListCard.Visibility = Visibility.Collapsed;
             HistoryEmpty.Text = "Couldn't read your history. You can delete it and start again.";
             if (focus) FocusHistory();
         }
     }
 
-    // One entry: time, the app it was typed into, the text, and play/copy/delete. The first entry
-    // also shows what was heard beside what was typed, because that is the question history answers.
+    // A small day divider inside the one grouped list. It turns a flat log into a timeline and
+    // answers the question the timestamp alone cannot: was this today, or last week?
+    private Border HistoryDayHeader(DateTime day, int count, bool first)
+    {
+        var grid = new Grid();
+        grid.ColumnDefinitions.Add(new ColumnDefinition());
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var label = new TextBlock { Text = HistoryDayLabel(day), Style = (Style)FindResource("RowLabel") };
+        var total = new TextBlock
+        {
+            Text = count == 1 ? "1 dictation" : $"{count} dictations",
+            Style = (Style)FindResource("HintText"),
+            HorizontalAlignment = HorizontalAlignment.Right,
+        };
+        Grid.SetColumn(total, 1);
+        grid.Children.Add(label); grid.Children.Add(total);
+        return new Border
+        {
+            Background = (Brush)FindResource("secondary"),
+            BorderBrush = (Brush)FindResource("border"),
+            BorderThickness = new Thickness(0, 0, 0, 1),
+            CornerRadius = first ? new CornerRadius(12, 12, 0, 0) : new CornerRadius(0),
+            Padding = new Thickness(16, 8, 16, 8),
+            Child = grid,
+        };
+    }
+
+    private static string HistoryDayLabel(DateTime day)
+    {
+        DateTime today = DateTime.Today;
+        if (day.Date == today) return "Today";
+        if (day.Date == today.AddDays(-1)) return "Yesterday";
+        return day.Year == today.Year
+            ? day.ToString("dddd, d MMMM", CultureInfo.CurrentCulture)
+            : day.ToString("d MMMM yyyy", CultureInfo.CurrentCulture);
+    }
+
+    // One entry: time, the app it was typed into, the text, and play/copy/delete. When the raw
+    // transcript differs from what was typed, the pair is shown once in a quiet well instead of
+    // repeating the result in the header.
     internal Border HistoryRow(HistoryEntry entry)
     {
         var content = new StackPanel();
@@ -754,11 +801,19 @@ public partial class GardenWindow : Window
         var time = new TextBlock { Text = entry.CreatedUtc.ToLocalTime().ToString("HH:mm", CultureInfo.InvariantCulture), Style = (Style)FindResource("HintText"), Margin = new Thickness(0, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center };
         // The app the words were typed into, as the mock's chips show it. Entries saved before
         // Ivy Say recorded the app, or ones where the target was a protected field, have none.
-        var app = new Border { Style = (Style)FindResource("Chip"), Margin = new Thickness(0, 0, 12, 0) };
+        var app = new Border { Style = (Style)FindResource("Chip"), Margin = new Thickness(0, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center };
         app.Child = new TextBlock { Text = AppLabels.For(entry.App) ?? "Ivy Say", Style = (Style)FindResource("ChipText") };
-        var text = new TextBlock { Text = entry.Result, Style = (Style)FindResource("Body"), VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+        bool changed = !string.IsNullOrWhiteSpace(entry.Raw) && entry.Raw != entry.Result;
+        var text = new TextBlock
+        {
+            Text = entry.Result,
+            Style = (Style)FindResource("Body"),
+            VerticalAlignment = VerticalAlignment.Center,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            Visibility = changed ? Visibility.Collapsed : Visibility.Visible,
+        };
         TextDirection.Apply(text, entry.Result);
-        var actions = new StackPanel { Orientation = Orientation.Horizontal };
+        var actions = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Top };
 
         Button? play = null;
         if (entry.HasAudio)
@@ -787,31 +842,40 @@ public partial class GardenWindow : Window
         content.Children.Add(top);
         historyFirstAction ??= (Button?)play ?? copy;
 
-        if (!string.IsNullOrWhiteSpace(entry.Raw) && entry.Raw != entry.Result)
+        if (changed)
         {
-            var pair = new Grid { Margin = new Thickness(0, 12, 0, 0) };
+            var pair = new Grid { Margin = new Thickness(0, 10, 0, 0) };
             pair.ColumnDefinitions.Add(new ColumnDefinition());
             pair.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             pair.ColumnDefinitions.Add(new ColumnDefinition());
             var raw = new StackPanel();
-            raw.Children.Add(new TextBlock { Text = "Raw", Style = (Style)FindResource("HintText"), Margin = new Thickness(0) });
-            var rawText = new TextBlock { Text = entry.Raw, Style = (Style)FindResource("Mono"), Margin = new Thickness(0, 2, 0, 0) };
+            raw.Children.Add(new TextBlock { Text = "Heard", Style = (Style)FindResource("FieldLabel"), Margin = new Thickness(0, 0, 0, 4) });
+            var rawText = new TextBlock { Text = entry.Raw, Style = (Style)FindResource("Mono") };
             TextDirection.Apply(rawText, entry.Raw);
             raw.Children.Add(rawText);
             var cleaned = new StackPanel { Margin = new Thickness(16, 0, 0, 0) };
-            cleaned.Children.Add(new TextBlock { Text = "Cleaned", Style = (Style)FindResource("HintText"), Foreground = (Brush)FindResource("leaf"), Margin = new Thickness(0) });
-            var cleanedText = new TextBlock { Text = entry.Result, Style = (Style)FindResource("Body"), Margin = new Thickness(0, 2, 0, 0) };
+            cleaned.Children.Add(new TextBlock { Text = "Typed", Style = (Style)FindResource("FieldLabel"), Foreground = (Brush)FindResource("leaf"), Margin = new Thickness(0, 0, 0, 4) });
+            var cleanedText = new TextBlock { Text = entry.Result, Style = (Style)FindResource("Body") };
             TextDirection.Apply(cleanedText, entry.Result);
             cleaned.Children.Add(cleanedText);
-            var divider = new Rectangle { Width = 1, Fill = (Brush)FindResource("border"), Margin = new Thickness(0) };
+            var divider = new Rectangle { Width = 1, Fill = (Brush)FindResource("border"), Margin = new Thickness(0, 2, 0, 2) };
             Grid.SetColumn(cleaned, 2); Grid.SetColumn(divider, 1);
             pair.Children.Add(raw); pair.Children.Add(divider); pair.Children.Add(cleaned);
-            content.Children.Add(new Border { Style = (Style)FindResource("Well"), Margin = new Thickness(0, 10, 0, 0), Child = pair });
+            content.Children.Add(new Border { Style = (Style)FindResource("Well"), Margin = new Thickness(0, 8, 0, 0), Padding = new Thickness(14), Child = pair });
         }
 
         string audioExplanation = HistoryEntry.AudioExplanation(entry);
         if (audioExplanation.Length > 0)
-            content.Children.Add(new TextBlock { Text = audioExplanation, Style = (Style)FindResource("HintText"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0) });
+        {
+            var note = new Grid { Margin = new Thickness(0, 10, 0, 0) };
+            note.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            note.ColumnDefinitions.Add(new ColumnDefinition());
+            var icon = new TextBlock { Text = "♪", Foreground = (Brush)FindResource("leaf"), FontSize = 12, Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Top };
+            var explanation = new TextBlock { Text = audioExplanation, Style = (Style)FindResource("HintText"), Margin = new Thickness(0), VerticalAlignment = VerticalAlignment.Top };
+            Grid.SetColumn(explanation, 1);
+            note.Children.Add(icon); note.Children.Add(explanation);
+            content.Children.Add(note);
+        }
         return new Border { Style = (Style)FindResource("Row"), Child = content };
     }
 

@@ -549,7 +549,7 @@
                 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                 <StackPanel>
                   <TextBlock x:Name="HistoryHeading" Text="History" Style="{StaticResource Display}" Focusable="True" AutomationProperties.Name="History"/>
-                  <TextBlock Text="Encrypted on this PC. Off by default, up to 100 entries." Style="{StaticResource SectionLead}"/>
+                  <TextBlock Text="Encrypted on this PC. Off by default; the newest dictations appear first." Style="{StaticResource SectionLead}"/>
                 </StackPanel>
                 <Button x:Name="DeleteAllHistoryButton" Grid.Column="1" Content="Delete all" Click="DeleteAllHistory" Style="{StaticResource DestructiveButton}" VerticalAlignment="Top" AutomationProperties.Name="Delete all saved dictations"/>
               </Grid>
@@ -572,7 +572,7 @@
                 </Grid>
               </Border>
 
-              <Border Style="{StaticResource CardGroup}" Margin="0,16,0,0">
+              <Border x:Name="HistoryListCard" Style="{StaticResource CardGroup}" Margin="0,16,0,0" Visibility="Collapsed">
                 <StackPanel x:Name="HistoryRows"/>
               </Border>
               <TextBlock x:Name="HistoryEmpty" Style="{StaticResource HintText}" TextWrapping="Wrap" Margin="4,16,0,0"/>
