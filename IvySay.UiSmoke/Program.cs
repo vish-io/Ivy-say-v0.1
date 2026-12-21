@@ -116,18 +116,23 @@ internal static class Program
                 if (previewWidth > maxPillWidth) throw new Exception($"Draft preview needs {previewWidth:F0} px and the pill holds {maxPillWidth:F0}");
                 // The flexible detail column has to give way when a state action and a stale
                 // undo are both present. This is the case the old StackPanel could not survive:
-                // Copy original plus a full preview used to push Cancel beyond the capsule.
+                // Copy original plus a full preview used to push Cancel beyond the capsule. The
+                // row's real slot is the surface minus its 12 px padding and 1 px border at each
+                // end, not the outer 440 px surface.
+                double contentBox = maxPillWidth - 12 * 2 - 1 * 2;
                 undoAction.Content = "Copy original";
                 undoAction.Visibility = Visibility.Visible;
                 pillRow.InvalidateMeasure();
-                pillRow.Measure(new Size(maxPillWidth, expandedHeight));
-                pillRow.Arrange(new Rect(0, 0, maxPillWidth, expandedHeight));
-                if (pillRow.DesiredSize.Width > maxPillWidth + 0.5)
-                    throw new Exception($"Preview plus Copy original needs {pillRow.DesiredSize.Width:F0} px; the capsule holds {maxPillWidth:F0}");
+                pillRow.Measure(new Size(contentBox, expandedHeight));
+                pillRow.Arrange(new Rect(0, 0, contentBox, expandedHeight));
+                if (pillRow.DesiredSize.Width > contentBox + 0.5)
+                    throw new Exception($"Preview plus Copy original needs {pillRow.DesiredSize.Width:F0} px; the content box holds {contentBox:F0}");
                 double actionRight = pillActions.TransformToAncestor(pillRow).Transform(new Point(pillActions.ActualWidth, 0)).X;
-                if (actionRight > maxPillWidth + 0.5)
-                    throw new Exception($"Preview plus Copy original puts the actions {actionRight:F0} px into a {maxPillWidth:F0} px capsule");
-                Say($"measure: preview plus Copy original keeps actions at {actionRight:F0} px of {maxPillWidth:F0}");
+                if (actionRight > contentBox + 0.5)
+                    throw new Exception($"Preview plus Copy original puts the actions {actionRight:F0} px into a {contentBox:F0} px content box");
+                if (processingDetail.ActualWidth < 40)
+                    throw new Exception("Preview plus Copy original collapsed the preview entirely instead of trimming it");
+                Say($"measure: preview plus Copy original keeps actions at {actionRight:F0} px of {contentBox:F0} and detail at {processingDetail.ActualWidth:F0} px");
                 undoAction.Visibility = Visibility.Visible;
                 setStatus.Invoke(main, new[] { "Ready", "", Enum.Parse(pillStateType, "Idle") });
                 if (undoAction.Visibility != Visibility.Collapsed)
