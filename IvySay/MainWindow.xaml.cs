@@ -340,7 +340,7 @@ public partial class MainWindow : Window
         await CheckForUpdatesAsync(manual: true);
         return stagedUpdate != null;
     }
-    private bool AnyOtherIvyWindowOpen(Window? except = null) => Application.Current.Windows.OfType<Window>().Any(w => w != this && w != except && w.IsVisible);
+    private bool AnyOtherIvyWindowOpen(Window? except = null) => Application.Current.Windows.OfType<Window>().Any(w => w != this && w != except && w != selectionBubble && w.IsVisible);
     private bool CanApplyUpdate() => CanApplyUpdate(AutomaticUpdates.UserIdle());
     private bool CanApplyUpdate(bool idle) => UpdatePolicy.CanInstall(stagedUpdate != null && !updateApplying && !updateCheckRunning && DateTime.UtcNow >= nextInstallAttemptUtc && !AutomaticUpdates.HasRecentFailure(), busy, recorder != null, holdSession, shortcutCapture, pendingRecovery != null,
         AnyOtherIvyWindowOpen() || MenuOpen(), idle);
