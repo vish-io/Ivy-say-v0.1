@@ -280,12 +280,15 @@ public class FailedDictationTests
     [Fact]
     public void RetryCopyMatchesTheAgreedWording()
     {
-        Assert.Equal("Couldn't reach Groq", RetryCopy.FailureTitle);
-        Assert.Equal("Your recording is still here", RetryCopy.FailureDetail);
-        Assert.Equal("Still couldn't send it", RetryCopy.RetryFailedTitle);
+        Assert.Equal("Couldn't send that", RetryCopy.FailureTitle);
+        Assert.Equal("Your recording is still safe here", RetryCopy.FailureDetail);
+        Assert.Equal("Still not sent", RetryCopy.RetryFailedTitle);
         Assert.Equal("Retrying…", RetryCopy.RetryingTitle);
         Assert.Equal("Sending the same recording again", RetryCopy.RetryingDetail);
         Assert.Equal("Retry cancelled", RetryCopy.CancelledTitle);
+        Assert.Equal("Your recording is still safe here", RetryCopy.CancelledDetail);
+        Assert.Equal("Recording removed", RetryCopy.DiscardedTitle);
+        Assert.Equal("Nothing was kept", RetryCopy.DiscardedDetail);
         Assert.Equal("Your words are ready", RetryCopy.TargetChangedTitle);
         Assert.Contains("no longer active", RetryCopy.TargetChangedDetail);
         Assert.Equal("Recording too large to retry", RetryCopy.TooLargeTitle);

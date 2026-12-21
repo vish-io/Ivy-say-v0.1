@@ -19,6 +19,8 @@ public partial class ReviewWindow : Window
         // dismissing a decision without acting on it is a valid choice: nothing is inserted.
         PreviewKeyDown += (_, key) => { if (key.Key == Key.Escape && !Draft.IsKeyboardFocusWithin) { key.Handled = true; Close(); } };
         Draft.Text = draft; Transcript.Text = transcript; Explanation.Text = explanation;
+        TextDirection.Apply(Draft, draft);
+        TextDirection.Apply(Transcript, transcript);
         // Ctrl+Enter inserts, the way the design shows it: the keyboard route to the one action
         // this window exists for, without having to tab to it.
         PreviewKeyDown += (_, key) =>
@@ -63,6 +65,7 @@ public partial class ReviewWindow : Window
     {
         if (Transcript.Text.Length == 0) return;
         Draft.Text = Transcript.Text;
+        TextDirection.Apply(Draft, Draft.Text);
         Draft.SelectionStart = Draft.Text.Length;
         Explanation.Text = "Your own words are in the box. Insert types them unchanged.";
         HeardLabel.Text = "What was heard · this is what will be typed";

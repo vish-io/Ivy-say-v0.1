@@ -20,6 +20,8 @@ public class AppStyleProfilesTests
         var p = new List<AppStyleProfile> { new() { App = "app", RemovePeriod = 3 } };
         foreach (string transcript in new[] { "email hello", "code x", "bullet milk", "send it period", "what is this" }) Assert.Null(AppStyleProfiles.Hint(p, "app", transcript, "clean"));
         Assert.Null(AppStyleProfiles.Hint(p, "app", "send it", "concise"));
+        Assert.Equal("Omit the final period on ordinary statements.", AppStyleProfiles.CommandHint(p, "APP"));
+        Assert.Null(AppStyleProfiles.CommandHint(p, null));
         Assert.Null(AppStyleProfiles.Hint(p, "app", "send it", "structured"));
     }
     [Fact] public void LearnsOnlyExactListLayoutChanges()

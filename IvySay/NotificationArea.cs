@@ -157,7 +157,7 @@ internal sealed class NotificationArea : IDisposable
     public void ShowRecoveryAvailable() { try { icon.ShowBalloonTip(4000, "Ivy Say", "A dictation needs a look. Right-click Ivy Say and choose Session Recovery.", Forms.ToolTipIcon.Info); } catch { } }
     // Told once, when the audio becomes retryable: it explains why the recording was not lost and
     // that it is held in memory only.
-    public void ShowRetryAvailable() { try { icon.ShowBalloonTip(4000, "Ivy Say", "Your recording is still here. Right-click Ivy Say and choose Retry failed dictation.", Forms.ToolTipIcon.Info); } catch { } }
+    public void ShowRetryAvailable() { try { icon.ShowBalloonTip(4000, "Ivy Say", "Your recording is still safe here. Right-click Ivy Say and choose Retry failed dictation.", Forms.ToolTipIcon.Info); } catch { } }
     public void Dispose()
     {
         TaskbarCreatedFilter.Instance.TaskbarCreated -= RestoreAfterExplorerRestart;

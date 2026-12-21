@@ -8,13 +8,21 @@ namespace IvySay;
 internal sealed class Preferences
 {
     public string Language { get; set; } = "en";
+    // Auto = cloud, then Windows speech; cloud = Groq only; local = Windows speech only.
+    public string TranscriptionMode { get; set; } = "auto";
+    public List<string> RecentLanguages { get; set; } = new();
     public string SpellingHints { get; set; } = "";
     // Empty means the user has not chosen a dictation shortcut yet. Undo has its own.
     public string Shortcut { get; set; } = "";
     public int UndoShortcutKey { get; set; } = ShortcutBinding.DefaultKey;
     public uint UndoShortcutModifiers { get; set; } = ShortcutBinding.DefaultModifiers;
-    public int CommandShortcutKey { get; set; }
-    public uint CommandShortcutModifiers { get; set; }
+    // Ask Ivy is bound on a fresh install. A saved zero from an older build means "never set",
+    // not "deliberately unbound", so ParseExisting promotes it to the same default.
+    public int CommandShortcutKey { get; set; } = ShortcutBinding.CommandDefaultKey;
+    public uint CommandShortcutModifiers { get; set; } = ShortcutBinding.CommandDefaultModifiers;
+    // The bubble reads the current selection's text locally to decide whether to appear. It never
+    // sends or stores it, and this switch turns the probe off completely.
+    public bool ShowSelectionBubble { get; set; } = true;
     public int ShortcutKey { get; set; }
     public uint ShortcutModifiers { get; set; }
     public string ShortcutMode { get; set; } = "Toggle";
@@ -128,7 +136,9 @@ internal sealed class Preferences
         value.FormattingMode = FormattingModes.Normalize(value.FormattingMode);
         value.HistoryDays = HistoryPolicy.Days(value.HistoryDays);
         value.QuickNotesFolder ??= "";
-        if (value.Language is not ("auto" or "en" or "hi" or "pa")) value.Language = "auto";
+        if (!SpeechLanguages.Supported(value.Language)) value.Language = "auto";
+        value.TranscriptionMode = TranscriptionModes.Normalize(value.TranscriptionMode);
+        value.RecentLanguages = SpeechLanguages.Remember(value.RecentLanguages, "auto");
         if (value.SpellingHints is null || value.SpellingHints.Length > 160) value.SpellingHints = "";
         if (value.CompressionKbps is not (0 or 24 or 32 or 48)) value.CompressionKbps = 0;
         if (value.FormatterWordThreshold is < 20 or > 500) value.FormatterWordThreshold = ProductDefaults.FormatterWordThreshold;
@@ -158,10 +168,24 @@ internal sealed class Preferences
         value.SmartFormatterRouting = ProductDefaults.SmartFormatterRouting;
         value.FormatterWordThreshold = ProductDefaults.FormatterWordThreshold;
         if (value.ShortcutKey != 0 && !ShortcutBinding.From(value).Valid) { value.ShortcutKey = 0; value.ShortcutModifiers = 0; value.ShortcutMode = "Toggle"; }
-        if (value.CommandShortcutKey != 0 && !new ShortcutBinding(value.CommandShortcutKey, value.CommandShortcutModifiers, false).Valid) { value.CommandShortcutKey = 0; value.CommandShortcutModifiers = 0; }
+        if (value.CommandShortcutKey == 0 || !new ShortcutBinding(value.CommandShortcutKey, value.CommandShortcutModifiers, false).Valid)
+        { value.CommandShortcutKey = ShortcutBinding.CommandDefaultKey; value.CommandShortcutModifiers = ShortcutBinding.CommandDefaultModifiers; }
         // Migrate the old global bare-backtick undo, including persisted defaults.
         if (value.UndoShortcutKey == 0xC0 && value.UndoShortcutModifiers == 0) { value.UndoShortcutKey = ShortcutBinding.DefaultKey; value.UndoShortcutModifiers = ShortcutBinding.DefaultModifiers; }
         if (!new ShortcutBinding(value.UndoShortcutKey, value.UndoShortcutModifiers, false).Valid) { value.UndoShortcutKey = ShortcutBinding.DefaultKey; value.UndoShortcutModifiers = ShortcutBinding.DefaultModifiers; }
+        // Three global shortcuts cannot share a binding. A saved command key that collides with
+        // dictation or undo falls back to the shipped Ask Ivy key; if that key is the collision,
+        // leave Ask Ivy unbound rather than stealing the user's own choice.
+        var dictationBinding = ShortcutBinding.From(value);
+        var undoBinding = new ShortcutBinding(value.UndoShortcutKey, value.UndoShortcutModifiers, false);
+        var commandBinding = new ShortcutBinding(value.CommandShortcutKey, value.CommandShortcutModifiers, false);
+        static bool SameKey(ShortcutBinding a, ShortcutBinding b) => a.Valid && b.Valid && a.Key == b.Key && a.Modifiers == b.Modifiers;
+        if (commandBinding.Valid && (SameKey(commandBinding, dictationBinding) || SameKey(commandBinding, undoBinding)))
+        {
+            bool defaultClashes = SameKey(ShortcutBinding.CommandDefault, dictationBinding) || SameKey(ShortcutBinding.CommandDefault, undoBinding);
+            value.CommandShortcutKey = defaultClashes ? 0 : ShortcutBinding.CommandDefaultKey;
+            value.CommandShortcutModifiers = defaultClashes ? 0 : ShortcutBinding.CommandDefaultModifiers;
+        }
         return value;
     }
     // Kept for the audit that reads a file's intent, but it can no longer return anything except

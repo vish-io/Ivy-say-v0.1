@@ -468,4 +468,21 @@ public class GroqClientTests
         Assert.Equal(2, calls);
     }
 
+    [Theory]
+    [InlineData("en", true)]
+    [InlineData("es", true)]
+    [InlineData("ar", true)]
+    [InlineData("xx", false)]
+    public async Task OnlyAllowlistedLanguageHintsAreSent(string language, bool expected)
+    {
+        bool sent = false;
+        using var client = new GroqClient(new StubHandler(async (request, token) =>
+        {
+            string body = await request.Content!.ReadAsStringAsync(token);
+            sent = body.Contains("name=language", StringComparison.Ordinal);
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{\"text\":\"hello\"}") };
+        }));
+        Assert.Equal("hello", await client.TranscribeAsync(new byte[] { 1, 2 }, "test-key", language, "", CancellationToken.None));
+        Assert.Equal(expected, sent);
+    }
 }

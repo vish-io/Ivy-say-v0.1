@@ -9,7 +9,7 @@
     <PackageReference Include="Concentus.Oggfile" Version="1.0.7" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
     <PackageReference Include="xunit" Version="2.9.2" />
-    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="4.0.2" />
     <Compile Include="../IvySay/MotionSpec.cs" Link="MotionSpec.cs" />
     <Compile Include="../IvySay/GardenGrowth.cs" Link="GardenGrowth.cs" />
     <Compile Include="../IvySay/GardenMotion.cs" Link="GardenMotion.cs" />
@@ -22,9 +22,15 @@
     <Compile Include="../IvySay/CorrectionLearning.cs" Link="CorrectionLearning.cs" />
     <Compile Include="../IvySay/DictationGuard.cs" Link="DictationGuard.cs" />
     <Compile Include="../IvySay/DictationPorts.cs" Link="DictationPorts.cs" />
+    <Compile Include="../IvySay/SpeechLanguages.cs" Link="SpeechLanguages.cs" />
+    <Compile Include="../IvySay/TextDirection.cs" Link="TextDirection.cs" />
+    <Compile Include="../IvySay/TranscriptionModes.cs" Link="TranscriptionModes.cs" />
+    <Compile Include="../IvySay/TranscriptionRouter.cs" Link="TranscriptionRouter.cs" />
     <Compile Include="../IvySay/SessionCoordinator.cs" Link="SessionCoordinator.cs" />
     <Compile Include="../IvySay/ShortcutReleaseWait.cs" Link="ShortcutReleaseWait.cs" />
     <Compile Include="../IvySay/DirectStreamBuffer.cs" Link="DirectStreamBuffer.cs" />
+    <Compile Include="../IvySay/DraftPreview.cs" Link="DraftPreview.cs" />
+    <Compile Include="../IvySay/LatencySummary.cs" Link="LatencySummary.cs" />
     <Compile Include="../IvySay/BatchInsertion.cs" Link="BatchInsertion.cs" />
     <Compile Include="../IvySay/FormattingModes.cs" Link="FormattingModes.cs" />
     <Compile Include="../IvySay/AutomaticUpdates.cs" Link="AutomaticUpdates.cs" />
@@ -79,6 +85,8 @@
     <Compile Include="../IvySay/SpeechCleanup.cs" Link="SpeechCleanup.cs" />
     <Compile Include="../IvySay/SpokenFormatting.cs" Link="SpokenFormatting.cs" />
     <Compile Include="../IvySay/CommandInstruction.cs" Link="CommandInstruction.cs" />
+    <Compile Include="../IvySay/CommandDiff.cs" Link="CommandDiff.cs" />
+    <Compile Include="../IvySay/CommandPresets.cs" Link="CommandPresets.cs" />
     <Compile Include="../IvySay/SpeechCommands.cs" Link="SpeechCommands.cs" />
     <Compile Include="../IvySay/FormatterEdits.cs" Link="FormatterEdits.cs" />
     <Compile Include="../IvySay/ProductDefaults.cs" Link="ProductDefaults.cs" />

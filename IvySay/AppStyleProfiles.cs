@@ -31,6 +31,13 @@ internal static class AppStyleProfiles
     public static string? Hint(List<AppStyleProfile> profiles, string? app, string transcript, string? mode)
     {
         if (!Eligible(transcript, mode)) return null;
+        return ProfileHint(profiles, app);
+    }
+    // Ask Ivy is a deliberate rewrite, so the user's explicit instruction decides the form. The
+    // learned app profile still contributes the small conventions the user has taught the app.
+    public static string? CommandHint(List<AppStyleProfile> profiles, string? app) => ProfileHint(profiles, app);
+    private static string? ProfileHint(List<AppStyleProfile> profiles, string? app)
+    {
         string? key = NormalizeApp(app);
         var p = profiles.FirstOrDefault(x => x.App == key);
         if (p == null) return null;

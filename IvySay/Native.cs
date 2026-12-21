@@ -11,6 +11,32 @@ internal static class Native
     [DllImport("user32.dll", SetLastError = true)] public static extern bool RegisterHotKey(IntPtr hWnd, int id, uint modifiers, uint key);
     [DllImport("user32.dll")] public static extern bool UnregisterHotKey(IntPtr hWnd, int id);
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
+    [DllImport("user32.dll")] public static extern IntPtr SetFocus(IntPtr hWnd);
+    [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
+    [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint attach, uint attachTo, bool value);
+    // Windows can refuse SetForegroundWindow from a process that is not currently foreground. The
+    // preview has just hidden itself, so attach to the target's input queue for the one call and
+    // verify the result instead of silently typing into the wrong place.
+    public static bool ActivateWindow(IntPtr window, IntPtr control = default)
+    {
+        if (window == IntPtr.Zero) return false;
+        if (GetForegroundWindow() == window)
+        {
+            if (control != IntPtr.Zero) SetFocus(control);
+            return true;
+        }
+        uint targetThread = GetWindowThreadProcessId(window, out _);
+        uint currentThread = GetCurrentThreadId();
+        bool attached = targetThread != 0 && targetThread != currentThread && AttachThreadInput(currentThread, targetThread, true);
+        try
+        {
+            SetForegroundWindow(window);
+            SetFocus(control != IntPtr.Zero ? control : window);
+            return GetForegroundWindow() == window;
+        }
+        finally { if (attached) AttachThreadInput(currentThread, targetThread, false); }
+    }
     // Pointer position in physical screen pixels. Kept here with the other user32 calls so the
     // window code never talks to Win32 directly.
     [StructLayout(LayoutKind.Sequential)] public struct Point { public int X; public int Y; }

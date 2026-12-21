@@ -41,14 +41,18 @@ internal static class IslandGeometry
     // A status change inside the open pill only changes its width.
     public static readonly TimeSpan WidenDuration = TimeSpan.FromMilliseconds(260);
 
-    // The window is a fixed box around the largest surface. The padding is the room for the
-    // pill's ambient shadow (0 8px 24px): 8 px of offset plus roughly half the 24 px blur spread
-    // on every side, so the shadow is never cut off by the window's edge. The area outside the
-    // surface is hit-test transparent, so it costs no clicks. 480 px wide holds the wave, the
-    // chip, the timer and the stop with room for a long status beside them.
-    public const double WindowPadding = 20;
-    public const double WindowWidth = 480;
-    public const double WindowHeight = ExpandedHeight + WindowPadding * 2;
+    // The window is a fixed box around the largest surface. The side and top padding is the room
+    // for the pill's ambient shadow (0 8px 24px): 8 px of offset plus the 24 px blur, so the glow
+    // is not cut off by the window's edge. The bottom gets the old 24 px so the window still ends
+    // at the working area instead of covering the taskbar; the screen boundary clips the last
+    // few pixels of the downward shadow, which is unavoidable with a 24 px bottom gap anyway.
+    // The area outside the surface is transparent; Windows passes clicks through the fully
+    // transparent pixels of a layered WPF window, so it costs no clicks. 504 px wide holds a
+    // 440 px pill plus the shadow room, and the pill content still sits in the same 440 px box.
+    public const double WindowPadding = 32;
+    public const double WindowBottomPadding = 24;
+    public const double WindowWidth = 504;
+    public const double WindowHeight = ExpandedHeight + WindowPadding + WindowBottomPadding;
     // The mock floats the pill 24 px (bottom-xl) above the bottom of the working area.
     public const double BottomGap = 24;
 
@@ -60,7 +64,10 @@ internal static class IslandGeometry
         Math.Clamp(Math.Ceiling(contentWidth), 176, WindowWidth - WindowPadding * 2);
 
     // The width the pill needs for its content: the measured natural width of the pill row
-    // plus its 12 px inset at each end (the row's own Margin).
+    // plus the surface's own inset. The inset is 12 px of padding at each end, the 1 px border
+    // on each side, and 2 px of slack. The padding belongs to the surface, not to the measured
+    // row: a Margin on the row would already be included in DesiredSize and would be counted
+    // twice here.
     //
     // This must come from a fresh Measure() pass, never from ActualWidth. The row is stretched
     // to whatever the surface was last arranged at, so a long status leaves an ActualWidth
@@ -69,6 +76,14 @@ internal static class IslandGeometry
     // the pill settles back to its natural width.
     public const double ContentInset = 28;
     public const double MinContentWidth = 150;
+
+    // Per-state text limits. They live here with the rest of the box model so the XAML, the
+    // status writer and the smoke measurements cannot drift apart.
+    public const double StatusTitleMaxWidth = 175;
+    // While the two retry chips share the row, the state word gives ground first.
+    public const double RetryTitleMaxWidth = 132;
+    public const double DetailMaxWidth = 132;
+    public const double PreviewDetailMaxWidth = 220;
 
     public static double ContentWidth(double measuredWidth) =>
         measuredWidth > 0 ? measuredWidth + ContentInset : MinContentWidth;
@@ -88,10 +103,11 @@ internal static class IslandGeometry
     public static double LeftFor(double width) => (WindowWidth - Math.Max(0, width)) / 2;
 
     // The pill floats near the bottom of the working area, centred horizontally and set
-    // BottomGap above the taskbar. The fixed window's bottom edge sits WindowPadding below the
-    // largest surface, so the surface itself never touches the window's edge.
+    // BottomGap above the taskbar. The fixed window's bottom edge sits WindowBottomPadding below
+    // the largest surface, so the surface itself never touches the window's edge and the window
+    // still ends at the working area rather than over the taskbar.
     public static double TopFor(double workTop, double workBottom) =>
-        workBottom - WindowHeight - BottomGap + WindowPadding;
+        workBottom - WindowHeight - BottomGap + WindowBottomPadding;
 
     // Window position that keeps the collapsed bar centred over the user's chosen point.
     // The whole window is kept on the working area, so a bar dragged to an edge stays fully

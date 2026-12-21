@@ -7,8 +7,13 @@ internal readonly record struct ShortcutBinding(int Key, uint Modifiers, bool Ho
     // registration conflicts. Modifier bits: Alt = 1, Control = 2, Shift = 4, Win = 8.
     public const int DefaultKey = 0x5A; // Z
     public const uint DefaultModifiers = 3; // Ctrl + Alt
+    // Ask Ivy is the differentiator, not an empty settings row. Ctrl + Alt + R is intentionally
+    // separate from the dictation shortcut and from Ctrl + Alt + Z undo.
+    public const int CommandDefaultKey = 0x52; // R
+    public const uint CommandDefaultModifiers = 3; // Ctrl + Alt
     public static ShortcutBinding OnboardingDefault => new(0x20, 9, false); // Win + Alt + Space
     public static ShortcutBinding Default => new(DefaultKey, DefaultModifiers, false);
+    public static ShortcutBinding CommandDefault => new(CommandDefaultKey, CommandDefaultModifiers, false);
     // Key 0 means "not chosen yet". It is not a valid binding, and every path that registers a
     // hotkey checks Valid first, so an unbound shortcut is simply never registered.
     public static ShortcutBinding None => new(0, 0, false);
