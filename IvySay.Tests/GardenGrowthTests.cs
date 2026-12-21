@@ -66,6 +66,25 @@ public class GardenGrowthTests
     }
 
     [Fact]
+    public void ButterflyFlightVariesByVisitAndStaysGentleAndBounded()
+    {
+        var first = GardenMotion.ButterflyPose(0, 3, 0);
+        var nextVisit = GardenMotion.ButterflyPose(2.399963229728653, 3, 0);
+        Assert.NotEqual((first.X, first.Y), (nextVisit.X, nextVisit.Y));
+        Assert.Equal(first, GardenMotion.ButterflyPose(0, 3, 0));
+        foreach (double visit in new[] { 0d, 1d, 3d, Math.Tau })
+        foreach (double seconds in new[] { 0d, .01, 1d, 30d, 3600d })
+        {
+            var pose = GardenMotion.ButterflyPose(visit, 3, seconds);
+            Assert.InRange(pose.X, -.09, .09);
+            Assert.InRange(pose.Y, -.075, .075);
+            var after = GardenMotion.ButterflyPose(visit, 3, seconds + .01);
+            Assert.InRange(Math.Abs(after.X - pose.X), 0, .001);
+            Assert.InRange(Math.Abs(after.Y - pose.Y), 0, .001);
+        }
+    }
+
+    [Fact]
     public void GardenIncludesPlantsAndButterflies()
     {
         var kinds = GardenGrowth.Milestones.Select(x => x.Kind).ToHashSet();

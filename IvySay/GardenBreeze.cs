@@ -14,6 +14,7 @@ public sealed class GardenBreeze : FrameworkElement
     private bool rendering, hasWords;
     private long words, previousWords, previousInsects;
     private double lastFrame = -1, phase, revealAt, insectRevealAt;
+    private double butterflyVisitPhase = Random.Shared.NextDouble() * Math.Tau;
     private static readonly Brush Paper = new LinearGradientBrush(Color.FromRgb(250, 249, 244), Color.FromRgb(241, 245, 235), new Point(0, 0), new Point(1, 1));
     private static readonly Brush GreenMist = Glow(Color.FromArgb(105, 192, 211, 178));
     private static readonly Brush LavenderMist = Glow(Color.FromArgb(62, 202, 181, 218));
@@ -46,7 +47,13 @@ public sealed class GardenBreeze : FrameworkElement
     {
         Loaded += (_, _) => { SystemParameters.StaticPropertyChanged += PreferencesChanged; UpdateMotion(); };
         Unloaded += (_, _) => { SystemParameters.StaticPropertyChanged -= PreferencesChanged; StopMotion(); };
-        IsVisibleChanged += (_, _) => UpdateMotion();
+        IsVisibleChanged += (_, _) =>
+        {
+            // A new visit starts at a different point along each butterfly's flight.
+            // The plants and earned milestones remain exactly where they were.
+            if (IsVisible) butterflyVisitPhase = (butterflyVisitPhase + 2.399963229728653) % Math.Tau;
+            UpdateMotion();
+        };
     }
     internal void SetWords(long value)
     {
@@ -142,7 +149,12 @@ public sealed class GardenBreeze : FrameworkElement
                     case GardenKind.Wisteria: DrawPicture(dc, Wisteria, x, y, unit * item.Size, reveal, index % 2 == 0); break;
                     case GardenKind.Flower: DrawPicture(dc, index % 3 == 0 ? Petals : Blossom, x, y, unit * item.Size, reveal, index % 2 == 0); break;
                     case GardenKind.Sprig: DrawPicture(dc, Sprig, x, y, unit * item.Size, reveal, index % 2 == 0); break;
-                    case GardenKind.Butterfly: DrawButterfly(dc, x, y, unit * item.Size, phase + index * 2); break;
+                    case GardenKind.Butterfly:
+                        var flight = GardenMotion.ButterflyPose(butterflyVisitPhase, index, phase);
+                        double butterflyX = Math.Clamp(x + w * flight.X, w * .40, w * .96);
+                        double butterflyY = Math.Clamp(y + h * flight.Y, h * .08, h * .92);
+                        DrawButterfly(dc, butterflyX, butterflyY, unit * item.Size, flight.WingTime);
+                        break;
                 }
                 dc.Pop(); dc.Pop();
             }
