@@ -405,6 +405,19 @@ public class ThemeTests
     }
 
     [Fact]
+    public void SubTabChipKeepsItsOutline()
+    {
+        // TabPanel subtracts a TabItem's margin from both Measure and Arrange, so a right margin
+        // on the TabItem squeezes the template by 8 px and clips the selected chip's right border
+        // while the left border stays visible. The gap belongs on the template Border.
+        var style = Regex.Match(Read("IvySay/LivingIvyTheme.xaml"),
+            "<Style x:Key=\"SubTabItem\"[^>]*>.*?</Style>", RegexOptions.Singleline).Value;
+        Assert.DoesNotContain("Property=\"Margin\"", style);
+        Assert.Contains("x:Name=\"Chip\"", style);
+        Assert.Contains("Margin=\"0,0,8,0\"", style);
+    }
+
+    [Fact]
     public void OnboardingIsOneTaskWithTheDesignSystemsStepsAndMark()
     {
         // Onboarding step 5 in the mock: six step dots with the current one as a bar, the leaf
