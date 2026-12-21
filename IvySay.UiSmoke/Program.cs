@@ -59,6 +59,11 @@ internal static class Program
             try
             {
                 var main = app.MainWindow ?? throw new Exception("Main window missing");
+                if (!main.IsVisible) throw new Exception("Main window is not visible on first launch");
+                // The first launch must arrive as the readable pill, not the 48 x 16 resting
+                // bud: setup has not been read yet, and a bud reads as nothing on a dark desktop.
+                var firstPill = main.FindName("PillSurface") as Border ?? throw new Exception("Pill surface missing");
+                if (firstPill.ActualHeight < 40) throw new Exception($"First launch showed a {firstPill.ActualHeight:F0} px pill instead of the expanded pill");
                 // The pill is deliberately non-activated and its button is pointer-only; keyboard
                 // users use the registered shortcut or tray menu so the target app keeps its caret.
                 var undoAction = main.FindName("UndoButton") as Button ?? throw new Exception("Undo action missing");

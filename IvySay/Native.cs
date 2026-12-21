@@ -44,6 +44,10 @@ internal static class Native
     // Shell broadcasts such as "TaskbarCreated" have no fixed message number; they are
     // registered by name so a restarted Explorer can be detected.
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern uint RegisterWindowMessage(string message);
+    // Used only to ask an already-running copy to show its Garden. Broadcast reaches every top-level
+    // window, so the running app needs no handle or pipe endpoint that the second launch can look up.
+    public const int HWND_BROADCAST = 0xFFFF;
+    [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
     [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int key);
     public static bool KeyHeld(int key) => (GetAsyncKeyState(key) & 0x8000) != 0;
     public static bool ShortcutHeld(ShortcutBinding shortcut, bool? hookTriggerHeld = null) => ShortcutReleasePolicy.IsHeld(
