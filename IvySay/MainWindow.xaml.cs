@@ -47,9 +47,18 @@ public partial class MainWindow : Window
     private bool startupRegistrationFailed;
     private bool menuHotkeyRegistered, undoHotkeyRegistered, commandHotkeyRegistered;
     private const int commandHotkeyId = 9197;
-    private ShortcutBinding commandShortcut = ShortcutBinding.None;
+    private ShortcutBinding commandShortcut = ShortcutBinding.CommandDefault;
     private bool commandRecording;
     private CommandSelection.Snapshot? commandSelection;
+    // The bubble is a non-activating probe of the foreground field, not a background collector.
+    // It is re-evaluated while the app is idle and disappears when the selection or target does.
+    private SelectionBubble? selectionBubble;
+    private (IntPtr Window, uint ProcessId) selectionBubbleTarget;
+    private string? selectionBubbleKey, dismissedBubbleKey, pendingBubbleKey;
+    private bool selectionBubbleEnabled = true;
+    private bool selectionProbeRunning;
+    private readonly DispatcherTimer selectionBubbleTimer = new() { Interval = TimeSpan.FromMilliseconds(450) };
+    private CommandPreviewWindow? commandPreview;
     private const int menuHotkeyId = 9196, undoHotkeyId = 9198;
     // Quick undo: the last insertion this app made, so "that came out wrong" has an answer.
     private readonly UndoBuffer undoBuffer = new();
@@ -191,6 +200,7 @@ public partial class MainWindow : Window
         try { Task.Run(() => NotesStore.CleanTrash(null, TimeSpan.FromDays(7))); } catch { }
         SourceInitialized += OnSourceInitialized;
         hoverTimer.Tick += (_, _) => { notificationArea?.SetPreRollActive(microphoneKeeper.PreRollActive); PollPillHover(); };
+        selectionBubbleTimer.Tick += (_, _) => _ = PollSelectionBubbleAsync();
         idleHideTimer.Tick += (_, _) =>
         {
             idleHideTimer.Stop();
@@ -219,7 +229,9 @@ public partial class MainWindow : Window
             // Warm the microphone as soon as the app is usable, and again whenever the user
             // picks a different input, so the first press after any idle period just works.
             hoverTimer.Start();
+            selectionBubbleTimer.Start();
             var loaded = Preferences.Load();
+            selectionBubbleEnabled = loaded.ShowSelectionBubble;
             microphoneKeeper.SetPreRollEnabled(loaded.PreRollEnabled && loaded.KeepMicrophoneReady);
             if (loaded.KeepMicrophoneReady) microphoneKeeper.Start(loaded.Microphone);
             keeperTimer.Start();
@@ -241,7 +253,7 @@ public partial class MainWindow : Window
             // the bottom of the screen instead, and StartsExpanded (above) still shows the version first.
             else ScheduleIdleHide();
         };
-        Closed += (_, _) => { updateCheckTimer.Stop(); updateInstallTimer.Stop(); if (stagedUpdate != null) AutomaticUpdates.DeleteStage(stagedUpdate.Directory); updater.Dispose(); levelTimer.Stop(); keeperTimer.Stop(); retryExpiryTimer.Stop(); failedAudio.Clear(); microphoneKeeper.Dispose(); notificationArea?.Dispose(); holdShortcut?.Dispose(); idleHideTimer.Stop(); undoVisibilityTimer.Stop(); StopMorph(); hoverTimer.Stop(); recordingTimer.Stop(); chunkTimer.Stop(); historyCleanupTimer.Stop(); DictationHistory.Invalidate(); lifetime.Cancel(); recordingCancellation?.Cancel(); recorder?.Dispose(); if (hotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, hotkeyId); if (undoHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, undoHotkeyId); if (menuHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, menuHotkeyId); if (commandHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, commandHotkeyId); SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged; source?.RemoveHook(Hook); provider.Dispose(); lifetime.Dispose(); };
+        Closed += (_, _) => { selectionBubbleTimer.Stop(); selectionBubble?.Close(); commandPreview?.ForceClose(); updateCheckTimer.Stop(); updateInstallTimer.Stop(); if (stagedUpdate != null) AutomaticUpdates.DeleteStage(stagedUpdate.Directory); updater.Dispose(); levelTimer.Stop(); keeperTimer.Stop(); retryExpiryTimer.Stop(); failedAudio.Clear(); microphoneKeeper.Dispose(); notificationArea?.Dispose(); holdShortcut?.Dispose(); idleHideTimer.Stop(); undoVisibilityTimer.Stop(); StopMorph(); hoverTimer.Stop(); recordingTimer.Stop(); chunkTimer.Stop(); historyCleanupTimer.Stop(); DictationHistory.Invalidate(); lifetime.Cancel(); recordingCancellation?.Cancel(); recorder?.Dispose(); if (hotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, hotkeyId); if (undoHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, undoHotkeyId); if (menuHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, menuHotkeyId); if (commandHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, commandHotkeyId); SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged; source?.RemoveHook(Hook); provider.Dispose(); lifetime.Dispose(); };
     }
     // See UpdateSchedule: the interval widens while nothing changes and retries quickly after a
     // transient failure.
@@ -324,7 +336,7 @@ public partial class MainWindow : Window
         await CheckForUpdatesAsync(manual: true);
         return stagedUpdate != null;
     }
-    private bool AnyOtherIvyWindowOpen() => Application.Current.Windows.OfType<Window>().Any(w => w != this && w.IsVisible);
+    private bool AnyOtherIvyWindowOpen(Window? except = null) => Application.Current.Windows.OfType<Window>().Any(w => w != this && w != except && w.IsVisible);
     private bool CanApplyUpdate() => CanApplyUpdate(AutomaticUpdates.UserIdle());
     private bool CanApplyUpdate(bool idle) => UpdatePolicy.CanInstall(stagedUpdate != null && !updateApplying && !updateCheckRunning && DateTime.UtcNow >= nextInstallAttemptUtc && !AutomaticUpdates.HasRecentFailure(), busy, recorder != null, holdSession, shortcutCapture, pendingRecovery != null,
         AnyOtherIvyWindowOpen() || MenuOpen(), idle);
@@ -388,10 +400,11 @@ public partial class MainWindow : Window
         source.AddHook(Hook);
         // Load once into the encrypted store's in-memory cache; failures are surfaced when used.
         try { PersonalizationStore.Load(); } catch { }
-        // Only two shortcuts are pre-assigned now: the way back in when the pill is unreachable
-        // (the very last resort, so it cannot be the user's to configure away), and quick undo.
-        // Everything else -- dictation, notes, quick notes, tone, adding a word -- is either the
-        // user's own combination or a button, because a key nobody chose is a key that may collide.
+        // Only a small, deliberate set is pre-assigned: the way back in when the pill is
+        // unreachable (the very last resort, so it cannot be the user's to configure away), quick
+        // undo, and Ask Ivy. Everything else -- dictation, notes, quick notes, tone, adding a word
+        // -- is either the user's own combination or a button, because a key nobody chose is a key
+        // that may collide.
         menuHotkeyRegistered = Native.RegisterHotKey(source.Handle, menuHotkeyId, RecoveryAccess.MenuModifiers, RecoveryAccess.MenuKey);
         bool preferencesReadable = Preferences.TryLoad(out var preferences);
         // Respect the saved choice on every launch, including deliberate launches after opting out.
@@ -422,9 +435,11 @@ public partial class MainWindow : Window
         if (next.Valid && !Native.RegisterHotKey(source.Handle, commandHotkeyId, next.Modifiers | Native.MOD_NOREPEAT, (uint)next.Key))
         {
             commandHotkeyRegistered = commandShortcut.Valid && Native.RegisterHotKey(source.Handle, commandHotkeyId, commandShortcut.Modifiers | Native.MOD_NOREPEAT, (uint)commandShortcut.Key);
+            settings?.ReportRegistration(hotkeyRegistered, undoHotkeyRegistered, commandHotkeyRegistered);
             return "Windows could not register that shortcut. Choose another.";
         }
         commandShortcut = next; commandHotkeyRegistered = next.Valid;
+        settings?.ReportRegistration(hotkeyRegistered, undoHotkeyRegistered, commandHotkeyRegistered);
         return null;
     }
 
@@ -432,7 +447,7 @@ public partial class MainWindow : Window
     {
         if (source == null || !next.Valid) return "Choose a valid key along with any desired modifiers.";
         if (next == undoShortcut && undoHotkeyRegistered) return null;
-        if (next == commandShortcut) return "This key is used by Command Mode. Choose another shortcut.";
+        if (next == commandShortcut) return "This key is used by Ask Ivy. Choose another shortcut.";
         // The id is fixed, so the old registration has to go before the new one can be made under
         // it. If the new one is then refused, the old is put back rather than leaving no undo.
         if (undoHotkeyRegistered) Native.UnregisterHotKey(source.Handle, undoHotkeyId);
@@ -440,12 +455,12 @@ public partial class MainWindow : Window
         {
             var previous = undoShortcut;
             undoHotkeyRegistered = previous.Valid && Native.RegisterHotKey(source.Handle, undoHotkeyId, previous.Modifiers | Native.MOD_NOREPEAT, (uint)previous.Key);
-            settings?.ReportRegistration(hotkeyRegistered, undoHotkeyRegistered);
+            settings?.ReportRegistration(hotkeyRegistered, undoHotkeyRegistered, commandHotkeyRegistered);
             return "Windows could not register the undo shortcut. It may already be in use; choose another.";
         }
         undoHotkeyRegistered = true;
         undoShortcut = next;
-        settings?.ReportRegistration(hotkeyRegistered, undoHotkeyRegistered);
+        settings?.ReportRegistration(hotkeyRegistered, undoHotkeyRegistered, commandHotkeyRegistered);
         return null;
     }
     // Why the shortcut is not working, if it is not. This used to exist only in a pill line that
@@ -472,7 +487,7 @@ public partial class MainWindow : Window
     private string? ConfigureShortcut(ShortcutBinding next, bool force = false)
     {
         if (source == null || !next.Valid) return ShortcutFailure("Choose a valid key along with any desired modifiers.");
-        if (commandShortcut.Valid && next.Key == commandShortcut.Key && next.Modifiers == commandShortcut.Modifiers) return ShortcutFailure("This key is used by Command Mode. Choose another shortcut.");
+        if (commandShortcut.Valid && next.Key == commandShortcut.Key && next.Modifiers == commandShortcut.Modifiers) return ShortcutFailure("This key is used by Ask Ivy. Choose another shortcut.");
         if (!force && (busy || recorder != null || holdSession)) return "Finish the current dictation before changing its shortcut.";
         if (!force && next == currentShortcut && hotkeyRegistered) return null;
         HoldShortcut? newHook = null;
@@ -489,7 +504,7 @@ public partial class MainWindow : Window
         holdShortcut?.Dispose(); holdShortcut = newHook;
         currentShortcut = next; hotkeyId = nextId; hotkeyRegistered = true;
         ClearShortcutProblem();
-        settings?.ReportRegistration(hotkeyRegistered, undoHotkeyRegistered);
+        settings?.ReportRegistration(hotkeyRegistered, undoHotkeyRegistered, commandHotkeyRegistered);
         shortcutLabel = SettingsView.ShortcutLabel(next);
         return null;
     }
@@ -500,7 +515,7 @@ public partial class MainWindow : Window
         {
             if (source != null && hotkeyRegistered && !currentShortcut.Hold) Native.UnregisterHotKey(source.Handle, hotkeyId);
             holdShortcut?.Dispose(); holdShortcut = null; hotkeyRegistered = false;
-            settings?.ReportRegistration(hotkeyRegistered, undoHotkeyRegistered);
+            settings?.ReportRegistration(hotkeyRegistered, undoHotkeyRegistered, commandHotkeyRegistered);
         }
         else if (ConfigureShortcut(currentShortcut, true) != null)
         {
@@ -524,6 +539,7 @@ public partial class MainWindow : Window
             {
                 bool starting = recorder == null;
                 if (starting) commandRecording = true;
+                HideSelectionBubble();
                 _ = ToggleAsync(starting ? Native.CaptureForeground() : default);
             }
             return IntPtr.Zero;
@@ -598,10 +614,13 @@ public partial class MainWindow : Window
                 targetControl = Native.FocusedControl(target);
                 if (commandRecording)
                 {
-                    if (Native.AssessTarget(target).risky) throw new InvalidOperationException("Command Mode is not available in terminals or consoles.");
+                    if (Native.AssessTarget(target).risky) throw new InvalidOperationException("Ask Ivy is not available in terminals or consoles.");
+                    // The bubble probe uses the same single-flight UIA gate. Let it finish rather
+                    // than turning a harmless timing overlap into "can't read this field".
+                    await WaitForSelectionProbeAsync();
                     commandSelection = await CorrectionReader.TryAsync(() => CommandSelection.Capture(target, targetProcessId)).WaitAsync(TimeSpan.FromSeconds(2), lifetime.Token);
-                    if (commandSelection == null) throw new InvalidOperationException("Can't read this field's selection. Use a supported non-password text field.");
-                    if (Native.GetForegroundWindow() != target || Native.FocusedControl(target) != targetControl) throw new InvalidOperationException("Focus changed before Command Mode started.");
+                    if (commandSelection == null) throw new InvalidOperationException("Can't read this field's selection. Select text in a supported non-password field.");
+                    if (Native.GetForegroundWindow() != target || Native.FocusedControl(target) != targetControl) throw new InvalidOperationException("Focus changed before Ask Ivy started.");
                 }
                 // Record the user's target before showing the non-activating pill.
                 ShowPill();
@@ -639,7 +658,7 @@ public partial class MainWindow : Window
                     }
                 }
                 if (commandRecording && (!KeyStore.Exists || !TranscriptionModes.AllowsCloud(settingsSnapshot.TranscriptionMode)))
-                    throw new InvalidOperationException("Command Mode needs the cloud. Choose Auto or Cloud in Settings.");
+                    throw new InvalidOperationException("Ask Ivy needs the cloud. Choose Auto or Cloud in Settings.");
                 string keySnapshot = KeyStore.Exists ? KeyStore.Load() : "";
                 recordingKey = keySnapshot;
                 var personal = ((settingsSnapshot.UsePersonalization || settingsSnapshot.UseSnippets || settingsSnapshot.LearnCorrections || settingsSnapshot.LearnAppStyles)) ? PersonalizationStore.Load() : new PersonalizationData();
@@ -651,7 +670,11 @@ public partial class MainWindow : Window
                 recordingHints = hints;
                 // History shows which app the text went into, so resolve the name whenever any of
                 // the three features that can read it is on.
-                recordingAppName = (settingsSnapshot.UseAppContext || settingsSnapshot.LearnAppStyles || settingsSnapshot.HistoryEnabled) && (settingsSnapshot.Polish || settingsSnapshot.HistoryEnabled) && captured.ProcessId != 0
+                // Ask Ivy's per-app style does not depend on the dictation formatter being on, so
+                // this lookup is now driven by each feature that actually consumes the name.
+                bool needsAppName = settingsSnapshot.LearnAppStyles || settingsSnapshot.HistoryEnabled
+                    || (settingsSnapshot.UseAppContext && settingsSnapshot.Polish);
+                recordingAppName = needsAppName && captured.ProcessId != 0
                     ? Task.Run(() => Native.ResolveProcessName(captured)) : null;
                 recordingPersonal = personal;
                 IntPtr contextControl = targetControl;
@@ -688,7 +711,7 @@ public partial class MainWindow : Window
                 });
                 // A microphone that went away is reported, never silently swapped: the pill says
                 // which input is actually recording and how to change it.
-                string listeningDetail = commandRecording ? "Speak a command; press the command shortcut again to finish" : currentShortcut.Hold ? "Release your shortcut to finish" : "Press shortcut again to finish";
+                string listeningDetail = commandRecording ? "Say what you want; press the Ask Ivy shortcut again to finish" : currentShortcut.Hold ? "Release your shortcut to finish" : "Press shortcut again to finish";
                 if (recorder?.SelectionFellBack == true) listeningDetail = recorder.SelectionDetail;
                 SetStatus("Listening…",
                     !commandRecording && notesWindow is { IsVisible: true } ? "Goes into your open note" : listeningDetail,
@@ -713,6 +736,191 @@ public partial class MainWindow : Window
         // The stop-and-process half is a method of its own so a retry runs exactly the same
         // pipeline over audio that was captured earlier, with the settings captured with it.
         await ProcessDictationAsync(current, null, retried: false);
+    }
+
+    // The preview owns the decision; this method only keeps the window and the session in step.
+    // The same selection snapshot is used for retries and for the final insertion check, so a
+    // "try again" cannot quietly drift onto a different piece of text.
+    private async Task<CommandAcceptResult> ReviewCommandAsync(CommandSelection.Snapshot selection, string initial,
+        string instruction, string? appName, bool pressEnter, string key, string? appStyle, CancellationToken token)
+    {
+        var preview = new CommandPreviewWindow(
+            selection.Text,
+            initial,
+            instruction,
+            appName,
+            pressEnter,
+            async next =>
+            {
+                bool needsSearch = CommandInstruction.NeedsWebSearch(next, selection.Text.Length > 0);
+                return await provider.RunCommandAsync(next, selection.Text, needsSearch, key, token, appName, appStyle);
+            },
+            text => InsertCommandResultAsync(selection, text, pressEnter, token));
+        commandPreview = preview;
+        preview.Closed += (_, _) => { if (ReferenceEquals(commandPreview, preview)) commandPreview = null; };
+        try
+        {
+            preview.Show();
+            using var registration = token.Register(() => Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (preview.IsVisible) preview.ForceClose();
+            })));
+            await preview.Completion;
+            return new CommandAcceptResult(preview.Accepted, preview.AcceptanceMessage,
+                preview.KeepForRecovery && !preview.Discarded);
+        }
+        finally
+        {
+            if (ReferenceEquals(commandPreview, preview)) commandPreview = null;
+            if (preview.IsVisible) preview.ForceClose();
+        }
+    }
+
+    // Accept is the only place that types an Ask Ivy result. It restores the original target,
+    // re-reads the exact selection, and then uses the same inserter and safety checks as dictation.
+    private async Task<CommandAcceptResult> InsertCommandResultAsync(CommandSelection.Snapshot selection, string text,
+        bool pressEnter, CancellationToken token)
+    {
+        if (InsertionGuard.HasUnsafeCharacters(text))
+            return new(false, "That result contains characters Ivy Say will not type. Try another version.", true);
+        if (target == IntPtr.Zero)
+            return new(false, "The original text field is no longer available. Discard and start again.", true);
+        Native.ActivateWindow(target, targetControl);
+        for (int attempt = 0; attempt < 12 && Native.GetForegroundWindow() != target; attempt++)
+            await Task.Delay(40, token);
+        if (Native.GetForegroundWindow() != target)
+            return new(false, "Click the original text field, then press Accept again.", true);
+        try { await Task.Delay(80, token); } catch (OperationCanceledException) { return new(false, "Accept was cancelled.", false); }
+        bool verified = await CorrectionReader.TryAsync(() =>
+            CommandSelection.Verify(target, targetProcessId, selection) ? new object() : null)
+            .WaitAsync(TimeSpan.FromSeconds(2), token) != null;
+        if (!verified || Native.FocusedControl(target) != targetControl || Native.AssessTarget(target).risky)
+            return new(false, "The original field or selection changed. Nothing was inserted; try again or discard.", true);
+        try
+        {
+            session.Insert(text, target, targetControl, validate: ValidateSettingsTarget);
+        }
+        catch (Exception)
+        {
+            // Input may have reached the target before a focus check failed. Closing the preview
+            // is safer than offering a second Accept that could type the result twice.
+            return new(true, "Insertion could not be confirmed. Check the target; some text may already be present.");
+        }
+        if (!pressEnter) return new(true, null);
+        try
+        {
+            if (Native.GetForegroundWindow() != target || Native.FocusedControl(target) != targetControl || Native.AssessTarget(target).risky)
+                return new(true, "The text was inserted, but focus changed before Enter; Enter was not sent.");
+            ValidateSettingsTarget();
+            Native.SendKey(0x0D);
+            return new(true, null);
+        }
+        catch
+        {
+            return new(true, "The text was inserted, but Enter could not be sent.");
+        }
+    }
+
+    // The probe is intentionally idle-only and single-flight. UIA belongs to another process and
+    // can block; no timer tick is allowed to pile up behind a slow provider.
+    private async Task PollSelectionBubbleAsync()
+    {
+        if (selectionProbeRunning || lifetime.IsCancellationRequested) return;
+        if (busy || recorder != null || commandRecording || holdSession || shortcutCapture || MenuOpen() || SettingsOpen || AnyOtherIvyWindowOpen(selectionBubble))
+        { HideSelectionBubble(); return; }
+        if (!selectionBubbleEnabled) { HideSelectionBubble(); return; }
+        // A bubble that appears while the pointer is still dragging a selection would sit under
+        // the pointer and interrupt the gesture. Wait for the button to come up.
+        if (Native.KeyHeld(0x01) || Native.KeyHeld(0x02)) { HideSelectionBubble(); return; }
+        var foreground = Native.CaptureForeground();
+        if (foreground.Window == IntPtr.Zero || foreground.ProcessId == (uint)Environment.ProcessId)
+        { HideSelectionBubble(); return; }
+        if (Native.AssessTarget(foreground.Window).risky) { HideSelectionBubble(); return; }
+        selectionProbeRunning = true;
+        try
+        {
+            var peek = await CorrectionReader.TryAsync(() => CommandSelection.Peek(foreground.Window, foreground.ProcessId))
+                .WaitAsync(TimeSpan.FromMilliseconds(900), lifetime.Token);
+            if (peek == null) { dismissedBubbleKey = null; pendingBubbleKey = null; HideSelectionBubble(); return; }
+            string key = BubbleKey(foreground, peek);
+            if (key == dismissedBubbleKey || busy || recorder != null || commandRecording || shortcutCapture || SettingsOpen ||
+                Native.GetForegroundWindow() != foreground.Window)
+            { HideSelectionBubble(); return; }
+            // Two consecutive identical reads before the first show. A selection still being
+            // dragged or extended with the keyboard is not a decision yet.
+            if (selectionBubble?.IsVisible != true && key != pendingBubbleKey)
+            { pendingBubbleKey = key; HideSelectionBubble(); return; }
+            ShowSelectionBubble(peek, foreground);
+        }
+        catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
+        catch { HideSelectionBubble(); }
+        finally { selectionProbeRunning = false; }
+    }
+
+    private async Task WaitForSelectionProbeAsync()
+    {
+        for (int i = 0; i < 60 && selectionProbeRunning && !lifetime.IsCancellationRequested; i++)
+            await Task.Delay(15);
+    }
+
+    private static string BubbleKey((IntPtr Window, uint ProcessId) foreground, CommandSelection.SelectionPreview selection)
+    {
+        // Do not retain the selection itself just to remember a dismissal. A hash plus the
+        // bounds is enough to tell one selection from the next.
+        string hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+            System.Text.Encoding.UTF8.GetBytes(selection.Text)));
+        return foreground.Window.ToInt64().ToString("X") + "|" + hash + "|" +
+            (int)selection.Left + "," + (int)selection.Top + "," + (int)selection.Right + "," + (int)selection.Bottom;
+    }
+
+    private void ShowSelectionBubble(CommandSelection.SelectionPreview selection, (IntPtr Window, uint ProcessId) foreground)
+    {
+        selectionBubbleTarget = foreground;
+        selectionBubbleKey = BubbleKey(foreground, selection);
+        pendingBubbleKey = selectionBubbleKey;
+        if (selectionBubble == null)
+        {
+            selectionBubble = new SelectionBubble(StartCommandFromBubble, DismissSelectionBubble);
+            selectionBubble.Closed += (_, _) => selectionBubble = null;
+        }
+        selectionBubble.ShowAt(selection, commandHotkeyRegistered ? SettingsView.ShortcutLabel(commandShortcut) : "Click to use");
+    }
+
+    private void DismissSelectionBubble()
+    {
+        // The key is captured before Hide clears it, so the same selection stays quiet until the
+        // user selects something else (or clears the selection and starts again).
+        dismissedBubbleKey = selectionBubbleKey;
+        HideSelectionBubble();
+    }
+
+    private void HideSelectionBubble()
+    {
+        selectionBubble?.Hide();
+        selectionBubbleTarget = default;
+        selectionBubbleKey = null;
+    }
+
+    private async void StartCommandFromBubble()
+    {
+        var captured = selectionBubbleTarget;
+        HideSelectionBubble();
+        selectionBubbleTimer.Stop();
+        try
+        {
+            await WaitForSelectionProbeAsync();
+            HideSelectionBubble();
+            if (captured.Window == IntPtr.Zero || busy || recorder != null || commandRecording || shortcutCapture || MenuOpen() || SettingsOpen) return;
+            commandRecording = true;
+            try { await ToggleAsync(captured); }
+            catch { commandRecording = false; }
+        }
+        finally
+        {
+            // Starting from the bubble must not disable the bubble for the rest of the session,
+            // whatever the start attempt did.
+            if (!lifetime.IsCancellationRequested) selectionBubbleTimer.Start();
+        }
     }
 
     // Stops and processes one dictation. `current` is the recorder holding the words; `savedWav`
@@ -802,35 +1010,63 @@ public partial class MainWindow : Window
             {
                 var command = CommandInstruction.Parse(raw);
                 var selection = commandSelection ?? throw new InvalidOperationException("The original selection is unavailable.");
-                string output = "";
-                if (command.Instruction.Length > 0)
+                if (command.Instruction.Length == 0)
                 {
-                    SetStatus("Working…", "Running your command", PillState.Working);
-                    bool search = CommandInstruction.NeedsWebSearch(command.Instruction, selection.Text.Length > 0);
-                    output = await provider.RunCommandAsync(command.Instruction, selection.Text, search, key, sessionToken);
-                    recoverableText = output;
-                }
-                await ShortcutReleaseWait.WaitAsync(() => Native.ShortcutHeld(commandShortcut, null), () => SetStatus("Let go of the keys…", "Waiting to insert", PillState.Working), TimeSpan.FromSeconds(10), sessionToken);
-                bool verified = await CorrectionReader.TryAsync(() => CommandSelection.Verify(target, targetProcessId, selection) ? new object() : null).WaitAsync(TimeSpan.FromSeconds(2), sessionToken) != null;
-                if (!verified || Native.GetForegroundWindow() != target || Native.FocusedControl(target) != targetControl || Native.AssessTarget(target).risky)
-                {
-                    Diagnostics.Record(DiagnosticKind.DictationFailed, DiagnosticStage.Insertion, durationMs: diagnosticDictationTimer?.ElapsedMilliseconds);
-                    if (output.Length > 0) { SaveRecovery(output, "The original target or selection changed. Nothing was inserted; review before copying.", false); recoverableText = null; }
-                    else SetStatus("Not sent", "The target or selection changed", PillState.Problem);
+                    // The one wordless gesture: "press enter" is still an explicit user request.
+                    // It does not get a rewrite preview because there is no rewrite.
+                    await ShortcutReleaseWait.WaitAsync(() => Native.ShortcutHeld(commandShortcut, null), () => SetStatus("Let go of the keys…", "Waiting to send Enter", PillState.Working), TimeSpan.FromSeconds(10), sessionToken);
+                    bool enterTarget = await CorrectionReader.TryAsync(() => CommandSelection.Verify(target, targetProcessId, selection) ? new object() : null).WaitAsync(TimeSpan.FromSeconds(2), sessionToken) != null;
+                    if (!enterTarget || Native.GetForegroundWindow() != target || Native.FocusedControl(target) != targetControl || Native.AssessTarget(target).risky)
+                    { SetStatus("Not sent", "The target or selection changed", PillState.Problem); return; }
+                    if (command.PressEnter)
+                    {
+                        ValidateSettingsTarget();
+                        Native.SendKey(0x0D);
+                        Diagnostics.Record(DiagnosticKind.DictationSucceeded, DiagnosticStage.Insertion, durationMs: diagnosticDictationTimer?.ElapsedMilliseconds);
+                        LocalActivation.Observe(keyReady: true, dictationSucceeded: true);
+                        SetStatus("Done", "Enter sent", PillState.Done);
+                    }
                     return;
                 }
-                if (output.Length > 0) session.Insert(output, target, targetControl, validate: ValidateSettingsTarget);
-                if (command.PressEnter)
+                SetStatus("Working…", "Asking Ivy", PillState.Working);
+                string? appName = null;
+                if (recordingAppName != null)
                 {
-                    if (Native.GetForegroundWindow() != target || Native.FocusedControl(target) != targetControl || Native.AssessTarget(target).risky)
-                        throw new InvalidOperationException("Focus changed before Enter; it was not sent.");
-                    ValidateSettingsTarget();
-                    Native.SendKey(0x0D);
+                    try { appName = await recordingAppName.WaitAsync(TimeSpan.FromSeconds(1), sessionToken); }
+                    catch (Exception) { /* The app name is optional context, never a reason to fail. */ }
+                }
+                string? appStyle = preferences.LearnAppStyles
+                    ? AppStyleProfiles.CommandHint(recordingPersonal?.AppStyles ?? new List<AppStyleProfile>(), appName)
+                    : null;
+                bool search = CommandInstruction.NeedsWebSearch(command.Instruction, selection.Text.Length > 0);
+                string output = await provider.RunCommandAsync(command.Instruction, selection.Text, search, key, sessionToken, appName, appStyle);
+                if (string.IsNullOrWhiteSpace(output)) throw new InvalidOperationException("Ask Ivy returned an empty result.");
+                if (InsertionGuard.HasUnsafeCharacters(output))
+                {
+                    recoverableText = null;
+                    SetStatus("Not inserted", "Ask Ivy returned characters Ivy Say will not type", PillState.Problem);
+                    return;
+                }
+                recoverableText = output;
+                await ShortcutReleaseWait.WaitAsync(() => Native.ShortcutHeld(commandShortcut, null), () => SetStatus("Let go of the keys…", "Waiting for you to review", PillState.Working), TimeSpan.FromSeconds(10), sessionToken);
+                SetStatus("Review the change", "Nothing is inserted until you accept", PillState.Working);
+                CommandAcceptResult reviewed = await ReviewCommandAsync(selection, output, command.Instruction, appName, command.PressEnter, key, appStyle, sessionToken);
+                if (!reviewed.Inserted)
+                {
+                    // A failed Accept is not a Discard: keep the candidate available through
+                    // Recover last dictation. Only the user's explicit Discard drops it.
+                    if (!reviewed.KeepForRecovery) recoverableText = null;
+                    if (reviewed.KeepForRecovery)
+                        SetStatus("Not inserted", reviewed.Message ?? "The change could not be inserted", PillState.Problem);
+                    else
+                        SetStatus("Discarded", "Nothing was inserted", PillState.Idle);
+                    return;
                 }
                 recoverableText = null;
                 Diagnostics.Record(DiagnosticKind.DictationSucceeded, DiagnosticStage.Insertion, durationMs: diagnosticDictationTimer?.ElapsedMilliseconds);
                 LocalActivation.Observe(keyReady: true, dictationSucceeded: true);
-                SetStatus("Done", "Command complete", PillState.Done);
+                if (string.IsNullOrWhiteSpace(reviewed.Message)) SetStatus("Done", "Ask Ivy complete", PillState.Done);
+                else SetStatus("Inserted with a warning", reviewed.Message, PillState.Problem);
                 return;
             }
             // Layer I: explicit spoken formatting controls, only at the start or end.
@@ -2203,7 +2439,7 @@ public partial class MainWindow : Window
         page.DiagnosticsRuntimeStatus = () =>
             "Dictation shortcut: " + SettingsView.ShortcutLabel(currentShortcut) + " (" + (hotkeyRegistered ? "registered" : "not registered") + ")" +
             "\nUndo shortcut: " + SettingsView.ShortcutLabel(undoShortcut) + " (" + (undoHotkeyRegistered ? "registered" : "not registered") + ")" +
-            "\nCommand shortcut: " + SettingsView.ShortcutLabel(commandShortcut) + " (" + (commandHotkeyRegistered ? "registered" : "not registered") + ")" +
+            "\nAsk Ivy shortcut: " + SettingsView.ShortcutLabel(commandShortcut) + " (" + (commandHotkeyRegistered ? "registered" : "not registered") + ")" +
             "\nWindows startup registration: " + StartupRegistrationStatus() +
             "\nLast update check: " + SafeUpdateResult();
         page.DeletePreRoll = microphoneKeeper.ClearPreRoll;
@@ -2218,6 +2454,8 @@ public partial class MainWindow : Window
         page.PreferencesSaved += (_, _) =>
         {
             var saved = Preferences.Load();
+            selectionBubbleEnabled = saved.ShowSelectionBubble;
+            if (!selectionBubbleEnabled) HideSelectionBubble();
             // Apply the microphone choice now: the user just changed it, and the next press
             // should use it without a restart.
             microphoneKeeper.SetPreRollEnabled(saved.PreRollEnabled && saved.KeepMicrophoneReady);
@@ -2239,7 +2477,7 @@ public partial class MainWindow : Window
         // Settings shows the same fact the pill does: the key on the button, and one line
         // underneath saying whether Windows actually accepted it.
         page.ReportShortcutProblem(shortcutProblem);
-        page.ReportRegistration(hotkeyRegistered, undoHotkeyRegistered);
+        page.ReportRegistration(hotkeyRegistered, undoHotkeyRegistered, commandHotkeyRegistered);
         WakeUpdateCheck();
         page.CheckForUpdates = () => CheckForUpdatesFromSettingsAsync();
         page.DownloadLatestUpdate = () => DownloadUpdateFromSettingsAsync();

@@ -70,8 +70,8 @@ internal static class FailureDetails
         "Almost no microphone signal was captured. Check the selected input, mute, Windows microphone permissions and input volume, then try again." or
         "Recording exceeded the two-minute limit. Please try a shorter dictation." or
         "Recording was too short. Please try again." or
-        "Command Mode needs a Groq key. Add one in Settings." or
-        "Command Mode needs the cloud. Choose Auto or Cloud in Settings." or
+        "Ask Ivy needs a Groq key. Add one in Settings." or
+        "Ask Ivy needs the cloud. Choose Auto or Cloud in Settings." or
         "A Groq key or offline speech language is needed before dictating." or
         "A Groq key or offline speech language is needed before a retry can be sent." or
         "Text contained unsafe control characters, so it was not inserted.";

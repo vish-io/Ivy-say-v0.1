@@ -16,8 +16,13 @@ internal sealed class Preferences
     public string Shortcut { get; set; } = "";
     public int UndoShortcutKey { get; set; } = ShortcutBinding.DefaultKey;
     public uint UndoShortcutModifiers { get; set; } = ShortcutBinding.DefaultModifiers;
-    public int CommandShortcutKey { get; set; }
-    public uint CommandShortcutModifiers { get; set; }
+    // Ask Ivy is bound on a fresh install. A saved zero from an older build means "never set",
+    // not "deliberately unbound", so ParseExisting promotes it to the same default.
+    public int CommandShortcutKey { get; set; } = ShortcutBinding.CommandDefaultKey;
+    public uint CommandShortcutModifiers { get; set; } = ShortcutBinding.CommandDefaultModifiers;
+    // The bubble reads the current selection's text locally to decide whether to appear. It never
+    // sends or stores it, and this switch turns the probe off completely.
+    public bool ShowSelectionBubble { get; set; } = true;
     public int ShortcutKey { get; set; }
     public uint ShortcutModifiers { get; set; }
     public string ShortcutMode { get; set; } = "Toggle";
@@ -163,7 +168,8 @@ internal sealed class Preferences
         value.SmartFormatterRouting = ProductDefaults.SmartFormatterRouting;
         value.FormatterWordThreshold = ProductDefaults.FormatterWordThreshold;
         if (value.ShortcutKey != 0 && !ShortcutBinding.From(value).Valid) { value.ShortcutKey = 0; value.ShortcutModifiers = 0; value.ShortcutMode = "Toggle"; }
-        if (value.CommandShortcutKey != 0 && !new ShortcutBinding(value.CommandShortcutKey, value.CommandShortcutModifiers, false).Valid) { value.CommandShortcutKey = 0; value.CommandShortcutModifiers = 0; }
+        if (value.CommandShortcutKey == 0 || !new ShortcutBinding(value.CommandShortcutKey, value.CommandShortcutModifiers, false).Valid)
+        { value.CommandShortcutKey = ShortcutBinding.CommandDefaultKey; value.CommandShortcutModifiers = ShortcutBinding.CommandDefaultModifiers; }
         // Migrate the old global bare-backtick undo, including persisted defaults.
         if (value.UndoShortcutKey == 0xC0 && value.UndoShortcutModifiers == 0) { value.UndoShortcutKey = ShortcutBinding.DefaultKey; value.UndoShortcutModifiers = ShortcutBinding.DefaultModifiers; }
         if (!new ShortcutBinding(value.UndoShortcutKey, value.UndoShortcutModifiers, false).Valid) { value.UndoShortcutKey = ShortcutBinding.DefaultKey; value.UndoShortcutModifiers = ShortcutBinding.DefaultModifiers; }

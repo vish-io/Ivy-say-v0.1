@@ -16,6 +16,10 @@ public class PreferenceDefaultsTests
         // Standalone defaults start unbound; first-run setup binds a modified dictation shortcut.
         Assert.False(shortcut.Valid);
         Assert.Equal(0x5A, p.UndoShortcutKey); Assert.Equal(3u, p.UndoShortcutModifiers);
+        // Ask Ivy is a product feature, so it ships bound; the bubble is on by default.
+        Assert.Equal(ShortcutBinding.CommandDefaultKey, p.CommandShortcutKey);
+        Assert.Equal(ShortcutBinding.CommandDefaultModifiers, p.CommandShortcutModifiers);
+        Assert.True(p.ShowSelectionBubble);
         Assert.Equal("Guarded", p.SecurityLevel); Assert.True(p.UseAppContext); Assert.True(p.StatusSounds);
         Assert.False(p.StreamDirect);
         Assert.False(p.HistoryEnabled); Assert.False(p.HistoryAudioEnabled); Assert.Equal(30, p.HistoryDays);

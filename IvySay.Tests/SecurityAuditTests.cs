@@ -21,8 +21,8 @@ public class SecurityAuditTests
         string main = File.ReadAllText(Path.Combine(root, "IvySay", "MainWindow.xaml.cs"));
         Assert.DoesNotContain("cmd.exe", main);
         Assert.DoesNotContain("VoiceCommand", main);
-        // Command Mode calls an LLM, not a local shell, and must block known terminal targets.
-        Assert.Contains("Command Mode is not available in terminals or consoles", main);
+        // Ask Ivy calls an LLM, not a local shell, and must block known terminal targets.
+        Assert.Contains("Ask Ivy is not available in terminals or consoles", main);
         Assert.Contains("Native.AssessTarget(target).risky", main);
         Assert.DoesNotContain("MOD_NOREPEAT, 0x56)", main);
     }

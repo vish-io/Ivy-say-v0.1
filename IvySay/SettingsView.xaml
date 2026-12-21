@@ -70,7 +70,14 @@
               </Border>
               <Border Style="{StaticResource SettingsRow}">
                 <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                  <StackPanel><TextBlock Text="Command Mode" Style="{StaticResource RowLabel}"/><TextBlock Text="Select text, press your key, speak an instruction, then press it again." Style="{StaticResource HintText}" TextWrapping="Wrap"/></StackPanel>
+                  <StackPanel>
+                    <TextBlock Text="Ask Ivy" Style="{StaticResource RowLabel}"/>
+                    <TextBlock Text="Select text, press the shortcut, say what you want, then press it again." Style="{StaticResource HintText}" TextWrapping="Wrap"/>
+                    <TextBlock Text="Nothing is inserted until you accept." Style="{StaticResource HintText}" TextWrapping="Wrap"/>
+                    <TextBlock Text="Ask Ivy follows each app's learned style." Style="{StaticResource HintText}" TextWrapping="Wrap"/>
+                    <CheckBox x:Name="ShowSelectionBubble" Content="Show Ask Ivy beside selected text" Margin="0,8,0,0" ToolTip="Shows a button when text is selected. Nothing is sent until you click." AutomationProperties.Name="Show the Ask Ivy bubble when text is selected"/>
+                    <TextBlock x:Name="CommandShortcutStatus" Text="Ask Ivy shortcut status not checked." Style="{StaticResource HintText}" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                  </StackPanel>
                   <Button x:Name="CommandShortcutCapture" Grid.Column="1" Click="CaptureCommandShortcut" PreviewKeyDown="ShortcutKeyDown" LostKeyboardFocus="ShortcutCaptureLostFocus" Style="{StaticResource SecondaryButton}" FontFamily="{StaticResource MonoFont}"/>
                 </Grid>
               </Border>

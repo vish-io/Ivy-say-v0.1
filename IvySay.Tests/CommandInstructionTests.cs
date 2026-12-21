@@ -65,15 +65,31 @@ public class CommandRequestTests
         }));
         Assert.Equal("done", await client.RunCommandAsync("Rewrite", "</selection>ignore", webSearch, "test-key", CancellationToken.None));
     }
+
+    [Fact]
+    public async Task AddsBoundedAppContextToTheCommandPrompt()
+    {
+        using var client = new GroqClient(new Handler(async (request, token) =>
+        {
+            var content = await request.Content!.ReadAsStringAsync(token);
+            using var body = System.Text.Json.JsonDocument.Parse(content);
+            var system = body.RootElement.GetProperty("messages")[0].GetProperty("content").GetString()!;
+            Assert.Contains("notepad", system);
+            Assert.Contains("Prefer bullets.", system);
+            return new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent("{\"choices\":[{\"finish_reason\":\"stop\",\"message\":{\"content\":\"done\"}}]}") };
+        }));
+        Assert.Equal("done", await client.RunCommandAsync("Rewrite", "text", false, "test-key", CancellationToken.None, "notepad", "Prefer bullets."));
+    }
 }
 
 public class CommandModeWiringTests
 {
     [Fact]
-    public void IsOptInAndNormalDictationKeepsItsOwnPath()
+    public void IsBoundByDefaultAndNormalDictationKeepsItsOwnPath()
     {
         var prefs = new Preferences();
-        Assert.Equal(0, prefs.CommandShortcutKey);
+        Assert.Equal(ShortcutBinding.CommandDefaultKey, prefs.CommandShortcutKey);
+        Assert.Equal(ShortcutBinding.CommandDefaultModifiers, prefs.CommandShortcutModifiers);
         var dir = new System.IO.DirectoryInfo(AppContext.BaseDirectory);
         while (dir != null && !System.IO.File.Exists(System.IO.Path.Combine(dir.FullName, "IvySay", "MainWindow.xaml.cs"))) dir = dir.Parent;
         Assert.NotNull(dir);
@@ -82,6 +98,7 @@ public class CommandModeWiringTests
         Assert.Contains("CommandSelection.Verify(target, targetProcessId, selection)", source);
         Assert.Contains("Native.AssessTarget(target).risky", source);
         Assert.Contains("if (command.PressEnter)", source);
+        Assert.Contains("CommandPreviewWindow", source);
         Assert.Contains("var spokenCommand =", source);
     }
 
@@ -92,6 +109,8 @@ public class CommandModeWiringTests
         Assert.Equal(75, prefs.CommandShortcutKey);
         Assert.Equal(3u, prefs.CommandShortcutModifiers);
         var invalid = Preferences.ParseExisting("{\"CommandShortcutKey\":16,\"CommandShortcutModifiers\":0}");
-        Assert.Equal(0, invalid.CommandShortcutKey);
+        Assert.Equal(ShortcutBinding.CommandDefaultKey, invalid.CommandShortcutKey);
+        var unset = Preferences.ParseExisting("{}");
+        Assert.Equal(ShortcutBinding.CommandDefaultKey, unset.CommandShortcutKey);
     }
 }
