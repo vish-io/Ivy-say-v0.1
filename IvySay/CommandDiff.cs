@@ -75,12 +75,21 @@ internal static class CommandDiff
 
     private static IReadOnlyList<CommandDiffSegment> Fallback(string before, string after)
     {
-        var (removed, added) = ReviewDifference.Compare(before, after);
+        // Above the token cap, keep the preview complete: show the unchanged prefix and suffix as
+        // context and only highlight the span between them. A fallback that shows just the changed
+        // words would stop being a preview of what will be inserted.
+        int prefix = 0;
+        while (prefix < before.Length && prefix < after.Length && before[prefix] == after[prefix]) prefix++;
+        int suffix = 0;
+        while (suffix < before.Length - prefix && suffix < after.Length - prefix &&
+               before[before.Length - 1 - suffix] == after[after.Length - 1 - suffix]) suffix++;
         var segments = new List<CommandDiffSegment>();
-        // ReviewDifference already trims the common prefix and suffix. The returned spans are the
-        // honest fallback: show the old text out and the new text in.
-        if (removed.Length > 0) segments.Add(new(removed, CommandDiffKind.Removed));
-        if (added.Length > 0) segments.Add(new(added, CommandDiffKind.Added));
+        if (prefix > 0) Add(segments, new(before[..prefix], CommandDiffKind.Same));
+        int beforeLength = before.Length - prefix - suffix;
+        int afterLength = after.Length - prefix - suffix;
+        if (beforeLength > 0) Add(segments, new(before.Substring(prefix, beforeLength), CommandDiffKind.Removed));
+        if (afterLength > 0) Add(segments, new(after.Substring(prefix, afterLength), CommandDiffKind.Added));
+        if (suffix > 0) Add(segments, new(after[^suffix..], CommandDiffKind.Same));
         if (segments.Count == 0) segments.Add(new(before, CommandDiffKind.Same));
         return segments;
     }

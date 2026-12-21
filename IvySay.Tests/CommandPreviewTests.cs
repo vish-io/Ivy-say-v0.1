@@ -45,7 +45,8 @@ public class CommandDiffTests
         string after = before + " tail";
         var segments = CommandDiff.Build(before, after);
         Assert.NotEmpty(segments);
-        Assert.Contains(segments, s => s.Text.Contains("tail"));
+        Assert.Contains(segments, s => s.Kind == CommandDiffKind.Same && s.Text.Contains("word"));
+        Assert.Contains(segments, s => s.Kind == CommandDiffKind.Added && s.Text.Contains("tail"));
     }
 
     [Fact]

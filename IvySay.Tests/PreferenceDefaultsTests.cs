@@ -70,6 +70,21 @@ public class PreferenceDefaultsTests
         Assert.Contains("TranscriptionModel", JsonSerializer.Serialize(p));
     }
 
+    [Fact] public void ACommandShortcutNeverStealsDictationOrUndo()
+    {
+        // A saved command key that equals undo (or dictation) must not shadow it. If the shipped
+        // Ask Ivy default is the colliding key, leave Ask Ivy unbound instead.
+        var undoCollision = Preferences.ParseExisting("""{"UndoShortcutKey":82,"UndoShortcutModifiers":3,"CommandShortcutKey":82,"CommandShortcutModifiers":3}""");
+        Assert.Equal(0, undoCollision.CommandShortcutKey);
+        Assert.Equal(0u, undoCollision.CommandShortcutModifiers);
+        var dictationCollision = Preferences.ParseExisting("""{"ShortcutKey":82,"ShortcutModifiers":3,"CommandShortcutKey":82,"CommandShortcutModifiers":3}""");
+        Assert.Equal(0, dictationCollision.CommandShortcutKey);
+        // A different saved command key that collides falls back to the shipped default.
+        var otherCollision = Preferences.ParseExisting("""{"UndoShortcutKey":90,"UndoShortcutModifiers":3,"CommandShortcutKey":90,"CommandShortcutModifiers":3}""");
+        Assert.Equal(ShortcutBinding.CommandDefaultKey, otherCollision.CommandShortcutKey);
+        Assert.Equal(ShortcutBinding.CommandDefaultModifiers, otherCollision.CommandShortcutModifiers);
+    }
+
     [Fact] public void OlderMissingValuesKeepOldDefaults()
     {
         var p = Preferences.ParseExisting("{\"AlwaysReview\":true}");

@@ -539,7 +539,7 @@ public partial class MainWindow : Window
         if (msg == Native.WM_HOTKEY && wParam.ToInt32() == commandHotkeyId && commandHotkeyRegistered && !shortcutCapture)
         {
             handled = true;
-            if (!busy && (recorder == null || commandRecording))
+            if (!onboarding && !busy && (recorder == null || commandRecording))
             {
                 bool starting = recorder == null;
                 if (starting) commandRecording = true;
@@ -829,7 +829,7 @@ public partial class MainWindow : Window
     private async Task PollSelectionBubbleAsync()
     {
         if (selectionProbeRunning || lifetime.IsCancellationRequested) return;
-        if (busy || recorder != null || commandRecording || holdSession || shortcutCapture || MenuOpen() || SettingsOpen || AnyOtherIvyWindowOpen(selectionBubble))
+        if (onboarding || busy || recorder != null || commandRecording || holdSession || shortcutCapture || MenuOpen() || SettingsOpen)
         { HideSelectionBubble(); return; }
         if (!selectionBubbleEnabled) { HideSelectionBubble(); return; }
         // A bubble that appears while the pointer is still dragging a selection would sit under
@@ -917,7 +917,7 @@ public partial class MainWindow : Window
         {
             await WaitForSelectionProbeAsync();
             HideSelectionBubble();
-            if (captured.Window == IntPtr.Zero || busy || recorder != null || commandRecording || shortcutCapture || MenuOpen() || SettingsOpen) return;
+            if (captured.Window == IntPtr.Zero || onboarding || busy || recorder != null || commandRecording || shortcutCapture || MenuOpen() || SettingsOpen) return;
             commandRecording = true;
             try { await ToggleAsync(captured); }
             catch { commandRecording = false; }

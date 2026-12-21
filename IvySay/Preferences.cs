@@ -173,6 +173,18 @@ internal sealed class Preferences
         // Migrate the old global bare-backtick undo, including persisted defaults.
         if (value.UndoShortcutKey == 0xC0 && value.UndoShortcutModifiers == 0) { value.UndoShortcutKey = ShortcutBinding.DefaultKey; value.UndoShortcutModifiers = ShortcutBinding.DefaultModifiers; }
         if (!new ShortcutBinding(value.UndoShortcutKey, value.UndoShortcutModifiers, false).Valid) { value.UndoShortcutKey = ShortcutBinding.DefaultKey; value.UndoShortcutModifiers = ShortcutBinding.DefaultModifiers; }
+        // Three global shortcuts cannot share a binding. A saved command key that collides with
+        // dictation or undo falls back to the shipped Ask Ivy key; if that key is the collision,
+        // leave Ask Ivy unbound rather than stealing the user's own choice.
+        var dictationBinding = ShortcutBinding.From(value);
+        var undoBinding = new ShortcutBinding(value.UndoShortcutKey, value.UndoShortcutModifiers, false);
+        var commandBinding = new ShortcutBinding(value.CommandShortcutKey, value.CommandShortcutModifiers, false);
+        if (commandBinding.Valid && (commandBinding == dictationBinding || commandBinding == undoBinding))
+        {
+            bool defaultClashes = ShortcutBinding.CommandDefault == dictationBinding || ShortcutBinding.CommandDefault == undoBinding;
+            value.CommandShortcutKey = defaultClashes ? 0 : ShortcutBinding.CommandDefaultKey;
+            value.CommandShortcutModifiers = defaultClashes ? 0 : ShortcutBinding.CommandDefaultModifiers;
+        }
         return value;
     }
     // Kept for the audit that reads a file's intent, but it can no longer return anything except

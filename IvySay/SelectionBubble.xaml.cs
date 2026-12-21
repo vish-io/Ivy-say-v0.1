@@ -32,13 +32,15 @@ public partial class SelectionBubble : Window
         this.asked = asked;
         this.dismissed = dismissed;
         Opacity = 0;
-        SourceInitialized += (_, _) =>
-        {
-            handle = new WindowInteropHelper(this).Handle;
-            int style = GetWindowLong(handle, GWL_EXSTYLE);
-            SetWindowLong(handle, GWL_EXSTYLE, style | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE);
-            HwndSource.FromHwnd(handle)?.AddHook(KeepFocus);
-        };
+    }
+
+    protected override void OnSourceInitialized(EventArgs e)
+    {
+        base.OnSourceInitialized(e);
+        handle = new WindowInteropHelper(this).Handle;
+        int style = GetWindowLong(handle, GWL_EXSTYLE);
+        SetWindowLong(handle, GWL_EXSTYLE, style | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE);
+        HwndSource.FromHwnd(handle)?.AddHook(KeepFocus);
     }
 
     internal void ShowAt(CommandSelection.SelectionPreview selection, string shortcut)
