@@ -96,27 +96,39 @@ internal static class Program
                 setStatus.Invoke(main, new[] { "Ready", "", Enum.Parse(pillStateType, "Idle") });
                 var garden = app.Windows.OfType<GardenWindow>().Single(w => w.IsVisible);
                 var title = (TextBlock)garden.FindName("OnboardingTitle");
-                if (!title.Text.Contains("Step 1 of 3")) throw new Exception("Clean startup did not enter key step");
+                if (!title.Text.Contains("One sentence")) throw new Exception("Clean startup did not enter the one-step receiver");
                 if (!File.Exists(Path.Combine(root, "onboarding.pending"))) throw new Exception("Missing pending marker");
                 var firstRun = typeof(GardenWindow).Assembly.GetType("IvySay.FirstRunSession")!;
                 if (!(bool)firstRun.GetMethod("Prepare")!.Invoke(null, null)!) throw new Exception("Interrupted setup did not resume");
                 using (var prefs = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(root, "preferences.json"))))
                     if (prefs.RootElement.GetProperty("ShortcutKey").GetInt32() != 32 || prefs.RootElement.GetProperty("ShortcutModifiers").GetUInt32() != 9) throw new Exception("First-run default shortcut was not saved");
-                ((PasswordBox)garden.FindName("HomeKey")).Password = "gsk_first_run_test_key";
-                ((Button)garden.FindName("HomeSaveKey")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                if (!title.Text.Contains("Step 2 of 3")) throw new Exception("Saving the key did not enter shortcut step");
+                var keyBox = (PasswordBox)garden.FindName("OnboardingKey");
+                var saveKey = (Button)garden.FindName("OnboardingSaveKey");
+                if (((Button)garden.FindName("OnboardingTryButton")).Visibility != Visibility.Collapsed) throw new Exception("The receiver was offered before a key existed");
+                keyBox.Password = "not-a-groq-key";
+                saveKey.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                if (!((TextBlock)garden.FindName("OnboardingKeyStatus")).Text.Contains("gsk_")) throw new Exception("An invalid key did not explain itself on the same page");
+                if (!title.Text.Contains("One sentence")) throw new Exception("An invalid key moved the user to a second step");
+                keyBox.Password = "gsk_first_run_test_key";
+                saveKey.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                if (!title.Text.Contains("One sentence")) throw new Exception("Saving the key moved the user to a second step");
+                var practice = (TextBox)garden.FindName("OnboardingPractice");
+                if (!practice.IsEnabled) throw new Exception("Saving the key did not unlock the receiver");
+                if (((Button)garden.FindName("OnboardingTryButton")).Visibility != Visibility.Visible) throw new Exception("Saving the key did not offer the first dictation");
+                if (((FrameworkElement)garden.FindName("OnboardingKeyPanel")).Visibility != Visibility.Collapsed) throw new Exception("Saved key panel stayed open");
                 var flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
                 if (!(bool)main.GetType().GetField("hotkeyRegistered", flags)!.GetValue(main)!) throw new Exception("Default shortcut was not registered");
                 garden.Activate();
-                int hotkeyId = (int)main.GetType().GetField("hotkeyId", flags)!.GetValue(main)!;
-                object?[] hookArgs = { IntPtr.Zero, 0x0312, new IntPtr(hotkeyId), IntPtr.Zero, false };
-                main.GetType().GetMethod("Hook", flags)!.Invoke(main, hookArgs);
-                if (!title.Text.Contains("Step 3 of 3") || !(bool)hookArgs[4]!) throw new Exception("Registered shortcut did not advance to practice");
-                // Substitute the output of transcription while still exercising the real practice target.
+                if (!(bool)garden.GetType().GetProperty("AwaitingPractice", flags)!.GetValue(garden)!) throw new Exception("The saved key did not arm the shortcut");
+                // CI has no microphone. Substitute the output of transcription while still
+                // exercising the real receiver on the same page.
                 typeof(GardenWindow).GetMethod("InsertPracticeText", flags)!.Invoke(garden, new object[] { "Practice result" });
+                if (practice.Text != "Practice result") throw new Exception("The first dictation did not land in the receiver");
+                if (!title.Text.Contains("That's it")) throw new Exception("The first dictation did not finish the setup");
                 var finish = (Button)garden.FindName("OnboardingFinish");
                 if (finish.Visibility != Visibility.Visible) throw new Exception("Practice did not offer completion");
                 finish.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                if (((FrameworkElement)garden.FindName("NormalHome")).Visibility != Visibility.Visible) throw new Exception("Finishing did not return to the normal Home");
                 if (File.Exists(Path.Combine(root, "onboarding.pending"))) throw new Exception("Completion did not clear marker");
                 if ((bool)firstRun.GetMethod("Prepare")!.Invoke(null, null)!) throw new Exception("Completed setup would repeat");
                 result = 0;

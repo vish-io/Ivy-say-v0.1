@@ -2,6 +2,7 @@
 using System.IO;
 using System.Windows;
 using System.Windows.Automation;
+using System.Windows.Automation.Peers;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -32,30 +33,38 @@ public partial class GardenWindow : Window
     private string? homeKeyMessage;
     private bool? lastHomeKeyExists;
     private bool onboarding;
-    private int onboardingStep;
     private bool onboardingPracticeComplete;
+    private bool editingOnboardingKey;
     internal event EventHandler? OnboardingCompleted;
-    internal bool AwaitingShortcutTest => onboarding && onboardingStep == 2 && currentPage == 0 && IsActive;
+
+    // The one shortcut test is a real dictation. If somebody presses the shortcut while this is
+    // true, MainWindow routes the recording into OnboardingPractice instead of advancing a step.
+    internal bool AwaitingPractice => onboarding && currentPage == 0 && IsVisible && KeyStore.Exists && !onboardingPracticeComplete;
+
     internal void BeginOnboarding()
     {
         onboarding = true;
+        onboardingPracticeComplete = false;
+        editingOnboardingKey = !KeyStore.Exists;
         Diagnostics.Record(DiagnosticKind.WelcomeShown, DiagnosticStage.Setup);
-        onboardingStep = KeyStore.Exists ? 2 : 1;
-        RefreshStatus();
+        if (currentPage != 0) ShowPage(0); else RefreshStatus();
     }
-    internal void ShortcutTested()
+
+    internal void RequestPracticeDictation()
     {
-        if (!AwaitingShortcutTest) return;
-        onboardingStep = 3;
-        RefreshStatus();
+        if (!AwaitingPractice) return;
+        Activate();
         FocusPractice();
+        DictationRequested?.Invoke(this, CurrentState == PillState.Listening ? "stop" : "start");
     }
+
     private void FinishOnboarding(object sender, RoutedEventArgs e)
     {
-        if (!onboardingPracticeComplete) return;
+        if (!onboarding || !onboardingPracticeComplete) return;
         try { FirstRunSession.Complete(); }
         catch { OnboardingDetail.Text = "Couldn't save setup. Please try again."; return; }
         onboarding = false;
+        editingOnboardingKey = false;
         RefreshStatus();
         OnboardingCompleted?.Invoke(this, EventArgs.Empty);
     }
@@ -71,7 +80,8 @@ public partial class GardenWindow : Window
             // Reaching the window is a deliberate act, so this is one of the two places allowed to
             // take focus. The pages themselves never do.
             Activate();
-            if (!KeyStore.Exists) FocusKey();
+            if (onboarding) { if (KeyStore.Exists) FocusPractice(); else FocusKey(); }
+            else if (!KeyStore.Exists) FocusKey();
         };
         PreviewKeyDown += OnPreviewKey;
         Closed += (_, _) => settingsPage = null;
@@ -177,24 +187,55 @@ public partial class GardenWindow : Window
 
     // ---------- Home ----------
 
+    private void FillOnboarding(Preferences preferences)
+    {
+        bool hasKey = KeyStore.Exists;
+        bool complete = onboardingPracticeComplete;
+        string shortcut = ShortcutBinding.From(preferences).Valid ? ShortcutKey(preferences) : "your shortcut";
+        OnboardingTitle.Text = complete ? "That's it. Ivy Say is ready." : "One sentence and you're in.";
+        OnboardingDetail.Text = complete
+            ? "Your words went into the box. Finish setup when you're ready."
+            : hasKey
+                ? "Hold " + shortcut + " and say the sentence below. Or click Try it."
+                : "Paste your Groq key. Then hold " + shortcut + " and say the sentence below.";
+        OnboardingKeyPanel.Visibility = hasKey && !editingOnboardingKey ? Visibility.Collapsed : Visibility.Visible;
+        OnboardingChangeKey.Visibility = hasKey && !editingOnboardingKey ? Visibility.Visible : Visibility.Collapsed;
+        SetOnboardingStatus(OnboardingKeyStatus, hasKey && !editingOnboardingKey
+            ? "Key saved on this PC. It has not been checked with Groq."
+            : "Starts with gsk_. It is encrypted on this PC. Audio is sent to Groq.");
+        OnboardingShortcut.Text = shortcut;
+        OnboardingPractice.IsEnabled = hasKey;
+        OnboardingTryButton.Visibility = hasKey && !complete ? Visibility.Visible : Visibility.Collapsed;
+        OnboardingTryButton.IsEnabled = hasKey;
+        OnboardingTryButton.Content = CurrentState == PillState.Listening ? "Stop" : "Try it";
+        OnboardingChange.Visibility = hasKey ? Visibility.Visible : Visibility.Collapsed;
+        OnboardingFinish.Visibility = complete ? Visibility.Visible : Visibility.Collapsed;
+        SetOnboardingStatus(OnboardingStatus, !string.IsNullOrEmpty(ShortcutProblem)
+            ? "Shortcut unavailable: " + ShortcutProblem + ". Choose another."
+            : LastProblem is { Length: > 0 } problem ? problem
+            : complete ? "You can close this window or keep exploring."
+            : hasKey ? "Press the shortcut anywhere, or click Try it. Audio goes to Groq."
+            : "");
+    }
+
+    // WPF does not announce a changed TextBlock by itself. Only the onboarding status lines need
+    // this: they are where an invalid key, a taken shortcut, or a failed recording lands, and the
+    // user should hear the answer without leaving the one page.
+    private void SetOnboardingStatus(TextBlock target, string text)
+    {
+        if (target.Text == text) return;
+        target.Text = text;
+        if (!IsLoaded) return;
+        var peer = UIElementAutomationPeer.FromElement(target) ?? UIElementAutomationPeer.CreatePeerForElement(target);
+        peer?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
+    }
+
     private void FillHome(Preferences preferences, DateTime now)
     {
         bool hasKey = KeyStore.Exists;
         OnboardingCard.Visibility = onboarding ? Visibility.Visible : Visibility.Collapsed;
-        if (onboarding)
-        {
-            string shortcut = ShortcutKey(preferences);
-            OnboardingTitle.Text = onboardingStep switch { 1 => "Step 1 of 3 · Add your key", 2 => "Step 2 of 3 · Test your shortcut", _ => "Step 3 of 3 · Try dictation" };
-            OnboardingDetail.Text = onboardingStep switch {
-                1 => "Paste and save your Groq key below.",
-                2 when !string.IsNullOrEmpty(ShortcutProblem) => "Shortcut unavailable: " + ShortcutProblem,
-                2 => "Press " + shortcut + " now to test it. No recording will start.",
-                _ when onboardingPracticeComplete => "Your practice text is ready. Finish setup when you are ready.",
-                _ => "Press Try it, speak, then press Stop. Your audio is sent to Groq."
-            };
-            OnboardingChange.Visibility = onboardingStep == 2 ? Visibility.Visible : Visibility.Collapsed;
-            OnboardingFinish.Visibility = onboardingStep == 3 && onboardingPracticeComplete ? Visibility.Visible : Visibility.Collapsed;
-        }
+        NormalHome.Visibility = onboarding ? Visibility.Collapsed : Visibility.Visible;
+        if (onboarding) FillOnboarding(preferences);
         if (lastHomeKeyExists is bool previous && previous != hasKey) homeKeyMessage = null;
         lastHomeKeyExists = hasKey;
         HomeKeyPanel.Visibility = !hasKey || editingHomeKey ? Visibility.Visible : Visibility.Collapsed;
@@ -686,6 +727,14 @@ public partial class GardenWindow : Window
     internal void FocusKey()
     {
         if (currentPage != 0) ShowPage(0);
+        if (onboarding)
+        {
+            editingOnboardingKey = true;
+            RefreshStatus();
+            OnboardingKey.BringIntoView();
+            OnboardingKey.Focus();
+            return;
+        }
         editingHomeKey = true;
         RefreshStatus();
         HomeKey.BringIntoView();
@@ -719,28 +768,75 @@ public partial class GardenWindow : Window
         editingHomeKey = false;
         lastHomeKeyExists = true;
         homeKeyMessage = "Key saved securely. It has not been checked with Groq.";
-        if (onboarding) onboardingStep = 2;
         RefreshStatus();
-        if (onboarding) OnboardingCard.BringIntoView(); else FocusPractice();
+        FocusPractice();
     }
+
+    private void ChangeOnboardingKey(object sender, RoutedEventArgs e)
+    {
+        editingOnboardingKey = true;
+        RefreshStatus();
+        OnboardingKey.BringIntoView();
+        OnboardingKey.Focus();
+    }
+
+    private void OnboardingKeyKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter) { SaveOnboardingKey(sender, e); e.Handled = true; }
+    }
+
+    private void SaveOnboardingKey(object sender, RoutedEventArgs e)
+    {
+        string key = OnboardingKey.Password.Trim();
+        if (!key.StartsWith("gsk_", StringComparison.Ordinal) || key.Length < 10 || key.Length > 512 || key.Any(char.IsWhiteSpace) || key.Any(char.IsControl))
+        {
+            SetOnboardingStatus(OnboardingKeyStatus, "Enter a Groq key starting with gsk_, without spaces.");
+            OnboardingKey.Focus();
+            return;
+        }
+        try { KeyStore.Save(key); }
+        catch
+        {
+            SetOnboardingStatus(OnboardingKeyStatus, "Couldn't save the key for this Windows account. Try again.");
+            OnboardingKey.Focus();
+            return;
+        }
+        OnboardingKey.Clear();
+        Diagnostics.Record(DiagnosticKind.KeySaved, DiagnosticStage.Setup);
+        lastHomeKeyExists = true;
+        homeKeyMessage = "Key saved securely. It has not been checked with Groq.";
+        editingOnboardingKey = false;
+        RefreshStatus();
+        FocusPractice();
+    }
+
+    private TextBox PracticeTarget => onboarding ? OnboardingPractice : PracticeText;
+
     internal void FocusPractice()
     {
-        PracticeText.BringIntoView();
-        PracticeText.Focus();
+        PracticeTarget.BringIntoView();
+        PracticeTarget.Focus();
     }
-    internal bool IsPracticeFocused => currentPage == 0 && IsVisible && PracticeText.IsKeyboardFocusWithin;
+    internal bool IsPracticeFocused => currentPage == 0 && IsVisible && PracticeTarget.IsKeyboardFocusWithin;
     internal void InsertPracticeText(string text)
     {
         // Never redirect into some other window if the practice view disappears mid-recording.
         if (!IsLoaded || !IsVisible) throw new InvalidOperationException("The practice window is no longer open.");
-        PracticeText.SelectedText = text;
-        PracticeText.CaretIndex = PracticeText.SelectionStart;
-        if (onboarding && onboardingStep == 3) { onboardingPracticeComplete = true; RefreshStatus(); OnboardingCard.BringIntoView(); }
+        TextBox target = PracticeTarget;
+        target.SelectedText = text;
+        target.CaretIndex = target.SelectionStart;
+        if (onboarding)
+        {
+            onboardingPracticeComplete = true;
+            RefreshStatus();
+            OnboardingCard.BringIntoView();
+        }
     }
 
     private void StartDictation(object sender, RoutedEventArgs e)
     {
-        if (onboarding && onboardingStep < 3) { OnboardingCard.BringIntoView(); return; }
+        if (onboarding && !KeyStore.Exists) { FocusKey(); return; }
+        if (onboarding && onboardingPracticeComplete) return;
         DictationRequested?.Invoke(this, CurrentState == PillState.Listening ? "stop" : "start");
     }
     private void RecoverLast(object sender, RoutedEventArgs e) => RecoveryRequested?.Invoke(this, EventArgs.Empty);

@@ -524,14 +524,32 @@ public partial class MainWindow : Window
             }
             return IntPtr.Zero;
         }
-        if (msg == Native.WM_HOTKEY && wParam.ToInt32() == hotkeyId && !currentShortcut.Hold && !shortcutCapture && !commandRecording && onboarding && garden is { AwaitingShortcutTest: true }) { handled = true; garden.ShortcutTested(); return IntPtr.Zero; }
+        if (msg == Native.WM_HOTKEY && wParam.ToInt32() == hotkeyId && !currentShortcut.Hold && !shortcutCapture && !commandRecording && onboarding && garden is { IsVisible: true } onboardingGarden)
+        {
+            // During the one-step first run the same shortcut is the test and the first dictation.
+            // With no key yet, it points at the key field instead of raising a generic failure.
+            handled = true;
+            if (!KeyStore.Exists) { onboardingGarden.Activate(); onboardingGarden.FocusKey(); }
+            else if (onboardingGarden.AwaitingPractice) onboardingGarden.RequestPracticeDictation();
+            return IntPtr.Zero;
+        }
         if (msg == Native.WM_HOTKEY && wParam.ToInt32() == hotkeyId && !currentShortcut.Hold && !shortcutCapture && !commandRecording) { handled = true; var captured = recorder == null && !busy ? Native.CaptureForeground() : default; _ = ToggleAsync(captured); }
         return IntPtr.Zero;
     }
     private async void HoldPressed((IntPtr Window, uint ProcessId) captured)
     {
         if (shortcutCapture || busy || recorder != null || holdSession || commandRecording) return;
-        if (onboarding && garden is { AwaitingShortcutTest: true }) { garden.ShortcutTested(); return; }
+        if (onboarding && garden is { IsVisible: true } onboardingGarden)
+        {
+            // The shortcut test is the first real dictation. Bring the receiver forward, then let
+            // the normal hold path start and stop the recording into it.
+            if (!KeyStore.Exists) { onboardingGarden.Activate(); onboardingGarden.FocusKey(); return; }
+            if (!onboardingGarden.AwaitingPractice) return;
+            onboardingGarden.Activate();
+            onboardingGarden.FocusPractice();
+            noteInsertTarget = onboardingGarden.InsertPracticeText;
+            practiceInsert = true;
+        }
         holdSession = true; holdReleased = false;
         await ToggleAsync(captured);
         if (holdReleased && recorder != null && !busy) { holdSession = false; await ToggleAsync(); }
