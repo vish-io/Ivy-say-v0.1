@@ -190,7 +190,7 @@ public partial class MainWindow : Window
         idleHideTimer.Tick += (_, _) =>
         {
             idleHideTimer.Stop();
-            if (recorder != null || busy) return; // Still working: the status path reschedules.
+            if (recorder != null || busy || MenuOpen()) return; // The menu closed/status path reschedules.
             // A pointer resting near the bar is the user looking at it. Do not pull it back down
             // from under them; the hover poll re-arms this when the pointer leaves.
             if (hoverExpanded) return;
@@ -1425,6 +1425,8 @@ public partial class MainWindow : Window
     private void PillMenuClosed(object sender, RoutedEventArgs e) { updateInstallTimer.Start(); ScheduleIdleHide(); }
     private void PillMenuOpened(object sender, RoutedEventArgs e)
     {
+        // Keep the placement target steady while WPF owns the open popup.
+        idleHideTimer.Stop();
         // A short entrance is decorative; menu commands are immediately available.
         Lively.Menu(PillMenu);
         // The user is here and looking at the pill; if an update is waiting, notice it now.
@@ -1444,7 +1446,9 @@ public partial class MainWindow : Window
         try { StyleBadge.Text = FormattingModes.Label(Preferences.Load().FormattingMode); }
         catch { StyleBadge.Text = "Clean"; }
         // The running version is always reachable here, even when the bar never shows.
-        VersionBadge.Text = "Ivy Say " + AppVersion.Stamp;
+        VersionBadge.Text = "v" + AppVersion.Short;
+        VersionBadge.ToolTip = "Ivy Say " + AppVersion.Stamp;
+        System.Windows.Automation.AutomationProperties.SetName(VersionBadge, "Ivy Say version " + AppVersion.Stamp);
         // Opening the menu is user activity, so an idle update must not start under it. The
         // install is also blocked while a menu is open (see CanApplyUpdate).
         updateInstallTimer.Stop();
@@ -1751,7 +1755,7 @@ public partial class MainWindow : Window
             : IvyBudView.BudState.Rest;
         // A state that is worth looking at gets a bigger vine: the shape says how much attention
         // it wants, so a failure is not the same size as a resting seed.
-        double budScale = problem || done ? 1.0 : listening ? 0.92 : processing ? 0.7 : 0.55;
+        double budScale = problem || done ? 1.0 : listening ? 0.92 : processing ? 0.92 : 0.55;
         Bud.Width = 22 * budScale; Bud.Height = 22 * budScale;
         StatusTitle.Text = listening ? (recordingPaused ? "Paused" : "Listening") : processing ? "Working" : title;
         ProcessingDetail.Text = "Not inserted yet";
@@ -1766,9 +1770,9 @@ public partial class MainWindow : Window
         InputMeter.Visibility = listening && !recordingPaused ? Visibility.Visible : Visibility.Collapsed;
         Bud.Visibility = listening ? Visibility.Collapsed : Visibility.Visible;
         StatusTitle.Visibility = listening && !recordingPaused ? Visibility.Collapsed : Visibility.Visible;
-        ModeChip.Visibility = listening || processing || state == PillState.Idle ? Visibility.Visible : Visibility.Collapsed;
+        ModeChip.Visibility = listening || state == PillState.Idle ? Visibility.Visible : Visibility.Collapsed;
         ModeChipText.Text = FormattingModes.Label(Preferences.Load().FormattingMode);
-        TimerChip.Visibility = listening || processing ? Visibility.Visible : Visibility.Collapsed;
+        TimerChip.Visibility = listening ? Visibility.Visible : Visibility.Collapsed;
         StopButton.Visibility = listening && !currentShortcut.Hold ? Visibility.Visible : Visibility.Collapsed;
         PauseButton.Visibility = listening && !currentShortcut.Hold ? Visibility.Visible : Visibility.Collapsed;
         RecoveryButton.Visibility = problem && pendingRecovery != null ? Visibility.Visible : Visibility.Collapsed;
@@ -1886,7 +1890,7 @@ public partial class MainWindow : Window
         idleHideTimer.Stop();
         // Resting applies even when the bar is never hidden; "hide when not in use" only
         // decides whether the bar disappears entirely instead of shrinking.
-        if (recorder == null && !busy && !SettingsOpen && notificationArea != null)
+        if (recorder == null && !busy && !SettingsOpen && notificationArea != null && !MenuOpen())
         {
             idleHideTimer.Interval = after ?? IslandGeometry.RestWhenIdle;
             idleHideTimer.Start();
@@ -2374,7 +2378,9 @@ public partial class MainWindow : Window
         // Measure even while collapsed, so the island opens to the right size in one motion
         // instead of opening narrow and then widening.
         PillContent.Measure(new Size(double.PositiveInfinity, IslandGeometry.ExpandedHeight));
-        return IslandGeometry.ContentWidth(PillContent.DesiredSize.Width);
+        // DesiredSize already includes the row margin; ContentWidth adds the full inset.
+        double contentWidth = Math.Max(0, PillContent.DesiredSize.Width - PillContent.Margin.Left - PillContent.Margin.Right);
+        return IslandGeometry.ContentWidth(contentWidth);
     }
     // The open pill's height depends on the state: the mock's working pill is 44 px, and its
     // sent confirmation is the shorter 36 px one. Both rest on the same bottom line.
@@ -2519,6 +2525,8 @@ public partial class MainWindow : Window
         bool shouldExpand = !PillVisibilityPolicy.IsCollapsed(pillVisualState ?? "idle", Preferences.Load().HidePillWhenIdle, hotkeyRegistered, notificationArea != null);
         // Hover opens the resting bar; it never collapses an active pill.
         shouldExpand = PillHoverPolicy.ShouldExpand(shouldExpand, hoverExpanded, pillHidden: !IsVisible);
+        // Hover/status changes must not shrink the popup's placement target while the menu is open.
+        if (MenuOpen() && islandExpanded && !shouldExpand) return;
         if (!IsVisible) { ApplyIslandShape(shouldExpand, animate: false); return; }
         if (shouldExpand == islandExpanded)
         {

@@ -62,7 +62,45 @@ internal static class Program
                 var processingDetail = main.FindName("ProcessingDetail") as TextBlock ?? throw new Exception("Processing detail missing");
                 if (processingDetail.Visibility != Visibility.Visible || processingDetail.Text != "Not inserted yet")
                     throw new Exception("Processing detail must be visible in the pill, not only in its tooltip");
+                var workingTitle = (TextBlock)main.FindName("StatusTitle");
+                var workingText = (StackPanel)main.FindName("StatusTextGroup");
+                var workingRow = (StackPanel)main.FindName("PillContent");
+                if (workingTitle.Text != "Working" || workingText.Orientation != Orientation.Vertical ||
+                    ((Button)main.FindName("ModeChip")).Visibility != Visibility.Collapsed ||
+                    ((Border)main.FindName("TimerChip")).Visibility != Visibility.Collapsed)
+                    throw new Exception("Working state must show the two-line status without unrelated chips");
+                // A morph may temporarily hide the row; measure the real controls as visible.
+                var previousVisibility = workingRow.Visibility;
+                workingRow.Visibility = Visibility.Visible;
+                workingText.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+                workingRow.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+                if (workingText.DesiredSize.Height <= 0 || workingText.DesiredSize.Height > 42 ||
+                    workingRow.DesiredSize.Height > 42 || workingRow.DesiredSize.Width + 4 > 440)
+                    throw new Exception($"Working content does not fit inside the pill: {workingRow.DesiredSize}");
+                workingRow.Visibility = previousVisibility;
+                if (workingTitle.FontSize < 13 || processingDetail.FontSize < 11)
+                    throw new Exception("Working status text became too small");
                 setStatus.Invoke(main, new[] { "Ready", "", Enum.Parse(pillStateType, "Idle") });
+                // Exercise the real popup and its owner without relying on a physical mouse.
+                var menuFlags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+                var mainType = main.GetType();
+                var menu = (ContextMenu)mainType.GetField("PillMenu", menuFlags)!.GetValue(main)!;
+                var idleTimer = (DispatcherTimer)mainType.GetField("idleHideTimer", menuFlags)!.GetValue(main)!;
+                var expanded = mainType.GetField("islandExpanded", menuFlags)!;
+                mainType.GetMethod("ApplyIslandShape", menuFlags)!.Invoke(main, new object[] { true, false });
+                mainType.GetField("hoverExpanded", menuFlags)!.SetValue(main, false);
+                idleTimer.Start();
+                menu.IsOpen = true;
+                if (idleTimer.IsEnabled) throw new Exception("Opening the pill menu must stop the idle timer");
+                mainType.GetMethod("ScheduleIdleHide", menuFlags)!.Invoke(main, new object?[] { null });
+                if (idleTimer.IsEnabled) throw new Exception("Idle collapse was scheduled under an open menu");
+                mainType.GetMethod("UpdateIslandShape", menuFlags)!.Invoke(main, new object[] { false });
+                if (!(bool)expanded.GetValue(main)!) throw new Exception("The menu's pill collapsed while the popup was open");
+                var version = (TextBlock)mainType.GetField("VersionBadge", menuFlags)!.GetValue(main)!;
+                if (!version.Text.StartsWith("v", StringComparison.Ordinal) || version.ToolTip is not string stamp || !stamp.StartsWith("Ivy Say ", StringComparison.Ordinal))
+                    throw new Exception("The menu must expose the compact version and full build stamp");
+                menu.IsOpen = false;
+                if (menu.IsOpen) throw new Exception("The pill menu did not close");
                 // A2: the retry chips are pointer-only and live in a fixed-width pill. Measure the
                 // real row with both chips and the longest retry status instead of trusting a font
                 // size: a clipped action is invisible to every other check in this file.

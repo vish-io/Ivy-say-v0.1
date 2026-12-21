@@ -43,8 +43,7 @@
     <MenuItem Click="ShowWelcome"><MenuItem.Header><Grid Width="268"><Grid.ColumnDefinitions><ColumnDefinition Width="26"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><TextBlock Text="?" Style="{StaticResource MenuIcon}"/><TextBlock Grid.Column="1" Text="How to use Ivy Say" VerticalAlignment="Center"/></Grid></MenuItem.Header></MenuItem>
     <MenuItem x:Name="CancelProcessingMenu" Header="Cancel processing" Click="CancelProcessing" Visibility="Collapsed"/>
     <Separator Background="#2E3238" Margin="6,4"/>
-    <MenuItem IsEnabled="False"><MenuItem.Header><Grid Width="268"><Grid.ColumnDefinitions><ColumnDefinition Width="26"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><TextBlock Text="ⓘ" Style="{StaticResource MenuIcon}"/><TextBlock x:Name="VersionBadge" Grid.Column="1" Foreground="#A6A9B0" FontSize="11" VerticalAlignment="Center"/></Grid></MenuItem.Header></MenuItem>
-    <MenuItem Click="QuitPill"><MenuItem.Header><Grid Width="268"><Grid.ColumnDefinitions><ColumnDefinition Width="26"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><TextBlock Text="⏻" Style="{StaticResource MenuIcon}"/><TextBlock Grid.Column="1" Text="Quit Ivy Say" VerticalAlignment="Center"/></Grid></MenuItem.Header></MenuItem>
+    <MenuItem Click="QuitPill"><MenuItem.Header><Grid Width="268"><Grid.ColumnDefinitions><ColumnDefinition Width="26"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock Text="⏻" Style="{StaticResource MenuIcon}"/><TextBlock Grid.Column="1" Text="Quit Ivy Say" VerticalAlignment="Center"/><TextBlock x:Name="VersionBadge" Grid.Column="2" Style="{StaticResource MenuKey}"/></Grid></MenuItem.Header></MenuItem>
    </ContextMenu>
   </Border.ContextMenu>
     <!-- One child only: a Border accepts a single child, so both layers live in one grid. -->
@@ -69,8 +68,11 @@
    <local:IvyBudView x:Name="Bud" Width="22" Height="22" Margin="0,0,8,0" VerticalAlignment="Center" ToolTip="Drag to move"/>
    <Border x:Name="ProcessingDots" Visibility="Collapsed" CornerRadius="11" Background="#23262B" BorderBrush="#2E3238" BorderThickness="1" Padding="7,5" Margin="0,0,8,0" VerticalAlignment="Center"><local:PillThinkingDots Width="35" Height="10"/></Border>
    <local:PillMeter x:Name="InputMeter" Width="118" Height="24" Margin="0,0,8,0" VerticalAlignment="Center" Visibility="Collapsed"/>
-   <TextBlock x:Name="StatusTitle" VerticalAlignment="Center" Text="Ready" Foreground="#F4F2EE" FontFamily="Fonts/#Instrument Sans, Segoe UI, Nirmala UI" FontSize="13" FontWeight="SemiBold" MaxWidth="175" TextTrimming="CharacterEllipsis" ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}" AutomationProperties.Name="Dictation status"/>
-   <TextBlock x:Name="ProcessingDetail" Visibility="Collapsed" Margin="6,0,0,0" VerticalAlignment="Center" Foreground="#A6A9B0" FontSize="11" MaxWidth="132" TextTrimming="CharacterEllipsis" AutomationProperties.Name="Processing detail"/>
+   <!-- Two lines in the working state, one line for every other state. -->
+   <StackPanel x:Name="StatusTextGroup" VerticalAlignment="Center">
+    <TextBlock x:Name="StatusTitle" VerticalAlignment="Center" Text="Ready" Foreground="#F4F2EE" FontFamily="Fonts/#Instrument Sans, Segoe UI, Nirmala UI" FontSize="13" FontWeight="SemiBold" MaxWidth="175" TextTrimming="CharacterEllipsis" ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}" AutomationProperties.Name="Dictation status"/>
+    <TextBlock x:Name="ProcessingDetail" Visibility="Collapsed" Foreground="#C4C6CB" FontSize="11" MaxWidth="132" TextTrimming="CharacterEllipsis" AutomationProperties.Name="Processing detail"/>
+   </StackPanel>
    <!-- The elapsed time is a chip, not a sentence: it changes every second and must not drag the
         rest of the row around as it grows. -->
    <!-- Inlined rather than styled: this window deliberately merges no theme, so a StaticResource
