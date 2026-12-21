@@ -2131,7 +2131,7 @@ public partial class MainWindow : Window
         RefreshUndoVisibility();
         // The Bud's rim carries the state too, but only as a second cue: the shape above already
         // differs, which is what makes this readable without colour.
-        PillSurface.BorderBrush = Palette.Brush(problem ? Palette.BudDanger : listening || done ? Palette.BudAccent : Palette.BudBorder);
+        PillSurface.BorderBrush = Palette.Brush(problem ? Palette.BudDanger : listening || done ? Colors.DeepSkyBlue : Palette.BudBorder);
         PillSurface.Background = Palette.Brush(Palette.BudSurface);
         // A finished dictation gets one small breath outward and back. It is the difference between
         // "the text was typed" and "the app noticed and is pleased about it".

@@ -86,6 +86,7 @@ public class ThemeTests
             "#F4F2EE", // budText
             "#A6A9B0", // budMutedForeground
             "#FFB454", // budAccent
+            "#00BFFF", // pill outline and undo
             "#5FD39A", // budLeaf
             "#FF6B6B", // budDanger
             "#F2D35E", // budWarning
