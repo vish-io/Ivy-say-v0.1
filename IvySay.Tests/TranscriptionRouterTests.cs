@@ -55,7 +55,7 @@ public class TranscriptionRouterTests
     public async Task AutoDoesNotHideARejectedKeyBehindTheLocalEngine()
     {
         var prefs = new Preferences { TranscriptionMode = "auto" };
-        var cloud = new FakeTranscriber((_, _, _, _, _, _) => throw new HttpRequestException(HttpStatusCode.Unauthorized));
+        var cloud = new FakeTranscriber((_, _, _, _, _, _) => throw new HttpRequestException("unauthorized", null, HttpStatusCode.Unauthorized));
         var local = new FakeTranscriber((_, _, _, _, _, _) => Task.FromResult("local words"));
         var router = Router(prefs, cloud, local);
         await Assert.ThrowsAsync<HttpRequestException>(async () => await router.TranscribeAsync(Array.Empty<byte>(), false, "key", "auto", "", CancellationToken.None));
