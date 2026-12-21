@@ -79,7 +79,7 @@
       </Border>
 
       <StackPanel Grid.Row="4" Margin="0,14,0,0">
-        <TextBlock Text="Try a different tone" Style="{StaticResource FieldLabel}" Margin="0,0,0,8"/>
+        <TextBlock Text="Try a different tone or language" Style="{StaticResource FieldLabel}" Margin="0,0,0,8"/>
         <WrapPanel x:Name="PresetPanel">
           <Button Content="Shorter" Tag="shorter" Click="UsePreset" Style="{StaticResource SecondaryButton}" Margin="0,0,6,6"/>
           <Button Content="More formal" Tag="formal" Click="UsePreset" Style="{StaticResource SecondaryButton}" Margin="0,0,6,6"/>

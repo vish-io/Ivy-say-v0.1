@@ -179,9 +179,10 @@ internal sealed class Preferences
         var dictationBinding = ShortcutBinding.From(value);
         var undoBinding = new ShortcutBinding(value.UndoShortcutKey, value.UndoShortcutModifiers, false);
         var commandBinding = new ShortcutBinding(value.CommandShortcutKey, value.CommandShortcutModifiers, false);
-        if (commandBinding.Valid && (commandBinding == dictationBinding || commandBinding == undoBinding))
+        static bool SameKey(ShortcutBinding a, ShortcutBinding b) => a.Valid && b.Valid && a.Key == b.Key && a.Modifiers == b.Modifiers;
+        if (commandBinding.Valid && (SameKey(commandBinding, dictationBinding) || SameKey(commandBinding, undoBinding)))
         {
-            bool defaultClashes = ShortcutBinding.CommandDefault == dictationBinding || ShortcutBinding.CommandDefault == undoBinding;
+            bool defaultClashes = SameKey(ShortcutBinding.CommandDefault, dictationBinding) || SameKey(ShortcutBinding.CommandDefault, undoBinding);
             value.CommandShortcutKey = defaultClashes ? 0 : ShortcutBinding.CommandDefaultKey;
             value.CommandShortcutModifiers = defaultClashes ? 0 : ShortcutBinding.CommandDefaultModifiers;
         }

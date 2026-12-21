@@ -1023,6 +1023,12 @@ public partial class MainWindow : Window
                     SetStatus("Not sent", "That instruction contains characters Ivy Say will not send", PillState.Problem);
                     return;
                 }
+                if (command.Instruction.Length > 4000)
+                {
+                    recoverableText = null;
+                    SetStatus("Too long", "Use a shorter instruction", PillState.Problem);
+                    return;
+                }
                 if (command.Instruction.Length == 0)
                 {
                     // The one wordless gesture: "press enter" is still an explicit user request.

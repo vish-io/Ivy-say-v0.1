@@ -1166,6 +1166,28 @@ internal static class Program
                 throw new Exception("Ask Ivy preview has no Accept action");
         }
         finally { preview.Close(); }
+        CheckSelectionBubble();
+    }
+
+    private static void CheckSelectionBubble()
+    {
+        var type = typeof(SettingsView).Assembly.GetType("IvySay.SelectionBubble")
+            ?? throw new Exception("Ask Ivy selection bubble missing");
+        var constructor = type.GetConstructor(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic,
+            null, new[] { typeof(Action), typeof(Action) }, null)
+            ?? throw new Exception("Ask Ivy selection bubble cannot be constructed");
+        var bubble = (Window)constructor.Invoke(new object[] { new Action(() => { }), null });
+        try
+        {
+            bubble.Show();
+            bubble.UpdateLayout();
+            Check(bubble, "Ask Ivy selection bubble");
+            if (bubble.ActualWidth <= 0 || bubble.ActualHeight <= 0)
+                throw new Exception("Ask Ivy selection bubble has no layout");
+            if (bubble.ShowActivated || bubble.Focusable)
+                throw new Exception("Ask Ivy selection bubble could take focus");
+        }
+        finally { bubble.Close(); }
     }
 
     private static void CheckPillShape()
