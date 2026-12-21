@@ -1192,8 +1192,15 @@ internal static class Program
                 throw new Exception("Ask Ivy selection bubble has no Ask action");
             if (bubble.FindName("ShortcutHint") is not TextBlock hint || string.IsNullOrWhiteSpace(hint.Text))
                 throw new Exception("Ask Ivy selection bubble has no hint");
-            if (bubble.ShowActivated || bubble.Focusable)
+            if (bubble.ShowActivated || bubble.Focusable || ask.Focusable || ask.IsTabStop)
                 throw new Exception("Ask Ivy selection bubble could take focus");
+            if (bubble.FindName("DismissButton") is not Button dismiss || dismiss.Focusable || dismiss.IsTabStop ||
+                dismiss.ActualWidth < 36 || dismiss.ActualHeight < 36 || ask.ActualHeight < 36)
+                throw new Exception("Ask Ivy actions must be non-activating and at least 36 pixels tall");
+            if (bubble.FindName("BubbleSurface") is not Border surface || surface.CornerRadius.TopLeft > 20)
+                throw new Exception("Ask Ivy selection surface should be a compact rounded card, not an oval");
+            if (bubble.FindName("ShortcutBadge") is not Border badge)
+                throw new Exception("Ask Ivy shortcut badge is missing");
             var previewType = type.Assembly.GetType("IvySay.CommandSelection+SelectionPreview")
                 ?? throw new Exception("Ask Ivy selection preview type missing");
             var selection = Activator.CreateInstance(previewType, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic,
@@ -1203,8 +1210,12 @@ internal static class Program
                 ?? throw new Exception("Ask Ivy selection bubble cannot be placed");
             showAt.Invoke(bubble, new[] { selection, "Ctrl + Alt + R" });
             bubble.UpdateLayout();
-            if (bubble.Opacity != 1)
-                throw new Exception("Ask Ivy selection bubble did not become visible");
+            if (bubble.Opacity != 1 || hint.Text != "Ctrl + Alt + R" || badge.Visibility != Visibility.Visible)
+                throw new Exception("Ask Ivy selection bubble did not show the actual shortcut");
+            showAt.Invoke(bubble, new[] { selection, "Click to use" });
+            bubble.UpdateLayout();
+            if (badge.Visibility != Visibility.Collapsed || (string)ask.ToolTip != "Ask Ivy about the selected text")
+                throw new Exception("Ask Ivy must not show a misleading shortcut when registration failed");
         }
         finally { bubble.Close(); }
     }

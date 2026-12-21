@@ -45,8 +45,10 @@ public partial class SelectionBubble : Window
 
     internal void ShowAt(CommandSelection.SelectionPreview selection, string shortcut)
     {
-        ShortcutHint.Text = string.IsNullOrWhiteSpace(shortcut) ? "Rewrite or translate" : shortcut;
-        AskButton.ToolTip = "Ask Ivy to rewrite the selected text (" + ShortcutHint.Text + ")";
+        bool hasShortcut = !string.IsNullOrWhiteSpace(shortcut) && shortcut != "Click to use";
+        ShortcutBadge.Visibility = hasShortcut ? Visibility.Visible : Visibility.Collapsed;
+        ShortcutHint.Text = hasShortcut ? shortcut : "";
+        AskButton.ToolTip = hasShortcut ? "Ask Ivy about the selected text (" + shortcut + ")" : "Ask Ivy about the selected text";
         if (!IsVisible) { Opacity = 0; Show(); }
         UpdateLayout();
         if (handle == IntPtr.Zero) handle = new WindowInteropHelper(this).Handle;
@@ -54,17 +56,12 @@ public partial class SelectionBubble : Window
         double scale = Math.Max(1d, GetDpiForWindow(handle)) / 96d;
         int width = (int)Math.Ceiling(ActualWidth * scale);
         int height = (int)Math.Ceiling(ActualHeight * scale);
-        // A short selection has a useful midpoint; a long paragraph should not put the bubble in
-        // the middle of the screen. Both are anchored to the bottom edge the user just selected.
-        double anchorX = Math.Min(selection.Left + 90, (selection.Left + selection.Right) / 2);
-        double anchorY = selection.Bottom + 8;
-        var screen = Forms.Screen.FromPoint(new System.Drawing.Point((int)anchorX, (int)anchorY));
+        double centerX = selection.Left + (selection.Right - selection.Left) / 2;
+        var screen = Forms.Screen.FromPoint(new System.Drawing.Point((int)centerX, (int)selection.Bottom));
         var area = screen.WorkingArea;
-        if (anchorX + width > area.Right - 8) anchorX = area.Right - width - 8;
-        if (anchorX < area.Left + 8) anchorX = area.Left + 8;
-        if (anchorY + height > area.Bottom - 8) anchorY = selection.Top - height - 8;
-        if (anchorY < area.Top + 8) anchorY = area.Top + 8;
-        SetWindowPos(handle, HWND_TOPMOST, (int)anchorX, (int)anchorY, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+        var position = SelectionBubblePlacement.Place(selection.Left, selection.Top, selection.Right, selection.Bottom,
+            width, height, area.Left, area.Top, area.Right, area.Bottom, 8 * scale);
+        SetWindowPos(handle, HWND_TOPMOST, (int)Math.Round(position.X), (int)Math.Round(position.Y), 0, 0, SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
         Opacity = 1;
     }
 
