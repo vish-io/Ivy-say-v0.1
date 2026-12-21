@@ -83,6 +83,21 @@ internal static class Program
                 double workingWidth = pillRow.DesiredSize.Width + 28;
                 Say($"measure: working pill {workingWidth:F0} px of 440 available at {workingWidth / 440:P0}");
                 if (workingWidth > 440) throw new Exception($"Cancel needs {workingWidth:F0} px and the pill holds 440");
+                // A streaming draft uses the existing secondary line rather than a second text
+                // block. It must stay display-only, keep "Not inserted" visible, and leave room.
+                setStatus.Invoke(main, new[] { "Preview · not inserted", "draft preview", Enum.Parse(pillStateType, "Working") });
+                main.UpdateLayout();
+                var statusTitle = main.FindName("StatusTitle") as TextBlock ?? throw new Exception("Status title missing");
+                var modeChip = main.FindName("ModeChip") as Button ?? throw new Exception("Mode chip missing");
+                if (processingDetail.Text != "draft preview" || statusTitle.Text != "Not inserted" || modeChip.Visibility != Visibility.Collapsed)
+                    throw new Exception("Draft preview did not replace the secondary line while keeping Not inserted visible");
+                if (System.Windows.Automation.AutomationProperties.GetName(processingDetail) != "Draft preview, not inserted")
+                    throw new Exception("Draft preview is not announced as uninserted text");
+                pillRow.InvalidateMeasure();
+                pillRow.Measure(new Size(double.PositiveInfinity, 44));
+                double previewWidth = pillRow.DesiredSize.Width + 28;
+                Say($"measure: preview pill {previewWidth:F0} px of 440 available at {previewWidth / 440:P0}");
+                if (previewWidth > 440) throw new Exception($"Draft preview needs {previewWidth:F0} px and the pill holds 440");
                 setStatus.Invoke(main, new[] { "Ready", "", Enum.Parse(pillStateType, "Idle") });
                 if (cancelAction.Visibility != Visibility.Collapsed) throw new Exception("Cancel must disappear when the pill is idle");
                 // A2: the retry chips are pointer-only and live in a fixed-width pill. Measure the

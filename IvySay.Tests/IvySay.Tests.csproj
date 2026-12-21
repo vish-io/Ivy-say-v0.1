@@ -29,6 +29,8 @@
     <Compile Include="../IvySay/SessionCoordinator.cs" Link="SessionCoordinator.cs" />
     <Compile Include="../IvySay/ShortcutReleaseWait.cs" Link="ShortcutReleaseWait.cs" />
     <Compile Include="../IvySay/DirectStreamBuffer.cs" Link="DirectStreamBuffer.cs" />
+    <Compile Include="../IvySay/DraftPreview.cs" Link="DraftPreview.cs" />
+    <Compile Include="../IvySay/LatencySummary.cs" Link="LatencySummary.cs" />
     <Compile Include="../IvySay/BatchInsertion.cs" Link="BatchInsertion.cs" />
     <Compile Include="../IvySay/FormattingModes.cs" Link="FormattingModes.cs" />
     <Compile Include="../IvySay/AutomaticUpdates.cs" Link="AutomaticUpdates.cs" />
