@@ -13,6 +13,7 @@
     <Compile Include="../IvySay/MotionSpec.cs" Link="MotionSpec.cs" />
     <Compile Include="../IvySay/GardenGrowth.cs" Link="GardenGrowth.cs" />
     <Compile Include="../IvySay/GardenMotion.cs" Link="GardenMotion.cs" />
+    <Compile Include="../IvySay/SelectionBubblePlacement.cs" Link="SelectionBubblePlacement.cs" />
     <Compile Include="../IvySay/DiagnosticsStore.cs" Link="DiagnosticsStore.cs" />
     <Compile Include="../IvySay/LocalActivation.cs" Link="LocalActivation.cs" />
     <Compile Include="../IvySay/HistoryEntry.cs" Link="HistoryEntry.cs" />
