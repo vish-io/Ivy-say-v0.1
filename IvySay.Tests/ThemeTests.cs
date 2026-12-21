@@ -86,7 +86,7 @@ public class ThemeTests
             "#F4F2EE", // budText
             "#A6A9B0", // budMutedForeground
             "#FFB454", // budAccent
-            "#00BFFF", // pill outline and undo
+            "#8EC5C0", // voice input and undo
             "#5FD39A", // budLeaf
             "#FF6B6B", // budDanger
             "#F2D35E", // budWarning
@@ -136,21 +136,26 @@ public class ThemeTests
     [Fact]
     public void PillIsTheMocksBottomFloatingBar()
     {
-        // The mock's floating pill, in the order it draws it: the tone chip, the amber voice
-        // wave, the timer, and the amber stop disc. The idle mark is a leaf bud in a dark capsule.
+        // The mock's floating pill, in the order it draws it: the tone chip, the voice
+        // wave, the timer, and the stop disc. The idle mark is a leaf bud in a dark capsule.
         var markup = Read("IvySay/MainWindow.xaml");
         int chip = markup.IndexOf("x:Name=\"ModeChip\"", StringComparison.Ordinal);
         int wave = markup.IndexOf("x:Name=\"InputMeter\"", StringComparison.Ordinal);
         int timer = markup.IndexOf("x:Name=\"TimerChip\"", StringComparison.Ordinal);
         int stop = markup.IndexOf("x:Name=\"StopButton\"", StringComparison.Ordinal);
         Assert.True(chip > 0 && wave > chip && timer > wave && stop > timer, "The pill's controls are out of the mock's order");
-        // The stop is a filled amber disc with a dark square inside, not an outlined ring.
+        // The stop is a filled sea-glass disc with a dark square inside, not an outlined ring.
         var stopButton = Regex.Match(markup, "<Button x:Name=\"StopButton\"[^>]*>.*?</Button>", RegexOptions.Singleline).Value;
-        Assert.Contains("Ellipse Fill=\"#FFB454\"", stopButton);
+        Assert.Contains("Ellipse Fill=\"#8EC5C0\"", stopButton);
         Assert.Contains("Rectangle Fill=\"#1A1C20\"", stopButton);
-        // The wave is the mock's 24-bar amber waveform, not a five-bar level meter.
+        // The wave is the mock's 24-bar waveform, not a five-bar level meter.
         Assert.Contains("Wave = { 0.28, 0.42, 0.70", Read("IvySay/PillMeter.cs"));
         Assert.Contains("Wave.Length", Read("IvySay/PillMeter.cs"));
+        Assert.Contains("Palette.BudVoice", Read("IvySay/PillMeter.cs"));
+        Assert.Contains("BudVoice = FromHex(0x8EC5C0)", Read("IvySay/Palette.cs"));
+        var undoButton = Regex.Match(markup, "<Button x:Name=\"UndoButton\"[^>]*>").Value;
+        Assert.Contains("Background=\"#8EC5C0\"", undoButton);
+        Assert.Contains("problem ? Palette.BudDanger : Palette.BudBorder", Read("IvySay/MainWindow.xaml.cs"));
         // The resting capsule is the mock's idle bud: a leaf inside a 48 x 16 surface.
         Assert.Contains("x:Name=\"IdleDot\" Width=\"12\" Height=\"6\"", markup);
         Assert.Contains("Width=\"48\" Height=\"16\" CornerRadius=\"8\"", markup);
@@ -251,7 +256,7 @@ public class ThemeTests
         // place outside the theme that has to agree with the dark tokens.
         var pill = Read("IvySay/MainWindow.xaml");
         Assert.Contains("Color=\"#1A1C20\"", pill);
-        Assert.Contains("#FFB454", pill);
+        Assert.Contains("#8EC5C0", pill);
         Assert.DoesNotContain("#FAF8F4", pill);
     }
 

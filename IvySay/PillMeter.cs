@@ -3,7 +3,7 @@ using System.Windows.Media;
 
 namespace IvySay;
 // Actual recent microphone level, not a voice-activity or accuracy indicator.
-// The form is the mock's voice wave: a row of rounded amber bars, each one breathing in place.
+// The form is the mock's voice wave: a row of rounded sea-glass bars, each one breathing in place.
 // Under reduced motion the same measurement is drawn as the design system's five-step level bar,
 // because a still shape is the honest form when motion is turned off.
 public sealed class PillMeter : FrameworkElement
@@ -22,8 +22,8 @@ public sealed class PillMeter : FrameworkElement
     protected override void OnRender(DrawingContext dc)
     {
         base.OnRender(dc);
-        // Amber: the meter is your voice, and amber is the colour of your voice in this app.
-        var brush = new SolidColorBrush(Palette.BudAccent); brush.Freeze();
+        // A muted sea-glass tone matches the recording control.
+        var brush = new SolidColorBrush(Palette.BudVoice); brush.Freeze();
         if (ActualWidth < 8 || ActualHeight < 4) return;
         double level = Math.Clamp(Level, 0, 1);
         bool animate = SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast;
