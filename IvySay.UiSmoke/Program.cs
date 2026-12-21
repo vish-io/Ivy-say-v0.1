@@ -116,6 +116,8 @@ internal static class Program
                 if (!practice.IsEnabled) throw new Exception("Saving the key did not unlock the receiver");
                 if (((Button)garden.FindName("OnboardingTryButton")).Visibility != Visibility.Visible) throw new Exception("Saving the key did not offer the first dictation");
                 if (((FrameworkElement)garden.FindName("OnboardingKeyPanel")).Visibility != Visibility.Collapsed) throw new Exception("Saved key panel stayed open");
+                var keyStatus = (TextBlock)garden.FindName("OnboardingKeyStatus");
+                if (keyStatus.Visibility != Visibility.Visible || !keyStatus.Text.Contains("Key saved")) throw new Exception("Saving the key did not keep its confirmation visible");
                 var flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
                 if (!(bool)main.GetType().GetField("hotkeyRegistered", flags)!.GetValue(main)!) throw new Exception("Default shortcut was not registered");
                 garden.Activate();

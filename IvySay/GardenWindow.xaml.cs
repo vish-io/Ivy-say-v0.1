@@ -210,10 +210,10 @@ public partial class GardenWindow : Window
         OnboardingTryButton.Content = CurrentState == PillState.Listening ? "Stop" : "Try it";
         OnboardingChange.Visibility = hasKey ? Visibility.Visible : Visibility.Collapsed;
         OnboardingFinish.Visibility = complete ? Visibility.Visible : Visibility.Collapsed;
-        SetOnboardingStatus(OnboardingStatus, !string.IsNullOrEmpty(ShortcutProblem)
-            ? "Shortcut unavailable: " + ShortcutProblem + ". Choose another."
+        SetOnboardingStatus(OnboardingStatus, complete
+            ? "You can close this window or keep exploring."
+            : !string.IsNullOrEmpty(ShortcutProblem) ? "Shortcut unavailable: " + ShortcutProblem + ". Choose another."
             : LastProblem is { Length: > 0 } problem ? problem
-            : complete ? "You can close this window or keep exploring."
             : hasKey ? "Press the shortcut anywhere, or click Try it. Audio goes to Groq."
             : "");
     }
@@ -829,7 +829,7 @@ public partial class GardenWindow : Window
         {
             onboardingPracticeComplete = true;
             RefreshStatus();
-            OnboardingCard.BringIntoView();
+            OnboardingFinish.BringIntoView();
         }
     }
 
