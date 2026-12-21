@@ -66,6 +66,11 @@ internal static class Program
                 if (cancelAction.Visibility != Visibility.Visible || cancelAction.Focusable || cancelAction.IsTabStop ||
                     System.Windows.Automation.AutomationProperties.GetName(cancelAction) != "Cancel processing")
                     throw new Exception("Working pill must show a pointer-only Cancel action");
+                var pillRow = main.FindName("PillContent") as StackPanel ?? throw new Exception("Pill content missing");
+                pillRow.Measure(new Size(double.PositiveInfinity, 44));
+                double workingWidth = pillRow.DesiredSize.Width + 28;
+                Say($"measure: working pill {workingWidth:F0} px of 440 available at {workingWidth / 440:P0}");
+                if (workingWidth > 440) throw new Exception($"Cancel needs {workingWidth:F0} px and the pill holds 440");
                 setStatus.Invoke(main, new[] { "Ready", "", Enum.Parse(pillStateType, "Idle") });
                 if (cancelAction.Visibility != Visibility.Collapsed) throw new Exception("Cancel must disappear when the pill is idle");
                 // A2: the retry chips are pointer-only and live in a fixed-width pill. Measure the
@@ -80,7 +85,6 @@ internal static class Program
                 setStatus.Invoke(main, new[] { "Recording too large to retry", "This recording is over the retry limit. Nothing was saved.", Enum.Parse(pillStateType, "Problem") });
                 retryAction.Visibility = Visibility.Visible;
                 discardAction.Visibility = Visibility.Visible;
-                var pillRow = main.FindName("PillContent") as StackPanel ?? throw new Exception("Pill content missing");
                 pillRow.Measure(new Size(double.PositiveInfinity, 44));
                 // 28 px is the row's own inset; 480 - 2 * 20 is the widest surface the fixed window
                 // can hold (IslandGeometry.ContentInset and WindowPadding).
