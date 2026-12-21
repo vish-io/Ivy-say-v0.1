@@ -433,7 +433,11 @@ public partial class MainWindow : Window
     private string? ConfigureCommandShortcut(ShortcutBinding next)
     {
         if (source == null) return "Shortcut registration is not ready.";
-        if (next == commandShortcut && commandHotkeyRegistered) return null;
+        if (next == commandShortcut && commandHotkeyRegistered)
+        {
+            settings?.ReportRegistration(hotkeyRegistered, undoHotkeyRegistered, commandHotkeyRegistered);
+            return null;
+        }
         if (next.Valid && ((next.Key == currentShortcut.Key && next.Modifiers == currentShortcut.Modifiers) || next == undoShortcut)) return "Choose a different shortcut; this one is already in use.";
         if (commandHotkeyRegistered) Native.UnregisterHotKey(source.Handle, commandHotkeyId);
         if (next.Valid && !Native.RegisterHotKey(source.Handle, commandHotkeyId, next.Modifiers | Native.MOD_NOREPEAT, (uint)next.Key))
@@ -450,7 +454,11 @@ public partial class MainWindow : Window
     private string? ConfigureUndoShortcut(ShortcutBinding next)
     {
         if (source == null || !next.Valid) return "Choose a valid key along with any desired modifiers.";
-        if (next == undoShortcut && undoHotkeyRegistered) return null;
+        if (next == undoShortcut && undoHotkeyRegistered)
+        {
+            settings?.ReportRegistration(hotkeyRegistered, undoHotkeyRegistered, commandHotkeyRegistered);
+            return null;
+        }
         if (next == commandShortcut) return "This key is used by Ask Ivy. Choose another shortcut.";
         // The id is fixed, so the old registration has to go before the new one can be made under
         // it. If the new one is then refused, the old is put back rather than leaving no undo.
@@ -661,7 +669,9 @@ public partial class MainWindow : Window
                         target = IntPtr.Zero; targetControl = IntPtr.Zero;
                     }
                 }
-                if (commandRecording && (!KeyStore.Exists || !TranscriptionModes.AllowsCloud(settingsSnapshot.TranscriptionMode)))
+                if (commandRecording && !KeyStore.Exists)
+                    throw new InvalidOperationException("Ask Ivy needs a Groq key. Add one in Settings.");
+                if (commandRecording && !TranscriptionModes.AllowsCloud(settingsSnapshot.TranscriptionMode))
                     throw new InvalidOperationException("Ask Ivy needs the cloud. Choose Auto or Cloud in Settings.");
                 string keySnapshot = KeyStore.Exists ? KeyStore.Load() : "";
                 recordingKey = keySnapshot;
@@ -797,7 +807,7 @@ public partial class MainWindow : Window
             await Task.Delay(40, token);
         if (Native.GetForegroundWindow() != target)
             return new(false, "Click the original text field, then press Accept again.", true);
-        try { await Task.Delay(80, token); } catch (OperationCanceledException) { return new(false, "Accept was cancelled.", false); }
+        try { await Task.Delay(80, token); } catch (OperationCanceledException) { return new(false, "Accept was cancelled.", true); }
         bool verified = await CorrectionReader.TryAsync(() =>
             CommandSelection.Verify(target, targetProcessId, selection) ? new object() : null)
             .WaitAsync(TimeSpan.FromSeconds(2), token) != null;
@@ -852,6 +862,7 @@ public partial class MainWindow : Window
         {
             var peek = await CorrectionReader.TryAsync(() => CommandSelection.Peek(foreground.Window, foreground.ProcessId))
                 .WaitAsync(TimeSpan.FromMilliseconds(900), lifetime.Token);
+            if (lifetime.IsCancellationRequested) { HideSelectionBubble(); return; }
             if (peek == null) { dismissedBubbleKey = null; pendingBubbleKey = null; HideSelectionBubble(); return; }
             string key = BubbleKey(foreground, peek);
             if (key == dismissedBubbleKey || busy || recorder != null || commandRecording || shortcutCapture || SettingsOpen ||
@@ -921,7 +932,7 @@ public partial class MainWindow : Window
         {
             await WaitForSelectionProbeAsync();
             HideSelectionBubble();
-            if (captured.Window == IntPtr.Zero || onboarding || busy || recorder != null || commandRecording || shortcutCapture || MenuOpen() || SettingsOpen) return;
+            if (captured.Window == IntPtr.Zero || lifetime.IsCancellationRequested || onboarding || busy || recorder != null || commandRecording || shortcutCapture || MenuOpen() || SettingsOpen) return;
             commandRecording = true;
             try { await ToggleAsync(captured); }
             catch { commandRecording = false; }
