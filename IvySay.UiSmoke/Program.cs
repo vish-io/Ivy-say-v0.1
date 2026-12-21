@@ -1181,9 +1181,14 @@ internal static class Program
         {
             bubble.Show();
             bubble.UpdateLayout();
-            Check(bubble, "Ask Ivy selection bubble");
-            if (bubble.ActualWidth <= 0 || bubble.ActualHeight <= 0)
+            // The bubble is intentionally smaller than a page, so Check's page-sized threshold
+            // does not apply. Assert its own content and the non-activation contract instead.
+            if (bubble.ActualWidth < 100 || bubble.ActualHeight < 24)
                 throw new Exception("Ask Ivy selection bubble has no layout");
+            if (bubble.FindName("AskButton") is not Button ask || ask.Content == null)
+                throw new Exception("Ask Ivy selection bubble has no Ask action");
+            if (bubble.FindName("ShortcutHint") is not TextBlock hint || string.IsNullOrWhiteSpace(hint.Text))
+                throw new Exception("Ask Ivy selection bubble has no hint");
             if (bubble.ShowActivated || bubble.Focusable)
                 throw new Exception("Ask Ivy selection bubble could take focus");
         }
