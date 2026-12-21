@@ -67,6 +67,13 @@ internal static class Program
                     !helpText.Contains("Ctrl+Alt+Z", StringComparison.Ordinal) ||
                     System.Windows.Automation.AutomationProperties.GetAcceleratorKey(undoAction) != "Ctrl+Alt+Z")
                     throw new Exception("Non-activated undo action must expose the keyboard shortcut and tray route");
+                // Shrink only the painted fill: the existing 44 x 28 hit target and text remain.
+                undoAction.ApplyTemplate();
+                var undoFill = undoAction.Template.FindName("UndoFill", undoAction) as Border ?? throw new Exception("Undo fill missing");
+                if (undoFill.RenderTransform is not ScaleTransform fillScale ||
+                    Math.Abs(fillScale.ScaleX * fillScale.ScaleY - 0.8) > 0.001 ||
+                    undoAction.MinWidth < 44 || undoAction.Height < 28)
+                    throw new Exception("Undo fill must use 80% of its original area without shrinking its hit target");
                 var pillStateType = main.GetType().Assembly.GetType("IvySay.PillState")!;
                 var setStatus = main.GetType().GetMethod("SetStatus", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic, null,
                     new[] { typeof(string), typeof(string), pillStateType }, null)!;
@@ -154,6 +161,14 @@ internal static class Program
                 idleTimer.Start();
                 menu.IsOpen = true;
                 if (idleTimer.IsEnabled) throw new Exception("Opening the pill menu must stop the idle timer");
+                menu.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+                if (menu.DesiredSize.Width >= 280)
+                    throw new Exception($"The resting menu is unexpectedly wide: {menu.DesiredSize.Width:F0} px");
+                foreach (var item in menu.Items.OfType<MenuItem>().Where(item => item.Visibility == Visibility.Visible))
+                {
+                    item.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+                    if (item.DesiredSize.Height < 30) throw new Exception("A menu action is too short to target");
+                }
                 mainType.GetMethod("ScheduleIdleHide", menuFlags)!.Invoke(main, new object?[] { null });
                 if (idleTimer.IsEnabled) throw new Exception("Idle collapse was scheduled under an open menu");
                 mainType.GetMethod("UpdateIslandShape", menuFlags)!.Invoke(main, new object[] { false });
