@@ -111,8 +111,13 @@ public partial class GardenWindow : Window
     // History window lands on this page instead, with the entries loaded and focus inside them.
     internal void ShowHistoryPage()
     {
-        historyFocusPending = true;
         if (!IsVisible) Show();
+        if (currentPage == HistoryIndex)
+        {
+            historyFocusPending = true;
+            _ = LoadHistoryAsync();
+            return;
+        }
         ShowPage(HistoryIndex);
     }
 
