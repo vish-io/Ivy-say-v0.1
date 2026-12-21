@@ -24,7 +24,7 @@ The update signature does not provide Windows publisher identity. The installer 
 
 ## Manually checking and downloading
 
-Settings → **Updates** shows the running version, the source build stamp, when the last check happened, and whether an update is ready. **Check for updates** runs a signed check immediately, ignoring the 24-hour failure back-off. **Download latest** appears only when a newer signed version exists; it downloads and verifies it, then installs as soon as Settings is closed and Ivy is idle.
+Settings → **Advanced** shows the running version, the source build stamp, when the last check happened, and whether an update is ready. **Check for updates** runs a signed check immediately, ignoring the 24-hour failure back-off. **Download latest** appears only when a newer signed version exists; it downloads and verifies it, then installs as soon as Settings is closed and Ivy is idle.
 
 ## Checking the installed version
 

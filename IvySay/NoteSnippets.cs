@@ -5,7 +5,7 @@ namespace IvySay;
 
 // Turning notes into snippets, in bulk.
 //
-// Snippets are the most useful feature here and the hardest to start using: Settings → My words asks
+// Snippets are the most useful feature here and the hardest to start using: Your words asks
 // for "spoken phrase => text" lines typed by hand, one at a time, and nothing explains when you would
 // want one. The natural thing to do with a note you have written ("my sign off" with the paragraph
 // you always paste) is to make it a snippet — but the two screens do not know about each other.

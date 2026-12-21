@@ -288,137 +288,6 @@
         </StackPanel>
       </TabItem>
 
-      <!-- ==================== My words ==================== -->
-      <TabItem Header="My words">
-        <StackPanel>
-          <TextBlock Text="My words" Style="{StaticResource Display}"/>
-          <TextBlock Text="The names it mishears, the phrases you say, and what it learns from your fixes." Style="{StaticResource SectionLead}"/>
-
-          <TextBlock Text="Corrections" Style="{StaticResource GroupHeading}"/>
-          <Border Style="{StaticResource Card}">
-            <StackPanel>
-              <Grid>
-                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="8"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                <StackPanel>
-                  <TextBlock Text="Ivy hears" Style="{StaticResource FieldLabel}"/>
-                  <TextBox x:Name="HeardInput" TextChanged="CorrectionDraftChanged" Tag="e.g. ivy say" AutomationProperties.Name="Spoken phrase" MaxLength="80"/>
-                </StackPanel>
-                <StackPanel Grid.Column="2">
-                  <TextBlock Text="You mean" Style="{StaticResource FieldLabel}"/>
-                  <TextBox x:Name="WrittenInput" TextChanged="CorrectionDraftChanged" Tag="e.g. Ivy Say" AutomationProperties.Name="Preferred written phrase" MaxLength="80"/>
-                </StackPanel>
-                <Button x:Name="AddCorrectionButton" Grid.Column="3" Content="Add" Click="AddCorrection" Style="{StaticResource PrimaryButton}" VerticalAlignment="Bottom" Margin="8,0,0,0"/>
-              </Grid>
-              <Button x:Name="CancelCorrectionEdit" Content="Clear entry" Click="CancelCorrectionDraft" Visibility="Collapsed" HorizontalAlignment="Left" Style="{StaticResource SecondaryButton}" Margin="0,8,0,0"/>
-              <TextBlock x:Name="CorrectionMessage" Foreground="{StaticResource StatusDanger}" TextWrapping="Wrap" Margin="0,8,0,0" FontSize="12"/>
-              <TextBlock x:Name="CorrectionCount" Style="{StaticResource HintText}" Margin="0,10,0,4"/>
-              <StackPanel x:Name="CorrectionCards"/>
-              <Expander Header="Edit all corrections as text" Foreground="{StaticResource mutedForeground}" Margin="0,10,0,0">
-                <StackPanel>
-                  <TextBlock Text="One per line: what you say = what to write" Style="{StaticResource HintText}" Margin="0,8,0,6"/>
-                  <TextBox x:Name="Corrections" Tag="Example: ivy say =&gt; Ivy Say" AutomationProperties.Name="Corrections, one per line" TextChanged="CorrectionsChanged" AcceptsReturn="True" MaxLength="4500" Height="120" VerticalScrollBarVisibility="Auto" TextWrapping="Wrap"/>
-                  <TextBlock Text="Saved privately on this device. Don't add passwords or secrets." Style="{StaticResource HintText}"/>
-                </StackPanel>
-              </Expander>
-            </StackPanel>
-          </Border>
-
-          <TextBlock Text="Words you use" Style="{StaticResource GroupHeading}"/>
-          <Border Style="{StaticResource Card}">
-            <StackPanel>
-              <CheckBox x:Name="UsePersonalization" Content="Use my words and corrections"/>
-              <TextBlock Text="Names and words, one per line" Style="{StaticResource FieldLabel}" Margin="0,14,0,6"/>
-              <TextBox x:Name="Vocabulary" Tag="Example: a name, place, or product you say often" AutomationProperties.Name="Personal names and words, one per line" AcceptsReturn="True" MaxLength="1000" Height="90" VerticalScrollBarVisibility="Auto" TextWrapping="Wrap"/>
-              <TextBlock Text="Select a word in any app, then add it here." Style="{StaticResource HintText}"/>
-            </StackPanel>
-          </Border>
-
-          <TextBlock Text="Saved phrases" Style="{StaticResource GroupHeading}"/>
-          <Border Style="{StaticResource Card}">
-            <StackPanel>
-              <CheckBox x:Name="UseSnippets" Content="Type saved text when I say a phrase"/>
-              <CheckBox x:Name="SmartSnippetsEnabled" Content="Match saved phrases even if worded differently" Margin="0,12,0,0"/>
-              <TextBlock Text="One per line: what you say = what to type" Style="{StaticResource FieldLabel}" Margin="0,14,0,6"/>
-              <TextBox x:Name="Snippets" Tag="Example: my sign off =&gt; Best wishes, Alex" AutomationProperties.Name="Phrases and their text" AcceptsReturn="True" MaxLength="10000" Height="90" VerticalScrollBarVisibility="Auto" TextWrapping="Wrap"/>
-            </StackPanel>
-          </Border>
-
-          <TextBlock Text="What Ivy learns" Style="{StaticResource GroupHeading}"/>
-          <Border Style="{StaticResource Card}">
-            <StackPanel>
-              <CheckBox x:Name="LearnCorrections" Content="Learn words from my edits"/>
-              <CheckBox x:Name="LearnAppStyles" Content="Learn formatting preferences for each app" Margin="0,12,0,0"/>
-              <TextBlock x:Name="LearningStatus" Style="{StaticResource HintText}" Margin="0,12,0,8" TextWrapping="Wrap"/>
-              <TextBlock Text="Words Ivy Say learned · remove any you don't want" Style="{StaticResource FieldLabel}" Margin="0,6,0,6"/>
-              <TextBox x:Name="LearnedWords" Tag="Words learned from eligible edits will appear here" AutomationProperties.Name="Learned words" AcceptsReturn="True" MaxLength="1000" Height="80" VerticalScrollBarVisibility="Auto" TextWrapping="Wrap"/>
-              <TextBlock Text="Apps Ivy Say has learned" Style="{StaticResource FieldLabel}" Margin="0,14,0,6"/>
-              <ComboBox x:Name="AppStyleList" HorizontalAlignment="Stretch"/>
-              <WrapPanel Margin="0,10,0,0">
-                <Button Content="Remove selected" Click="RemoveAppStyle" Style="{StaticResource SecondaryButton}"/>
-                <Button Content="Clear all app styles" Click="ClearAppStyles" Style="{StaticResource SecondaryButton}" Margin="8,0,0,0"/>
-              </WrapPanel>
-              <Rectangle Height="1" Fill="{StaticResource border}" Margin="0,16,0,14"/>
-              <Button Content="Delete everything Ivy has learned" Click="DeletePersonalization" Style="{StaticResource DestructiveButton}" HorizontalAlignment="Left"/>
-            </StackPanel>
-          </Border>
-
-          <Border x:Name="StatsCard" Style="{StaticResource Card}" Margin="0,16,0,0">
-            <Grid>
-              <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-              <StackPanel>
-                <TextBlock Text="Your last 7 days" Style="{StaticResource RowLabel}"/>
-                <TextBlock x:Name="StatsValue" Text="— WPM" Style="{StaticResource Title}" Margin="0,4,0,0"/>
-                <TextBlock x:Name="StatsDetail" Style="{StaticResource HintText}" TextWrapping="Wrap"/>
-              </StackPanel>
-              <Button Grid.Column="1" Content="Clear stats" Click="ClearStats" Style="{StaticResource SecondaryButton}" VerticalAlignment="Center" Margin="12,0,0,0"/>
-            </Grid>
-          </Border>
-
-          <Expander Style="{StaticResource Faq}" Margin="0,24,0,0">
-            <StackPanel>
-              <TextBlock Text="Corrections" Style="{StaticResource FaqHead}"/>
-              <TextBlock Text="Say it your way, get it written your way: left is spoken, right typed." Style="{StaticResource FaqLine}"/>
-              <TextBlock Text="Your words are saved privately on this device. Don't add passwords or secrets." Style="{StaticResource FaqLine}"/>
-              <TextBlock Text="Learning from your fixes" Style="{StaticResource FaqHead}"/>
-              <TextBlock Text="Off unless you turn it on. It notices words you correct, in some apps only." Style="{StaticResource FaqLine}"/>
-              <TextBlock Text="It notices when you always fix full stops in one app, then does it too." Style="{StaticResource FaqLine}"/>
-              <TextBlock Text="Phrases" Style="{StaticResource FaqHead}"/>
-              <TextBlock Text="Say a saved phrase and its text is typed. Only names are sent, never text." Style="{StaticResource FaqLine}"/>
-              <TextBlock Text="Don't put secrets in phrase names." Style="{StaticResource FaqLine}"/>
-            </StackPanel>
-          </Expander>
-        </StackPanel>
-      </TabItem>
-
-      <!-- ==================== Updates ==================== -->
-      <TabItem Header="Updates">
-        <StackPanel>
-          <TextBlock Text="Updates" Style="{StaticResource Display}"/>
-          <TextBlock Text="The version you are running, and what happens when a new one exists." Style="{StaticResource SectionLead}"/>
-
-          <TextBlock Text="This copy" Style="{StaticResource GroupHeading}"/>
-          <Border Style="{StaticResource Card}">
-            <StackPanel>
-              <TextBlock x:Name="UpdateStatus" Style="{StaticResource Body}" TextWrapping="Wrap"/>
-              <TextBlock x:Name="UpdateActionStatus" Style="{StaticResource HintText}" Margin="0,10,0,0" TextWrapping="Wrap"/>
-              <WrapPanel Margin="0,14,0,0">
-                <Button x:Name="CheckUpdatesButton" Content="Check for updates" Click="CheckForUpdatesNow" Style="{StaticResource SecondaryButton}" Margin="0,0,8,0"/>
-                <Button x:Name="DownloadUpdateButton" Content="Download latest" Click="DownloadUpdateNow" Style="{StaticResource PrimaryButton}" Visibility="Collapsed"/>
-              </WrapPanel>
-            </StackPanel>
-          </Border>
-
-          <Expander Style="{StaticResource Faq}" Margin="0,24,0,0">
-            <StackPanel>
-              <TextBlock Text="How updates work" Style="{StaticResource FaqHead}"/>
-              <TextBlock Text="Ivy Say checks quietly and tells you when a new version exists." Style="{StaticResource FaqLine}"/>
-              <TextBlock Text="If this copy can't update itself, it points at the official release." Style="{StaticResource FaqLine}"/>
-              <TextBlock Text="A verified update installs automatically when Ivy and your PC are idle." Style="{StaticResource FaqLine}"/>
-            </StackPanel>
-          </Expander>
-        </StackPanel>
-      </TabItem>
-
       <!-- ==================== Advanced ==================== -->
       <TabItem Header="Advanced">
         <StackPanel>
@@ -501,7 +370,6 @@
                     <Button Content="Open diagnostics folder" Click="OpenDiagnosticsFolder" Style="{StaticResource SecondaryButton}" Margin="0,0,8,8"/>
                     <Button x:Name="ClearDiagnosticsButton" Content="Clear diagnostics" Click="ClearDiagnostics" Style="{StaticResource SecondaryButton}" Margin="0,0,8,8"/>
                     <Button x:Name="TestMicrophoneButton" Content="Test microphone" Click="TestMicrophoneNow" Style="{StaticResource SecondaryButton}" Margin="0,0,8,8"/>
-                    <Button Content="Check for updates" Click="CheckUpdatesFromDiagnostics" Style="{StaticResource SecondaryButton}" Margin="0,0,8,8"/>
                     <Button Content="Groq service status" Click="OpenGroqStatus" Style="{StaticResource SecondaryButton}" Margin="0,0,8,8"/>
                     <Button Content="GitHub service status" Click="OpenUpdateStatus" Style="{StaticResource SecondaryButton}" Margin="0,0,8,8"/>
                     <Button Content="Report a problem" Click="OpenSupportReport" Style="{StaticResource SecondaryButton}" Margin="0,0,8,8"/>
@@ -542,6 +410,18 @@
             </StackPanel>
           </Border>
 
+          <TextBlock Text="Updates" Style="{StaticResource GroupHeading}"/>
+          <Border Style="{StaticResource Card}">
+            <StackPanel>
+              <TextBlock x:Name="UpdateStatus" Style="{StaticResource Body}" TextWrapping="Wrap"/>
+              <TextBlock x:Name="UpdateActionStatus" Style="{StaticResource HintText}" Margin="0,10,0,0" TextWrapping="Wrap"/>
+              <WrapPanel Margin="0,14,0,0">
+                <Button x:Name="CheckUpdatesButton" Content="Check for updates" Click="CheckForUpdatesNow" Style="{StaticResource SecondaryButton}" Margin="0,0,8,0"/>
+                <Button x:Name="DownloadUpdateButton" Content="Download latest" Click="DownloadUpdateNow" Style="{StaticResource PrimaryButton}" Visibility="Collapsed"/>
+              </WrapPanel>
+            </StackPanel>
+          </Border>
+
           <Expander Style="{StaticResource Faq}" Margin="0,24,0,0">
             <StackPanel>
               <TextBlock Text="What Ivy Say can see" Style="{StaticResource FaqHead}"/>
@@ -556,6 +436,15 @@
               <TextBlock Text="Say bullet point or new line while dictating, and Ivy Say lays it out." Style="{StaticResource FaqLine}"/>
             </StackPanel>
           </Expander>
+
+          <Expander Style="{StaticResource Faq}" Margin="0,24,0,0">
+            <StackPanel>
+              <TextBlock Text="How updates work" Style="{StaticResource FaqHead}"/>
+              <TextBlock Text="Ivy Say checks quietly and tells you when a new version exists." Style="{StaticResource FaqLine}"/>
+              <TextBlock Text="If this copy can't update itself, it points at the official release." Style="{StaticResource FaqLine}"/>
+              <TextBlock Text="A verified update installs automatically when Ivy and your PC are idle." Style="{StaticResource FaqLine}"/>
+            </StackPanel>
+          </Expander>
         </StackPanel>
       </TabItem>
     </TabControl>
@@ -567,7 +456,6 @@
         <Ellipse x:Name="SaveDot" Width="6" Height="6" Fill="{StaticResource StatusSuccess}" VerticalAlignment="Center"/>
         <TextBlock x:Name="SaveState" Grid.Column="1" Text="All changes saved" TextWrapping="Wrap" Foreground="{StaticResource mutedForeground}" FontSize="12" VerticalAlignment="Center" Margin="8,0,0,0"/>
         <Button x:Name="GeneralSettingsSave" Grid.Column="2" Content="Save" Click="SavePreferences" Style="{StaticResource PrimaryButton}" Margin="0,0,8,0"/>
-        <Button x:Name="PersonalSettingsSave" Grid.Column="2" Content="Save my words" Click="SavePersonalization" Style="{StaticResource PrimaryButton}" Margin="0,0,8,0" Visibility="Collapsed"/>
         <Button Grid.Column="3" Content="Back to Home" Click="BackToGarden" Style="{StaticResource SecondaryButton}"/>
       </Grid>
     </Border>

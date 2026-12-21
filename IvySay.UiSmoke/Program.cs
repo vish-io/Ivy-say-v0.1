@@ -316,7 +316,7 @@ internal static class Program
                 // The order is a design decision, not an implementation detail: the two tabs a
                 // new user can act on come first, and the walls of options come last.
                 var order = tabs.Items.Cast<TabItem>().Select(i => (string)i.Header).ToArray();
-                if (!order.SequenceEqual(new[] { "Start here", "Extras", "My words", "Updates", "Advanced" }))
+                if (!order.SequenceEqual(new[] { "Start here", "Extras", "Advanced" }))
                     throw new Exception("Settings tab order changed: " + string.Join(", ", order));
                 // Testing tools are opt-in, and the comparison option hides until enabled.
                 if (((CheckBox)window.Page.FindName("ShowTestingTools")).IsChecked != false) throw new Exception("Testing tools must be off by default");
@@ -379,16 +379,16 @@ internal static class Program
                     throw new Exception("Ask Ivy must be bound to Ctrl + Alt + R by default");
                 if (window.Page.FindName("ShowSelectionBubble") is not CheckBox bubbleSwitch || bubbleSwitch.IsChecked != true)
                     throw new Exception("Ask Ivy selection bubble must be offered and on by default");
-                phase = 9; tabs.SelectedIndex = 3;
+                phase = 9; tabs.SelectedIndex = 2;
                 window.UpdateLayout();
-                Check(window.Page, "Updates");
+                Check(window.Page, "Advanced");
                 if (((TextBlock)window.Page.FindName("UpdateStatus")).Text.Length == 0) throw new Exception("Update status missing");
                 if (!((TextBlock)window.Page.FindName("UpdateStatus")).Text.StartsWith("Version ")) throw new Exception("Update status must lead with the running version");
-                phase = 10; tabs.SelectedIndex = 2;
-                window.UpdateLayout();
-                Check(window.Page, "My words");
-                if (((TextBlock)window.Page.FindName("LearningStatus")).Text.Length == 0) throw new Exception("Learning feedback missing");
-                if (((CheckBox)window.Page.FindName("LearnCorrections")).IsChecked != false || ((CheckBox)window.Page.FindName("LearnAppStyles")).IsChecked != false) throw new Exception("Correction learning must be opt-in");
+                // Words are on the Garden's own Your words page; the Settings page must not keep a
+                // second editable copy of the same store.
+                if (window.Page.FindName("Vocabulary") != null || window.Page.FindName("LearnCorrections") != null)
+                    throw new Exception("Your words controls are still duplicated in Settings");
+                phase = 10;
                 var assembly = typeof(SettingsView).Assembly;
                 var dataType = assembly.GetType("IvySay.PersonalizationData")!;
                 var storeType = assembly.GetType("IvySay.PersonalizationStore")!;
@@ -407,14 +407,7 @@ internal static class Program
                 var hint = styleType.GetMethod("Hint")!.Invoke(null, new object?[] { savedStyles, "notepad", "hello", "clean" });
                 if ((string?)hint != "Omit the final period on ordinary statements.") throw new Exception("App style did not round-trip");
                 storeType.GetMethod("Delete")!.Invoke(null, null);
-                phase = 11; var vocabulary = (TextBox)window.Page.FindName("Vocabulary");
-                vocabulary.ApplyTemplate();
-                if (vocabulary.Template.FindName("PART_ContentHost", vocabulary) == null || vocabulary.Template.FindName("Shine", vocabulary) != null)
-                    throw new Exception("Text field must host its content with no gradient shine layer");
-                phase = 12; var statsCard = (Border)window.Page.FindName("StatsCard");
-                if (statsCard.ActualWidth < 100) throw new Exception("Stats surface did not lay out");
-                CheckCardSurface(statsCard);
-                phase = 13; tabs.SelectedIndex = 4;
+                phase = 13; tabs.SelectedIndex = 2;
                 window.UpdateLayout();
                 Check(window.Page, "Advanced");
                 var diagnosticsSwitch = (CheckBox)window.Page.FindName("DiagnosticsEnabled");
@@ -705,7 +698,7 @@ internal static class Program
                 if (minMicrophone.ItemTemplate?.LoadContent() is not TextBlock microphoneText ||
                     microphoneText.TextTrimming != TextTrimming.CharacterEllipsis)
                     throw new Exception("Microphone items must ellipsize long device names");
-                minTabs.SelectedIndex = 4;
+                minTabs.SelectedIndex = 2;
                 garden.UpdateLayout();
                 var saveBar = (FrameworkElement)minPage.FindName("GeneralSettingsSave");
                 double saveBottom = saveBar.TransformToAncestor(garden).Transform(new Point(0, saveBar.ActualHeight)).Y;
@@ -1478,6 +1471,31 @@ internal static class Program
         try
         {
             wordsNav.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); garden.UpdateLayout();
+            // Your words lives here now, and it has to carry the whole story Settings used to
+            // tell: learning is opt-in, the fields are real fields, and stats lay out.
+            var wordsTabs = (TabControl)garden.FindName("WordsTabs");
+            wordsTabs.SelectedIndex = 0;
+            garden.UpdateLayout();
+            if (((TextBlock)garden.FindName("LearningStatus")).Text.Length == 0) throw new Exception("Learning feedback missing");
+            if (((CheckBox)garden.FindName("LearnCorrections")).IsChecked != false || ((CheckBox)garden.FindName("LearnAppStyles")).IsChecked != false)
+                throw new Exception("Correction learning must be opt-in");
+            var vocabulary = (TextBox)garden.FindName("Vocabulary");
+            vocabulary.ApplyTemplate();
+            if (vocabulary.Template.FindName("PART_ContentHost", vocabulary) == null || vocabulary.Template.FindName("Shine", vocabulary) != null)
+                throw new Exception("Text field must host its content with no gradient shine layer");
+            var statsCard = (Border)garden.FindName("StatsCard");
+            if (statsCard.ActualWidth < 100) throw new Exception("Stats surface did not lay out");
+            CheckCardSurface(statsCard);
+            // The page's own Save button is the only write path now. Editing must reveal it, and
+            // pressing it must reach the encrypted store rather than only repainting the page.
+            vocabulary.Text = "Prabhjot";
+            var saveWords = (Button)garden.FindName("WordsSaveButton");
+            if (saveWords.Visibility != Visibility.Visible) throw new Exception("Editing your words must offer Save words");
+            saveWords.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            garden.UpdateLayout();
+            string savedVocabulary = (string)testData.GetType().GetProperty("Vocabulary")!.GetValue(load.Invoke(null, null))!;
+            if (!savedVocabulary.Contains("Prabhjot")) throw new Exception("Save words did not reach the store");
+            if (saveWords.Visibility != Visibility.Collapsed) throw new Exception("Save words stayed visible after saving");
             var rows = (StackPanel)garden.FindName("CorrectionRows");
             if (rows.Children.Count != 2) throw new Exception("Correction rows did not load");
             Button[] Actions(int i)

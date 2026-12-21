@@ -2578,6 +2578,11 @@ public partial class MainWindow : Window
                 // The Settings page is created by the Garden when it is first opened, and asks the
                 // host for its capabilities here. Every callback below used to be attached to a
                 // SettingsWindow in ShowSettings; the page is the same page, one frame over.
+                garden.OpenNotesForSnippetsRequested = () =>
+                {
+                    ToggleNotes();
+                    notesWindow?.PromptSnippets();
+                };
                 garden.SettingsOpened += (_, page) => AttachSettings(page);
                 garden.SettingsClosed += (_, _) => settings = null;
                 garden.Closed += (_, _) =>

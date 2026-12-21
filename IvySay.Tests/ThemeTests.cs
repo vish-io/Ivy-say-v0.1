@@ -377,7 +377,7 @@ public class ThemeTests
         var doc = XDocument.Parse(settings);
         XNamespace w = "http://schemas.microsoft.com/winfx/2006/xaml/presentation";
         var tabs = doc.Descendants(w + "TabItem").ToArray();
-        Assert.Equal(5, tabs.Length);
+        Assert.Equal(3, tabs.Length);
         string[] controlTags = { "Button", "CheckBox", "ComboBox", "TextBox", "PasswordBox", "Expander", "Slider", "RadioButton" };
         foreach (var tab in tabs)
         {

@@ -41,6 +41,23 @@ public class GardenGrowthTests
     }
 
     [Fact]
+    public void EachVisitGivesEveryButterflyItsOwnMotion()
+    {
+        // The clock restarts at zero when the Garden is opened again, so the seed is what stops
+        // the same five loops from replaying. Same seed is deterministic; another visit is not.
+        for (int index = 0; index < 5; index++)
+        {
+            Assert.NotEqual(GardenMotion.ButterflyOffset(.12, index), GardenMotion.ButterflyOffset(.87, index));
+            Assert.InRange(GardenMotion.ButterflyOffset(.12, index), 0, Math.Tau);
+            Assert.InRange(GardenMotion.ButterflyTempo(.12, index), .82, 1.18);
+            Assert.InRange(GardenMotion.ButterflyReach(.12, index), .80, 1.20);
+            Assert.Equal(GardenMotion.ButterflyOffset(.12, index), GardenMotion.ButterflyOffset(.12, index));
+        }
+        Assert.NotEqual(GardenMotion.VisitShift(.12), GardenMotion.VisitShift(.87));
+        Assert.InRange(GardenMotion.VisitShift(.12), 0, Math.Tau);
+    }
+
+    [Fact]
     public void GardenIncludesPlantsAndButterflies()
     {
         var kinds = GardenGrowth.Milestones.Select(x => x.Kind).ToHashSet();

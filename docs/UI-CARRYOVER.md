@@ -17,15 +17,15 @@ one; where a mock showed something that does not exist, the UI says so instead o
 | Right-click menu | pill | pill: Open Ivy Say, Settings, Session recovery (only while there is text to recover), Notes, Cancel processing, version, Quit |
 | Session recovery / "Get last text back" | pill chip, menu, tray | unchanged, plus the Garden's Canopy card |
 | Formatting style (Clean / Concise / Structured) | pill menu | the pill's style chip and the Garden's Voice page (which explains what the three do); the menu row was removed |
-| Settings: 5 tabs | Settings window | **a page of the Garden** (`SettingsView`, hosted in `SettingsHost`), reached from the Garden drawer, the tray and the pill menu; no second window, no native title bar |
+| Settings: 3 tabs | Settings window | **a page of the Garden** (`SettingsView`, hosted in `SettingsHost`), reached from the Garden drawer, the tray and the pill menu; no second window, no native title bar |
 | Shortcut and undo-shortcut capture | Settings → Start here | unchanged; the Garden shows the current shortcut as a fact, not a control |
 | Microphone picker, language, trigger mode | Settings → Start here | unchanged; the Garden's Voice page shows what they are set to and links to them |
-| Personal words, corrections, learning, app styles | Settings → My words | unchanged; the Garden's Words page shows the first four corrections and links to the rest |
-| Snippets and smart phrases | Settings → My words | unchanged; the Garden's Words page links to them |
+| Personal words, corrections, learning, app styles | Your words | the Garden's Your words page owns them; Settings no longer duplicates an editor |
+| Snippets and smart phrases | Your words | on the Garden's Your words page, under Saved phrases |
 | Notes and note versions | tray, Settings, pill menu | unchanged windows; still reachable from the tray, the pill menu and Settings |
-| Seven-day WPM and Clear stats | Settings → My words | unchanged, and the Garden's Today page shows the same average |
+| Seven-day WPM and Clear stats | Your words | on the Garden's Your words page; Home shows today's count |
 | History (opt-in, encrypted) | Settings → Advanced | unchanged; the Garden's Today page links straight to it |
-| Updates | Settings → Updates | unchanged |
+| Updates | Settings → Advanced | unchanged |
 | Comparison window (diagnostics) | Settings → Advanced switch | unchanged |
 | Review window | own window | restyled: warning banner, Keep mine / Use cleaned, Ctrl+Enter to insert |
 | Onboarding | Welcome window | restyled: the Bud is the mark, and the last step shows the before-and-after sentence |
@@ -44,7 +44,7 @@ than discovered later.
 2. **Snippets / smart phrases** — "say a phrase, get a paragraph". Shown in the Words page only as a
    link, because the mocks give Words entirely to corrections.
 3. **Correction and app-style learning, with its status line** — opt-in learning needs somewhere to
-   explain itself; it lives on in Settings → My words.
+   explain itself; it lives on in Your words.
 4. **The comparison window** — the per-stage diagnostic (raw transcript, corrections, formatter
    output, timings). Deliberately not in the Garden: it is a debugging surface.
 5. **The recovery window** — paste-or-copy of the last text when insertion could not be confirmed.

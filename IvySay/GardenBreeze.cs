@@ -13,7 +13,7 @@ public sealed class GardenBreeze : FrameworkElement
     private readonly Stopwatch clock = new();
     private bool rendering, hasWords;
     private long words, previousWords;
-    private double lastFrame = -1, phase, revealAt;
+    private double lastFrame = -1, phase, revealAt, visitSeed;
     private static readonly Brush Paper = new LinearGradientBrush(Color.FromRgb(250, 249, 244), Color.FromRgb(241, 245, 235), new Point(0, 0), new Point(1, 1));
     private static readonly Brush GreenMist = Glow(Color.FromArgb(105, 192, 211, 178));
     private static readonly Brush LavenderMist = Glow(Color.FromArgb(62, 202, 181, 218));
@@ -69,7 +69,11 @@ public sealed class GardenBreeze : FrameworkElement
         if (!IsLoaded || !IsVisible || !SystemParameters.ClientAreaAnimation || SystemParameters.HighContrast)
         { StopMotion(); phase = 0; previousWords = words; InvalidateVisual(); return; }
         if (rendering) return;
-        rendering = true; clock.Restart(); lastFrame = -1; previousWords = words;
+        rendering = true;
+        // Every fresh start is a new visit. The phase still starts at zero, but the seed moves
+        // each butterfly to a different point in its own loop and changes its reach and tempo.
+        visitSeed = Random.Shared.NextDouble();
+        clock.Restart(); lastFrame = -1; previousWords = words;
         CompositionTarget.Rendering += Animate;
     }
     private void StopMotion()
@@ -130,14 +134,15 @@ public sealed class GardenBreeze : FrameworkElement
                     case GardenKind.Wisteria: DrawPicture(dc, Wisteria, x, y, unit * item.Size, reveal, index % 2 == 0); break;
                     case GardenKind.Flower: DrawPicture(dc, index % 3 == 0 ? Petals : Blossom, x, y, unit * item.Size, reveal, index % 2 == 0); break;
                     case GardenKind.Sprig: DrawPicture(dc, Sprig, x, y, unit * item.Size, reveal, index % 2 == 0); break;
-                    case GardenKind.Butterfly: DrawButterfly(dc, x, y, unit * item.Size, phase + index * 2); break;
+                    case GardenKind.Butterfly: DrawButterfly(dc, x, y, unit * item.Size, phase, index); break;
                 }
                 dc.Pop(); dc.Pop();
             }
             index++;
         }
-        if (words >= 250) DrawPollen(dc, w, h, phase);
-        if (words >= 850) DrawDriftingPetals(dc, w, h, phase);
+        double particleTime = phase + GardenMotion.VisitShift(visitSeed);
+        if (words >= 250) DrawPollen(dc, w, h, particleTime);
+        if (words >= 850) DrawDriftingPetals(dc, w, h, particleTime);
         // Keep the left-hand copy readable as the garden becomes denser.
         dc.DrawRectangle(TextMist, null, new Rect(0, 0, w, h));
         dc.Pop();
@@ -182,11 +187,15 @@ public sealed class GardenBreeze : FrameworkElement
         dc.DrawImage(image, new Rect(x - size / 2, y - height / 2, size, height));
         dc.Pop();
     }
-    private static void DrawButterfly(DrawingContext dc, double x, double y, double size, double time)
+    private void DrawButterfly(DrawingContext dc, double x, double y, double size, double time, int index)
     {
         // Each painted half folds around the center as the insect drifts in a slow figure-eight.
-        x += Math.Sin(time * .37) * size * .55;
-        y += Math.Sin(time * .74) * size * .20;
+        // The seed gives this visit its own starting point, reach and tempo, so a garden seen
+        // twice does not replay the same loop frame for frame.
+        time = time * GardenMotion.ButterflyTempo(visitSeed, index) + GardenMotion.ButterflyOffset(visitSeed, index);
+        double reach = GardenMotion.ButterflyReach(visitSeed, index);
+        x += Math.Sin(time * .37) * size * .55 * reach;
+        y += Math.Sin(time * .74) * size * .20 * reach;
         double wing = .62 + .38 * Math.Abs(Math.Sin(time * 2.2));
         double height = size * Butterfly.Height / Butterfly.Width;
         var imageRect = new Rect(x - size / 2, y - height / 2, size, height);

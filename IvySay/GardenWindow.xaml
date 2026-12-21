@@ -275,6 +275,11 @@
             <StackPanel>
               <TextBlock Text="Your words" Style="{StaticResource Display}"/>
               <TextBlock Text="Teach Ivy the names, Hinglish spellings, and phrases it should always get right." Style="{StaticResource SectionLead}" Margin="0,4,0,24"/>
+              <Grid Margin="0,0,0,12">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <TextBlock x:Name="WordsSaveState" Text="All changes saved" Style="{StaticResource HintText}" VerticalAlignment="Center"/>
+                <Button x:Name="WordsSaveButton" Grid.Column="1" Content="Save words" Click="SaveWords" Style="{StaticResource PrimaryButton}" Margin="12,0,0,0" Visibility="Collapsed"/>
+              </Grid>
 
               <TabControl x:Name="WordsTabs" Style="{StaticResource SubTabs}" SelectionChanged="WordsTabChanged">
                 <TabItem Header="Words" Style="{StaticResource SubTabItem}">
@@ -283,8 +288,8 @@
                       <StackPanel>
                         <TextBlock Text="Words you use" Style="{StaticResource SectionTitle}"/>
                         <TextBlock Text="Names and words Ivy should spell your way, one per line." Style="{StaticResource HintText}"/>
-                        <CheckBox x:Name="UsePersonalization" Content="Use my words and corrections" Margin="0,14,0,0"/>
-                        <TextBox x:Name="Vocabulary" Margin="0,12,0,0" AcceptsReturn="True" Height="120" VerticalScrollBarVisibility="Auto" TextWrapping="Wrap" MaxLength="1000" Tag="Example: a name, place, or product you say often" AutomationProperties.Name="Personal names and words, one per line"/>
+                        <CheckBox x:Name="UsePersonalization" Content="Use my words and corrections" Margin="0,14,0,0" Checked="WordsToggleChanged" Unchecked="WordsToggleChanged"/>
+                        <TextBox x:Name="Vocabulary" Margin="0,12,0,0" AcceptsReturn="True" Height="120" VerticalScrollBarVisibility="Auto" TextWrapping="Wrap" MaxLength="1000" Tag="Example: a name, place, or product you say often" AutomationProperties.Name="Personal names and words, one per line" TextChanged="WordsTextChanged"/>
                       </StackPanel>
                     </Border>
                     <Border Style="{StaticResource Card}" Margin="0,16,0,0">
@@ -292,20 +297,22 @@
                         <TextBlock Text="What Ivy has learned" Style="{StaticResource SectionTitle}"/>
                         <TextBlock Text="Words taken from the edits you make after dictating." Style="{StaticResource HintText}"/>
                         <StackPanel Margin="0,14,0,0">
-                          <CheckBox x:Name="LearnCorrections" Content="Learn words from my edits"/>
-                          <CheckBox x:Name="LearnAppStyles" Content="Learn formatting for each app" Margin="0,12,0,0"/>
+                          <CheckBox x:Name="LearnCorrections" Content="Learn words from my edits" Checked="WordsToggleChanged" Unchecked="WordsToggleChanged"/>
+                          <CheckBox x:Name="LearnAppStyles" Content="Learn formatting for each app" Margin="0,12,0,0" Checked="WordsToggleChanged" Unchecked="WordsToggleChanged"/>
                         </StackPanel>
                         <TextBlock x:Name="LearningStatus" Style="{StaticResource HintText}" Margin="0,12,0,0"/>
-                        <TextBox x:Name="LearnedWords" Margin="0,12,0,0" AcceptsReturn="True" Height="90" VerticalScrollBarVisibility="Auto" TextWrapping="Wrap" MaxLength="1000" Tag="Words learned from eligible edits appear here" AutomationProperties.Name="Learned words"/>
+                        <TextBox x:Name="LearnedWords" Margin="0,12,0,0" AcceptsReturn="True" Height="90" VerticalScrollBarVisibility="Auto" TextWrapping="Wrap" MaxLength="1000" Tag="Words learned from eligible edits appear here" AutomationProperties.Name="Learned words" TextChanged="WordsTextChanged"/>
                         <TextBlock Text="Apps Ivy Say has learned" Style="{StaticResource FieldLabel}" Margin="0,14,0,6"/>
                         <ComboBox x:Name="AppStyleList" HorizontalAlignment="Stretch"/>
                         <WrapPanel Margin="0,12,0,0">
                           <Button Content="Remove selected" Click="RemoveAppStyle" Style="{StaticResource SecondaryButton}"/>
                           <Button Content="Clear all app styles" Click="ClearAppStyles" Style="{StaticResource SecondaryButton}" Margin="8,0,0,0"/>
                         </WrapPanel>
+                        <Rectangle Height="1" Fill="{StaticResource border}" Margin="0,18,0,14"/>
+                        <Button Content="Delete everything Ivy has learned" Click="DeletePersonalization" Style="{StaticResource DestructiveButton}" HorizontalAlignment="Left"/>
                       </StackPanel>
                     </Border>
-                    <Border Style="{StaticResource Card}" Margin="0,16,0,0">
+                    <Border x:Name="StatsCard" Style="{StaticResource Card}" Margin="0,16,0,0">
                       <Grid>
                         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                         <StackPanel>
@@ -316,6 +323,19 @@
                         <Button Grid.Column="1" Content="Clear stats" Click="ClearStats" Style="{StaticResource SecondaryButton}" VerticalAlignment="Center" Margin="12,0,0,0"/>
                       </Grid>
                     </Border>
+                    <Expander Style="{StaticResource Faq}" Margin="0,24,0,0">
+                      <StackPanel>
+                        <TextBlock Text="Corrections" Style="{StaticResource FaqHead}"/>
+                        <TextBlock Text="Say it your way, get it written your way: left is spoken, right typed." Style="{StaticResource FaqLine}"/>
+                        <TextBlock Text="Your words are saved privately on this device. Don't add passwords or secrets." Style="{StaticResource FaqLine}"/>
+                        <TextBlock Text="Learning from your fixes" Style="{StaticResource FaqHead}"/>
+                        <TextBlock Text="Off unless you turn it on. It notices words you correct, in some apps only." Style="{StaticResource FaqLine}"/>
+                        <TextBlock Text="It notices when you always fix full stops in one app, then does it too." Style="{StaticResource FaqLine}"/>
+                        <TextBlock Text="Phrases" Style="{StaticResource FaqHead}"/>
+                        <TextBlock Text="Say a saved phrase and its text is typed. Only names are sent, never text." Style="{StaticResource FaqLine}"/>
+                        <TextBlock Text="Don't put secrets in phrase names." Style="{StaticResource FaqLine}"/>
+                      </StackPanel>
+                    </Expander>
                   </StackPanel>
                 </TabItem>
 
@@ -370,6 +390,14 @@
                       <TextBlock x:Name="CorrectionCount" Style="{StaticResource HintText}" Margin="0"/>
                       <TextBlock Grid.Column="1" Text="Max 80 characters each side" Style="{StaticResource HintText}" Margin="0"/>
                     </Grid>
+
+                    <Expander Header="Edit all corrections as text" Foreground="{StaticResource mutedForeground}" Margin="0,16,0,0">
+                      <StackPanel>
+                        <TextBlock Text="One per line: what you say = what to write" Style="{StaticResource HintText}" Margin="0,8,0,6"/>
+                        <TextBox x:Name="Corrections" Tag="Example: ivy say =&gt; Ivy Say" AutomationProperties.Name="Corrections, one per line" TextChanged="WordsTextChanged" AcceptsReturn="True" MaxLength="4500" Height="120" VerticalScrollBarVisibility="Auto" TextWrapping="Wrap"/>
+                        <TextBlock Text="Saved privately on this device. Don't add passwords or secrets." Style="{StaticResource HintText}"/>
+                      </StackPanel>
+                    </Expander>
                   </StackPanel>
                 </TabItem>
 
@@ -379,10 +407,10 @@
                       <StackPanel>
                         <TextBlock Text="Saved phrases" Style="{StaticResource SectionTitle}"/>
                         <TextBlock Text="Say a phrase and the whole text is typed for you." Style="{StaticResource HintText}"/>
-                        <CheckBox x:Name="UseSnippets" Content="Type saved text when I say a phrase" Margin="0,14,0,0"/>
-                        <CheckBox x:Name="SmartSnippetsEnabled" Content="Match phrases even if worded differently" Margin="0,12,0,0"/>
+                        <CheckBox x:Name="UseSnippets" Content="Type saved text when I say a phrase" Margin="0,14,0,0" Checked="WordsToggleChanged" Unchecked="WordsToggleChanged"/>
+                        <CheckBox x:Name="SmartSnippetsEnabled" Content="Match phrases even if worded differently" Margin="0,12,0,0" Checked="WordsToggleChanged" Unchecked="WordsToggleChanged"/>
                         <TextBlock Text="One per line: what you say = what to type" Style="{StaticResource FieldLabel}" Margin="0,16,0,6"/>
-                        <TextBox x:Name="Snippets" AcceptsReturn="True" Height="140" VerticalScrollBarVisibility="Auto" TextWrapping="Wrap" MaxLength="10000" Tag="Example: my sign off =&gt; Best wishes, Alex" AutomationProperties.Name="Phrases and their text"/>
+                        <TextBox x:Name="Snippets" AcceptsReturn="True" Height="140" VerticalScrollBarVisibility="Auto" TextWrapping="Wrap" MaxLength="10000" Tag="Example: my sign off =&gt; Best wishes, Alex" AutomationProperties.Name="Phrases and their text" TextChanged="WordsTextChanged"/>
                         <WrapPanel Margin="0,12,0,0">
                           <Button Content="Make a phrase from a note" Click="OpenNotesForSnippets" Style="{StaticResource SecondaryButton}"/>
                         </WrapPanel>
