@@ -22,6 +22,18 @@
       <Style x:Key="GroupHeading" TargetType="TextBlock" BasedOn="{StaticResource SectionTitle}">
         <Setter Property="Margin" Value="0,24,0,8"/>
       </Style>
+      <!-- One field width for every row: 260 px holds the longest real option at 13 px with
+           room to spare, and right alignment keeps every control on one edge. -->
+      <Style x:Key="FieldCombo" TargetType="ComboBox" BasedOn="{StaticResource {x:Type ComboBox}}">
+        <Setter Property="Width" Value="260"/>
+        <Setter Property="HorizontalAlignment" Value="Right"/>
+        <Setter Property="VerticalAlignment" Value="Center"/>
+      </Style>
+      <Style x:Key="FieldText" TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
+        <Setter Property="Width" Value="260"/>
+        <Setter Property="HorizontalAlignment" Value="Right"/>
+        <Setter Property="VerticalAlignment" Value="Center"/>
+      </Style>
     </ResourceDictionary>
   </UserControl.Resources>
 
@@ -73,7 +85,7 @@
                     <TextBlock Text="Spoken language" Style="{StaticResource RowLabel}"/>
                     <TextBlock Text="Search all eight languages. Auto handles mixed sentences." Style="{StaticResource HintText}" TextWrapping="Wrap"/>
                   </StackPanel>
-                  <ComboBox x:Name="SpokenLanguage" Grid.Column="1" Width="230" VerticalAlignment="Center" IsEditable="True" IsTextSearchEnabled="True" TextSearch.TextPath="Search" DisplayMemberPath="Display" SelectedValuePath="Code" AutomationProperties.Name="Spoken language, type to search" ToolTip="Type a language name to search. Auto handles mixed sentences."/>
+                  <ComboBox x:Name="SpokenLanguage" Grid.Column="1" Style="{StaticResource FieldCombo}" IsEditable="True" IsTextSearchEnabled="True" TextSearch.TextPath="Search" DisplayMemberPath="Display" SelectedValuePath="Code" AutomationProperties.Name="Spoken language, type to search" ToolTip="Type a language name to search. Auto handles mixed sentences."/>
                 </Grid>
               </Border>
 
@@ -84,7 +96,13 @@
                     <TextBlock Text="Microphone" Style="{StaticResource RowLabel}"/>
                     <TextBlock Text="Follows whatever Windows is using, including a new headset." Style="{StaticResource HintText}"/>
                   </StackPanel>
-                  <ComboBox x:Name="Microphone" Grid.Column="1" Width="220" VerticalAlignment="Center" DisplayMemberPath="Label" AutomationProperties.Name="Microphone" ToolTip="Follows whatever mic Windows is using, including a new headset."/>
+                  <ComboBox x:Name="Microphone" Grid.Column="1" Style="{StaticResource FieldCombo}" AutomationProperties.Name="Microphone" ToolTip="Follows whatever mic Windows is using, including a new headset.">
+                    <ComboBox.ItemTemplate>
+                      <DataTemplate>
+                        <TextBlock Text="{Binding}" TextTrimming="CharacterEllipsis" ToolTip="{Binding}"/>
+                      </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                  </ComboBox>
                 </Grid>
               </Border>
 
@@ -93,9 +111,9 @@
                   <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                   <StackPanel>
                     <TextBlock Text="Trigger" Style="{StaticResource RowLabel}"/>
-                    <TextBlock Text="Press once to start and again to finish, or hold the key while you speak." Style="{StaticResource HintText}"/>
+                    <TextBlock Text="Press once to start and stop, or hold the key while you speak." Style="{StaticResource HintText}"/>
                   </StackPanel>
-                  <ComboBox x:Name="ShortcutMode" Grid.Column="1" Width="260" VerticalAlignment="Center" SelectedIndex="0"><ComboBoxItem Content="Press once to start and again to finish"/><ComboBoxItem Content="Hold to speak, release to finish"/></ComboBox>
+                  <ComboBox x:Name="ShortcutMode" Grid.Column="1" Style="{StaticResource FieldCombo}" SelectedIndex="0"><ComboBoxItem Content="Press once to start and stop"/><ComboBoxItem Content="Hold while you speak"/></ComboBox>
                 </Grid>
               </Border>
             </StackPanel>
@@ -137,7 +155,7 @@
                   <TextBlock Text="Engine" Style="{StaticResource RowLabel}"/>
                   <TextBlock Text="Auto uses Groq, then Windows speech. Offline only never uploads audio." Style="{StaticResource HintText}" TextWrapping="Wrap"/>
                 </StackPanel>
-                <ComboBox x:Name="TranscriptionMode" Grid.Column="1" Width="220" VerticalAlignment="Center" SelectionChanged="TranscriptionModeChanged" AutomationProperties.Name="Speech engine">
+                <ComboBox x:Name="TranscriptionMode" Grid.Column="1" Style="{StaticResource FieldCombo}" SelectionChanged="TranscriptionModeChanged" AutomationProperties.Name="Speech engine">
                   <ComboBoxItem Content="Auto · cloud, then offline"/>
                   <ComboBoxItem Content="Cloud only"/>
                   <ComboBoxItem Content="Offline only"/>
@@ -410,7 +428,7 @@
                     <TextBlock Text="Audio size for longer recordings" Style="{StaticResource RowLabel}"/>
                     <TextBlock Text="Bigger audio costs a little more and sounds no better for speech." Style="{StaticResource HintText}"/>
                   </StackPanel>
-                  <ComboBox x:Name="Compression" Grid.Column="1" Width="220" VerticalAlignment="Center" SelectedIndex="1"><ComboBoxItem Content="Off · original audio"/><ComboBoxItem Content="Smaller upload (default)"/><ComboBoxItem Content="Medium upload"/><ComboBoxItem Content="Large upload"/></ComboBox>
+                  <ComboBox x:Name="Compression" Grid.Column="1" Style="{StaticResource FieldCombo}" SelectedIndex="1"><ComboBoxItem Content="Off · original audio"/><ComboBoxItem Content="Smaller upload (default)"/><ComboBoxItem Content="Medium upload"/><ComboBoxItem Content="Large upload"/></ComboBox>
                 </Grid>
               </Border>
               <Border Style="{StaticResource SettingsRow}" BorderThickness="0">
@@ -420,7 +438,7 @@
                     <TextBlock Text="Names it keeps getting wrong" Style="{StaticResource RowLabel}"/>
                     <TextBlock Text="Names and words to help recognition." Style="{StaticResource HintText}"/>
                   </StackPanel>
-                  <TextBox x:Name="SpellingHints" Grid.Column="1" Width="240" VerticalAlignment="Center" Tag="Example: a project name or uncommon term" AutomationProperties.Name="Spelling hints" MaxLength="160" ToolTip="Names and words to help recognition"/>
+                  <TextBox x:Name="SpellingHints" Grid.Column="1" Style="{StaticResource FieldText}" Tag="Example: a project name or uncommon term" AutomationProperties.Name="Spelling hints" MaxLength="160" ToolTip="Names and words to help recognition"/>
                 </Grid>
               </Border>
             </StackPanel>

@@ -38,6 +38,29 @@ public class IslandGeometryTests
     }
 
     [Fact]
+    public void ContentInsetIsSurfacePaddingBorderAndSlack()
+    {
+        // 12 px of surface padding at each end, a 1 px border at each end, and 2 px of slack.
+        // Keeping this formula here is what stops a row Margin from being counted twice by
+        // DesiredSize and silently widening the pill.
+        Assert.Equal(12 * 2 + 1 * 2 + 2, IslandGeometry.ContentInset);
+    }
+
+    [Fact]
+    public void TextLimitsLeaveRoomForTheWidestPreviewAndActions()
+    {
+        Assert.True(IslandGeometry.StatusTitleMaxWidth > 0);
+        Assert.True(IslandGeometry.RetryTitleMaxWidth <= IslandGeometry.StatusTitleMaxWidth);
+        Assert.True(IslandGeometry.PreviewDetailMaxWidth > IslandGeometry.DetailMaxWidth);
+        // The surface's content box at its widest must hold the title, the longest detail, the
+        // Cancel action and the 2 px slack the inset formula promises.
+        double contentBox = IslandGeometry.ExpandedWidth(5000) - 12 * 2 - 2;
+        // The retry title is the smallest title limit; using it here is conservative for the
+        // preview state, whose title is the fixed "Not inserted" word.
+        Assert.True(IslandGeometry.RetryTitleMaxWidth + IslandGeometry.PreviewDetailMaxWidth + 28 <= contentBox);
+    }
+
+    [Fact]
     public void EveryShapeIsACapsule()
     {
         // The radius is always half the current height, so the outline is a capsule on every
