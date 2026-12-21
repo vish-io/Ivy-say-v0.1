@@ -60,7 +60,7 @@
             <TextBlock Text="Original" Style="{StaticResource FieldLabel}" DockPanel.Dock="Left"/>
             <TextBlock x:Name="AppLabel" Style="{StaticResource Eyebrow}" DockPanel.Dock="Right" HorizontalAlignment="Right"/>
           </DockPanel>
-          <TextBox x:Name="OriginalText" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap" Height="64" VerticalScrollBarVisibility="Auto" FontSize="13" AutomationProperties.Name="Original selected text"/>
+          <TextBox x:Name="OriginalText" IsReadOnly="True" Background="{StaticResource muted}" AcceptsReturn="True" TextWrapping="Wrap" Height="64" VerticalScrollBarVisibility="Auto" FontSize="13" AutomationProperties.Name="Original selected text"/>
         </StackPanel>
       </Border>
 

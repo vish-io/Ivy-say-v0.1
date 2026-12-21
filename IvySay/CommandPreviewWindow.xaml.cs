@@ -39,6 +39,10 @@ public partial class CommandPreviewWindow : Window
         this.regenerate = regenerate;
         this.accept = accept;
         lastInstruction = instruction;
+        SubtitleText.Text = string.IsNullOrWhiteSpace(instruction)
+            ? "Review the change before it touches your text."
+            : "You asked: " + (instruction.Length > 80 ? instruction[..80] + "…" : instruction);
+        TextDirection.Apply(SubtitleText, instruction);
         OriginalText.Text = this.original;
         TextDirection.Apply(OriginalText, this.original);
         string? appLabel = AppLabels.For(appName);
@@ -163,7 +167,16 @@ public partial class CommandPreviewWindow : Window
         Hide();
         CommandAcceptResult outcome;
         try { outcome = await accept(result); }
-        catch (OperationCanceledException) when (closing.IsCancellationRequested) { return; }
+        catch (OperationCanceledException)
+        {
+            busy = false;
+            if (closing.IsCancellationRequested) return;
+            SetBusy(false);
+            Show();
+            Activate();
+            Say("Accept was cancelled. Check the original field and try again.", problem: true);
+            return;
+        }
         catch { outcome = new(false, "The change could not be inserted. Check the original field and try again.", true); }
         if (closing.IsCancellationRequested) return;
         if (outcome.Inserted)
@@ -204,6 +217,9 @@ public partial class CommandPreviewWindow : Window
 
     internal void ForceClose()
     {
+        // A session token can be cancelled while Accept is mid-insert. Keep the candidate for
+        // recovery rather than reporting a clean discard when text may already have landed.
+        if (busy && !Accepted) KeepForRecovery = true;
         forceClose = true;
         closeAllowed = true;
         try { Close(); }

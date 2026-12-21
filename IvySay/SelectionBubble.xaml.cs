@@ -45,7 +45,7 @@ public partial class SelectionBubble : Window
     {
         ShortcutHint.Text = string.IsNullOrWhiteSpace(shortcut) ? "Rewrite or translate" : shortcut;
         AskButton.ToolTip = "Ask Ivy to rewrite the selected text (" + ShortcutHint.Text + ")";
-        if (!IsVisible) Show();
+        if (!IsVisible) { Opacity = 0; Show(); }
         UpdateLayout();
         if (handle == IntPtr.Zero) handle = new WindowInteropHelper(this).Handle;
         if (handle == IntPtr.Zero) return;
