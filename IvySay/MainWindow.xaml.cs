@@ -765,7 +765,11 @@ public partial class MainWindow : Window
         try
         {
             preview.Show();
-            using var registration = token.Register(() => Dispatcher.BeginInvoke(new Action(preview.ForceClose)));
+            using var registration = token.Register(() =>
+            {
+                try { Dispatcher.BeginInvoke(new Action(preview.ForceClose)); }
+                catch (InvalidOperationException) { /* The dispatcher is already shutting down. */ }
+            });
             await preview.Completion;
             return new CommandAcceptResult(preview.Accepted, preview.AcceptanceMessage,
                 preview.KeepForRecovery && !preview.Discarded);
