@@ -25,13 +25,14 @@ internal static class CommandSelection
         if (text.Length > 2000 || string.IsNullOrWhiteSpace(text) || InsertionGuard.HasUnsafeCharacters(text) ||
             ranges[0].CompareEndpoints(TextPatternRangeEndpoint.Start, ranges[0], TextPatternRangeEndpoint.End) == 0) return null;
         var rectangles = ranges[0].GetBoundingRectangles();
-        if (rectangles == null || rectangles.Length < 4) return null;
+        if (rectangles == null || rectangles.Length == 0) return null;
         double left = double.MaxValue, top = double.MaxValue, right = double.MinValue, bottom = double.MinValue;
-        for (int i = 0; i + 3 < rectangles.Length; i += 4)
+        foreach (System.Windows.Rect rect in rectangles)
         {
-            double x = rectangles[i], y = rectangles[i + 1], width = rectangles[i + 2], height = rectangles[i + 3];
-            if (!double.IsFinite(x) || !double.IsFinite(y) || !double.IsFinite(width) || !double.IsFinite(height) || width <= 0 || height <= 0) continue;
-            left = Math.Min(left, x); top = Math.Min(top, y); right = Math.Max(right, x + width); bottom = Math.Max(bottom, y + height);
+            if (!double.IsFinite(rect.Left) || !double.IsFinite(rect.Top) || !double.IsFinite(rect.Width) ||
+                !double.IsFinite(rect.Height) || rect.Width <= 0 || rect.Height <= 0) continue;
+            left = Math.Min(left, rect.Left); top = Math.Min(top, rect.Top);
+            right = Math.Max(right, rect.Right); bottom = Math.Max(bottom, rect.Bottom);
         }
         return left == double.MaxValue ? null : new SelectionPreview(text, left, top, right, bottom);
     }
