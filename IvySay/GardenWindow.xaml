@@ -135,7 +135,7 @@
                       <Button x:Name="OnboardingSaveKey" Grid.Column="1" Content="Save key" Click="SaveOnboardingKey" Style="{StaticResource PrimaryButton}" AutomationProperties.Name="Save Groq key"/>
                     </Grid>
                   </StackPanel>
-                  <TextBlock x:Name="OnboardingKeyStatus" Text="Starts with gsk_. It is encrypted on this PC." Style="{StaticResource HintText}" TextWrapping="Wrap" Margin="0,8,0,0" AutomationProperties.LiveSetting="Polite"/>
+                  <TextBlock x:Name="OnboardingKeyStatus" Text="Starts with gsk_. Get one at console.groq.com. It stays on this PC." Style="{StaticResource HintText}" TextWrapping="Wrap" Margin="0,8,0,0" AutomationProperties.LiveSetting="Polite"/>
                   <Button x:Name="OnboardingChangeKey" Content="Change key" Click="ChangeOnboardingKey" Style="{StaticResource QuietButton}" HorizontalAlignment="Left" Margin="0,6,0,0" Visibility="Collapsed" AutomationProperties.Name="Change Groq key"/>
 
                   <Border Style="{StaticResource Well}" Margin="0,14,0,0" Padding="14">

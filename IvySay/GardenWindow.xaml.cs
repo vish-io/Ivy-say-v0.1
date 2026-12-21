@@ -202,7 +202,7 @@ public partial class GardenWindow : Window
         OnboardingChangeKey.Visibility = hasKey && !editingOnboardingKey ? Visibility.Visible : Visibility.Collapsed;
         SetOnboardingStatus(OnboardingKeyStatus, hasKey && !editingOnboardingKey
             ? "Key saved on this PC. It has not been checked with Groq."
-            : "Starts with gsk_. It is encrypted on this PC. Audio is sent to Groq.");
+            : "Starts with gsk_. Get one at console.groq.com. It stays encrypted on this PC; audio goes to Groq.");
         OnboardingShortcut.Text = shortcut;
         OnboardingPractice.IsEnabled = hasKey;
         OnboardingTryButton.Visibility = hasKey && !complete ? Visibility.Visible : Visibility.Collapsed;
