@@ -58,7 +58,9 @@ internal static class CommandSelection
         var ranges = ((TextPattern)raw).GetSelection();
         if (ranges.Length != 1) return null;
         string text = ranges[0].GetText(16001);
-        if (text.Length > 16000 || InsertionGuard.HasUnsafeCharacters(text) || Native.GetForegroundWindow() != window) return null;
+        if (text.Length > 16000 || string.IsNullOrWhiteSpace(text) || InsertionGuard.HasUnsafeCharacters(text) ||
+            ranges[0].CompareEndpoints(TextPatternRangeEndpoint.Start, ranges[0], TextPatternRangeEndpoint.End) == 0 ||
+            Native.GetForegroundWindow() != window) return null;
         return new Snapshot(element.GetRuntimeId(), text, ranges[0].Clone());
     }
     internal static bool Verify(IntPtr window, uint process, Snapshot original)

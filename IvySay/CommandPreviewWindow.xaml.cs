@@ -65,9 +65,10 @@ public partial class CommandPreviewWindow : Window
     private void UpdateDiff()
     {
         DiffText.Inlines.Clear();
-        var removed = TryFindResource("StatusDanger") as Brush ?? Brushes.IndianRed;
-        var added = TryFindResource("leaf") as Brush ?? Brushes.ForestGreen;
-        var normal = TryFindResource("foreground") as Brush ?? Brushes.Black;
+        bool highContrast = SystemParameters.HighContrast;
+        var removed = highContrast ? SystemColors.WindowTextBrush : TryFindResource("StatusDanger") as Brush ?? Brushes.IndianRed;
+        var added = highContrast ? SystemColors.WindowTextBrush : TryFindResource("leaf") as Brush ?? Brushes.ForestGreen;
+        var normal = highContrast ? SystemColors.WindowTextBrush : TryFindResource("foreground") as Brush ?? Brushes.Black;
         foreach (var segment in CommandDiff.Build(original, result))
         {
             var run = new Run(segment.Text)
@@ -205,7 +206,8 @@ public partial class CommandPreviewWindow : Window
     {
         forceClose = true;
         closeAllowed = true;
-        Close();
+        try { Close(); }
+        catch (InvalidOperationException) { /* The window never reached Show; nothing to close. */ }
     }
 
     protected override void OnClosing(System.ComponentModel.CancelEventArgs e)

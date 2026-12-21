@@ -1010,6 +1010,12 @@ public partial class MainWindow : Window
             {
                 var command = CommandInstruction.Parse(raw);
                 var selection = commandSelection ?? throw new InvalidOperationException("The original selection is unavailable.");
+                if (InsertionGuard.HasUnsafeCharacters(command.Instruction))
+                {
+                    recoverableText = null;
+                    SetStatus("Not sent", "That instruction contains characters Ivy Say will not send", PillState.Problem);
+                    return;
+                }
                 if (command.Instruction.Length == 0)
                 {
                     // The one wordless gesture: "press enter" is still an explicit user request.
@@ -1018,14 +1024,16 @@ public partial class MainWindow : Window
                     bool enterTarget = await CorrectionReader.TryAsync(() => CommandSelection.Verify(target, targetProcessId, selection) ? new object() : null).WaitAsync(TimeSpan.FromSeconds(2), sessionToken) != null;
                     if (!enterTarget || Native.GetForegroundWindow() != target || Native.FocusedControl(target) != targetControl || Native.AssessTarget(target).risky)
                     { SetStatus("Not sent", "The target or selection changed", PillState.Problem); return; }
-                    if (command.PressEnter)
+                    if (!command.PressEnter)
                     {
-                        ValidateSettingsTarget();
-                        Native.SendKey(0x0D);
-                        Diagnostics.Record(DiagnosticKind.DictationSucceeded, DiagnosticStage.Insertion, durationMs: diagnosticDictationTimer?.ElapsedMilliseconds);
-                        LocalActivation.Observe(keyReady: true, dictationSucceeded: true);
-                        SetStatus("Done", "Enter sent", PillState.Done);
+                        SetStatus("Didn't catch that", "Try saying what you want changed", PillState.Problem);
+                        return;
                     }
+                    ValidateSettingsTarget();
+                    Native.SendKey(0x0D);
+                    Diagnostics.Record(DiagnosticKind.DictationSucceeded, DiagnosticStage.Insertion, durationMs: diagnosticDictationTimer?.ElapsedMilliseconds);
+                    LocalActivation.Observe(keyReady: true, dictationSucceeded: true);
+                    SetStatus("Done", "Enter sent", PillState.Done);
                     return;
                 }
                 SetStatus("Working…", "Asking Ivy", PillState.Working);

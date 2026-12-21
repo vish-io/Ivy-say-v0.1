@@ -97,7 +97,8 @@ public class CommandModeWiringTests
         Assert.Contains("if (commandRecording)", source);
         Assert.Contains("CommandSelection.Verify(target, targetProcessId, selection)", source);
         Assert.Contains("Native.AssessTarget(target).risky", source);
-        Assert.Contains("if (command.PressEnter)", source);
+        Assert.Contains("if (!command.PressEnter)", source);
+        Assert.Contains("Native.SendKey(0x0D)", source);
         Assert.Contains("CommandPreviewWindow", source);
         Assert.Contains("var spokenCommand =", source);
     }

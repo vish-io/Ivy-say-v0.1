@@ -16,7 +16,7 @@ public class ThemeTests
         "MainWindow.xaml", "SettingsView.xaml", "IvyDialog.xaml", "ReviewWindow.xaml",
         "RecoveryWindow.xaml", "ComparisonWindow.xaml",
         "WelcomeWindow.xaml", "NotesWindow.xaml", "NoteVersionsWindow.xaml", "SnippetDraftWindow.xaml",
-        "GardenWindow.xaml",
+        "GardenWindow.xaml", "CommandPreviewWindow.xaml", "SelectionBubble.xaml",
     };
 
     private static string RepoRoot()
