@@ -589,7 +589,7 @@ public partial class GardenWindow : Window
             SetLiveStatus(HistoryStatus, "");
             if (!preferences.HistoryEnabled)
             {
-                HistoryEmpty.Text = "History is off. Turn it on below and your next dictations are saved here.";
+                HistoryEmpty.Text = "History is off. New dictations are not saved here. Existing entries stay until you delete them.";
                 if (focus) FocusHistory();
                 return;
             }
