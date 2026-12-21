@@ -1191,6 +1191,17 @@ internal static class Program
                 throw new Exception("Ask Ivy selection bubble has no hint");
             if (bubble.ShowActivated || bubble.Focusable)
                 throw new Exception("Ask Ivy selection bubble could take focus");
+            var previewType = type.Assembly.GetType("IvySay.CommandSelection+SelectionPreview")
+                ?? throw new Exception("Ask Ivy selection preview type missing");
+            var selection = Activator.CreateInstance(previewType, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic,
+                null, new object[] { "Selected text", 100d, 100d, 200d, 120d }, null)
+                ?? throw new Exception("Ask Ivy selection preview cannot be constructed");
+            var showAt = type.GetMethod("ShowAt", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
+                ?? throw new Exception("Ask Ivy selection bubble cannot be placed");
+            showAt.Invoke(bubble, new[] { selection, "Ctrl + Alt + R" });
+            bubble.UpdateLayout();
+            if (bubble.Opacity != 1)
+                throw new Exception("Ask Ivy selection bubble did not become visible");
         }
         finally { bubble.Close(); }
     }
