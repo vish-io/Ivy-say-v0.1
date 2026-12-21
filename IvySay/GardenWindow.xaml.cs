@@ -809,6 +809,7 @@ public partial class GardenWindow : Window
             Text = entry.Result,
             Style = (Style)FindResource("Body"),
             VerticalAlignment = VerticalAlignment.Center,
+            TextWrapping = TextWrapping.NoWrap,
             TextTrimming = TextTrimming.CharacterEllipsis,
             Visibility = changed ? Visibility.Collapsed : Visibility.Visible,
         };
