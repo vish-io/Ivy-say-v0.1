@@ -1496,6 +1496,10 @@ internal static class Program
             string savedVocabulary = (string)testData.GetType().GetProperty("Vocabulary")!.GetValue(load.Invoke(null, null))!;
             if (!savedVocabulary.Contains("Prabhjot")) throw new Exception("Save words did not reach the store");
             if (saveWords.Visibility != Visibility.Collapsed) throw new Exception("Save words stayed visible after saving");
+            // The row actions live on the Corrections sub-tab, so make that tab visible before
+            // checking that its buttons are reachable.
+            wordsTabs.SelectedIndex = 1;
+            garden.UpdateLayout();
             var rows = (StackPanel)garden.FindName("CorrectionRows");
             if (rows.Children.Count != 2) throw new Exception("Correction rows did not load");
             Button[] Actions(int i)
