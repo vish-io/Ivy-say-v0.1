@@ -60,7 +60,10 @@ internal static class IslandGeometry
         Math.Clamp(Math.Ceiling(contentWidth), 176, WindowWidth - WindowPadding * 2);
 
     // The width the pill needs for its content: the measured natural width of the pill row
-    // plus its 12 px inset at each end (the row's own Margin).
+    // plus the surface's own inset. The inset is 12 px of padding at each end, the 1 px border
+    // on each side, and 2 px of slack. The padding belongs to the surface, not to the measured
+    // row: a Margin on the row would already be included in DesiredSize and would be counted
+    // twice here.
     //
     // This must come from a fresh Measure() pass, never from ActualWidth. The row is stretched
     // to whatever the surface was last arranged at, so a long status leaves an ActualWidth
@@ -69,6 +72,14 @@ internal static class IslandGeometry
     // the pill settles back to its natural width.
     public const double ContentInset = 28;
     public const double MinContentWidth = 150;
+
+    // Per-state text limits. They live here with the rest of the box model so the XAML, the
+    // status writer and the smoke measurements cannot drift apart.
+    public const double StatusTitleMaxWidth = 175;
+    // While the two retry chips share the row, the state word gives ground first.
+    public const double RetryTitleMaxWidth = 132;
+    public const double DetailMaxWidth = 132;
+    public const double PreviewDetailMaxWidth = 220;
 
     public static double ContentWidth(double measuredWidth) =>
         measuredWidth > 0 ? measuredWidth + ContentInset : MinContentWidth;

@@ -78,26 +78,67 @@ internal static class Program
                 if (cancelAction.Visibility != Visibility.Visible || cancelAction.Focusable || cancelAction.IsTabStop ||
                     System.Windows.Automation.AutomationProperties.GetName(cancelAction) != "Cancel processing")
                     throw new Exception("Working pill must show a pointer-only Cancel action");
-                var pillRow = main.FindName("PillContent") as StackPanel ?? throw new Exception("Pill content missing");
-                pillRow.Measure(new Size(double.PositiveInfinity, 44));
-                double workingWidth = pillRow.DesiredSize.Width + 28;
-                Say($"measure: working pill {workingWidth:F0} px of 440 available at {workingWidth / 440:P0}");
-                if (workingWidth > 440) throw new Exception($"Cancel needs {workingWidth:F0} px and the pill holds 440");
+                // The window's fixed box and the geometry must agree. If either drifts, the
+                // surface is clipped by its own window before any content check can see it.
+                var geometry = main.GetType().Assembly.GetType("IvySay.IslandGeometry")!;
+                double Geometry(string name) => (double)geometry.GetField(name)!.GetValue(null)!;
+                double windowWidth = Geometry("WindowWidth"), windowHeight = Geometry("WindowHeight");
+                double expandedHeight = Geometry("ExpandedHeight"), contentInset = Geometry("ContentInset");
+                double maxPillWidth = windowWidth - 2 * Geometry("WindowPadding");
+                if (Math.Abs(main.Width - windowWidth) > 0.5 || Math.Abs(main.Height - windowHeight) > 0.5)
+                    throw new Exception($"Pill window is {main.Width:F0}x{main.Height:F0}; geometry says {windowWidth:F0}x{windowHeight:F0}");
+                var pillRow = main.FindName("PillContent") as Grid ?? throw new Exception("Pill content missing");
+                var pillSurface = main.FindName("PillSurface") as Border ?? throw new Exception("Pill surface missing");
+                if (pillRow.Margin != new Thickness(0) || pillSurface.Padding != new Thickness(12, 0, 12, 0) || pillSurface.BorderThickness.Left != 1)
+                    throw new Exception("Pill inset belongs to the surface padding, not to the row margin");
+                var pillActions = main.FindName("PillActions") as FrameworkElement ?? throw new Exception("Pill action group missing");
+                pillRow.Measure(new Size(double.PositiveInfinity, expandedHeight));
+                double workingWidth = pillRow.DesiredSize.Width + contentInset;
+                Say($"measure: working pill {workingWidth:F0} px of {maxPillWidth:F0} available at {workingWidth / maxPillWidth:P0}");
+                if (workingWidth > maxPillWidth) throw new Exception($"Cancel needs {workingWidth:F0} px and the pill holds {maxPillWidth:F0}");
                 // A streaming draft uses the existing secondary line rather than a second text
                 // block. It must stay display-only, keep "Not inserted" visible, and leave room.
-                setStatus.Invoke(main, new[] { "Preview · not inserted", "draft preview", Enum.Parse(pillStateType, "Working") });
+                // Use the widest legal tail (80 W characters) so the measurement is the real
+                // worst case, not a 13-character sample that flatters the result.
+                string longPreview = new string('W', 80);
+                setStatus.Invoke(main, new[] { "Preview · not inserted", longPreview, Enum.Parse(pillStateType, "Working") });
                 main.UpdateLayout();
                 var statusTitle = main.FindName("StatusTitle") as TextBlock ?? throw new Exception("Status title missing");
                 var modeChip = main.FindName("ModeChip") as Button ?? throw new Exception("Mode chip missing");
-                if (processingDetail.Text != "draft preview" || statusTitle.Text != "Not inserted" || modeChip.Visibility != Visibility.Collapsed)
+                if (processingDetail.Text != longPreview || statusTitle.Text != "Not inserted" || modeChip.Visibility != Visibility.Collapsed)
                     throw new Exception("Draft preview did not replace the secondary line while keeping Not inserted visible");
                 if (System.Windows.Automation.AutomationProperties.GetName(processingDetail) != "Draft preview, not inserted")
                     throw new Exception("Draft preview is not announced as uninserted text");
                 pillRow.InvalidateMeasure();
-                pillRow.Measure(new Size(double.PositiveInfinity, 44));
-                double previewWidth = pillRow.DesiredSize.Width + 28;
-                Say($"measure: preview pill {previewWidth:F0} px of 440 available at {previewWidth / 440:P0}");
-                if (previewWidth > 440) throw new Exception($"Draft preview needs {previewWidth:F0} px and the pill holds 440");
+                pillRow.Measure(new Size(double.PositiveInfinity, expandedHeight));
+                double previewWidth = pillRow.DesiredSize.Width + contentInset;
+                Say($"measure: full preview pill {previewWidth:F0} px of {maxPillWidth:F0} available at {previewWidth / maxPillWidth:P0}");
+                if (previewWidth > maxPillWidth) throw new Exception($"Draft preview needs {previewWidth:F0} px and the pill holds {maxPillWidth:F0}");
+                // The flexible detail column has to give way when a state action and a stale
+                // undo are both present. This is the case the old StackPanel could not survive:
+                // Copy original plus a full preview used to push Cancel beyond the capsule. The
+                // row's real slot is the surface minus its 12 px padding and 1 px border at each
+                // end, not the outer 440 px surface.
+                double contentBox = maxPillWidth - 12 * 2 - 1 * 2;
+                undoAction.Content = "Copy original";
+                undoAction.Visibility = Visibility.Visible;
+                pillRow.InvalidateMeasure();
+                pillRow.Measure(new Size(contentBox, expandedHeight));
+                pillRow.Arrange(new Rect(0, 0, contentBox, expandedHeight));
+                if (pillRow.DesiredSize.Width > contentBox + 0.5)
+                    throw new Exception($"Preview plus Copy original needs {pillRow.DesiredSize.Width:F0} px; the content box holds {contentBox:F0}");
+                double actionRight = pillActions.TransformToAncestor(pillRow).Transform(new Point(pillActions.ActualWidth, 0)).X;
+                if (actionRight > contentBox + 0.5)
+                    throw new Exception($"Preview plus Copy original puts the actions {actionRight:F0} px into a {contentBox:F0} px content box");
+                if (processingDetail.ActualWidth < 40)
+                    throw new Exception("Preview plus Copy original collapsed the preview entirely instead of trimming it");
+                Say($"measure: preview plus Copy original keeps actions at {actionRight:F0} px of {contentBox:F0} and detail at {processingDetail.ActualWidth:F0} px");
+                undoAction.Visibility = Visibility.Visible;
+                setStatus.Invoke(main, new[] { "Ready", "", Enum.Parse(pillStateType, "Idle") });
+                if (undoAction.Visibility != Visibility.Collapsed)
+                    throw new Exception("A non-resting state must hide Undo before it competes with the state action");
+                setStatus.Invoke(main, new[] { "Preview · not inserted", longPreview, Enum.Parse(pillStateType, "Working") });
+                if (cancelAction.Visibility != Visibility.Visible) throw new Exception("Cancel must return after the undo probe");
                 setStatus.Invoke(main, new[] { "Ready", "", Enum.Parse(pillStateType, "Idle") });
                 if (cancelAction.Visibility != Visibility.Collapsed) throw new Exception("Cancel must disappear when the pill is idle");
                 // A2: the retry chips are pointer-only and live in a fixed-width pill. Measure the
@@ -112,14 +153,14 @@ internal static class Program
                 setStatus.Invoke(main, new[] { "Recording too large to retry", "This recording is over the retry limit. Nothing was saved.", Enum.Parse(pillStateType, "Problem") });
                 retryAction.Visibility = Visibility.Visible;
                 discardAction.Visibility = Visibility.Visible;
-                pillRow.Measure(new Size(double.PositiveInfinity, 44));
-                // 28 px is the row's own inset; 480 - 2 * 20 is the widest surface the fixed window
-                // can hold (IslandGeometry.ContentInset and WindowPadding).
-                double rowWidth = pillRow.DesiredSize.Width + 28;
+                pillRow.InvalidateMeasure();
+                pillRow.Measure(new Size(double.PositiveInfinity, expandedHeight));
+                // contentInset is the surface's 12 px padding at each end plus its border and slack.
+                double rowWidth = pillRow.DesiredSize.Width + contentInset;
                 // "measure:" lines become annotations in CI, because this repository's step logs
                 // are not always fetchable and the number is the evidence for the review.
-                Say($"measure: retry chips {rowWidth:F0} px of 440 available at {rowWidth / 440:P0}");
-                if (rowWidth > 440) throw new Exception($"Retry chips need {rowWidth:F0} px and the pill holds 440");
+                Say($"measure: retry chips {rowWidth:F0} px of {maxPillWidth:F0} available at {rowWidth / maxPillWidth:P0}");
+                if (rowWidth > maxPillWidth) throw new Exception($"Retry chips need {rowWidth:F0} px and the pill holds {maxPillWidth:F0}");
                 setStatus.Invoke(main, new[] { "Ready", "", Enum.Parse(pillStateType, "Idle") });
                 var garden = app.Windows.OfType<GardenWindow>().Single(w => w.IsVisible);
                 var title = (TextBlock)garden.FindName("OnboardingTitle");
@@ -623,11 +664,38 @@ internal static class Program
                 if (garden.FindName("SettingsSlot") is not ContentControl minSlot || minSlot.Content is not SettingsView minPage)
                     throw new Exception("Settings was not re-hosted at the minimum size");
                 var minTabs = (TabControl)minPage.FindName("SettingsTabs");
-                minTabs.SelectedIndex = 4;
-                garden.UpdateLayout();
                 if (minTabs.Template.FindName("TabScroll", minTabs) is not ScrollViewer minScroller)
                     throw new Exception("The settings tabs have no scroll region at the minimum size");
-                CheckScrolls(minScroller, "Settings tab 4 at minimum size");
+                for (int tab = 0; tab < minTabs.Items.Count; tab++)
+                {
+                    minTabs.SelectedIndex = tab;
+                    garden.UpdateLayout();
+                    Check(minPage, "Settings at minimum size, tab " + tab);
+                    CheckScrolls(minScroller, "Settings tab " + tab + " at minimum size");
+                }
+                minTabs.SelectedIndex = 0;
+                garden.UpdateLayout();
+                // The trigger's selected text must fit the control's real content box (260 px
+                // field minus the template's 12 px left and 32 px right insets).
+                var minTrigger = (ComboBox)minPage.FindName("ShortcutMode");
+                if (minTrigger.Template.FindName("Toggle", minTrigger) is null)
+                    throw new Exception("The trigger picker lost its template");
+                foreach (ComboBoxItem option in minTrigger.Items)
+                {
+                    string optionText = option.Content?.ToString() ?? "";
+                    var probe = new TextBlock { Text = optionText, FontFamily = minTrigger.FontFamily, FontSize = minTrigger.FontSize };
+                    probe.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+                    if (probe.DesiredSize.Width > minTrigger.ActualWidth - 44 + 0.5)
+                        throw new Exception($"Trigger option \"{optionText}\" needs {probe.DesiredSize.Width:F0} px in a {minTrigger.ActualWidth:F0} px field");
+                }
+                // Long microphone names are ellipsized in the closed picker and keep the full
+                // name in a tooltip, so a Realtek/Jabra/Intel device name cannot clip silently.
+                var minMicrophone = (ComboBox)minPage.FindName("Microphone");
+                if (minMicrophone.ItemTemplate?.LoadContent() is not TextBlock microphoneText ||
+                    microphoneText.TextTrimming != TextTrimming.CharacterEllipsis)
+                    throw new Exception("Microphone items must ellipsize long device names");
+                minTabs.SelectedIndex = 4;
+                garden.UpdateLayout();
                 var saveBar = (FrameworkElement)minPage.FindName("GeneralSettingsSave");
                 double saveBottom = saveBar.TransformToAncestor(garden).Transform(new Point(0, saveBar.ActualHeight)).Y;
                 if (saveBottom > garden.ActualHeight + 1)
@@ -1438,7 +1506,7 @@ internal static class Program
         {
             Page = page;
             Title = "Ivy Say · Settings";
-            Width = 900; Height = 760; MinWidth = 520; MinHeight = 540;
+            Width = 760; Height = 520; MinWidth = 760; MinHeight = 520;
             WindowStartupLocation = WindowStartupLocation.CenterScreen;
             // Paper, inline: this window merges no dictionary, exactly like the pill.
             Background = new SolidColorBrush(Color.FromRgb(0xFA, 0xF8, 0xF4));

@@ -74,9 +74,6 @@ public partial class MainWindow : Window
     // The vocabulary and spelling hints captured when the recording started, kept for the snapshot
     // a retry reuses.
     private string recordingHints = "";
-    // The status word's width, matching StatusTitle's MaxWidth in the XAML. It narrows while the
-    // two retry chips are shown so the pill row always fits its fixed width.
-    private const double StatusTitleMaxWidth = 175, RetryTitleMaxWidth = 132;
     // What a failure offered. None is the only value that asks the caller to explain itself;
     // the others have already put their own sentence on the pill.
     private enum RetryOffer { None, Offered, TooLarge, Released }
@@ -140,6 +137,12 @@ public partial class MainWindow : Window
         var router = new TranscriptionRouter(provider, new WindowsSpeechTranscriber(), LocalSpeechModels.CanHandle);
         session = new SessionCoordinator(transcriber ?? router, formatter ?? provider, inserter ?? new WindowsTextInserter());
         InitializeComponent();
+        // The window and the text limits are geometry, not decoration: keeping them in
+        // IslandGeometry means the XAML cannot silently disagree with the shape or the tests.
+        Width = IslandGeometry.WindowWidth;
+        Height = IslandGeometry.WindowHeight;
+        StatusTitle.MaxWidth = IslandGeometry.StatusTitleMaxWidth;
+        ProcessingDetail.MaxWidth = IslandGeometry.DetailMaxWidth;
         // The tray icon must exist before anything that can be slow or throw, and the pill
         // fallback is wired into it so a broken pill never strands the user.
         try { notificationArea = new NotificationArea(ShowSettingsFromMenu, () => Application.Current.Shutdown(), RecoverLast, ChangeMode, () => pendingRecovery != null, () => FormattingModes.Label(Preferences.Load().FormattingMode), ShowRecoveryMenu, ToggleNotes, ShowGarden, UndoOrCopyLast, HasUndoOrCopy, UndoActionLabel, RetryFailedDictation, DiscardFailedDictation, HasFailedAudio); }
@@ -1210,7 +1213,7 @@ public partial class MainWindow : Window
         // The two chips share the pill's fixed width with the status word. The title gives ground
         // first while they are on screen, so the row cannot overflow however long a later
         // translation of the status is: a shortened status beats a clipped action.
-        if (StatusTitle != null) StatusTitle.MaxWidth = offered ? RetryTitleMaxWidth : StatusTitleMaxWidth;
+        if (StatusTitle != null) StatusTitle.MaxWidth = offered ? IslandGeometry.RetryTitleMaxWidth : IslandGeometry.StatusTitleMaxWidth;
     }
 
     // The ten minutes ran out while the offer was still on screen.
@@ -1563,13 +1566,28 @@ public partial class MainWindow : Window
     {
         var decision = EvaluateUndoPolicy();
         if (decision.Action is not (UndoAction.Undo or UndoAction.Copy)) { HideUndoButton(); return; }
+        undoVisibilityTimer.Stop();
+        undoVisibilityTimer.Start();
+        RefreshUndoVisibility();
+    }
+    // Undo is a resting-state action. During listening, working and failure the pill already
+    // has a more urgent action, and three action groups would leave the preview no room in a
+    // fixed 440 px surface. Hiding it here also fixes the old overlap where a fresh dictation
+    // within the ten-second undo window could push Cancel outside the capsule.
+    private void RefreshUndoVisibility()
+    {
+        var decision = EvaluateUndoPolicy();
+        bool resting = CurrentPillState is PillState.Idle or PillState.Done;
+        if (!undoVisibilityTimer.IsEnabled || !resting || decision.Action is not (UndoAction.Undo or UndoAction.Copy))
+        {
+            UndoButton.Visibility = Visibility.Collapsed;
+            return;
+        }
         string label = UndoPolicy.ActionLabel(decision.Action);
         UndoButton.Content = decision.Action == UndoAction.Copy ? "Copy original" : "Undo";
         UndoButton.ToolTip = label;
         System.Windows.Automation.AutomationProperties.SetName(UndoButton, label);
         UndoButton.Visibility = Visibility.Visible;
-        undoVisibilityTimer.Stop();
-        undoVisibilityTimer.Start();
     }
 
     private void UndoOrCopyLastClicked(object sender, RoutedEventArgs e) => UndoOrCopyLast();
@@ -1804,7 +1822,7 @@ public partial class MainWindow : Window
         StatusTitle.Text = showingPreview ? "Not inserted" : listening ? (recordingPaused ? "Paused" : "Listening") : processing ? "Working" : title;
         ProcessingDetail.Text = showingPreview ? detail : "Not inserted yet";
         ProcessingDetail.Visibility = processing ? Visibility.Visible : Visibility.Collapsed;
-        ProcessingDetail.MaxWidth = showingPreview ? 220 : 132;
+        ProcessingDetail.MaxWidth = showingPreview ? IslandGeometry.PreviewDetailMaxWidth : IslandGeometry.DetailMaxWidth;
         System.Windows.Automation.AutomationProperties.SetName(ProcessingDetail, showingPreview ? "Draft preview, not inserted" : "Processing detail");
         System.Windows.Automation.AutomationProperties.SetHelpText(ProcessingDetail, showingPreview ? "Draft preview, not inserted. This text is not in the target." : "Not inserted yet.");
         if (stateChanged && !listening) Lively.State(StatusTitle);
@@ -1834,15 +1852,7 @@ public partial class MainWindow : Window
         // Retry and Discard follow the buffer, never the status text: they are visible exactly
         // while a failed recording is still held and nothing else is running.
         RefreshRetryAffordances();
-        if (undoBuffer.Peek != null && undoVisibilityTimer.IsEnabled)
-        {
-            var currentUndo = EvaluateUndoPolicy();
-            UndoButton.Visibility = currentUndo.Action is UndoAction.Undo or UndoAction.Copy ? Visibility.Visible : Visibility.Collapsed;
-            string label = UndoPolicy.ActionLabel(currentUndo.Action);
-            UndoButton.Content = currentUndo.Action == UndoAction.Copy ? "Copy original" : "Undo";
-            UndoButton.ToolTip = label;
-            System.Windows.Automation.AutomationProperties.SetName(UndoButton, label);
-        }
+        RefreshUndoVisibility();
         // The Bud's rim carries the state too, but only as a second cue: the shape above already
         // differs, which is what makes this readable without colour.
         PillSurface.BorderBrush = Palette.Brush(problem ? Palette.BudDanger : listening || done ? Palette.BudAccent : Palette.BudBorder);
