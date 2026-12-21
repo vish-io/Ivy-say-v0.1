@@ -41,6 +41,7 @@ public class HistoryOneHomeTests
         Assert.Contains("StopHistoryPlayback", garden);
         Assert.Contains("CryptographicOperations.ZeroMemory", garden);
         Assert.Contains("HistoryEntry.AudioExplanation(entry)", garden);
+        Assert.Contains("Save your dictations privately on this PC?", garden);
         Assert.Contains("DictationHistory.DeleteAsync", garden);
         Assert.Contains("DictationHistory.ClearAsync", garden);
         Assert.Contains("DictationHistory.ClearAudioAsync", garden);
@@ -68,11 +69,32 @@ public class HistoryOneHomeTests
     }
 
     [Fact]
-    public void SettingsStillOpensTheOneHistoryHome()
+    public void SettingsLinksToTheOneHistoryHomeWithoutDuplicatingItsControls()
     {
-        Assert.Contains("View or delete saved history", Read("IvySay/SettingsView.xaml"));
-        Assert.Contains("OpenHistoryRequested", Read("IvySay/SettingsView.xaml.cs"));
+        string settings = Read("IvySay/SettingsView.xaml");
+        Assert.Contains("x:Name=\"OpenHistoryButton\"", settings);
+        Assert.Contains("Content=\"Open History\"", settings);
+        Assert.Contains("Click=\"OpenHistory\"", settings);
+        // The switches, retention picker and audio opt-in have one home: the History page.
+        foreach (string moved in new[] { "HistoryEnabled", "HistoryAudioEnabled", "HistoryDays", "HistoryOptions" })
+            Assert.DoesNotContain(moved, settings);
+        string code = Read("IvySay/SettingsView.xaml.cs");
+        foreach (string moved in new[] { "HistoryEnabled", "HistoryAudioEnabled", "HistoryDays", "HistoryOptions", "DictationHistory" })
+            Assert.DoesNotContain(moved, code);
+        Assert.DoesNotContain("Save your dictations privately", code);
+        Assert.DoesNotContain("Also save the audio", code);
+        Assert.Contains("OpenHistoryRequested", code);
         Assert.Contains("page.OpenHistoryRequested = ShowHistory", Read("IvySay/MainWindow.xaml.cs"));
         Assert.Contains("ShowHistoryPage", Read("IvySay/MainWindow.xaml.cs"));
+    }
+
+    [Fact]
+    public void TheSidebarDoesNotShowAFreePlanLabel()
+    {
+        string garden = Read("IvySay/GardenWindow.xaml");
+        Assert.DoesNotContain("PlanTitle", garden);
+        Assert.DoesNotContain("Text=\"Free\"", garden);
+        Assert.Contains("x:Name=\"PlanWords\"", garden);
+        Assert.DoesNotContain("PlanTitle", Read("IvySay/GardenWindow.xaml.cs"));
     }
 }

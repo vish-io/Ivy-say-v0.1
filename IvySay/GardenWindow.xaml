@@ -74,15 +74,12 @@
           </Border>
           </Grid>
 
-          <!-- Plan footer. Ivy Say is free and has no quota to sell, so this states what is true:
+          <!-- Words footer. There is no quota to sell, so this states what is true:
                how many words you have written, not how many you have left. -->
           <StackPanel Grid.Row="2">
             <Rectangle Height="1" Fill="{StaticResource border}" Margin="4,12,4,12"/>
             <Border Padding="12,8" Background="Transparent" CornerRadius="8">
-              <StackPanel>
-                <TextBlock x:Name="PlanTitle" Text="Free" Style="{StaticResource RowLabel}"/>
-                <TextBlock x:Name="PlanWords" Style="{StaticResource HintText}"/>
-              </StackPanel>
+              <TextBlock x:Name="PlanWords" Style="{StaticResource HintText}"/>
             </Border>
           </StackPanel>
         </Grid>

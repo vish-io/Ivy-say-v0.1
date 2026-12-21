@@ -280,15 +280,17 @@ public class ThemeTests
     public void TheShellShowsWhatItDoesNotHaveInsteadOfFakingIt()
     {
         // The mock's plan card and quota are designed, not built. What must never appear is a
-        // number the product cannot honour, or a second palette switch that changes nothing.
+        // number or tier the product cannot honour, or a second palette switch that changes
+        // nothing. The footer states only what is true: the words written so far.
         var garden = Read("IvySay/GardenWindow.xaml");
         Assert.DoesNotContain("2,000 words", garden);
         Assert.DoesNotContain("₹199", garden);
         Assert.DoesNotContain("Pro ₹", garden);
-        // The footer states what the plan slot really contains: the words written this week.
+        Assert.DoesNotContain("PlanTitle", garden);
+        Assert.DoesNotContain("Text=\"Free\"", garden);
         Assert.Contains("x:Name=\"PlanWords\"", garden);
-        Assert.Contains("x:Name=\"PlanTitle\"", garden);
         var code = Read("IvySay/GardenWindow.xaml.cs");
+        Assert.DoesNotContain("PlanTitle", code);
         Assert.Contains("\"Home\", \"Your words\", \"Style\", \"Garden\", \"History\", \"Settings\"", code);
     }
 

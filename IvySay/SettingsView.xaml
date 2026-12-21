@@ -414,37 +414,14 @@
             </Border>
           </Border>
 
+          <!-- History has one home, its Garden page. Settings keeps one link and no second
+               set of switches, retention or audio questions. -->
           <TextBlock Text="History on this device" Style="{StaticResource GroupHeading}"/>
-          <Border Style="{StaticResource CardGroup}">
+          <Border Style="{StaticResource Card}">
             <StackPanel>
-              <Border Style="{StaticResource SettingsRow}">
-                <Grid>
-                  <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                  <StackPanel>
-                    <TextBlock Text="Save my dictations" Style="{StaticResource RowLabel}"/>
-                    <TextBlock Text="Encrypted on this PC, never uploaded. Up to 100 entries." Style="{StaticResource HintText}"/>
-                  </StackPanel>
-                  <CheckBox x:Name="HistoryEnabled" Grid.Column="1" VerticalAlignment="Center" AutomationProperties.Name="Save my dictations"/>
-                </Grid>
-              </Border>
-              <Border Style="{StaticResource SettingsRow}" BorderThickness="0">
-                <StackPanel x:Name="HistoryOptions">
-                  <Grid>
-                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                    <StackPanel>
-                      <TextBlock Text="Also save the audio" Style="{StaticResource RowLabel}"/>
-                      <TextBlock Text="You can play a dictation back from History." Style="{StaticResource HintText}"/>
-                    </StackPanel>
-                    <CheckBox x:Name="HistoryAudioEnabled" Grid.Column="1" VerticalAlignment="Center" AutomationProperties.Name="Also save the audio"/>
-                  </Grid>
-                  <Grid Margin="0,12,0,0">
-                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                    <TextBlock Text="Keep history for" Style="{StaticResource RowLabel}"/>
-                    <ComboBox x:Name="HistoryDays" Grid.Column="1" Width="140" VerticalAlignment="Center"><ComboBoxItem Content="7 days"/><ComboBoxItem Content="30 days"/><ComboBoxItem Content="90 days"/></ComboBox>
-                  </Grid>
-                  <Button Content="View or delete saved history" Click="OpenHistory" Style="{StaticResource SecondaryButton}" HorizontalAlignment="Left" Margin="0,12,0,0"/>
-                </StackPanel>
-              </Border>
+              <TextBlock Text="Saved dictations" Style="{StaticResource RowLabel}"/>
+              <TextBlock Text="Encrypted on this PC. Off by default. Open History to review or delete." Style="{StaticResource HintText}"/>
+              <Button x:Name="OpenHistoryButton" Content="Open History" Click="OpenHistory" Style="{StaticResource SecondaryButton}" HorizontalAlignment="Left" Margin="0,12,0,0"/>
             </StackPanel>
           </Border>
 

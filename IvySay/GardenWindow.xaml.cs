@@ -310,7 +310,6 @@ public partial class GardenWindow : Window
     private void FillSidebar(DateTime now)
     {
         var (words, _) = SproutHistory.Default.Read(now);
-        PlanTitle.Text = "Free";
         PlanWords.Text = words == 0 ? "No words yet" : $"{WordCount.Number(words)} words written";
         int leafCount = Leaves(words);
         SprigLeaves.Text = $"{leafCount} {(leafCount == 1 ? "leaf" : "leaves")}";
@@ -777,14 +776,19 @@ public partial class GardenWindow : Window
     private void EnableHistory(object sender, RoutedEventArgs e)
     {
         StopHistoryPlayback();
+        bool turningOn = false;
         try
         {
             var preferences = Preferences.Load();
-            preferences.HistoryEnabled = !preferences.HistoryEnabled;
-            if (!preferences.HistoryEnabled) preferences.HistoryAudioEnabled = false;
+            turningOn = !preferences.HistoryEnabled;
+            if (turningOn && IvyDialog.Show("Save your dictations privately on this PC? You can delete them later.", "Ivy Say · History", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+                return;
+            preferences.HistoryEnabled = turningOn;
+            if (!turningOn) preferences.HistoryAudioEnabled = false;
             preferences.Save();
         }
         catch (Exception) { }
+        if (turningOn) historyFocusPending = true;
         _ = LoadHistoryAsync();
     }
 

@@ -386,7 +386,10 @@ internal static class Program
                 ((CheckBox)window.Page.FindName("ShowTestingTools")).IsChecked = true;
                 window.UpdateLayout();
                 if (((StackPanel)window.Page.FindName("TestingTools")).Visibility != Visibility.Visible) throw new Exception("Diagnostic controls did not appear");
-                if (((CheckBox)window.Page.FindName("HistoryEnabled")).IsChecked != false || ((CheckBox)window.Page.FindName("HistoryAudioEnabled")).IsChecked != false) throw new Exception("History must be opt-in");
+                if (window.Page.FindName("HistoryEnabled") != null || window.Page.FindName("HistoryAudioEnabled") != null || window.Page.FindName("HistoryDays") != null || window.Page.FindName("HistoryOptions") != null)
+                    throw new Exception("History settings must live only on the History page");
+                if (window.Page.FindName("OpenHistoryButton") is not Button historyLink || historyLink.Content?.ToString() != "Open History")
+                    throw new Exception("Settings does not link to the one History page");
                 CheckHistoryStorage();
                 phase = 14; var recovery = new RecoveryWindow("sample", "Test"); recovery.Show(); recovery.UpdateLayout();
                 var recoveryText = (TextBox)recovery.FindName("ResultText"); recoveryText.ApplyTemplate();
@@ -684,13 +687,6 @@ internal static class Program
                 // has already answered.
                 foreach (string fixedChoice in new[] { "Model", "Accuracy", "EnableChunking", "ChunkOptions", "ChunkThreshold" })
                     if (window.Page.FindName(fixedChoice) != null) throw new Exception($"Retired option {fixedChoice} is still on the page");
-                ((CheckBox)window.Page.FindName("HistoryEnabled")).IsChecked = false;
-                window.UpdateLayout();
-                if (((StackPanel)window.Page.FindName("HistoryOptions")).IsEnabled) throw new Exception("History options must be disabled while history is off");
-                ((CheckBox)window.Page.FindName("HistoryEnabled")).IsChecked = true;
-                window.UpdateLayout();
-                if (!((StackPanel)window.Page.FindName("HistoryOptions")).IsEnabled) throw new Exception("History options did not enable");
-                if (((ComboBox)window.Page.FindName("HistoryDays")).SelectedIndex != 1) throw new Exception("History should default to 30 days");
                 phase = 19; var meter = new PillMeter { Width = 26, Height = 22, Level = 0.5 }; meter.Measure(new Size(26, 22)); meter.Arrange(new Rect(0, 0, 26, 22));
                 var meterBitmap = new RenderTargetBitmap(26, 22, 96, 96, PixelFormats.Pbgra32); meterBitmap.Render(meter);
                 if (meter.Level != 0.5) throw new Exception("Pill meter level incorrect");
@@ -727,6 +723,7 @@ internal static class Program
     }
     // Exercise the real Settings save with properties changed after the page was opened. New
     // properties automatically join this test unless they are intentionally owned by the page.
+    // History is owned by its own Garden page now, so Settings must preserve it untouched.
     private static void CheckPreferenceRoundTrip(SettingsView page, Button save)
     {
         var type = typeof(SettingsView).Assembly.GetType("IvySay.Preferences")!;
@@ -736,7 +733,7 @@ internal static class Program
             "ShortcutKey", "ShortcutModifiers", "ShortcutMode", "Shortcut", "UndoShortcutKey", "UndoShortcutModifiers",
             "CommandShortcutKey", "CommandShortcutModifiers", "StartOnLogin", "KeepMicrophoneReady", "CompressionKbps",
             "QuickNotesFolder", "Language", "SpellingHints", "Microphone", "ShowVine", "ShowComparison",
-            "ComparisonSettingMigrated", "ShowTestingTools", "DiagnosticsEnabled", "ShareNearbyText", "HistoryEnabled", "HistoryAudioEnabled", "HistoryDays"
+            "ComparisonSettingMigrated", "ShowTestingTools", "DiagnosticsEnabled", "ShareNearbyText"
         };
         string path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "IvySay", "preferences.json");
         byte[]? original = File.Exists(path) ? File.ReadAllBytes(path) : null;

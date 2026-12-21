@@ -119,11 +119,9 @@ public partial class SettingsView : UserControl
     // and the button is still there for anybody who would rather press it. Words and corrections
     // stay manual: they are a deliberately separate store with their own delete.
     private readonly DispatcherTimer autoSave = new() { Interval = TimeSpan.FromMilliseconds(900) };
-    // Switches whose save path raises a question. Autosaving them would pop a dialog under
-    // somebody who is still deciding, so these wait for the Save button like any other
-    // consequential change. Typed numbers wait too: they can be half-finished.
-    private bool NeedsConfirmation(object source) => source is TextBox
-        || ReferenceEquals(source, HistoryEnabled) || ReferenceEquals(source, HistoryAudioEnabled);
+    // Typed numbers wait for the Save button: they can be half-finished. The history
+    // switches live on the History page now, so nothing here needs a confirmation dialog.
+    private static bool NeedsConfirmation(object source) => source is TextBox;
     private void ScheduleAutoSave()
     {
         if (!initialized) return;
@@ -257,9 +255,6 @@ public partial class SettingsView : UserControl
         TestingTools.Visibility = preferences.ShowTestingTools ? Visibility.Visible : Visibility.Collapsed;
         chosenNotesFolder = preferences.QuickNotesFolder ?? "";
         ShowNotesFolder(chosenNotesFolder);
-        HistoryEnabled.IsChecked = preferences.HistoryEnabled;
-        HistoryAudioEnabled.IsChecked = preferences.HistoryAudioEnabled;
-        HistoryDays.SelectedIndex = preferences.HistoryDays switch { 7 => 0, 90 => 2, _ => 1 };
         UsePersonalization.IsChecked = preferences.UsePersonalization;
         LearnCorrections.IsChecked = preferences.LearnCorrections;
         LearningStatus.Text = LearningFeedback.Message;
@@ -290,7 +285,6 @@ public partial class SettingsView : UserControl
             ClearKeyEditors();
             WipeKeyBuffers();
         };
-        HookOptionDependencies();
         initialized = true;
     }
     private void SavePreferences(object sender, RoutedEventArgs e)
@@ -302,9 +296,6 @@ public partial class SettingsView : UserControl
                 IvyDialog.Show("Could not read your preferences. Nothing was changed; check file access and try again.", "Ivy Say");
                 return;
             }
-            if (HistoryAudioEnabled.IsChecked == true && HistoryEnabled.IsChecked != true) { IvyDialog.Show("Enable dictation history before saving audio.", "Ivy Say"); return; }
-            if (HistoryEnabled.IsChecked == true && !existing.HistoryEnabled && IvyDialog.Show("Save your dictations privately on this device? You can delete them later.", "Ivy Say · History", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
-            if (HistoryAudioEnabled.IsChecked == true && !(existing.HistoryEnabled && existing.HistoryAudioEnabled) && IvyDialog.Show("Also save the audio, privately on this device?", "Ivy Say · Audio history", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
             // A missing folder is not an error: it is created. Only an unusable path stops a save.
             // Opening a note is what creates it now, so the check runs on every save.
             {
@@ -350,7 +341,6 @@ public partial class SettingsView : UserControl
                     return;
                 }
             }
-            DictationHistory.Invalidate();
             try
             {
                 // Mutate the freshly loaded object. Fields owned by other features (and future
@@ -379,9 +369,6 @@ public partial class SettingsView : UserControl
                 bool shareNearby = ShareNearbyText.IsChecked == true;
                 if (shareNearby != existing.ShareNearbyText) existing.NearbySharingChoiceMade = true;
                 existing.ShareNearbyText = shareNearby;
-                existing.HistoryEnabled = HistoryEnabled.IsChecked == true;
-                existing.HistoryAudioEnabled = HistoryAudioEnabled.IsChecked == true && existing.HistoryEnabled;
-                existing.HistoryDays = HistoryDays.SelectedIndex switch { 0 => 7, 2 => 90, _ => 30 };
                 existing.Save();
             }
             catch
@@ -399,8 +386,6 @@ public partial class SettingsView : UserControl
             preRollEdited = false;
             LocalActivation.Observe(KeyStore.Exists);
             if (proposed != oldShortcut && proposed.Valid) Diagnostics.Record(DiagnosticKind.ShortcutSet, DiagnosticStage.Setup);
-            DictationHistory.Invalidate();
-            _ = CleanupHistoryAsync();
             selectedShortcut = proposed;
             RefreshStartupStatus(StartOnLogin.IsChecked == true);
             RefreshDiagnostics();
@@ -422,11 +407,6 @@ public partial class SettingsView : UserControl
                 : "Not set yet. Start Ivy Say from its normal install location once.";
         }
         catch { StartupStatus.Text = "Could not check Windows startup settings."; }
-    }
-    private async Task CleanupHistoryAsync()
-    {
-        try { await DictationHistory.CleanupAsync(Preferences.Load().HistoryDays); }
-        catch { /* Existing history is retained if cleanup fails. */ }
     }
     private void OpenHistory(object sender, RoutedEventArgs e) => OpenHistoryRequested?.Invoke();
     // The host owns the windows; this page only asks for them.
@@ -468,32 +448,6 @@ public partial class SettingsView : UserControl
             ShowNotesFolder(chosenNotesFolder);
         }
     }
-    // Sub-options that only make sense with their parent switch are disabled rather than
-    // hidden, so the layout does not jump and the relationship stays visible.
-    private void HookOptionDependencies()
-    {
-        foreach (var parent in new[] { HistoryEnabled })
-        {
-            parent.Checked += (_, _) => ApplyDependencies();
-            parent.Unchecked += (_, _) => ApplyDependencies();
-        }
-        ApplyDependencies();
-    }
-
-    private void ApplyDependencies()
-    {
-        if (HistoryOptions == null) return;
-        SetEnabled(HistoryOptions, HistoryEnabled.IsChecked == true);
-        // The history length and delete controls still need history to be on.
-        HistoryDays.IsEnabled = HistoryEnabled.IsChecked == true;
-        if (HistoryEnabled.IsChecked != true) HistoryAudioEnabled.IsEnabled = false;
-    }
-
-    private static void SetEnabled(DependencyObject root, bool enabled)
-    {
-        root.SetValue(UIElement.IsEnabledProperty, enabled);
-    }
-
     private void TestingToolsToggled(object sender, RoutedEventArgs e)
     {
         if (TestingTools == null) return;
