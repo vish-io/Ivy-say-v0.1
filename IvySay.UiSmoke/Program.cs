@@ -654,7 +654,13 @@ internal static class Program
                     if (!pixels.Where((_, i) => i % 4 == 3).Any(alpha => alpha > 0)) throw new Exception("Empty Bud state: " + state);
                 }
                 garden.Close();
-                phase = 17; var historyWindow = new HistoryWindow(); historyWindow.Show(); historyWindow.UpdateLayout(); historyWindow.Close();
+                phase = 17;
+                var historyGarden = new GardenWindow();
+                historyGarden.Show(); historyGarden.StartPage = 4; historyGarden.UpdateLayout();
+                if (((Grid)historyGarden.FindName("PageHistory")).Visibility != Visibility.Visible) throw new Exception("History is not a Garden page");
+                if (((TextBlock)historyGarden.FindName("HistoryHeading")).Text != "History") throw new Exception("History has no heading");
+                if (((Button)historyGarden.FindName("HistoryToggle")).Content is not string historyToggle || historyToggle.Length == 0) throw new Exception("History has no on/off action");
+                historyGarden.Close();
                 // The welcome screen is the entire first run, so it has to lay out and be readable
                 // on its own: no owner, no key in the store, nothing else on screen.
                 phase = 18; var welcome = new WelcomeWindow(); welcome.Show(); welcome.UpdateLayout(); Check(welcome, "Welcome");
@@ -810,6 +816,16 @@ internal static class Program
             Directory.Delete(temp, true);
         }
     }
+    private static IEnumerable<T> LogicalChildren<T>(DependencyObject root) where T : DependencyObject
+    {
+        foreach (var child in LogicalTreeHelper.GetChildren(root))
+        {
+            if (child is T match) yield return match;
+            if (child is DependencyObject node)
+                foreach (var nested in LogicalChildren<T>(node)) yield return nested;
+        }
+    }
+
     private static void CheckStartupRegistration()
     {
         var type = typeof(SettingsView).Assembly.GetType("IvySay.StartupRegistration")!;
@@ -882,22 +898,23 @@ internal static class Program
         if ((bool)preRollEntry.GetType().GetProperty("HasAudio")!.GetValue(preRollEntry)! || (string?)preRollEntry.GetType().GetProperty("AudioOmittedReason")!.GetValue(preRollEntry) != "PreRoll") throw new Exception("Pre-roll history omission was not recorded");
         var normalEntry = entries.Single(e => (string)e.GetType().GetProperty("Raw")!.GetValue(e)! == "normal heard");
         if (normalEntry.GetType().GetProperty("AudioOmittedReason")!.GetValue(normalEntry) != null) throw new Exception("Text-only normal history falsely claims pre-roll");
-        var historyWindow = new HistoryWindow();
-        var rowType = typeof(HistoryWindow).GetNestedType("Row", System.Reflection.BindingFlags.NonPublic)!;
-        object MakeRow(object historyEntry) => Activator.CreateInstance(rowType,
-            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic,
-            null, new object[] { historyEntry, "test" }, null)!;
-        var entryList = (ListBox)historyWindow.FindName("Entries");
-        var preRollRow = MakeRow(preRollEntry);
-        var normalRow = MakeRow(normalEntry);
-        entryList.Items.Add(preRollRow); entryList.Items.Add(normalRow);
-        entryList.SelectedItem = preRollRow;
-        var explanation = (TextBlock)historyWindow.FindName("AudioExplanation");
-        if (Grid.GetRow(explanation) == Grid.GetRow((Button)historyWindow.FindName("CloseHistoryButton"))) throw new Exception("History explanation must have its own row");
-        if (explanation.Text != "Audio was not saved for this dictation because pre-roll was used.") throw new Exception("History does not explain pre-roll audio omission");
-        entryList.SelectedItem = normalRow;
-        if (explanation.Text != "") throw new Exception("History falsely explains a normal text-only entry as pre-roll");
-        historyWindow.Close();
+        // The Garden page is the only History UI now. Exercise its real row builder with the
+        // stored entries: pre-roll omission is explained in the row, a normal text-only entry is
+        // not mislabelled, and an entry that still has audio offers playback.
+        var historyGarden = new GardenWindow();
+        historyGarden.Show(); historyGarden.UpdateLayout();
+        var rowMethod = typeof(GardenWindow).GetMethod("HistoryRow", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        Border RowFor(object historyEntry) => (Border)rowMethod.Invoke(historyGarden, new[] { historyEntry })!;
+        string[] Texts(Border row) => LogicalChildren<TextBlock>(row).Select(t => t.Text).ToArray();
+        var preRollExplanation = "Audio was not saved for this dictation because pre-roll was used.";
+        var preRollRow = RowFor(preRollEntry);
+        if (!Texts(preRollRow).Contains(preRollExplanation)) throw new Exception("History does not explain pre-roll audio omission");
+        if (LogicalChildren<Button>(preRollRow).Any(b => Equals(b.ToolTip, "Play audio"))) throw new Exception("History offers playback for an entry without audio");
+        var normalRow = RowFor(normalEntry);
+        if (Texts(normalRow).Contains(preRollExplanation)) throw new Exception("History falsely explains a normal text-only entry as pre-roll");
+        var audioRow = RowFor(entry);
+        if (!LogicalChildren<Button>(audioRow).Any(b => Equals(b.ToolTip, "Play audio"))) throw new Exception("History row does not offer playback for saved audio");
+        historyGarden.Close();
         ((Task)store.GetMethod("ClearAsync")!.Invoke(null, null)!).GetAwaiter().GetResult();
         if (System.IO.Directory.GetFiles(dir, "*.dat").Length != 0) throw new Exception("History not deleted");
         var stale = store.GetMethod("RecordAsync")!.Invoke(null, new object[] { "old", "old", new byte[44], false, generation, null!, null! })!;

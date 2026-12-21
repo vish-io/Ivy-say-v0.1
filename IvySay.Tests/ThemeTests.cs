@@ -14,7 +14,7 @@ public class ThemeTests
     private static readonly string[] Windows =
     {
         "MainWindow.xaml", "SettingsView.xaml", "IvyDialog.xaml", "ReviewWindow.xaml",
-        "RecoveryWindow.xaml", "ComparisonWindow.xaml", "HistoryWindow.xaml",
+        "RecoveryWindow.xaml", "ComparisonWindow.xaml",
         "WelcomeWindow.xaml", "NotesWindow.xaml", "NoteVersionsWindow.xaml", "SnippetDraftWindow.xaml",
         "GardenWindow.xaml",
     };
@@ -54,7 +54,7 @@ public class ThemeTests
             Assert.DoesNotContain("NightGlowTheme.xaml", markup);
         }
         // The deleted files must stay deleted, or two systems drift apart again.
-        foreach (var gone in new[] { "ObsidianTheme.xaml", "NightGlowTheme.xaml", "KineticGrid.cs", "SettingsWindow.xaml", "SettingsWindow.xaml.cs" })
+        foreach (var gone in new[] { "ObsidianTheme.xaml", "NightGlowTheme.xaml", "KineticGrid.cs", "SettingsWindow.xaml", "SettingsWindow.xaml.cs", "HistoryWindow.xaml", "HistoryWindow.xaml.cs" })
             Assert.False(File.Exists(Path.Combine(RepoRoot(), "IvySay", gone)), gone + " is back");
     }
 

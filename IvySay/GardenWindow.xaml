@@ -522,10 +522,10 @@
               <Grid>
                 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                 <StackPanel>
-                  <TextBlock Text="History" Style="{StaticResource Display}"/>
+                  <TextBlock x:Name="HistoryHeading" Text="History" Style="{StaticResource Display}" Focusable="True" AutomationProperties.Name="History"/>
                   <TextBlock Text="Encrypted on this PC. Off by default, up to 100 entries." Style="{StaticResource SectionLead}"/>
                 </StackPanel>
-                <Button Grid.Column="1" Content="Delete all" Click="DeleteAllHistory" Style="{StaticResource DestructiveButton}" VerticalAlignment="Top"/>
+                <Button x:Name="DeleteAllHistoryButton" Grid.Column="1" Content="Delete all" Click="DeleteAllHistory" Style="{StaticResource DestructiveButton}" VerticalAlignment="Top" AutomationProperties.Name="Delete all saved dictations"/>
               </Grid>
 
               <!-- Retention and audio, on the page the entries are on, because that is where the
@@ -541,7 +541,7 @@
                   </StackPanel>
                   <StackPanel Grid.Column="1" Orientation="Horizontal">
                     <TextBlock Text="Save audio" Style="{StaticResource HintText}" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                    <CheckBox x:Name="HistoryAudio" VerticalAlignment="Center" AutomationProperties.Name="Save audio"/>
+                    <CheckBox x:Name="HistoryAudio" VerticalAlignment="Center" Click="ToggleHistoryAudio" AutomationProperties.Name="Save audio"/>
                   </StackPanel>
                 </Grid>
               </Border>
@@ -550,9 +550,10 @@
                 <StackPanel x:Name="HistoryRows"/>
               </Border>
               <TextBlock x:Name="HistoryEmpty" Style="{StaticResource HintText}" TextWrapping="Wrap" Margin="4,16,0,0"/>
+              <TextBlock x:Name="HistoryStatus" Style="{StaticResource HintText}" TextWrapping="Wrap" Margin="4,8,0,0" AutomationProperties.LiveSetting="Polite"/>
 
               <WrapPanel Margin="0,16,0,0">
-                <Button Content="Turning history on" Click="EnableHistory" Style="{StaticResource SecondaryButton}" Margin="0,0,8,0"/>
+                <Button x:Name="HistoryToggle" Content="Turn history on" Click="EnableHistory" Style="{StaticResource SecondaryButton}" Margin="0,0,8,0"/>
                 <Button Content="Delete all audio" Click="DeleteAllAudio" Style="{StaticResource QuietButton}"/>
               </WrapPanel>
             </StackPanel>

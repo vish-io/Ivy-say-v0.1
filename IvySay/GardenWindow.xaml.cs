@@ -1,5 +1,6 @@
 ﻿using System.Globalization;
 using System.IO;
+using System.Security.Cryptography;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Automation.Peers;
@@ -7,6 +8,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using NAudio.Wave;
 using Rectangle = System.Windows.Shapes.Rectangle;
 
 namespace IvySay;
@@ -26,6 +28,7 @@ public partial class GardenWindow : Window
 {
     // Home · Your words · Style · Garden · History · Settings
     private static readonly string[] PageNames = { "Home", "Your words", "Style", "Garden", "History", "Settings" };
+    private const int HistoryIndex = 4;
     private const int SettingsIndex = 5;
     private int currentPage;
     private string? editingCorrection;
@@ -35,6 +38,15 @@ public partial class GardenWindow : Window
     private bool onboarding;
     private bool onboardingPracticeComplete;
     private bool editingOnboardingKey;
+    private WaveOutEvent? historyPlayer;
+    private WaveFileReader? historyReader;
+    private byte[]? historyAudio;
+    private Guid? historyPlayingId;
+    private int historyPlaybackVersion;
+    private int historyLoadVersion;
+    private bool historyFocusPending;
+    private Button? historyFirstAction;
+    private readonly Dictionary<Guid, Button> historyPlayButtons = new();
     internal event EventHandler? OnboardingCompleted;
 
     // The one shortcut test is a real dictation. If somebody presses the shortcut while this is
@@ -84,7 +96,7 @@ public partial class GardenWindow : Window
             else if (!KeyStore.Exists) FocusKey();
         };
         PreviewKeyDown += OnPreviewKey;
-        Closed += (_, _) => settingsPage = null;
+        Closed += (_, _) => { StopHistoryPlayback(); settingsPage = null; };
     }
 
     private Button[] NavButtons => new[] { NavHome, NavWords, NavStyle, NavGarden, NavHistory, NavSettings };
@@ -94,6 +106,15 @@ public partial class GardenWindow : Window
     // Which page the window opens on, for the tray's "Garden" and a failure's jump.
     public int StartPage { get => currentPage; set => ShowPage(value); }
     public string StartPageName => PageNames[Math.Clamp(currentPage, 0, PageNames.Length - 1)];
+
+    // One home for saved dictations: Settings and anything else that used to open a second
+    // History window lands on this page instead, with the entries loaded and focus inside them.
+    internal void ShowHistoryPage()
+    {
+        historyFocusPending = true;
+        if (!IsVisible) Show();
+        ShowPage(HistoryIndex);
+    }
 
     // ---------- pages ----------
 
@@ -118,6 +139,7 @@ public partial class GardenWindow : Window
 
         int previousPage = currentPage;
         bool pageChanged = currentPage != index;
+        if (previousPage == HistoryIndex && index != HistoryIndex) StopHistoryPlayback();
         currentPage = index;
         // The Garden owns the available page; other pages keep their reading column.
         Column.MaxWidth = index == 3 ? double.PositiveInfinity : 680;
@@ -145,6 +167,11 @@ public partial class GardenWindow : Window
         PageScroll.Visibility = index == SettingsIndex ? Visibility.Collapsed : Visibility.Visible;
         PageScroll.ScrollToTop();
         RefreshGarden();
+        if (index == HistoryIndex)
+        {
+            if (pageChanged) historyFocusPending = true;
+            _ = LoadHistoryAsync();
+        }
         if (pageChanged && IsLoaded)
         {
             Lively.Page(pages[index], index > previousPage ? 1 : -1);
@@ -200,7 +227,7 @@ public partial class GardenWindow : Window
                 : "Paste your Groq key. Then hold " + shortcut + " and say the sentence below.";
         OnboardingKeyPanel.Visibility = hasKey && !editingOnboardingKey ? Visibility.Collapsed : Visibility.Visible;
         OnboardingChangeKey.Visibility = hasKey && !editingOnboardingKey ? Visibility.Visible : Visibility.Collapsed;
-        SetOnboardingStatus(OnboardingKeyStatus, hasKey && !editingOnboardingKey
+        SetLiveStatus(OnboardingKeyStatus, hasKey && !editingOnboardingKey
             ? "Key saved on this PC. It has not been checked with Groq."
             : "Starts with gsk_. Get one at console.groq.com. It stays encrypted on this PC; audio goes to Groq.");
         OnboardingShortcut.Text = shortcut;
@@ -210,7 +237,7 @@ public partial class GardenWindow : Window
         OnboardingTryButton.Content = CurrentState == PillState.Listening ? "Stop" : "Try it";
         OnboardingChange.Visibility = hasKey ? Visibility.Visible : Visibility.Collapsed;
         OnboardingFinish.Visibility = complete ? Visibility.Visible : Visibility.Collapsed;
-        SetOnboardingStatus(OnboardingStatus, complete
+        SetLiveStatus(OnboardingStatus, complete
             ? "You can close this window or keep exploring."
             : !string.IsNullOrEmpty(ShortcutProblem) ? "Shortcut unavailable: " + ShortcutProblem + ". Choose another."
             : LastProblem is { Length: > 0 } problem ? problem
@@ -218,10 +245,11 @@ public partial class GardenWindow : Window
             : "");
     }
 
-    // WPF does not announce a changed TextBlock by itself. Only the onboarding status lines need
-    // this: they are where an invalid key, a taken shortcut, or a failed recording lands, and the
-    // user should hear the answer without leaving the one page.
-    private void SetOnboardingStatus(TextBlock target, string text)
+    // WPF does not announce a changed TextBlock by itself. The onboarding and History status
+    // lines need this: they are where an invalid key, a taken shortcut, a failed recording, a
+    // playback problem or a copy confirmation lands, and the answer should reach a screen reader
+    // without moving focus away from the page.
+    private void SetLiveStatus(TextBlock target, string text)
     {
         if (target.Text == text) return;
         target.Text = text;
@@ -520,6 +548,8 @@ public partial class GardenWindow : Window
     {
         SetRetentionChip(preferences.HistoryDays);
         HistoryAudio.IsChecked = preferences.HistoryAudioEnabled;
+        HistoryAudio.IsEnabled = preferences.HistoryEnabled;
+        HistoryToggle.Content = preferences.HistoryEnabled ? "Turn history off" : "Turn history on";
     }
 
     private void SetRetentionChip(int days)
@@ -545,25 +575,40 @@ public partial class GardenWindow : Window
     // keystroke elsewhere would be work nobody asked for.
     internal async Task LoadHistoryAsync()
     {
+        int load = ++historyLoadVersion;
+        StopHistoryPlayback();
+        HistoryRows.Children.Clear();
+        historyPlayButtons.Clear();
+        historyFirstAction = null;
+        bool focus = historyFocusPending;
+        historyFocusPending = false;
         try
         {
             var preferences = SafeLoadPreferences();
-            HistoryRows.Children.Clear();
+            FillHistory(preferences);
+            SetLiveStatus(HistoryStatus, "");
             if (!preferences.HistoryEnabled)
             {
                 HistoryEmpty.Text = "History is off. Turn it on below and your next dictations are saved here.";
+                if (focus) FocusHistory();
                 return;
             }
             var entries = await DictationHistory.ListAsync(preferences.HistoryDays);
+            if (load != historyLoadVersion || !IsLoaded) return;
             HistoryEmpty.Text = entries.Count == 0 ? "Nothing saved yet. Your next dictation appears here." : "";
             foreach (var entry in entries.Take(100)) HistoryRows.Children.Add(HistoryRow(entry));
+            if (focus) FocusHistory();
         }
-        catch (Exception) { HistoryEmpty.Text = "Couldn't read your history. You can delete it and start again."; }
+        catch (Exception)
+        {
+            HistoryEmpty.Text = "Couldn't read your history. You can delete it and start again.";
+            if (focus) FocusHistory();
+        }
     }
 
-    // One entry: time, the app it was typed into, the text, and copy/delete. The first entry also
-    // shows what was heard beside what was typed, because that is the question history answers.
-    private Border HistoryRow(HistoryEntry entry)
+    // One entry: time, the app it was typed into, the text, and play/copy/delete. The first entry
+    // also shows what was heard beside what was typed, because that is the question history answers.
+    internal Border HistoryRow(HistoryEntry entry)
     {
         var content = new StackPanel();
         var top = new Grid();
@@ -578,14 +623,33 @@ public partial class GardenWindow : Window
         app.Child = new TextBlock { Text = AppLabels.For(entry.App) ?? "Ivy Say", Style = (Style)FindResource("ChipText") };
         var text = new TextBlock { Text = entry.Result, Style = (Style)FindResource("Body"), VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
         var actions = new StackPanel { Orientation = Orientation.Horizontal };
+
+        Button? play = null;
+        if (entry.HasAudio)
+        {
+            var playButton = new Button { Content = "▶", Style = (Style)FindResource("IconButton"), ToolTip = "Play audio" };
+            AutomationProperties.SetName(playButton, "Play audio");
+            playButton.Click += async (_, _) => await ToggleHistoryPlayback(entry, playButton);
+            historyPlayButtons[entry.Id] = playButton;
+            play = playButton;
+            actions.Children.Add(playButton);
+        }
+
         var copy = new Button { Content = "⧉", Style = (Style)FindResource("IconButton"), ToolTip = "Copy text" };
-        copy.Click += (_, _) => { try { Clipboard.SetText(entry.Result); } catch (Exception) { } };
+        AutomationProperties.SetName(copy, "Copy text");
+        copy.Click += (_, _) =>
+        {
+            try { Clipboard.SetText(entry.Result); SetLiveStatus(HistoryStatus, "Copied. Paste it where you need it."); }
+            catch (Exception) { SetLiveStatus(HistoryStatus, "The clipboard is busy. Try Copy again, or select the text and press Ctrl+C."); }
+        };
         var delete = new Button { Content = "🗑", Style = (Style)FindResource("IconButton"), ToolTip = "Delete this entry" };
+        AutomationProperties.SetName(delete, "Delete this dictation");
         delete.Click += async (_, _) => await DeleteHistoryEntry(entry.Id);
         actions.Children.Add(copy); actions.Children.Add(delete);
         Grid.SetColumn(app, 1); Grid.SetColumn(text, 2); Grid.SetColumn(actions, 3);
         top.Children.Add(time); top.Children.Add(app); top.Children.Add(text); top.Children.Add(actions);
         content.Children.Add(top);
+        historyFirstAction ??= (Button?)play ?? copy;
 
         if (!string.IsNullOrWhiteSpace(entry.Raw) && entry.Raw != entry.Result)
         {
@@ -604,12 +668,85 @@ public partial class GardenWindow : Window
             pair.Children.Add(raw); pair.Children.Add(divider); pair.Children.Add(cleaned);
             content.Children.Add(new Border { Style = (Style)FindResource("Well"), Margin = new Thickness(0, 10, 0, 0), Child = pair });
         }
+
+        string audioExplanation = HistoryEntry.AudioExplanation(entry);
+        if (audioExplanation.Length > 0)
+            content.Children.Add(new TextBlock { Text = audioExplanation, Style = (Style)FindResource("HintText"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0) });
         return new Border { Style = (Style)FindResource("Row"), Child = content };
+    }
+
+    private void FocusHistory()
+    {
+        if (!IsVisible || currentPage != HistoryIndex) return;
+        if (historyFirstAction is { IsEnabled: true } first) { first.Focus(); return; }
+        if (HistoryToggle.IsVisible) HistoryToggle.Focus();
+        else HistoryHeading.Focus();
+    }
+
+    private async Task ToggleHistoryPlayback(HistoryEntry entry, Button button)
+    {
+        if (historyPlayingId == entry.Id) { StopHistoryPlayback(); SetLiveStatus(HistoryStatus, "Audio stopped."); return; }
+        StopHistoryPlayback();
+        int version = historyPlaybackVersion;
+        button.IsEnabled = false;
+        try
+        {
+            var item = await DictationHistory.GetAsync(entry.Id);
+            if (!IsLoaded || currentPage != HistoryIndex || version != historyPlaybackVersion || item.Audio == null)
+            {
+                if (item.Audio != null) CryptographicOperations.ZeroMemory(item.Audio);
+                return;
+            }
+            historyAudio = item.Audio;
+            historyPlayingId = entry.Id;
+            historyReader = new WaveFileReader(new MemoryStream(historyAudio, writable: false));
+            historyPlayer = new WaveOutEvent();
+            historyPlayer.Init(historyReader);
+            historyPlayer.Play();
+            SetLiveStatus(HistoryStatus, "Playing audio from this PC. Nothing is uploaded.");
+        }
+        catch
+        {
+            StopHistoryPlayback();
+            SetLiveStatus(HistoryStatus, "Couldn't play that audio.");
+        }
+        finally
+        {
+            button.IsEnabled = true;
+            UpdateHistoryPlayButtons();
+        }
+    }
+
+    private void StopHistoryPlayback()
+    {
+        historyPlaybackVersion++;
+        historyPlayer?.Stop();
+        historyPlayer?.Dispose();
+        historyPlayer = null;
+        historyReader?.Dispose();
+        historyReader = null;
+        if (historyAudio != null) CryptographicOperations.ZeroMemory(historyAudio);
+        historyAudio = null;
+        historyPlayingId = null;
+        UpdateHistoryPlayButtons();
+    }
+
+    private void UpdateHistoryPlayButtons()
+    {
+        foreach (var (id, button) in historyPlayButtons)
+        {
+            bool playing = historyPlayingId == id;
+            button.Content = playing ? "■" : "▶";
+            button.ToolTip = playing ? "Stop audio" : "Play audio";
+            AutomationProperties.SetName(button, playing ? "Stop audio" : "Play audio");
+        }
     }
 
     private async Task DeleteHistoryEntry(Guid id)
     {
         if (IvyDialog.Show("Delete this dictation and its audio?", "Ivy Say", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+        StopHistoryPlayback();
+        historyFocusPending = true;
         try { await DictationHistory.DeleteAsync(id); await LoadHistoryAsync(); }
         catch (Exception) { IvyDialog.Show("Could not delete this entry.", "Ivy Say"); }
     }
@@ -617,6 +754,8 @@ public partial class GardenWindow : Window
     private async void DeleteAllHistory(object sender, RoutedEventArgs e)
     {
         if (IvyDialog.Show("Delete every saved dictation and all audio?", "Ivy Say", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
+        StopHistoryPlayback();
+        historyFocusPending = true;
         try { await DictationHistory.ClearAsync(); await LoadHistoryAsync(); }
         catch (Exception) { IvyDialog.Show("Couldn't delete your history.", "Ivy Say"); }
     }
@@ -624,20 +763,41 @@ public partial class GardenWindow : Window
     private async void DeleteAllAudio(object sender, RoutedEventArgs e)
     {
         if (IvyDialog.Show("Delete all saved audio but keep the text?", "Ivy Say", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+        StopHistoryPlayback();
+        historyFocusPending = true;
         try { await DictationHistory.ClearAudioAsync(); await LoadHistoryAsync(); }
         catch (Exception) { IvyDialog.Show("Couldn't delete all audio. Some may still be there.", "Ivy Say"); }
     }
 
     private void EnableHistory(object sender, RoutedEventArgs e)
     {
+        StopHistoryPlayback();
         try
         {
             var preferences = Preferences.Load();
             preferences.HistoryEnabled = !preferences.HistoryEnabled;
+            if (!preferences.HistoryEnabled) preferences.HistoryAudioEnabled = false;
             preferences.Save();
         }
         catch (Exception) { }
         _ = LoadHistoryAsync();
+    }
+
+    private void ToggleHistoryAudio(object sender, RoutedEventArgs e)
+    {
+        bool wantAudio = HistoryAudio.IsChecked == true;
+        if (wantAudio && IvyDialog.Show("Also keep the audio, privately on this device?", "Ivy Say · Audio history", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+        {
+            HistoryAudio.IsChecked = false;
+            return;
+        }
+        try
+        {
+            var preferences = Preferences.Load();
+            preferences.HistoryAudioEnabled = wantAudio && preferences.HistoryEnabled;
+            preferences.Save();
+        }
+        catch (Exception) { }
     }
 
     // ---------- Your words: the small destructive actions ----------
@@ -790,14 +950,14 @@ public partial class GardenWindow : Window
         string key = OnboardingKey.Password.Trim();
         if (!key.StartsWith("gsk_", StringComparison.Ordinal) || key.Length < 10 || key.Length > 512 || key.Any(char.IsWhiteSpace) || key.Any(char.IsControl))
         {
-            SetOnboardingStatus(OnboardingKeyStatus, "Enter a Groq key starting with gsk_, without spaces.");
+            SetLiveStatus(OnboardingKeyStatus, "Enter a Groq key starting with gsk_, without spaces.");
             OnboardingKey.Focus();
             return;
         }
         try { KeyStore.Save(key); }
         catch
         {
-            SetOnboardingStatus(OnboardingKeyStatus, "Couldn't save the key for this Windows account. Try again.");
+            SetLiveStatus(OnboardingKeyStatus, "Couldn't save the key for this Windows account. Try again.");
             OnboardingKey.Focus();
             return;
         }
@@ -867,7 +1027,12 @@ public partial class GardenWindow : Window
         // does, and quitting from Escape would lose an unsaved correction.
         if (e.Key == Key.Escape)
         {
-            if (currentPage == SettingsIndex) ShowPage(0); else Close();
+            // Escape leaves History or Settings for Home. Only on Home does it close the app.
+            // Focus goes back to the nav row that opened the page, so a keyboard user is not
+            // dropped at the top of the window.
+            if (currentPage == HistoryIndex) { ShowPage(0); NavHistory.Focus(); }
+            else if (currentPage == SettingsIndex) { ShowPage(0); NavSettings.Focus(); }
+            else Close();
             e.Handled = true;
             return;
         }

@@ -2220,8 +2220,10 @@ public partial class MainWindow : Window
     {
         try
         {
-            var history = new HistoryWindow { Owner = garden?.IsVisible == true ? garden : this };
-            history.Show();
+            if (garden == null || !garden.IsVisible) ShowGarden();
+            if (garden == null) return;
+            garden.ShowHistoryPage();
+            garden.Activate();
         }
         catch (Exception exception) { CrashGuard.Report(exception, "opening saved dictations"); }
     }
