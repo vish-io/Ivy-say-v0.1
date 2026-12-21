@@ -43,7 +43,7 @@ public class OneStepFirstRunTests
 
         string host = Read("IvySay/MainWindow.xaml.cs");
         Assert.Contains("AwaitingPractice", host);
-        Assert.Contains("garden.RequestPracticeDictation()", host);
+        Assert.Contains("onboardingGarden.RequestPracticeDictation()", host);
         Assert.DoesNotContain("ShortcutTested", host);
     }
 
