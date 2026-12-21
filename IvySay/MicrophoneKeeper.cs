@@ -18,26 +18,22 @@ namespace IvySay;
 //
 // So there is exactly one handle now. It stays open and running the whole time, and a
 // dictation borrows it: TryBeginCapture starts filling the buffer, EndCapture stops. While no
-// dictation is active, samples are discarded unless the user explicitly enables pre-roll.
+// dictation is active, samples are discarded unless the user opted into memory-only pre-roll.
 //
 // What it costs, stated plainly: the microphone is genuinely open while Ivy Say runs, and
-// Windows shows its in-use indicator. Optional pre-roll and the capture buffer live in memory. Turning off "Keep the microphone ready" in Settings falls
+// Windows shows its in-use indicator. Idle samples are retained only when pre-roll is enabled, and
+// the buffer lives only in memory. Turning off "Keep the microphone ready" in Settings falls
 // back to opening a handle per dictation, exactly as older builds did.
 internal sealed class MicrophoneKeeper : IDisposable
 {
     private readonly object sync = new();
     private readonly MemoryStream captured = new();
-    private readonly PreRollBuffer preRoll = new();
-    private bool preRollEnabled, suppressPreRoll;
-    public bool UsedPreRoll { get; private set; }
-    public bool PreRollActive { get { lock (sync) return preRollEnabled && input != null && !capturing && !suppressPreRoll; } }
-    public void SetPreRollEnabled(bool enabled)
-    {
-        lock (sync) { preRollEnabled = enabled; if (!enabled) preRoll.Clear(); }
-    }
+    private readonly PreRollState preRoll = new();
+    private int prependedBytes;
     private WaveInEvent? input;
     private int openedDevice = int.MinValue;
     private bool capturing, paused;
+    private volatile bool running;
     private bool limitReached;
     private int level;
     private DateTime lastData = DateTime.MinValue;
@@ -54,6 +50,12 @@ internal sealed class MicrophoneKeeper : IDisposable
     // Latest microphone RMS while a dictation is active; zero otherwise.
     public double Level { get { lock (sync) return capturing && !paused ? Math.Min(1.0, level / 7000.0) : 0; } }
     public string Detail { get; private set; } = "";
+    public bool PreRollActive { get { lock (sync) return preRoll.Active && !disposed && input != null && running; } }
+    public int PrependedBytes { get { lock (sync) return prependedBytes; } }
+    public void SetPreRollEnabled(bool enabled) { lock (sync) preRoll.SetEnabled(enabled); }
+    public void ClearPreRoll() { lock (sync) preRoll.Clear(); }
+    public void SuspendPreRoll() { lock (sync) preRoll.Suspend(); }
+    public void ResumePreRoll() { lock (sync) { if (!disposed) preRoll.Resume(); } }
     public bool IsRunning { get { lock (sync) return input != null; } }
     public bool LooksAsleep { get { lock (sync) return input != null && MicrophoneKeepPolicy.LooksStalled(lastData, DateTime.UtcNow, TimeSpan.FromSeconds(10)); } }
     public int FaultCount { get { lock (sync) return faults; } }
@@ -82,6 +84,7 @@ internal sealed class MicrophoneKeeper : IDisposable
         lock (sync)
         {
             if (disposed) return false;
+            if (input != null && !running) CloseHandle();
             var devices = EnumerateDevices();
             var decision = MicrophoneKeepPolicy.Decide(devices, microphone, input == null ? int.MinValue : openedDevice);
             if (!decision.ShouldOpen) { Detail = decision.Detail; return input != null; }
@@ -92,9 +95,11 @@ internal sealed class MicrophoneKeeper : IDisposable
             {
                 var device = new WaveInEvent { DeviceNumber = decision.DeviceNumber, WaveFormat = new WaveFormat(16000, 16, 1), BufferMilliseconds = 50 };
                 device.DataAvailable += OnData;
-                device.RecordingStopped += (_, e) => { var source = stopped; if (source != null) source.TrySetResult(e.Exception); };
+                device.RecordingStopped += (sender, e) => { lock (sync) { if (ReferenceEquals(sender, input)) { running = false; preRoll.DeviceClosed(); } } var source = stopped; if (source != null) source.TrySetResult(e.Exception); };
                 device.StartRecording();
                 input = device;
+                running = true;
+                preRoll.DeviceOpened();
                 openedDevice = decision.DeviceNumber;
                 OpenDeviceName = selection.DeviceName;
                 FellBack = selection.FellBack;
@@ -136,15 +141,10 @@ internal sealed class MicrophoneKeeper : IDisposable
         lock (sync)
         {
             if (disposed) return false;
-            if (input == null) Start(microphone);
-            if (input == null) return false;
+            Start(microphone);
+            if (input == null) { preRoll.Clear(); return false; }
             captured.SetLength(0);
-            byte[] prefix = preRollEnabled ? preRoll.Drain() : Array.Empty<byte>();
-            preRoll.Clear();
-            UsedPreRoll = prefix.Length > 0;
-            if (UsedPreRoll) captured.Write(prefix, 0, prefix.Length);
-            Array.Clear(prefix);
-            suppressPreRoll = false;
+            prependedBytes = preRoll.BeginCapture(captured);
             limitReached = false;
             level = 0;
             capturing = true;
@@ -155,11 +155,12 @@ internal sealed class MicrophoneKeeper : IDisposable
         }
     }
 
-    public void SetPaused(bool value) { lock (sync) { paused = value; if (value) level = 0; } }
+    public void SetPaused(bool value) { lock (sync) { paused = value; preRoll.SetPaused(value); if (value) level = 0; } }
 
     public bool LimitReached { get { lock (sync) return limitReached; } }
     public bool HasAudio { get { lock (sync) return captured.Length > 0; } }
     public int CapturedBytes { get { lock (sync) return (int)captured.Length; } }
+    public int NewCapturedBytes { get { lock (sync) return Math.Max(0, (int)captured.Length - prependedBytes); } }
     public byte[] SnapshotPcm() { lock (sync) return captured.ToArray(); }
     public byte[] SnapshotFrom(int offset)
     {
@@ -179,9 +180,9 @@ internal sealed class MicrophoneKeeper : IDisposable
         lock (sync)
         {
             capturing = false;
-            suppressPreRoll = true;
-            preRoll.Clear();
-            if (captured.Length < MinimumUsefulBytes) throw new InvalidOperationException("Recording was too short. Please try again.");
+            paused = false;
+            preRoll.EndCapture();
+            if (!PreRollState.HasMinimumNewAudio((int)captured.Length, prependedBytes, MinimumUsefulBytes)) throw new InvalidOperationException("Recording was too short. Please try again.");
             return WavEncoder.Encode16KhzMono(captured.ToArray());
         }
     }
@@ -189,7 +190,7 @@ internal sealed class MicrophoneKeeper : IDisposable
     // Abandon a borrowed capture without returning or retaining its samples.
     internal void DiscardCapture()
     {
-        lock (sync) { capturing = false; captured.SetLength(0); captured.Capacity = 0; preRoll.Clear(); suppressPreRoll = false; level = 0; }
+        lock (sync) { capturing = false; paused = false; preRoll.EndCapture(); if (!disposed) { captured.SetLength(0); captured.Capacity = 0; } level = 0; }
     }
 
     // Waits for the first buffer, so "Listening" is only shown once audio is actually flowing.
@@ -214,13 +215,13 @@ internal sealed class MicrophoneKeeper : IDisposable
         }
         lock (sync)
         {
-            // Idle samples are discarded by default; only explicit consent enables the ring.
-            if (!capturing)
+            if (disposed || !running || !ReferenceEquals(sender, input)) return;
+            if (!capturing || paused)
             {
-                if (preRollEnabled && input != null && !suppressPreRoll) preRoll.Append(e.Buffer.AsSpan(0, e.BytesRecorded));
-                level = 0; return;
+                level = 0;
+                if (!capturing && !paused) preRoll.AddIdleAudio(e.Buffer, e.BytesRecorded);
+                return;
             }
-            if (paused) { level = 0; return; }
             level = count == 0 ? 0 : (int)Math.Sqrt((double)energy / count);
             int remaining = MaxBytes - (int)captured.Length;
             if (remaining > 0) captured.Write(e.Buffer, 0, Math.Min(remaining, e.BytesRecorded));
@@ -231,11 +232,12 @@ internal sealed class MicrophoneKeeper : IDisposable
 
     private void CloseHandle()
     {
+        preRoll.DeviceClosed();
         var device = input;
         input = null;
+        running = false;
         openedDevice = int.MinValue;
         capturing = false;
-        preRoll.Clear();
         if (device == null) return;
         try { device.StopRecording(); } catch { /* Already stopped. */ }
         try { device.Dispose(); } catch { /* Already released. */ }
@@ -248,13 +250,18 @@ internal sealed class MicrophoneKeeper : IDisposable
     // must not pull the microphone out from under the recording.
     public void Stop()
     {
-        lock (sync) { if (!capturing) CloseHandle(); }
+        lock (sync) { preRoll.Clear(); if (!capturing) CloseHandle(); }
     }
 
     public void Dispose()
     {
-        lock (sync) { disposed = true; preRollEnabled = false; preRoll.Clear(); }
-        Stop();
-        lock (sync) captured.Dispose();
+        lock (sync)
+        {
+            if (disposed) return;
+            disposed = true;
+            preRoll.Clear();
+            CloseHandle();
+            captured.Dispose();
+        }
     }
 }

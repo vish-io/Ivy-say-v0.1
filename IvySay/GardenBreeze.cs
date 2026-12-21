@@ -12,8 +12,8 @@ public sealed class GardenBreeze : FrameworkElement
 {
     private readonly Stopwatch clock = new();
     private bool rendering, hasWords;
-    private long words, previousWords;
-    private double lastFrame = -1, phase, revealAt;
+    private long words, previousWords, previousInsects;
+    private double lastFrame = -1, phase, revealAt, insectRevealAt;
     private static readonly Brush Paper = new LinearGradientBrush(Color.FromRgb(250, 249, 244), Color.FromRgb(241, 245, 235), new Point(0, 0), new Point(1, 1));
     private static readonly Brush GreenMist = Glow(Color.FromArgb(105, 192, 211, 178));
     private static readonly Brush LavenderMist = Glow(Color.FromArgb(62, 202, 181, 218));
@@ -60,6 +60,15 @@ public sealed class GardenBreeze : FrameworkElement
             if (GardenGrowth.Unlocked(previousWords) == GardenGrowth.Unlocked(words)) previousWords = words;
             revealAt = clock.Elapsed.TotalSeconds;
         }
+        long insectCount = GardenGrowth.InsectCount(value);
+        if (!hasWords || value < words || !rendering) previousInsects = insectCount;
+        else if (insectCount > GardenGrowth.InsectCount(words))
+        {
+            // The most recent 48 are visible; a larger jump should not delay the reveal
+            // of the newest visitors for hours.
+            previousInsects = Math.Max(previousInsects, insectCount - GardenGrowth.MaxVisibleInsects);
+            insectRevealAt = clock.Elapsed.TotalSeconds;
+        }
         words = value; hasWords = true;
         InvalidateVisual();
     }
@@ -67,9 +76,9 @@ public sealed class GardenBreeze : FrameworkElement
     private void UpdateMotion()
     {
         if (!IsLoaded || !IsVisible || !SystemParameters.ClientAreaAnimation || SystemParameters.HighContrast)
-        { StopMotion(); phase = 0; previousWords = words; InvalidateVisual(); return; }
+        { StopMotion(); phase = 0; previousWords = words; previousInsects = GardenGrowth.InsectCount(words); InvalidateVisual(); return; }
         if (rendering) return;
-        rendering = true; clock.Restart(); lastFrame = -1; previousWords = words;
+        rendering = true; clock.Restart(); lastFrame = -1; previousWords = words; previousInsects = GardenGrowth.InsectCount(words);
         CompositionTarget.Rendering += Animate;
     }
     private void StopMotion()
@@ -85,6 +94,9 @@ public sealed class GardenBreeze : FrameworkElement
         int pending = GardenGrowth.Unlocked(words) - GardenGrowth.Unlocked(previousWords);
         if (pending > 0 && now - revealAt >= GardenMotion.RevealSeconds + (pending - 1) * GardenMotion.StaggerSeconds)
             previousWords = words;
+        long pendingInsects = GardenGrowth.InsectCount(words) - previousInsects;
+        if (pendingInsects > 0 && now - insectRevealAt >= GardenMotion.RevealSeconds + (pendingInsects - 1) * GardenMotion.StaggerSeconds)
+            previousInsects = GardenGrowth.InsectCount(words);
         InvalidateVisual();
     }
     protected override void OnRender(DrawingContext dc)
@@ -136,11 +148,81 @@ public sealed class GardenBreeze : FrameworkElement
             }
             index++;
         }
-        if (words >= 250) DrawPollen(dc, w, h, phase);
-        if (words >= 850) DrawDriftingPetals(dc, w, h, phase);
+        DrawInsects(dc, w, h, unit);
+        if (words >= 425) DrawPollen(dc, w, h, phase);
+        if (words >= 1445) DrawDriftingPetals(dc, w, h, phase);
         // Keep the left-hand copy readable as the garden becomes denser.
         dc.DrawRectangle(TextMist, null, new Rect(0, 0, w, h));
         dc.Pop();
+    }
+    // Stable positions and a fixed rendering budget keep the scene gentle and responsive.
+    // New insects enter softly; each identity is derived only from its milestone number.
+    private void DrawInsects(DrawingContext dc, double w, double h, double unit)
+    {
+        long first = GardenGrowth.FirstVisibleInsect(words);
+        int count = GardenGrowth.VisibleInsectCount(words);
+        for (int i = 0; i < count; i++)
+        {
+            long id = first + i;
+            double seedX = Fraction(id, 0x9E3779B9u), seedY = Fraction(id, 0x85EBCA6Bu);
+            double size = Math.Clamp(unit * (.018 + Fraction(id, 0xC2B2AE35u) * .012), 6, 16);
+            double t = phase * .32 + (id % 997) * .73;
+            double x = w * (.52 + .43 * seedX) + Math.Sin(t) * size * .45;
+            double y = h * (.20 + .67 * seedY) + Math.Sin(t * .7) * size * .28;
+            double reveal = 1;
+            if (rendering && id >= previousInsects)
+                reveal = GardenMotion.Reveal(phase - insectRevealAt, (int)Math.Min(id - previousInsects, GardenGrowth.MaxVisibleInsects));
+            if (reveal <= 0) continue;
+            dc.PushOpacity(.82 * reveal);
+            dc.PushTransform(new TranslateTransform(x, y));
+            dc.PushTransform(new RotateTransform((id % 2 == 0 ? -1 : 1) * (8 + Math.Sin(t) * 5)));
+            DrawInsect(dc, size, (int)(id % 3));
+            dc.Pop(); dc.Pop(); dc.Pop();
+        }
+    }
+    private static double Fraction(long id, uint salt)
+    {
+        // Integer mixing stays deterministic across sessions and does not touch user data.
+        uint x = unchecked((uint)id + salt);
+        x ^= x >> 16; x = unchecked(x * 0x7FEB352Du); x ^= x >> 15;
+        x = unchecked(x * 0x846CA68Bu); x ^= x >> 16;
+        return x / (double)uint.MaxValue;
+    }
+    private static readonly Brush InsectInk = new SolidColorBrush(Color.FromRgb(80, 69, 63));
+    private static readonly Brush Ladybird = new SolidColorBrush(Color.FromRgb(175, 94, 85));
+    private static readonly Brush BeeGold = new SolidColorBrush(Color.FromRgb(202, 161, 93));
+    private static readonly Brush Sage = new SolidColorBrush(Color.FromRgb(117, 146, 123));
+    private static readonly Brush Wing = new SolidColorBrush(Color.FromArgb(175, 236, 231, 219));
+    private static void DrawInsect(DrawingContext dc, double size, int kind)
+    {
+        // Painted, understated shapes: ladybird, bee and little sage beetle.
+        var fine = new Pen(InsectInk, Math.Max(.45, size * .055));
+        for (int side = -1; side <= 1; side += 2)
+        {
+            dc.DrawLine(fine, new Point(side * size * .12, -size * .24), new Point(side * size * .26, -size * .40));
+            for (int leg = -1; leg <= 1; leg++)
+                dc.DrawLine(fine, new Point(side * size * .15, leg * size * .13), new Point(side * size * .30, leg * size * .17));
+        }
+        if (kind == 1)
+        {
+            dc.DrawEllipse(Wing, null, new Point(-size * .22, -size * .05), size * .18, size * .27);
+            dc.DrawEllipse(Wing, null, new Point(size * .22, -size * .05), size * .18, size * .27);
+        }
+        dc.DrawEllipse(kind == 0 ? Ladybird : kind == 1 ? BeeGold : Sage, null, new Point(0, 0), size * .20, size * .30);
+        dc.DrawEllipse(InsectInk, null, new Point(0, -size * .27), size * .12, size * .10);
+        if (kind == 0)
+        {
+            dc.DrawLine(fine, new Point(0, -size * .19), new Point(0, size * .26));
+            for (int side = -1; side <= 1; side += 2)
+                for (int row = -1; row <= 1; row += 2)
+                    dc.DrawEllipse(InsectInk, null, new Point(side * size * .095, row * size * .115), size * .032, size * .032);
+        }
+        else if (kind == 1)
+        {
+            dc.DrawLine(new Pen(InsectInk, size * .065), new Point(-size * .17, -size * .07), new Point(size * .17, -size * .07));
+            dc.DrawLine(new Pen(InsectInk, size * .065), new Point(-size * .16, size * .09), new Point(size * .16, size * .09));
+        }
+        else dc.DrawLine(fine, new Point(0, -size * .20), new Point(0, size * .25));
     }
     private static void DrawDriftingPetals(DrawingContext dc, double w, double h, double time)
     {

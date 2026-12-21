@@ -74,15 +74,12 @@
           </Border>
           </Grid>
 
-          <!-- Plan footer. Ivy Say is free and has no quota to sell, so this states what is true:
+          <!-- Words footer. There is no quota to sell, so this states what is true:
                how many words you have written, not how many you have left. -->
           <StackPanel Grid.Row="2">
             <Rectangle Height="1" Fill="{StaticResource border}" Margin="4,12,4,12"/>
             <Border Padding="12,8" Background="Transparent" CornerRadius="8">
-              <StackPanel>
-                <TextBlock x:Name="PlanTitle" Text="Free" Style="{StaticResource RowLabel}"/>
-                <TextBlock x:Name="PlanWords" Style="{StaticResource HintText}"/>
-              </StackPanel>
+              <TextBlock x:Name="PlanWords" Style="{StaticResource HintText}"/>
             </Border>
           </StackPanel>
         </Grid>
@@ -118,21 +115,58 @@
                 </Border>
               </Grid>
 
+              <!-- One first run, one page, one receiver. The key and the shortcut test are not
+                   separate steps: saving the key unlocks the sentence, and pressing the shortcut
+                   (or Try it) sends the first real dictation into the box on this card. The
+                   normal Home cards stay out of the way until setup is finished. -->
               <Border x:Name="OnboardingCard" Style="{StaticResource Card}" Margin="0,20,0,0" Visibility="Collapsed">
                 <StackPanel>
-                  <TextBlock x:Name="OnboardingTitle" Style="{StaticResource SectionTitle}"/>
+                  <TextBlock x:Name="OnboardingTitle" Text="One sentence and you're in." Style="{StaticResource SectionTitle}"/>
                   <TextBlock x:Name="OnboardingDetail" Style="{StaticResource HintText}" TextWrapping="Wrap" Margin="0,6,0,0"/>
-                  <Button x:Name="OnboardingChange" Content="Change shortcut" Click="OpenStartSettings" Style="{StaticResource SecondaryButton}" HorizontalAlignment="Left" Margin="0,10,0,0" Visibility="Collapsed"/>
-                  <Button x:Name="OnboardingFinish" Content="Finish setup" Click="FinishOnboarding" Style="{StaticResource PrimaryButton}" HorizontalAlignment="Left" Margin="0,10,0,0" Visibility="Collapsed"/>
+
+                  <StackPanel x:Name="OnboardingKeyPanel" Margin="0,14,0,0">
+                    <TextBlock Text="Your Groq key" Style="{StaticResource FieldLabel}"/>
+                    <Grid>
+                      <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                      <PasswordBox x:Name="OnboardingKey" MaxLength="512" KeyDown="OnboardingKeyKeyDown" ToolTip="Paste your Groq key" AutomationProperties.Name="Groq key" Margin="0,0,8,0"/>
+                      <Button x:Name="OnboardingSaveKey" Grid.Column="1" Content="Save key" Click="SaveOnboardingKey" Style="{StaticResource PrimaryButton}" AutomationProperties.Name="Save Groq key"/>
+                    </Grid>
+                  </StackPanel>
+                  <Button x:Name="OnboardingUseOffline" Content="Use offline speech" Click="UseOfflineSpeech" Style="{StaticResource QuietButton}" HorizontalAlignment="Left" Margin="0,6,0,0" Visibility="Collapsed" AutomationProperties.Name="Use offline speech"/>
+                  <TextBlock x:Name="OnboardingKeyStatus" Text="Starts with gsk_. Get one at console.groq.com. It stays on this PC." Style="{StaticResource HintText}" TextWrapping="Wrap" Margin="0,8,0,0" AutomationProperties.LiveSetting="Polite"/>
+                  <Button x:Name="OnboardingChangeKey" Content="Change key" Click="ChangeOnboardingKey" Style="{StaticResource QuietButton}" HorizontalAlignment="Left" Margin="0,6,0,0" Visibility="Collapsed" AutomationProperties.Name="Change Groq key"/>
+
+                  <Border Style="{StaticResource Well}" Margin="0,14,0,0" Padding="14">
+                    <StackPanel>
+                      <TextBlock Text="Say this sentence" Style="{StaticResource FieldLabel}"/>
+                      <TextBlock x:Name="OnboardingPrompt" Text="This is my first sentence with Ivy Say." Style="{StaticResource Title2}" FontSize="18" Margin="0,4,0,0"/>
+                      <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                        <TextBlock Text="Hold" Style="{StaticResource HintText}" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                        <Border Style="{StaticResource Chip}" VerticalAlignment="Center"><TextBlock x:Name="OnboardingShortcut" Text="Win + Alt + Space" Style="{StaticResource ChipText}" FontFamily="{StaticResource MonoFont}"/></Border>
+                        <TextBlock Text="and speak." Style="{StaticResource HintText}" VerticalAlignment="Center" Margin="8,0,0,0"/>
+                      </StackPanel>
+                    </StackPanel>
+                  </Border>
+
+                  <TextBlock Text="Your words" Style="{StaticResource FieldLabel}" Margin="0,14,0,0"/>
+                  <TextBox x:Name="OnboardingPractice" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="86" VerticalScrollBarVisibility="Auto" Tag="Your dictated text appears here. You can edit it." AutomationProperties.Name="Your first dictation"/>
+                  <TextBlock x:Name="OnboardingStatus" Style="{StaticResource HintText}" TextWrapping="Wrap" Margin="0,8,0,0" AutomationProperties.LiveSetting="Polite"/>
+
+                  <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+                    <Button x:Name="OnboardingTryButton" Content="Try it" Click="StartDictation" Style="{StaticResource PrimaryButton}" AutomationProperties.Name="Try your shortcut"/>
+                    <Button x:Name="OnboardingChange" Content="Change shortcut" Click="OpenStartSettings" Style="{StaticResource SecondaryButton}" Margin="8,0,0,0" Visibility="Collapsed"/>
+                    <Button x:Name="OnboardingFinish" Content="Finish setup" Click="FinishOnboarding" Style="{StaticResource PrimaryButton}" Margin="8,0,0,0" Visibility="Collapsed"/>
+                  </StackPanel>
                 </StackPanel>
               </Border>
 
+              <StackPanel x:Name="NormalHome">
               <!-- The first-run key is available right on Home, with no setup detour. -->
               <Border Style="{StaticResource Card}" Margin="0,20,0,0">
                 <StackPanel>
                   <Grid>
                     <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                    <TextBlock Text="Groq key" Style="{StaticResource SectionTitle}"/>
+                    <TextBlock x:Name="HomeKeyTitle" Text="Groq key" Style="{StaticResource SectionTitle}"/>
                     <Button x:Name="HomeKeyChange" Grid.Column="1" Content="Change key" Click="ChangeHomeKey" Style="{StaticResource SecondaryButton}" AutomationProperties.Name="Change Groq key"/>
                   </Grid>
                   <StackPanel x:Name="HomeKeyPanel" Margin="0,10,0,0">
@@ -173,7 +207,7 @@
                     <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                     <StackPanel>
                       <TextBlock Text="Say something messy…" Style="{StaticResource SectionTitle}"/>
-                      <TextBlock Text="Try a quick sentence in English, Hindi, Punjabi, or Hinglish." Style="{StaticResource SectionLead}"/>
+                      <TextBlock Text="Try a sentence in any of eight languages, or mix two." Style="{StaticResource SectionLead}"/>
                     </StackPanel>
                     <Button x:Name="StartHereButton" Grid.Column="1" Click="StartDictation" Style="{StaticResource PrimaryButton}" VerticalAlignment="Top" Margin="12,0,0,0" ToolTip="Starts the same recording as your key">
                       <StackPanel Orientation="Horizontal">
@@ -182,7 +216,7 @@
                       </StackPanel>
                     </Button>
                   </Grid>
-                  <TextBlock Text="Press Try it, speak, then press Stop. Your audio is sent to Groq." Style="{StaticResource HintText}" TextWrapping="Wrap" Margin="0,10,0,0"/>
+                  <TextBlock Text="Press Try it, speak, then press Stop. Audio is used only for this dictation." Style="{StaticResource HintText}" TextWrapping="Wrap" Margin="0,10,0,0"/>
                   <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
                     <TextBlock Text="Style:" Style="{StaticResource HintText}" VerticalAlignment="Center" Margin="0,0,8,0"/>
                     <Button Content="Clean" Tag="clean" Click="ChooseTone" Style="{StaticResource SecondaryButton}" Margin="0,0,6,0"/>
@@ -232,6 +266,7 @@
                   </StackPanel>
                 </Border>
               </Grid>
+              </StackPanel>
             </StackPanel>
           </Grid>
 
@@ -485,10 +520,10 @@
               <Grid>
                 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                 <StackPanel>
-                  <TextBlock Text="History" Style="{StaticResource Display}"/>
+                  <TextBlock x:Name="HistoryHeading" Text="History" Style="{StaticResource Display}" Focusable="True" AutomationProperties.Name="History"/>
                   <TextBlock Text="Encrypted on this PC. Off by default, up to 100 entries." Style="{StaticResource SectionLead}"/>
                 </StackPanel>
-                <Button Grid.Column="1" Content="Delete all" Click="DeleteAllHistory" Style="{StaticResource DestructiveButton}" VerticalAlignment="Top"/>
+                <Button x:Name="DeleteAllHistoryButton" Grid.Column="1" Content="Delete all" Click="DeleteAllHistory" Style="{StaticResource DestructiveButton}" VerticalAlignment="Top" AutomationProperties.Name="Delete all saved dictations"/>
               </Grid>
 
               <!-- Retention and audio, on the page the entries are on, because that is where the
@@ -504,7 +539,7 @@
                   </StackPanel>
                   <StackPanel Grid.Column="1" Orientation="Horizontal">
                     <TextBlock Text="Save audio" Style="{StaticResource HintText}" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                    <CheckBox x:Name="HistoryAudio" VerticalAlignment="Center" AutomationProperties.Name="Save audio"/>
+                    <CheckBox x:Name="HistoryAudio" VerticalAlignment="Center" Click="ToggleHistoryAudio" AutomationProperties.Name="Save audio"/>
                   </StackPanel>
                 </Grid>
               </Border>
@@ -513,9 +548,10 @@
                 <StackPanel x:Name="HistoryRows"/>
               </Border>
               <TextBlock x:Name="HistoryEmpty" Style="{StaticResource HintText}" TextWrapping="Wrap" Margin="4,16,0,0"/>
+              <TextBlock x:Name="HistoryStatus" Style="{StaticResource HintText}" TextWrapping="Wrap" Margin="4,8,0,0" AutomationProperties.LiveSetting="Polite"/>
 
               <WrapPanel Margin="0,16,0,0">
-                <Button Content="Turning history on" Click="EnableHistory" Style="{StaticResource SecondaryButton}" Margin="0,0,8,0"/>
+                <Button x:Name="HistoryToggle" Content="Turn history on" Click="EnableHistory" Style="{StaticResource SecondaryButton}" Margin="0,0,8,0"/>
                 <Button Content="Delete all audio" Click="DeleteAllAudio" Style="{StaticResource QuietButton}"/>
               </WrapPanel>
             </StackPanel>

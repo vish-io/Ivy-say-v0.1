@@ -1,0 +1,43 @@
+<Window x:Class="IvySay.SelectionBubble"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:IvySay"
+        Title="Ask Ivy"
+        Width="236" Height="48"
+        SizeToContent="WidthAndHeight"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        ShowActivated="False"
+        ShowInTaskbar="False"
+        ResizeMode="NoResize"
+        Topmost="True"
+        Focusable="False"
+        UseLayoutRounding="True"
+        SnapsToDevicePixels="True"
+        Cursor="{x:Static local:AppCursors.Arrow}">
+  <Window.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.MergedDictionaries>
+        <ResourceDictionary Source="LivingIvyTheme.xaml"/>
+      </ResourceDictionary.MergedDictionaries>
+    </ResourceDictionary>
+  </Window.Resources>
+  <Border Background="{StaticResource budSurface}" BorderBrush="{StaticResource budBorder}" BorderThickness="1" CornerRadius="{StaticResource ChipCorners}" Padding="3">
+    <Grid>
+      <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+      <Button x:Name="AskButton" Click="Ask" Background="Transparent" BorderThickness="0" Padding="8,6" HorizontalContentAlignment="Left" Focusable="False" Cursor="Hand" ToolTip="Ask Ivy to rewrite the selected text" AutomationProperties.Name="Ask Ivy about the selected text">
+        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+          <Border Width="24" Height="24" CornerRadius="{StaticResource LeafCorners}" Background="{StaticResource budRaised}" BorderBrush="{StaticResource budBorder}" BorderThickness="1" Margin="0,0,8,0">
+            <local:IvyBudView Width="12" Height="12" State="Leaf" Growth="1"/>
+          </Border>
+          <StackPanel VerticalAlignment="Center">
+            <TextBlock Text="Ask Ivy" Foreground="{StaticResource budText}" FontFamily="{StaticResource BodyFont}" FontWeight="SemiBold" FontSize="13"/>
+            <TextBlock x:Name="ShortcutHint" Text="Rewrite or translate" Foreground="{StaticResource budMutedForeground}" FontFamily="{StaticResource BodyFont}" FontSize="10"/>
+          </StackPanel>
+        </StackPanel>
+      </Button>
+      <Button Grid.Column="1" Content="×" Click="Dismiss" Style="{StaticResource QuietButton}" Width="24" Height="24" Padding="0" FontSize="14" VerticalAlignment="Center" Margin="0,0,2,0" Focusable="False" Foreground="{StaticResource budMutedForeground}" ToolTip="Hide until you select text again" AutomationProperties.Name="Hide Ask Ivy bubble"/>
+    </Grid>
+  </Border>
+</Window>

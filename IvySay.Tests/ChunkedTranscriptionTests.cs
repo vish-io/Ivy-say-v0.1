@@ -106,6 +106,36 @@ public class ChunkedTranscriptionTests
         Assert.Equal("full recording", await session.FinishAsync(WavEncoder.Encode16KhzMono(pcm)));
         Assert.True(session.UsedFullRecordingFallback);
     }
+    [Fact] public async Task LongChunkFailureIsRetriedDuringActiveSession()
+    {
+        var pcm = Speech(26);
+        int calls = 0;
+        var session = new ChunkedTranscription(14, 0, "", (_, _, _, _) =>
+        {
+            if (Interlocked.Increment(ref calls) == 1) throw new HttpRequestException("failure");
+            return Task.FromResult("alpha beta");
+        }, CancellationToken.None);
+        session.EnableLongMode();
+        session.UpdateWindow(pcm, 0);
+        Assert.Equal("alpha beta", await session.FinishAsync(WavEncoder.Encode16KhzMono(pcm)));
+        Assert.True(calls >= 2);
+    }
+    [Fact] public async Task CancellationPreventsLongChunkRetry()
+    {
+        var pcm = Speech(26);
+        int calls = 0;
+        using var cts = new CancellationTokenSource();
+        var session = new ChunkedTranscription(14, 0, "", (_, _, _, token) =>
+        {
+            Interlocked.Increment(ref calls);
+            cts.Cancel();
+            throw new OperationCanceledException(token);
+        }, cts.Token);
+        session.EnableLongMode();
+        session.UpdateWindow(pcm, 0);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => session.FinishAsync(WavEncoder.Encode16KhzMono(pcm)));
+        Assert.InRange(calls, 0, 1);
+    }
     [Fact] public async Task ShortOrUninterruptedAudioStaysWhole()
     {
         var pcm = Speech(16); int calls = 0;

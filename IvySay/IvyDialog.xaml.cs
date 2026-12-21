@@ -40,6 +40,32 @@ public partial class IvyDialog : Window
         dialog.ShowDialog();
         return dialog.result;
     }
+    // This offer reuses the existing dialog and preserves its conservative close behavior.
+    private static IvyDialog CreatePreRollOffer(bool keeperReady)
+    {
+        string text = "Ivy Say can hold the last half-second of microphone audio in memory, so the first sound is not clipped when you press the key. It is never saved, and it is only used when you dictate. The microphone is already kept ready for instant start.";
+        if (!keeperReady) text += "\n\nKeep Microphone Ready is currently off. Pre-roll will be unavailable until you turn it on in Settings; Ivy Say will not turn it on for you.";
+        text += "\n\nYou can turn pre-roll off in Settings.";
+        var dialog = new IvyDialog(text, "Keep the first word?", MessageBoxButton.YesNo, MessageBoxImage.None);
+        dialog.result = MessageBoxResult.No;
+        dialog.YesButton.Content = "Turn on pre-roll";
+        dialog.NoButton.Content = "Not now";
+        dialog.OkButton.Content = "Don’t ask again";
+        dialog.OkButton.Visibility = Visibility.Visible;
+        dialog.Actions.Children.Remove(dialog.YesButton);
+        dialog.Actions.Children.Insert(0, dialog.YesButton);
+        dialog.YesButton.Margin = new Thickness(0, 0, 8, 0);
+        return dialog;
+    }
+    public static MessageBoxResult ShowPreRollOffer(bool keeperReady)
+    {
+        var dialog = CreatePreRollOffer(keeperReady);
+        var owner = Application.Current?.Windows.OfType<Window>().FirstOrDefault(w => w.IsVisible && w.IsActive);
+        if (owner != null) { dialog.Owner = owner; dialog.Topmost = owner.Topmost; dialog.WindowStartupLocation = WindowStartupLocation.CenterOwner; }
+        else dialog.WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        dialog.ShowDialog();
+        return dialog.result;
+    }
     private void CloseClicked(object sender, RoutedEventArgs e) => Close();
     private void NoClicked(object sender, RoutedEventArgs e) { result = MessageBoxResult.No; Close(); }
     private void YesClicked(object sender, RoutedEventArgs e) { result = MessageBoxResult.Yes; Close(); }

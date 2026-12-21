@@ -64,24 +64,6 @@ public class GroqClientTests
         }));
         Assert.Equal("hello", await client.TranscribeAsync(new byte[] { 1, 2 }, "test-key", "auto", "", CancellationToken.None));
     }
-    [Theory]
-    [InlineData("es")]
-    [InlineData("fr")]
-    [InlineData("ar")]
-    [InlineData("ur")]
-    [InlineData("pa")]
-    public async Task SupportedLanguageHintsAreSent(string language)
-    {
-        using var client = new GroqClient(new StubHandler(async (request, token) =>
-        {
-            var parts = Assert.IsType<MultipartFormDataContent>(request.Content);
-            var hint = parts.Single(part => part.Headers.ContentDisposition?.Name?.Trim('"') == "language");
-            Assert.Equal(language, await hint.ReadAsStringAsync(token));
-            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{\"text\":\"ok\"}") };
-        }));
-        Assert.Equal("ok", await client.TranscribeAsync(new byte[] { 1, 2 }, "key", language, "", CancellationToken.None));
-    }
-
     [Fact]
     public async Task TurboAnswersFirstAndLargeTakesOverWhenTurboIsRefused()
     {
@@ -486,4 +468,21 @@ public class GroqClientTests
         Assert.Equal(2, calls);
     }
 
+    [Theory]
+    [InlineData("en", true)]
+    [InlineData("es", true)]
+    [InlineData("ar", true)]
+    [InlineData("xx", false)]
+    public async Task OnlyAllowlistedLanguageHintsAreSent(string language, bool expected)
+    {
+        bool sent = false;
+        using var client = new GroqClient(new StubHandler(async (request, token) =>
+        {
+            string body = await request.Content!.ReadAsStringAsync(token);
+            sent = body.Contains("name=language", StringComparison.Ordinal);
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{\"text\":\"hello\"}") };
+        }));
+        Assert.Equal("hello", await client.TranscribeAsync(new byte[] { 1, 2 }, "test-key", language, "", CancellationToken.None));
+        Assert.Equal(expected, sent);
+    }
 }

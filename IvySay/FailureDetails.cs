@@ -12,6 +12,8 @@ internal static class FailureDetails
         // it, because a miss there is what replaced the real cause with the generic line.
         if (error is AudioCapture.AudioCaptureException audio)
             return $"{stage}: {audio.Verdict.Explanation}";
+        if (error is LocalSpeechException speech)
+            return $"{stage}: {speech.Message}";
         // Legacy text path, still used by tests and by callers that only carry a message. The
         // whitelist below is closed by construction and a unit test fails if AudioCapture grows
         // a sentence that is not listed, so the two cannot drift apart again.
@@ -67,5 +69,10 @@ internal static class FailureDetails
         "Microphone recording failed." or
         "Almost no microphone signal was captured. Check the selected input, mute, Windows microphone permissions and input volume, then try again." or
         "Recording exceeded the two-minute limit. Please try a shorter dictation." or
-        "Recording was too short. Please try again.";
+        "Recording was too short. Please try again." or
+        "Ask Ivy needs a Groq key. Add one in Settings." or
+        "Ask Ivy needs the cloud. Choose Auto or Cloud in Settings." or
+        "A Groq key or offline speech language is needed before dictating." or
+        "A Groq key or offline speech language is needed before a retry can be sent." or
+        "Text contained unsafe control characters, so it was not inserted.";
 }

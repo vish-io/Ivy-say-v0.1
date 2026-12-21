@@ -22,6 +22,18 @@
       <Style x:Key="GroupHeading" TargetType="TextBlock" BasedOn="{StaticResource SectionTitle}">
         <Setter Property="Margin" Value="0,24,0,8"/>
       </Style>
+      <!-- One field width for every row: 260 px holds the longest real option at 13 px with
+           room to spare, and right alignment keeps every control on one edge. -->
+      <Style x:Key="FieldCombo" TargetType="ComboBox" BasedOn="{StaticResource {x:Type ComboBox}}">
+        <Setter Property="Width" Value="260"/>
+        <Setter Property="HorizontalAlignment" Value="Right"/>
+        <Setter Property="VerticalAlignment" Value="Center"/>
+      </Style>
+      <Style x:Key="FieldText" TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
+        <Setter Property="Width" Value="260"/>
+        <Setter Property="HorizontalAlignment" Value="Right"/>
+        <Setter Property="VerticalAlignment" Value="Center"/>
+      </Style>
     </ResourceDictionary>
   </UserControl.Resources>
 
@@ -58,7 +70,14 @@
               </Border>
               <Border Style="{StaticResource SettingsRow}">
                 <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                  <StackPanel><TextBlock Text="Command Mode" Style="{StaticResource RowLabel}"/><TextBlock Text="Select text, press your key, speak an instruction, then press it again." Style="{StaticResource HintText}" TextWrapping="Wrap"/></StackPanel>
+                  <StackPanel>
+                    <TextBlock Text="Ask Ivy" Style="{StaticResource RowLabel}"/>
+                    <TextBlock Text="Select text, press the shortcut, say what you want, then press it again." Style="{StaticResource HintText}" TextWrapping="Wrap"/>
+                    <TextBlock Text="Nothing is inserted until you accept." Style="{StaticResource HintText}" TextWrapping="Wrap"/>
+                    <TextBlock Text="Ask Ivy follows each app's learned style." Style="{StaticResource HintText}" TextWrapping="Wrap"/>
+                    <CheckBox x:Name="ShowSelectionBubble" Content="Show Ask Ivy beside selected text" Margin="0,8,0,0" ToolTip="Shows a button when text is selected. Nothing is sent until you click." AutomationProperties.Name="Show the Ask Ivy bubble when text is selected"/>
+                    <TextBlock x:Name="CommandShortcutStatus" Text="Ask Ivy shortcut status not checked." Style="{StaticResource HintText}" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                  </StackPanel>
                   <Button x:Name="CommandShortcutCapture" Grid.Column="1" Click="CaptureCommandShortcut" PreviewKeyDown="ShortcutKeyDown" LostKeyboardFocus="ShortcutCaptureLostFocus" Style="{StaticResource SecondaryButton}" FontFamily="{StaticResource MonoFont}"/>
                 </Grid>
               </Border>
@@ -71,9 +90,9 @@
                   <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                   <StackPanel>
                     <TextBlock Text="Spoken language" Style="{StaticResource RowLabel}"/>
-                    <TextBlock Text="Type a language name to search. Auto lets Groq choose." Style="{StaticResource HintText}" TextWrapping="Wrap"/>
+                    <TextBlock Text="Search all eight languages. Auto handles mixed sentences." Style="{StaticResource HintText}" TextWrapping="Wrap"/>
                   </StackPanel>
-                  <ComboBox x:Name="SpokenLanguage" Grid.Column="1" Width="180" VerticalAlignment="Center" IsEditable="True" IsTextSearchEnabled="True" TextSearch.TextPath="Name" DisplayMemberPath="Display" SelectedValuePath="Code" AutomationProperties.Name="Spoken language, type to search"/>
+                  <ComboBox x:Name="SpokenLanguage" Grid.Column="1" Style="{StaticResource FieldCombo}" IsEditable="True" IsTextSearchEnabled="True" TextSearch.TextPath="Search" DisplayMemberPath="Display" SelectedValuePath="Code" AutomationProperties.Name="Spoken language, type to search" ToolTip="Type a language name to search. Auto handles mixed sentences."/>
                 </Grid>
               </Border>
 
@@ -84,7 +103,13 @@
                     <TextBlock Text="Microphone" Style="{StaticResource RowLabel}"/>
                     <TextBlock Text="Follows whatever Windows is using, including a new headset." Style="{StaticResource HintText}"/>
                   </StackPanel>
-                  <ComboBox x:Name="Microphone" Grid.Column="1" Width="220" VerticalAlignment="Center" DisplayMemberPath="Label" AutomationProperties.Name="Microphone" ToolTip="Follows whatever mic Windows is using, including a new headset."/>
+                  <ComboBox x:Name="Microphone" Grid.Column="1" Style="{StaticResource FieldCombo}" AutomationProperties.Name="Microphone" ToolTip="Follows whatever mic Windows is using, including a new headset.">
+                    <ComboBox.ItemTemplate>
+                      <DataTemplate>
+                        <TextBlock Text="{Binding}" TextTrimming="CharacterEllipsis" ToolTip="{Binding}"/>
+                      </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                  </ComboBox>
                 </Grid>
               </Border>
 
@@ -93,9 +118,9 @@
                   <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                   <StackPanel>
                     <TextBlock Text="Trigger" Style="{StaticResource RowLabel}"/>
-                    <TextBlock Text="Press once to start and again to finish, or hold the key while you speak." Style="{StaticResource HintText}"/>
+                    <TextBlock Text="Press once to start and stop, or hold the key while you speak." Style="{StaticResource HintText}"/>
                   </StackPanel>
-                  <ComboBox x:Name="ShortcutMode" Grid.Column="1" Width="260" VerticalAlignment="Center" SelectedIndex="0"><ComboBoxItem Content="Press once to start and again to finish"/><ComboBoxItem Content="Hold to speak, release to finish"/></ComboBox>
+                  <ComboBox x:Name="ShortcutMode" Grid.Column="1" Style="{StaticResource FieldCombo}" SelectedIndex="0"><ComboBoxItem Content="Press once to start and stop"/><ComboBoxItem Content="Hold while you speak"/></ComboBox>
                 </Grid>
               </Border>
             </StackPanel>
@@ -125,6 +150,33 @@
                 </WrapPanel>
                 <TextBlock Text="Stays on this PC, encrypted for your Windows account." Style="{StaticResource HintText}"/>
               </StackPanel>
+            </StackPanel>
+          </Border>
+
+          <TextBlock Text="Offline speech" Style="{StaticResource GroupHeading}"/>
+          <Border Style="{StaticResource Card}">
+            <StackPanel>
+              <Grid>
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <StackPanel>
+                  <TextBlock Text="Engine" Style="{StaticResource RowLabel}"/>
+                  <TextBlock Text="Auto uses Groq, then Windows speech. Offline only never uploads audio." Style="{StaticResource HintText}" TextWrapping="Wrap"/>
+                </StackPanel>
+                <ComboBox x:Name="TranscriptionMode" Grid.Column="1" Style="{StaticResource FieldCombo}" SelectionChanged="TranscriptionModeChanged" AutomationProperties.Name="Speech engine">
+                  <ComboBoxItem Content="Auto · cloud, then offline"/>
+                  <ComboBoxItem Content="Cloud only"/>
+                  <ComboBoxItem Content="Offline only"/>
+                </ComboBox>
+              </Grid>
+              <TextBlock Text="Windows speech uses language packs from Windows. No key is needed for offline only." Style="{StaticResource HintText}" TextWrapping="Wrap" Margin="0,10,0,0"/>
+              <TextBlock Text="Offline speech uses uncompressed audio; the upload size setting applies to the cloud." Style="{StaticResource HintText}" TextWrapping="Wrap" Margin="0,4,0,0"/>
+              <TextBlock x:Name="LocalSpeechStatus" Style="{StaticResource HintText}" TextWrapping="Wrap" Margin="0,6,0,0" AutomationProperties.LiveSetting="Polite"/>
+              <WrapPanel Margin="0,8,0,0">
+                <Button x:Name="RefreshLocalSpeechButton" Content="Refresh" Click="RefreshLocalSpeechModels" Style="{StaticResource SecondaryButton}" AutomationProperties.Name="Refresh offline speech engines"/>
+                <Button x:Name="OpenSpeechSettingsButton" Content="Windows speech settings" Click="OpenSpeechSettings" Style="{StaticResource SecondaryButton}" Margin="8,0,0,0"/>
+              </WrapPanel>
+              <StackPanel x:Name="LocalSpeechList" Margin="0,8,0,0"/>
+              <TextBlock Text="Arabic, Hebrew and Urdu read right to left. Spell-checking is unchanged." Style="{StaticResource HintText}" TextWrapping="Wrap" Margin="0,6,0,0"/>
             </StackPanel>
           </Border>
 
@@ -164,11 +216,11 @@
                 <Grid>
                   <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                   <StackPanel>
-                    <TextBlock Text="Keep the last half-second before you press the key" Style="{StaticResource RowLabel}"/>
-                    <TextBlock Text="Off by default. Held in memory; sent with your recording when you dictate." Style="{StaticResource HintText}" TextWrapping="Wrap"/>
-                    <TextBlock Text="Requires Keep the microphone ready. The mic indicator stays visible." Style="{StaticResource HintText}" TextWrapping="Wrap"/>
+                    <TextBlock Text="Keep the first word (pre-roll)" Style="{StaticResource RowLabel}"/>
+                    <TextBlock Text="Holds 500 ms of audio in memory. Never saved. Needs Keep Microphone Ready." Style="{StaticResource HintText}" TextWrapping="Wrap"/>
+                    <Button x:Name="DeletePreRollButton" Content="Delete buffered audio" Click="DeleteBufferedAudio" Style="{StaticResource QuietButton}" HorizontalAlignment="Left"/>
                   </StackPanel>
-                  <CheckBox x:Name="PreRollEnabled" Grid.Column="1" VerticalAlignment="Center" AutomationProperties.Name="Keep the last half-second before you press the key"/>
+                  <CheckBox x:Name="PreRollEnabled" Grid.Column="1" VerticalAlignment="Center" AutomationProperties.Name="Keep the first word (pre-roll)"/>
                 </Grid>
               </Border>
               <Border Style="{StaticResource SettingsRow}">
@@ -383,7 +435,7 @@
                     <TextBlock Text="Audio size for longer recordings" Style="{StaticResource RowLabel}"/>
                     <TextBlock Text="Bigger audio costs a little more and sounds no better for speech." Style="{StaticResource HintText}"/>
                   </StackPanel>
-                  <ComboBox x:Name="Compression" Grid.Column="1" Width="220" VerticalAlignment="Center" SelectedIndex="1"><ComboBoxItem Content="Off · original audio"/><ComboBoxItem Content="Smaller upload (default)"/><ComboBoxItem Content="Medium upload"/><ComboBoxItem Content="Large upload"/></ComboBox>
+                  <ComboBox x:Name="Compression" Grid.Column="1" Style="{StaticResource FieldCombo}" SelectedIndex="1"><ComboBoxItem Content="Off · original audio"/><ComboBoxItem Content="Smaller upload (default)"/><ComboBoxItem Content="Medium upload"/><ComboBoxItem Content="Large upload"/></ComboBox>
                 </Grid>
               </Border>
               <Border Style="{StaticResource SettingsRow}" BorderThickness="0">
@@ -393,7 +445,7 @@
                     <TextBlock Text="Names it keeps getting wrong" Style="{StaticResource RowLabel}"/>
                     <TextBlock Text="Names and words to help recognition." Style="{StaticResource HintText}"/>
                   </StackPanel>
-                  <TextBox x:Name="SpellingHints" Grid.Column="1" Width="240" VerticalAlignment="Center" Tag="Example: a project name or uncommon term" AutomationProperties.Name="Spelling hints" MaxLength="160" ToolTip="Names and words to help recognition"/>
+                  <TextBox x:Name="SpellingHints" Grid.Column="1" Style="{StaticResource FieldText}" Tag="Example: a project name or uncommon term" AutomationProperties.Name="Spelling hints" MaxLength="160" ToolTip="Names and words to help recognition"/>
                 </Grid>
               </Border>
             </StackPanel>
@@ -414,37 +466,14 @@
             </Border>
           </Border>
 
+          <!-- History has one home, its Garden page. Settings keeps one link and no second
+               set of switches, retention or audio questions. -->
           <TextBlock Text="History on this device" Style="{StaticResource GroupHeading}"/>
-          <Border Style="{StaticResource CardGroup}">
+          <Border Style="{StaticResource Card}">
             <StackPanel>
-              <Border Style="{StaticResource SettingsRow}">
-                <Grid>
-                  <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                  <StackPanel>
-                    <TextBlock Text="Save my dictations" Style="{StaticResource RowLabel}"/>
-                    <TextBlock Text="Encrypted on this PC, never uploaded. Up to 100 entries." Style="{StaticResource HintText}"/>
-                  </StackPanel>
-                  <CheckBox x:Name="HistoryEnabled" Grid.Column="1" VerticalAlignment="Center" AutomationProperties.Name="Save my dictations"/>
-                </Grid>
-              </Border>
-              <Border Style="{StaticResource SettingsRow}" BorderThickness="0">
-                <StackPanel x:Name="HistoryOptions">
-                  <Grid>
-                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                    <StackPanel>
-                      <TextBlock Text="Also save the audio" Style="{StaticResource RowLabel}"/>
-                      <TextBlock Text="You can play a dictation back from History." Style="{StaticResource HintText}"/>
-                    </StackPanel>
-                    <CheckBox x:Name="HistoryAudioEnabled" Grid.Column="1" VerticalAlignment="Center" AutomationProperties.Name="Also save the audio"/>
-                  </Grid>
-                  <Grid Margin="0,12,0,0">
-                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                    <TextBlock Text="Keep history for" Style="{StaticResource RowLabel}"/>
-                    <ComboBox x:Name="HistoryDays" Grid.Column="1" Width="140" VerticalAlignment="Center"><ComboBoxItem Content="7 days"/><ComboBoxItem Content="30 days"/><ComboBoxItem Content="90 days"/></ComboBox>
-                  </Grid>
-                  <Button Content="View or delete saved history" Click="OpenHistory" Style="{StaticResource SecondaryButton}" HorizontalAlignment="Left" Margin="0,12,0,0"/>
-                </StackPanel>
-              </Border>
+              <TextBlock Text="Saved dictations" Style="{StaticResource RowLabel}"/>
+              <TextBlock Text="Encrypted on this PC. Off by default. Open History to review or delete." Style="{StaticResource HintText}"/>
+              <Button x:Name="OpenHistoryButton" Content="Open History" Click="OpenHistory" Style="{StaticResource SecondaryButton}" HorizontalAlignment="Left" Margin="0,12,0,0"/>
             </StackPanel>
           </Border>
 

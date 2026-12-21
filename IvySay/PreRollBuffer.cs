@@ -1,32 +1,52 @@
+using System.IO;
+
 namespace IvySay;
 
-// Caller synchronizes access. At 16 kHz, 16-bit mono, 16,000 bytes is 500 ms.
-// This buffer is never written to disk; Drain returns only the prefix for a new recording.
+// A fixed-size PCM ring. Its owner serializes all access with the microphone lock.
 internal sealed class PreRollBuffer
 {
-    internal const int Capacity = 16000;
+    internal const int Capacity = 16000; // 500 ms, 16 kHz, mono, 16-bit PCM
     private readonly byte[] data = new byte[Capacity];
-    private int start, count;
+    private int start;
+    private int count;
+
     internal int Count => count;
-    internal void Append(ReadOnlySpan<byte> input)
+
+    internal void Append(byte[] source, int length)
     {
-        if ((input.Length & 1) != 0) input = input[..^1]; // Keep PCM samples intact.
-        if (input.Length >= Capacity)
+        ArgumentOutOfRangeException.ThrowIfNegative(length);
+        if (length > source.Length) throw new ArgumentOutOfRangeException(nameof(length));
+        if (length >= Capacity)
         {
-            input[^Capacity..].CopyTo(data);
-            start = 0; count = Capacity; return;
+            Buffer.BlockCopy(source, length - Capacity, data, 0, Capacity);
+            start = 0;
+            count = Capacity;
+            return;
         }
-        foreach (byte value in input)
-        {
-            if (count == Capacity) { data[start] = value; start = (start + 1) % Capacity; }
-            else { data[(start + count) % Capacity] = value; count++; }
-        }
+        int excess = Math.Max(0, count + length - Capacity);
+        start = (start + excess) % Capacity;
+        count -= excess;
+        int end = (start + count) % Capacity;
+        int first = Math.Min(length, Capacity - end);
+        Buffer.BlockCopy(source, 0, data, end, first);
+        Buffer.BlockCopy(source, first, data, 0, length - first);
+        count += length;
     }
-    internal byte[] Drain()
+
+    internal int ConsumeInto(Stream destination)
     {
-        var result = new byte[count];
-        for (int i = 0; i < count; i++) result[i] = data[(start + i) % Capacity];
-        Clear(); return result;
+        int written = count;
+        int first = Math.Min(count, Capacity - start);
+        destination.Write(data, start, first);
+        destination.Write(data, 0, count - first);
+        Clear();
+        return written;
     }
-    internal void Clear() { Array.Clear(data); start = count = 0; }
+
+    internal void Clear()
+    {
+        Array.Clear(data);
+        start = 0;
+        count = 0;
+    }
 }

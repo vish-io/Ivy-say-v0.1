@@ -31,16 +31,15 @@ No key meant Settings opened with the key field expanded. Correct instinct, wron
 tabs of every decision the product would ever ask, presented before the user had any model of what
 the product is.
 
-**Current implementation:** startup decides whether setup is needed before constructing the main
-window, then opens the Home onboarding flow. A clean install is offered a three-step key, shortcut
-and practice flow. It checks the key's shape locally; it does not verify the key with Groq until
-use. The shortcut is tested against the registered binding and registration failures are shown,
-with a path to choose another. The old standalone welcome window is not the startup flow.
+**Now:** one small window — one headline, one field, one button. It checks that a pasted key
+looks like a key (`gsk_`) before saving, so a bad paste is caught here rather than at the first
+dictation, where it would look like the app failing. It becomes a confirmation when the key is
+saved, then closes. The same screen is one click away forever from the pill menu as **Open Ivy
+Say**, because it is the best explanation of the app anybody has written.
 
-The Windows first-run integration smoke test launches `App` with a clean local profile, checks
-that Home onboarding is visible, confirms Windows registered the shortcut, and exercises the
-shortcut message handler and practice completion. Its shortcut message and practice result are
-simulated; a physical keyboard, live microphone and Groq request still need manual testing.
+`FirstRun.IsWelcomeNeeded` is a pure function on three booleans and is tested, because the case
+that matters most is the one that is easy to get wrong: an **existing** user upgrading must never
+see it.
 
 ### 2. Five tabs, and the useful ones were last · **Done**
 

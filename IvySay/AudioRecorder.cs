@@ -24,7 +24,6 @@ internal sealed class AudioRecorder : IDisposable
     // Per-instance copy: a fallback from a previous attempt must never describe this one.
     public string SelectionDetail { get; private set; } = "";
     public bool SelectionFellBack { get; private set; }
-    public bool UsedPreRoll => borrowed?.UsedPreRoll == true;
 
     // Public so Settings lists exactly the devices the recorder would consider.
     internal static IReadOnlyList<MicrophoneDevice> EnumerateDevices()
@@ -262,7 +261,9 @@ internal sealed class AudioRecorder : IDisposable
     }
     private byte[] SnapshotOwn() { lock (sync) return pcm.ToArray(); }
     public bool LimitReached { get { if (borrowed != null) return borrowed.LimitReached; lock (sync) return limitReached; } }
+    public bool PreRollUsed => borrowed?.PrependedBytes > 0;
     public int CapturedBytes => borrowed?.CapturedBytes ?? CapturedOwn();
+    public int NewCapturedBytes => borrowed?.NewCapturedBytes ?? CapturedOwn();
     private int CapturedOwn() { lock (sync) return (int)pcm.Length; }
     public async Task<byte[]> StopAsync()
     {

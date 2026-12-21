@@ -9,7 +9,10 @@ public class PreviewAndLatencyTests
         Assert.Equal("abc def", DraftPreview.Tail("abc\n\u202edef"));
         Assert.Equal("🙂a", DraftPreview.Tail("hello🙂a", 3));
         Assert.Equal("a", DraftPreview.Tail("hello🙂a", 2));
+        Assert.Equal("", DraftPreview.Tail("abc", 0));
+        Assert.Equal(80, DraftPreview.Tail(new string('x', 200)).Length);
     }
+
     [Fact]
     public void PercentilesUseOnlyValidLocalSamples()
     {

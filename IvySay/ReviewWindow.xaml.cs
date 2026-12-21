@@ -12,13 +12,15 @@ public partial class ReviewWindow : Window
     private WaveOutEvent? player;
     private WaveFileReader? reader;
     private bool inserting;
-    public ReviewWindow(string draft, string transcript, string explanation, byte[] wav, Func<string, CancellationToken, Task<string?>>? insert, bool editBased = false)
+    public ReviewWindow(string draft, string transcript, string explanation, byte[]? wav, Func<string, CancellationToken, Task<string?>>? insert, bool editBased = false)
     {
         InitializeComponent();
         // Escape closes, the way it closes every other window here. Review is a decision, and
         // dismissing a decision without acting on it is a valid choice: nothing is inserted.
         PreviewKeyDown += (_, key) => { if (key.Key == Key.Escape && !Draft.IsKeyboardFocusWithin) { key.Handled = true; Close(); } };
         Draft.Text = draft; Transcript.Text = transcript; Explanation.Text = explanation;
+        TextDirection.Apply(Draft, draft);
+        TextDirection.Apply(Transcript, transcript);
         // Ctrl+Enter inserts, the way the design shows it: the keyboard route to the one action
         // this window exists for, without having to tab to it.
         PreviewKeyDown += (_, key) =>
@@ -39,6 +41,8 @@ public partial class ReviewWindow : Window
             RiskDetail.Text = "Nothing is typed until you choose Insert.";
         }
         audio = wav; this.insert = insert;
+        PlayButton.IsEnabled = wav != null;
+        if (wav == null) AudioNote.Text = PlaybackPrivacy.UnavailableMessage;
         InsertButton.IsEnabled = insert != null;
         if (insert == null) Explanation.Text += " Insert is unavailable for this target; review and copy instead.";
         Draft.TextChanged += (_, _) => { if (DiffExpander.IsExpanded) UpdateDiff(); };
@@ -61,6 +65,7 @@ public partial class ReviewWindow : Window
     {
         if (Transcript.Text.Length == 0) return;
         Draft.Text = Transcript.Text;
+        TextDirection.Apply(Draft, Draft.Text);
         Draft.SelectionStart = Draft.Text.Length;
         Explanation.Text = "Your own words are in the box. Insert types them unchanged.";
         HeardLabel.Text = "What was heard · this is what will be typed";
@@ -104,7 +109,7 @@ public partial class ReviewWindow : Window
         try { if (!string.IsNullOrEmpty(Draft.Text)) Clipboard.SetText(Draft.Text); }
         catch (System.Runtime.InteropServices.ExternalException) { Explanation.Text = "The clipboard is busy. Please try again."; }
     }
-    private void PlayAudio(object sender, RoutedEventArgs e) { StopPlayback(); try { reader = new WaveFileReader(new MemoryStream(audio!, false)); player = new WaveOutEvent(); player.Init(reader); player.Play(); } catch { StopPlayback(); Explanation.Text = "Could not play the captured audio."; } }
+    private void PlayAudio(object sender, RoutedEventArgs e) { StopPlayback(); if (audio == null) return; try { reader = new WaveFileReader(new MemoryStream(audio, false)); player = new WaveOutEvent(); player.Init(reader); player.Play(); } catch { StopPlayback(); Explanation.Text = "Could not play the captured audio."; } }
     private void StopAudio(object sender, RoutedEventArgs e) => StopPlayback();
     private void StopPlayback() { player?.Stop(); player?.Dispose(); player = null; reader?.Dispose(); reader = null; }
     private void DragHeader(object sender, MouseButtonEventArgs e) { if (e.ButtonState == MouseButtonState.Pressed) DragMove(); }

@@ -23,6 +23,7 @@ public partial class SettingsView : UserControl
     private bool initialized;
     private int previousSettingsTab = -1;
     private bool settingsDirty, personalDirty;
+    private bool preRollEdited, updatingPreRoll;
     private string? editingHeard;
     private bool capturingShortcut, capturingUndo, capturingCommand;
     private ShortcutBinding selectedShortcut, selectedUndoShortcut, selectedCommandShortcut;
@@ -41,7 +42,7 @@ public partial class SettingsView : UserControl
     private void CaptureCommandShortcut(object sender, RoutedEventArgs e)
     {
         if (capturingShortcut || capturingUndo || capturingCommand) { EndCapture(); return; }
-        if (CanCaptureShortcut?.Invoke() == false) return;
+        if (CanCaptureShortcut?.Invoke() == false) { IvyDialog.Show("Finish this dictation before changing the shortcut.", "Ivy Say"); return; }
         capturingCommand = true; ShortcutCaptureChanged?.Invoke(true);
         CommandShortcutCapture.Content = "Press shortcut… (click to cancel)"; CommandShortcutCapture.Focus();
     }
@@ -84,6 +85,7 @@ public partial class SettingsView : UserControl
             var chosenCommand = new ShortcutBinding(vk, mask, false);
             if (!chosenCommand.Valid || chosenCommand == selectedUndoShortcut || (chosenCommand.Key == selectedShortcut.Key && chosenCommand.Modifiers == selectedShortcut.Modifiers)) return;
             selectedCommandShortcut = chosenCommand;
+            CommandShortcutStatus.Text = "Ask Ivy shortcut not checked until saved.";
         }
         else if (capturingUndo)
         {
@@ -108,6 +110,9 @@ public partial class SettingsView : UserControl
             ? ShortcutNames.Label(binding.Key, binding.Modifiers, key => KeyInterop.KeyFromVirtualKey(key).ToString())
             : ShortcutNames.Unset;
     public event EventHandler? PreferencesSaved;
+    internal Action? DeletePreRoll { get; set; }
+    internal Action? DisablePreRoll { get; set; }
+    private void DeleteBufferedAudio(object sender, RoutedEventArgs e) => DeletePreRoll?.Invoke();
     private int saveVersion;
     internal bool IsSecretEditor(TextBoxBase editor) => ReferenceEquals(editor, VisibleApiKey);
     // "Save" is easy to forget when the app has been quietly saving other things for years. A
@@ -115,11 +120,9 @@ public partial class SettingsView : UserControl
     // and the button is still there for anybody who would rather press it. Words and corrections
     // stay manual: they are a deliberately separate store with their own delete.
     private readonly DispatcherTimer autoSave = new() { Interval = TimeSpan.FromMilliseconds(900) };
-    // Switches whose save path raises a question. Autosaving them would pop a dialog under
-    // somebody who is still deciding, so these wait for the Save button like any other
-    // consequential change. Typed numbers wait too: they can be half-finished.
-    private bool NeedsConfirmation(object source) => source is TextBox
-        || ReferenceEquals(source, HistoryEnabled) || ReferenceEquals(source, HistoryAudioEnabled);
+    // Typed numbers wait for the Save button: they can be half-finished. The history
+    // switches live on the History page now, so nothing here needs a confirmation dialog.
+    private static bool NeedsConfirmation(object source) => source is TextBox;
     private void ScheduleAutoSave()
     {
         if (!initialized) return;
@@ -225,29 +228,39 @@ public partial class SettingsView : UserControl
     }
     public SettingsView()
     {
-        InitializeComponent(); RefreshStatus(); RefreshStats(); ShowKeyPanel(!KeyStore.Exists); RefreshUpdateStatus();
+        InitializeComponent();
         var preferences = Preferences.Load();
         SpokenLanguage.ItemsSource = SpeechLanguages.Choices(preferences.RecentLanguages);
-        SpokenLanguage.SelectedValue = SpeechLanguages.Supported(preferences.Language) ? preferences.Language : "auto";
+        SpokenLanguage.SelectedItem = SpeechLanguages.All.FirstOrDefault(x => x.Code == preferences.Language) ?? SpeechLanguages.All[0];
+        TranscriptionMode.SelectedIndex = TranscriptionModes.Normalize(preferences.TranscriptionMode) switch { "cloud" => 1, "local" => 2, _ => 0 };
+        RefreshLocalSpeech();
+        RefreshStatus(); RefreshStats(); ShowKeyPanel(!KeyStore.Exists && !TranscriptionSetup.IsReady(preferences, false)); RefreshUpdateStatus();
         SpellingHints.Text = preferences.SpellingHints;
         Compression.SelectedIndex = preferences.CompressionKbps switch { 24 => 1, 32 => 2, 48 => 3, _ => 0 };
         RefreshMicrophoneList(preferences.Microphone);
         microphoneSignature = string.Join("|", AudioRecorder.EnumerateDevices().Select(d => d.Name));
         KeepMicrophoneReady.IsChecked = preferences.KeepMicrophoneReady;
         PreRollEnabled.IsChecked = preferences.PreRollEnabled;
+        PreRollEnabled.Checked += (_, _) => { if (initialized && !updatingPreRoll) preRollEdited = true; };
+        PreRollEnabled.Unchecked += (_, _) =>
+        {
+            if (!initialized || updatingPreRoll) return;
+            preRollEdited = true;
+            DisablePreRoll?.Invoke();
+            try { var saved = Preferences.Load(); saved.PreRollEnabled = false; saved.Save(); } catch { /* Keep it disabled in memory even if saving failed. */ }
+        };
+        KeepMicrophoneReady.Unchecked += (_, _) => { if (initialized) DisablePreRoll?.Invoke(); };
         ShowVine.IsChecked = preferences.ShowVine;
         StartOnLogin.IsChecked = preferences.StartOnLogin;
         RefreshStartupStatus(preferences.StartOnLogin);
         ShowComparison.IsChecked = preferences.ShowComparison;
         ShowTestingTools.IsChecked = preferences.ShowTestingTools;
         ShareNearbyText.IsChecked = preferences.ShareNearbyText;
+        ShowSelectionBubble.IsChecked = preferences.ShowSelectionBubble;
         DiagnosticsEnabled.IsChecked = preferences.DiagnosticsEnabled;
         TestingTools.Visibility = preferences.ShowTestingTools ? Visibility.Visible : Visibility.Collapsed;
         chosenNotesFolder = preferences.QuickNotesFolder ?? "";
         ShowNotesFolder(chosenNotesFolder);
-        HistoryEnabled.IsChecked = preferences.HistoryEnabled;
-        HistoryAudioEnabled.IsChecked = preferences.HistoryAudioEnabled;
-        HistoryDays.SelectedIndex = preferences.HistoryDays switch { 7 => 0, 90 => 2, _ => 1 };
         UsePersonalization.IsChecked = preferences.UsePersonalization;
         LearnCorrections.IsChecked = preferences.LearnCorrections;
         LearningStatus.Text = LearningFeedback.Message;
@@ -278,26 +291,29 @@ public partial class SettingsView : UserControl
             ClearKeyEditors();
             WipeKeyBuffers();
         };
-        HookOptionDependencies();
         initialized = true;
     }
     private void SavePreferences(object sender, RoutedEventArgs e)
     {
         try
         {
+            string selectedLanguage = SpokenLanguage.SelectedValue as string ?? "";
+            string selectedMode = TranscriptionMode.SelectedIndex switch { 1 => TranscriptionModes.Cloud, 2 => TranscriptionModes.Local, _ => TranscriptionModes.Auto };
+            if (!SpeechLanguages.Supported(selectedLanguage))
+            {
+                IvyDialog.Show("Choose a spoken language from the list.", "Ivy Say · Language");
+                return;
+            }
+            if (selectedMode == TranscriptionModes.Local && !LocalSpeechModels.CanHandle(selectedLanguage))
+            {
+                IvyDialog.Show("Offline speech is not installed for that language. Add it in Windows speech settings, or choose Auto or Cloud.", "Ivy Say · Offline speech");
+                return;
+            }
             if (!Preferences.TryLoad(out var existing))
             {
                 IvyDialog.Show("Could not read your preferences. Nothing was changed; check file access and try again.", "Ivy Say");
                 return;
             }
-            if (SpokenLanguage.SelectedValue is not string selectedLanguage || !SpeechLanguages.Supported(selectedLanguage))
-            {
-                IvyDialog.Show("Choose a language from the list before saving.", "Ivy Say · Language");
-                return;
-            }
-            if (HistoryAudioEnabled.IsChecked == true && HistoryEnabled.IsChecked != true) { IvyDialog.Show("Enable dictation history before saving audio.", "Ivy Say"); return; }
-            if (HistoryEnabled.IsChecked == true && !existing.HistoryEnabled && IvyDialog.Show("Save your dictations privately on this device? You can delete them later.", "Ivy Say · History", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
-            if (HistoryAudioEnabled.IsChecked == true && !(existing.HistoryEnabled && existing.HistoryAudioEnabled) && IvyDialog.Show("Also save the audio, privately on this device?", "Ivy Say · Audio history", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
             // A missing folder is not an error: it is created. Only an unusable path stops a save.
             // Opening a note is what creates it now, so the check runs on every save.
             {
@@ -306,6 +322,7 @@ public partial class SettingsView : UserControl
                 { IvyDialog.Show("The notes folder can't be created. Choose another one.", "Ivy Say · Notes"); return; }
             }
             EndCapture();
+            string previousTranscriptionMode = existing.TranscriptionMode;
             var proposed = selectedShortcut with { Hold = ShortcutMode.SelectedIndex == 1 };
             var oldShortcut = ShortcutBinding.From(existing);
             // An unbound dictation shortcut is a valid state: the user is asked to pick one, not
@@ -343,7 +360,6 @@ public partial class SettingsView : UserControl
                     return;
                 }
             }
-            DictationHistory.Invalidate();
             try
             {
                 // Mutate the freshly loaded object. Fields owned by other features (and future
@@ -358,12 +374,14 @@ public partial class SettingsView : UserControl
                 existing.CommandShortcutModifiers = selectedCommandShortcut.Modifiers;
                 existing.StartOnLogin = StartOnLogin.IsChecked == true;
                 existing.KeepMicrophoneReady = KeepMicrophoneReady.IsChecked == true;
-                existing.PreRollEnabled = PreRollEnabled.IsChecked == true;
+                if (preRollEdited) existing.PreRollEnabled = PreRollEnabled.IsChecked == true;
                 existing.CompressionKbps = Compression.SelectedIndex switch { 1 => 24, 2 => 32, 3 => 48, _ => 0 };
+                existing.ShowSelectionBubble = ShowSelectionBubble.IsChecked == true;
                 existing.QuickNotesFolder = chosenNotesFolder;
-                if (existing.Language != selectedLanguage)
-                    existing.RecentLanguages = SpeechLanguages.Remember(existing.RecentLanguages, selectedLanguage).ToList();
+                if (existing.Language != selectedLanguage && SpeechLanguages.IsHint(selectedLanguage))
+                    existing.RecentLanguages = SpeechLanguages.Remember(existing.RecentLanguages, selectedLanguage);
                 existing.Language = selectedLanguage;
+                existing.TranscriptionMode = selectedMode;
                 existing.SpellingHints = SpellingHints.Text.Trim();
                 existing.Microphone = (Microphone.SelectedItem as MicrophoneOption)?.DeviceName;
                 existing.ShowVine = ShowVine.IsChecked == true;
@@ -374,9 +392,6 @@ public partial class SettingsView : UserControl
                 bool shareNearby = ShareNearbyText.IsChecked == true;
                 if (shareNearby != existing.ShareNearbyText) existing.NearbySharingChoiceMade = true;
                 existing.ShareNearbyText = shareNearby;
-                existing.HistoryEnabled = HistoryEnabled.IsChecked == true;
-                existing.HistoryAudioEnabled = HistoryAudioEnabled.IsChecked == true && existing.HistoryEnabled;
-                existing.HistoryDays = HistoryDays.SelectedIndex switch { 0 => 7, 2 => 90, _ => 30 };
                 existing.Save();
             }
             catch
@@ -389,12 +404,18 @@ public partial class SettingsView : UserControl
                 IvyDialog.Show(restored ? "Could not save preferences." : "Could not save preferences or restore Windows startup. Check Windows startup settings.", "Ivy Say");
                 return;
             }
-            LocalActivation.Observe(KeyStore.Exists);
+            updatingPreRoll = true;
+            try { PreRollEnabled.IsChecked = existing.PreRollEnabled; } finally { updatingPreRoll = false; }
+            preRollEdited = false;
+            LocalActivation.Observe(TranscriptionSetup.IsReady(existing, KeyStore.Exists));
             if (proposed != oldShortcut && proposed.Valid) Diagnostics.Record(DiagnosticKind.ShortcutSet, DiagnosticStage.Setup);
-            DictationHistory.Invalidate();
-            _ = CleanupHistoryAsync();
             selectedShortcut = proposed;
             RefreshStartupStatus(StartOnLogin.IsChecked == true);
+            if (previousTranscriptionMode != selectedMode)
+                Diagnostics.Record(DiagnosticKind.EngineChanged, DiagnosticStage.Setup,
+                    model: selectedMode == TranscriptionModes.Local ? DiagnosticModel.WindowsSpeech : DiagnosticModel.Unknown);
+            RefreshStatus();
+            RefreshLocalSpeech();
             RefreshDiagnostics();
             SavedFeedback();
             PreferencesSaved?.Invoke(this, EventArgs.Empty);
@@ -414,11 +435,6 @@ public partial class SettingsView : UserControl
                 : "Not set yet. Start Ivy Say from its normal install location once.";
         }
         catch { StartupStatus.Text = "Could not check Windows startup settings."; }
-    }
-    private async Task CleanupHistoryAsync()
-    {
-        try { await DictationHistory.CleanupAsync(Preferences.Load().HistoryDays); }
-        catch { /* Existing history is retained if cleanup fails. */ }
     }
     private void OpenHistory(object sender, RoutedEventArgs e) => OpenHistoryRequested?.Invoke();
     // The host owns the windows; this page only asks for them.
@@ -460,32 +476,6 @@ public partial class SettingsView : UserControl
             ShowNotesFolder(chosenNotesFolder);
         }
     }
-    // Sub-options that only make sense with their parent switch are disabled rather than
-    // hidden, so the layout does not jump and the relationship stays visible.
-    private void HookOptionDependencies()
-    {
-        foreach (var parent in new[] { HistoryEnabled })
-        {
-            parent.Checked += (_, _) => ApplyDependencies();
-            parent.Unchecked += (_, _) => ApplyDependencies();
-        }
-        ApplyDependencies();
-    }
-
-    private void ApplyDependencies()
-    {
-        if (HistoryOptions == null) return;
-        SetEnabled(HistoryOptions, HistoryEnabled.IsChecked == true);
-        // The history length and delete controls still need history to be on.
-        HistoryDays.IsEnabled = HistoryEnabled.IsChecked == true;
-        if (HistoryEnabled.IsChecked != true) HistoryAudioEnabled.IsEnabled = false;
-    }
-
-    private static void SetEnabled(DependencyObject root, bool enabled)
-    {
-        root.SetValue(UIElement.IsEnabledProperty, enabled);
-    }
-
     private void TestingToolsToggled(object sender, RoutedEventArgs e)
     {
         if (TestingTools == null) return;
@@ -534,6 +524,28 @@ public partial class SettingsView : UserControl
         }
     }
     private void BackToGarden(object sender, RoutedEventArgs e) => LetGo();
+
+    private void TranscriptionModeChanged(object sender, SelectionChangedEventArgs e) => RefreshLocalSpeech();
+
+    private void RefreshLocalSpeech()
+    {
+        if (LocalSpeechStatus == null || LocalSpeechList == null) return;
+        var models = LocalSpeechModels.Installed();
+        LocalSpeechStatus.Text = models.Count == 0
+            ? "No Windows speech engine found. Add one in Windows settings, or use a Groq key."
+            : $"{models.Count} Windows speech {(models.Count == 1 ? "engine" : "engines")} installed.";
+        LocalSpeechList.Children.Clear();
+        foreach (var model in models)
+            LocalSpeechList.Children.Add(new TextBlock { Text = model.Display, Style = (Style)FindResource("HintText"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 1, 0, 1) });
+    }
+
+    private void RefreshLocalSpeechModels(object sender, RoutedEventArgs e) { LocalSpeechModels.Refresh(); RefreshLocalSpeech(); }
+
+    private void OpenSpeechSettings(object sender, RoutedEventArgs e)
+    {
+        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("ms-settings:speech") { UseShellExecute = true }); }
+        catch { IvyDialog.Show("Open Windows Settings, then Time and language, then Speech.", "Ivy Say · Offline speech"); }
+    }
 
     // The key fields are the one thing that used to hide behind an expander's header. A button
     // that says what it does is the same affordance without a control that looks like a label.
@@ -587,13 +599,15 @@ public partial class SettingsView : UserControl
     internal void ReportShortcutProblem(string? problem)
     {
         ShortcutProblem.Text = problem ?? "";
+        TextDirection.Apply(ShortcutProblem, ShortcutProblem.Text);
         ShortcutProblem.Visibility = string.IsNullOrEmpty(problem) ? Visibility.Collapsed : Visibility.Visible;
     }
 
-    internal void ReportRegistration(bool dictationRegistered, bool undoRegistered)
+    internal void ReportRegistration(bool dictationRegistered, bool undoRegistered, bool commandRegistered)
     {
         ShortcutStatus.Text = dictationRegistered ? "Dictation shortcut registered with Windows." : "Dictation shortcut is not registered.";
         UndoStatus.Text = undoRegistered ? "Undo shortcut registered with Windows." : "Undo shortcut is not registered; choose another.";
+        CommandShortcutStatus.Text = commandRegistered ? "Ask Ivy shortcut registered with Windows." : "Ask Ivy shortcut is not registered; choose another.";
     }
 
     internal void RefreshMicrophones()
@@ -668,7 +682,7 @@ public partial class SettingsView : UserControl
             // turn the list into a wall of green.
             var edit = new Button { Content = "Edit", Style = TryStyle("QuietButton"), ToolTip = "Edit " + heard };
             var remove = new Button { Content = "Remove", Style = TryStyle("QuietButton"), Margin = new Thickness(6, 0, 0, 0), ToolTip = "Remove " + heard };
-            edit.Click += (_, _) => { editingHeard = heard; HeardInput.Text = heard; WrittenInput.Text = written; AddCorrectionButton.Content = "Update"; CorrectionMessage.Text = "Editing this entry. Update it, or clear it to cancel."; HeardInput.Focus(); };
+            edit.Click += (_, _) => { editingHeard = heard; HeardInput.Text = heard; WrittenInput.Text = written; AddCorrectionButton.Content = "Update"; ShowCorrectionMessage("Editing this entry. Update it, or clear it to cancel."); HeardInput.Focus(); };
             remove.Click += (_, _) => { var current = Corrections.Text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Where(x => !string.Equals(x, line, StringComparison.Ordinal)).ToArray(); Corrections.Text = string.Join("\n", current); if (editingHeard == heard) ClearCorrectionDraft(); };
             Grid.SetColumn(edit, 1); Grid.SetColumn(remove, 2); row.Children.Add(label); row.Children.Add(edit); row.Children.Add(remove);
             // A correction is a leaf-shaped card, the same shape as every other row in the app.
@@ -678,16 +692,23 @@ public partial class SettingsView : UserControl
     // Styles live in the merged theme, so a code-painted button asks for one by key. A missing
     // key must not throw: the default style is still a usable button.
     private Style? TryStyle(string key) => TryFindResource(key) as Style;
-    private void ClearCorrectionDraft() { editingHeard = null; HeardInput.Clear(); WrittenInput.Clear(); AddCorrectionButton.Content = "Add"; CancelCorrectionEdit.Visibility = Visibility.Collapsed; CorrectionMessage.Text = ""; RefreshSaveState(); }
+    // A correction can be quoted Arabic or Hebrew. The message follows its own text so an
+    // inline error does not read as left-aligned English inside a right-to-left entry.
+    private void ShowCorrectionMessage(string message)
+    {
+        CorrectionMessage.Text = message;
+        TextDirection.Apply(CorrectionMessage, message);
+    }
+    private void ClearCorrectionDraft() { editingHeard = null; HeardInput.Clear(); WrittenInput.Clear(); AddCorrectionButton.Content = "Add"; CancelCorrectionEdit.Visibility = Visibility.Collapsed; ShowCorrectionMessage(""); RefreshSaveState(); }
     private void AddCorrection(object sender, RoutedEventArgs e)
     {
         string heard = HeardInput.Text.Trim(), written = WrittenInput.Text.Trim();
-        if (heard.Contains("=>") || written.Contains("=>")) { CorrectionMessage.Text = "Phrases cannot contain the correction separator."; return; }
+        if (heard.Contains("=>") || written.Contains("=>")) { ShowCorrectionMessage("Phrases cannot contain the correction separator."); return; }
         var lines = Corrections.Text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
         if (editingHeard != null)
         {
             int index = lines.FindIndex(x => x.Split("=>", StringSplitOptions.None) is var parts && parts.Length == 2 && string.Equals(parts[0].Trim(), editingHeard, StringComparison.OrdinalIgnoreCase));
-            if (index < 0) { CorrectionMessage.Text = "That entry changed. Select it again before updating."; return; }
+            if (index < 0) { ShowCorrectionMessage("That entry changed. Select it again before updating."); return; }
             lines.RemoveAt(index);
         }
         lines.Add(heard + " => " + written);
@@ -698,11 +719,11 @@ public partial class SettingsView : UserControl
             PersonalizationRules.Parse(candidate);
             Corrections.Text = candidate; ClearCorrectionDraft();
         }
-        catch (ArgumentException ex) { CorrectionMessage.Text = ex.Message; }
+        catch (ArgumentException ex) { ShowCorrectionMessage(ex.Message); }
     }
     private void SavePersonalization(object sender, RoutedEventArgs e)
     {
-        if (HasCorrectionDraft()) { CorrectionMessage.Text = "Add or clear the current entry before saving."; SettingsTabs.SelectedIndex = 2; return; }
+        if (HasCorrectionDraft()) { ShowCorrectionMessage("Add or clear the current entry before saving."); SettingsTabs.SelectedIndex = 2; return; }
         if (!personalizationReadable) { IvyDialog.Show("Your saved words can't be read. Delete them before saving new ones.", "Ivy Say"); return; }
         try
         {
@@ -760,7 +781,21 @@ public partial class SettingsView : UserControl
         }
         catch { IvyDialog.Show("Couldn't delete your saved words. Nothing else changed.", "Ivy Say"); }
     }
-    private void RefreshStatus() => KeyStatus.Text = KeyStore.Exists ? "A key is saved. Enter a new one to replace it." : "Paste your Groq key to start. It stays on this device.";
+    private void RefreshStatus()
+    {
+        bool hasKey = KeyStore.Exists;
+        var preferences = Preferences.Load();
+        string mode = TranscriptionModes.Normalize(preferences.TranscriptionMode);
+        bool localReady = LocalSpeechModels.CanHandle(preferences.Language);
+        bool ready = TranscriptionSetup.IsReady(preferences, hasKey);
+        bool localOnly = ready && mode == TranscriptionModes.Local;
+        KeyStatus.Text = mode == TranscriptionModes.Local && !localReady
+            ? "Offline speech is not installed for this language. Add it in Windows speech settings, or choose Auto or Cloud."
+            : hasKey ? "A key is saved. Enter a new one to replace it."
+            : localOnly ? "No key is needed for offline speech. Add one only for the cloud."
+            : ready ? "Offline speech is ready. Add a key only to use the cloud as well."
+            : "Paste your Groq key to start. It stays on this device.";
+    }
     private void SaveKey(object sender, RoutedEventArgs e)
     {
         string key = (VisibleApiKey.Visibility == Visibility.Visible ? VisibleApiKey.Text : ApiKey.Password).Trim();

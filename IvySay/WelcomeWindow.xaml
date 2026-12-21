@@ -30,7 +30,7 @@
       <StackPanel VerticalAlignment="Center" Margin="0,24,0,0">
         <TextBlock x:Name="StepLabel" Text="Step 5 · Try it live" Style="{StaticResource Eyebrow}"/>
         <TextBlock x:Name="Headline" Text="Say it messy." Style="{StaticResource Display}" Margin="0,4,0,0"/>
-        <TextBlock x:Name="StepLead" Text="Paste your key, then choose a shortcut in Settings." Style="{StaticResource SectionLead}" Margin="0,4,0,0"/>
+        <TextBlock x:Name="StepLead" Text="Paste your key, then press the key above Tab and read this aloud." Style="{StaticResource SectionLead}" Margin="0,4,0,0"/>
 
         <!-- One task. No tabs, no options, nothing else competing with the key field. -->
         <StackPanel x:Name="KeyStep" Margin="0,20,0,0">

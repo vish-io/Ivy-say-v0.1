@@ -32,10 +32,17 @@ public partial class WelcomeWindow : Window
         };
     }
 
-    // This legacy window cannot verify the running host's registration status. Do not claim a
-    // particular shortcut works here; the live onboarding flow tests it before continuing.
-    private static string ShortcutHelp() =>
-        "Choose and test your dictation shortcut in Settings before using it.";
+    // Reads the shortcut the app will actually register, rather than stating the default and being
+    // wrong for anybody who changed it before reinstalling. Falls back to the shipped default.
+    private static string ShortcutHelp()
+    {
+        try
+        {
+            string label = SettingsView.ShortcutLabel(ShortcutBinding.From(Preferences.Load()));
+            return $"Click any text box, press {label}, speak, then press it again. Your words appear where the cursor is.";
+        }
+        catch { return "Click any text box, press Win + Alt + Space, speak, then press it again. Your words appear where the cursor is."; }
+    }
 
     private void DragWindow(object sender, MouseButtonEventArgs e)
     {
@@ -88,7 +95,7 @@ public partial class WelcomeWindow : Window
         KeyBox.IsEnabled = false;
         SaveKeyButton.Visibility = Visibility.Collapsed;
         Headline.Text = "That's the whole app.";
-        StepLead.Text = "Choose and test your dictation shortcut in Settings before you speak.";
+        StepLead.Text = "Press your key above Tab, speak, then press it again. Your words land where the cursor is.";
         // Show the promise with the user's own eyes: the same sentence, messy and settled. This is
         // the last step of onboarding, so the first thing after setup is what they get out of it.
         ThenPanel.Visibility = Visibility.Visible;
