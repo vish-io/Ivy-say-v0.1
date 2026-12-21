@@ -200,7 +200,11 @@ public partial class MainWindow : Window
         try { Task.Run(() => NotesStore.CleanTrash(null, TimeSpan.FromDays(7))); } catch { }
         SourceInitialized += OnSourceInitialized;
         hoverTimer.Tick += (_, _) => { notificationArea?.SetPreRollActive(microphoneKeeper.PreRollActive); PollPillHover(); };
-        selectionBubbleTimer.Tick += (_, _) => _ = PollSelectionBubbleAsync();
+        selectionBubbleTimer.Tick += async (_, _) =>
+        {
+            try { await PollSelectionBubbleAsync(); }
+            catch { HideSelectionBubble(); }
+        };
         idleHideTimer.Tick += (_, _) =>
         {
             idleHideTimer.Stop();
@@ -782,6 +786,8 @@ public partial class MainWindow : Window
             return new(false, "That result contains characters Ivy Say will not type. Try another version.", true);
         if (target == IntPtr.Zero)
             return new(false, "The original text field is no longer available. Discard and start again.", true);
+        if (settingsTargetElement != null)
+            return new(false, "Ivy Say does not rewrite text inside its own Settings. Edit the field directly.", true);
         Native.ActivateWindow(target, targetControl);
         for (int attempt = 0; attempt < 12 && Native.GetForegroundWindow() != target; attempt++)
             await Task.Delay(40, token);
@@ -832,7 +838,11 @@ public partial class MainWindow : Window
         var foreground = Native.CaptureForeground();
         if (foreground.Window == IntPtr.Zero || foreground.ProcessId == (uint)Environment.ProcessId)
         { HideSelectionBubble(); return; }
-        if (Native.AssessTarget(foreground.Window).risky) { HideSelectionBubble(); return; }
+        try
+        {
+            if (Native.AssessTarget(foreground.Window).risky) { HideSelectionBubble(); return; }
+        }
+        catch { HideSelectionBubble(); return; }
         selectionProbeRunning = true;
         try
         {

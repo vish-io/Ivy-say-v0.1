@@ -129,15 +129,23 @@ public partial class CommandPreviewWindow : Window
     {
         if (busy) return;
         busy = true;
+        lastInstruction = instruction;
         SetBusy(true);
         Say("Asking Ivy for another version…");
         try
         {
             string next = await regenerate(instruction);
             if (closing.IsCancellationRequested) return;
-            if (string.IsNullOrWhiteSpace(next)) throw new InvalidOperationException("empty result");
-            if (InsertionGuard.HasUnsafeCharacters(next)) throw new InvalidOperationException("unsafe result");
-            lastInstruction = instruction;
+            if (string.IsNullOrWhiteSpace(next))
+            {
+                Say("Ivy returned an empty result. Try a different tone.", problem: true);
+                return;
+            }
+            if (InsertionGuard.HasUnsafeCharacters(next))
+            {
+                Say("That version contains characters Ivy Say will not type. Try a different tone.", problem: true);
+                return;
+            }
             SetResult(next);
             Say("A new version is ready. Accept it, or try a different tone.");
         }
