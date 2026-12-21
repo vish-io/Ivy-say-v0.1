@@ -244,12 +244,27 @@ public partial class MainWindow : Window
             retryExpiryTimer.Start();
             PillSurface.UpdateLayout();
             // Always appear expanded for a moment on every launch, so the version and build
-            // are readable. Then rest in the natural shape.
+            // are readable. Then rest in the natural shape. Settling through the idle timer
+            // instead of UpdateIslandShape matters: the latter sees an idle pill and collapses
+            // on the next dispatcher turn, which is how a launch used to end up as a 48 px bud
+            // before the user could read anything.
             ApplyIslandShape(true, animate: false);
-            // Shortcut registration happens in OnSourceInitialized; settle the shape after it.
-            Dispatcher.BeginInvoke(new Action(() => UpdateIslandShape(animate: false)), DispatcherPriority.Loaded);
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (!IsVisible) return;
+                // Shortcut registration happens in OnSourceInitialized; measure the settled content.
+                RefreshIslandWidth();
+                if (!onboarding) ScheduleIdleHide();
+            }), DispatcherPriority.Loaded);
             if (updater.Enabled) { updateCheckTimer.Start(); updateInstallTimer.Start(); _ = CheckForUpdatesAsync(); }
-            if (onboarding || !EngineReady()) ShowGarden();
+            if (onboarding)
+            {
+                // First run is a conversation, not a shrinking pill. Keep the greeting readable
+                // until setup finishes, and bring the Garden forward after the launch settles.
+                idleHideTimer.Stop();
+                Dispatcher.BeginInvoke(new Action(ShowGarden), DispatcherPriority.Background);
+            }
+            else if (!EngineReady()) ShowGarden();
             else if (startupRegistrationFailed) ShowPill();
             // A sign-in launch used to hide the bar, on the theory that nobody wants a new
             // window after logging in. Hiding it was removed as an option, so leaving it hidden
@@ -538,6 +553,13 @@ public partial class MainWindow : Window
     private IntPtr Hook(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
         if (msg == 0x0021) { handled = true; return new IntPtr(3); } // WM_MOUSEACTIVATE: interact without stealing the dictation target.
+        if (AppLaunchSignal.IsShowGarden(msg))
+        {
+            // A second launch of IvySay.exe is a request to bring the app back, not an error.
+            handled = true;
+            Dispatcher.BeginInvoke(new Action(ShowFromSecondLaunch));
+            return IntPtr.Zero;
+        }
         if (msg == Native.WM_HOTKEY && wParam.ToInt32() == undoHotkeyId && undoHotkeyRegistered && !shortcutCapture)
         {
             handled = true;
@@ -2550,7 +2572,7 @@ public partial class MainWindow : Window
             {
                 garden = new GardenWindow();
                 if (onboarding) garden.BeginOnboarding();
-                garden.OnboardingCompleted += (_, _) => onboarding = false;
+                garden.OnboardingCompleted += (_, _) => { onboarding = false; ScheduleIdleHide(); };
                 garden.DictationRequested += async (_, action) =>
                 {
                     // The Garden started it, so the Bud has to be visible while it listens: a
@@ -2597,8 +2619,25 @@ public partial class MainWindow : Window
             RefreshGarden();
             garden.Show();
             garden.Activate();
+            // Activate() can lose the foreground race when the app was started by a sign-in
+            // task or an installer. Attaching to the foreground thread makes the first-run
+            // window actually arrive in front of whatever was there, instead of behind it.
+            var handle = new WindowInteropHelper(garden).Handle;
+            if (handle != IntPtr.Zero) Native.ActivateWindow(handle);
         }
         catch (Exception exception) { CrashGuard.Report(exception, "opening the Garden"); }
+    }
+
+    private void ShowFromSecondLaunch()
+    {
+        try
+        {
+            // Show the pill first so a hidden bar cannot remain the only surface if the Garden
+            // fails to open; ShowGarden then activates the real home.
+            ShowPill();
+            ShowGarden();
+        }
+        catch (Exception exception) { CrashGuard.Report(exception, "opening Ivy Say from a second launch"); }
     }
 
     private void RefreshGarden()

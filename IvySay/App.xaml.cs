@@ -14,7 +14,26 @@ public partial class App : Application
         HighContrastPalette.Install(this);
         instance = new System.Threading.Mutex(true, @"Local\IvySay.SingleInstance", out bool created);
         bool startupLaunch = e.Args.Contains(StartupCommand.Argument, StringComparer.OrdinalIgnoreCase);
-        if (!created) { if (!startupLaunch) IvyDialog.Show("Ivy Say is already running.", "Ivy Say"); Shutdown(); return; }
+        if (!created)
+        {
+            // The installer can launch the app and the user can click the executable moments
+            // later. That is not an error to dismiss; it is a request for the running copy.
+            if (!startupLaunch)
+            {
+                bool running = false;
+                // A first copy that is still constructing its window has not set the ready event
+                // yet; give it a moment rather than falling back to an "already running" dialog.
+                for (int attempt = 0; attempt < 15 && !running; attempt++)
+                {
+                    running = AppLaunchSignal.ExistingIsReady();
+                    if (!running) System.Threading.Thread.Sleep(100);
+                }
+                if (running) AppLaunchSignal.RequestShowGarden();
+                else IvyDialog.Show("Ivy Say is already running.", "Ivy Say");
+            }
+            Shutdown();
+            return;
+        }
         MainWindow window;
         try
         {
@@ -31,10 +50,12 @@ public partial class App : Application
         }
         MainWindow = window;
         window.Show();
+        AppLaunchSignal.MarkReady();
 
     }
     protected override void OnExit(ExitEventArgs e)
     {
+        AppLaunchSignal.DisposeReady();
         instance?.Dispose();
         base.OnExit(e);
     }
