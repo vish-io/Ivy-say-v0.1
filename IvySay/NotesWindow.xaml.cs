@@ -369,6 +369,8 @@ public partial class NotesWindow : Window
     internal void InsertDictation(string text)
     {
         if (string.IsNullOrWhiteSpace(text)) return;
+        if (InsertionGuard.HasUnsafeCharacters(text))
+            throw new InvalidOperationException("Text contained unsafe control characters, so it was not inserted.");
         int caret = BodyBox.CaretIndex;
         string body = BodyBox.Text;
         if (caret < 0 || caret > body.Length) caret = body.Length;

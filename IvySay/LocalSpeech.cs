@@ -4,7 +4,7 @@ using System.Text;
 
 namespace IvySay;
 
-internal sealed record LocalSpeechModel(string Id, string Name, string Culture)
+internal sealed record LocalSpeechModel(string Id, string Name, string Culture, RecognizerInfo Info)
 {
     public string Display => Name + " · " + Culture;
 }
@@ -73,7 +73,7 @@ internal static class LocalSpeechModels
                     // A culture can be listed while its recognizer is unusable; opening it once is
                     // the only reliable check, and an unusable one is not offered as installed.
                     using (var probe = new SpeechRecognitionEngine(info)) { }
-                    usable.Add(new LocalSpeechModel(info.Id, info.Name, info.Culture.Name));
+                    usable.Add(new LocalSpeechModel(info.Id, info.Name, info.Culture.Name, info));
                 }
                 catch (Exception) { }
             }
@@ -99,7 +99,7 @@ internal sealed class WindowsSpeechTranscriber : ITranscriber
             ?? throw new LocalSpeechException("Offline speech is not installed for this language. Add it in Windows Settings, or use a Groq key.");
         try
         {
-            using var engine = new SpeechRecognitionEngine(model.Id);
+            using var engine = new SpeechRecognitionEngine(model.Info);
             engine.LoadGrammar(new DictationGrammar());
             var text = new StringBuilder();
             Exception? error = null;
