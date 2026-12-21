@@ -71,7 +71,7 @@
    <!-- Two lines in the working state, one line for every other state. -->
    <StackPanel x:Name="StatusTextGroup" VerticalAlignment="Center">
     <TextBlock x:Name="StatusTitle" VerticalAlignment="Center" Text="Ready" Foreground="#F4F2EE" FontFamily="Fonts/#Instrument Sans, Segoe UI, Nirmala UI" FontSize="13" FontWeight="SemiBold" MaxWidth="175" TextTrimming="CharacterEllipsis" ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}" AutomationProperties.Name="Dictation status"/>
-    <TextBlock x:Name="ProcessingDetail" Visibility="Collapsed" Foreground="#C4C6CB" FontSize="11" MaxWidth="132" TextTrimming="CharacterEllipsis" AutomationProperties.Name="Processing detail"/>
+    <TextBlock x:Name="ProcessingDetail" Visibility="Collapsed" Foreground="#A6A9B0" FontSize="11" MaxWidth="132" TextTrimming="CharacterEllipsis" AutomationProperties.Name="Processing detail"/>
    </StackPanel>
    <!-- The elapsed time is a chip, not a sentence: it changes every second and must not drag the
         rest of the row around as it grows. -->
