@@ -11,19 +11,17 @@ internal static class GardenMotion
     }
     internal static double Reveal(double elapsed, int sequence) =>
         EaseOut((elapsed - sequence * StaggerSeconds) / RevealSeconds);
+    // Each visit receives a new phase; individual butterflies keep their own smooth,
+    // bounded path. Values are fractions of the garden width and height.
+    internal static (double X, double Y, double WingTime) ButterflyPose(double visitPhase, int index, double elapsed)
+    {
+        double start = visitPhase + index * 2.399963229728653;
+        double time = Math.Max(0, elapsed);
+        return (.065 * Math.Sin(start + time * .12) + .025 * Math.Sin(start * 1.7 + time * .21),
+                .055 * Math.Cos(start * 1.3 + time * .10) + .020 * Math.Sin(start + time * .17),
+                time + start * 2);
+    }
     // Fade both ends of a looping particle's path so it never visibly jumps.
     internal static double ParticleOpacity(double travel) =>
         Math.Clamp(Math.Min(travel, 1 - travel) * 6, 0, 1);
-
-    // A new visit starts at phase zero, so the pattern needs a seed as well as a clock. These
-    // derived values are deterministic for one seed and different for another, which keeps the
-    // motion testable while making each visit start somewhere else.
-    internal static double VisitShift(double seed) => Fraction(seed) * Math.Tau;
-    internal static double ButterflyOffset(double seed, int index) =>
-        Fraction(seed * .6180339887498949 + index * .3819660112501051) * Math.Tau;
-    internal static double ButterflyTempo(double seed, int index) =>
-        .82 + Fraction(seed * .7548776662466927 + index * .5698402909980532) * .36;
-    internal static double ButterflyReach(double seed, int index) =>
-        .80 + Fraction(seed * .438579088 + index * .7182818) * .40;
-    private static double Fraction(double value) => value - Math.Floor(value);
 }
