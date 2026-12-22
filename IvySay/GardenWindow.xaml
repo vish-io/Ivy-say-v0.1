@@ -27,7 +27,7 @@
                click handler wins because it is a Button, so drag and navigate never fight. -->
           <Grid x:Name="BrandRow" MouseLeftButtonDown="DragWindow" Background="Transparent" Margin="4,0,0,24">
             <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-            <local:IvyMark Width="20" Height="20" VerticalAlignment="Center"/>
+            <local:IvyMark Width="24" Height="24" VerticalAlignment="Center"/>
             <TextBlock Grid.Column="1" Text="Ivy Say" Style="{StaticResource SectionTitle}" VerticalAlignment="Center" Margin="8,0,0,0"/>
             <Button x:Name="CloseButton" Grid.Column="2" Content="✕" Style="{StaticResource IconButton}" Width="24" Height="24" FontSize="11" Click="CloseGarden" ToolTip="Close (Esc)" AutomationProperties.Name="Close Ivy Say"/>
           </Grid>

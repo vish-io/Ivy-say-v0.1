@@ -32,6 +32,9 @@ internal static class Palette
     public static readonly Color PrimaryForeground = FromHex(0xFFFFFF);
     // Growth: the vine, the leaves, and the one thing that went right.
     public static readonly Color Leaf = FromHex(0x18794E);
+    // The logo's two inks, used only by the brand mark (Assets/Brand/ivy-say-logo.svg).
+    public static readonly Color LogoGreen = FromHex(0x01652B);
+    public static readonly Color LogoAmber = FromHex(0xB3661C);
     public static readonly Color Destructive = FromHex(0xC62F3B);
     public static readonly Color Success = FromHex(0x18794E);
     public static readonly Color Warning = FromHex(0x7A5B00);
