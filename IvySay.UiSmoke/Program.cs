@@ -359,7 +359,7 @@ internal static class Program
                     var selected = language.SelectedItem ?? throw new Exception($"Language {code} was not selectable");
                     string expected = (string)selected.GetType().GetProperty("Display")!.GetValue(selected)!;
                     if (!Descendants<TextBlock>(language).Any(text => text.IsVisible && text.Text == expected && text.ActualWidth > 0))
-                        throw new Exception($"Selected language {code} is not visible in the closed picker");
+                        throw new Exception($"Selected language {code} not visible: expected={expected}; control visible={language.IsVisible}, width={language.ActualWidth:F0}; selection={language.SelectionBoxItem}; texts={string.Join("|", Descendants<TextBlock>(language).Select(t => $"{t.Text}:{t.IsVisible}:{t.ActualWidth:F0}"))}");
                 }
                 language.SelectedValue = "en";
                 language.IsDropDownOpen = true;
