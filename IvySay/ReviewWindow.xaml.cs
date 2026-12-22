@@ -73,6 +73,9 @@ public partial class ReviewWindow : Window
             // should already have focus so Enter is enough.
             MaxHeight = Math.Max(320, SystemParameters.WorkArea.Height - 48);
             if (editBased) ShowDetails(true);
+            // Review is a peek, not a modal interruption: it rises into place on the same short
+            // curve as the other dialogs while focus is already on the action.
+            Lively.Dialog(ReviewSurface);
             if (insert != null) InsertButton.Focus(); else CopyButton.Focus();
         };
         Closed += (_, _) => { closing.Cancel(); StopPlayback(); audio = null; closing.Dispose(); };
