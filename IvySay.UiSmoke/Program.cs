@@ -317,6 +317,13 @@ internal static class Program
                 var mode = (ComboBox)window.Page.FindName("TranscriptionMode");
                 if (mode == null || mode.SelectedIndex != 0 || mode.Items.Count != 3) throw new Exception("Speech engine picker is missing or has the wrong default");
                 if (window.Page.FindName("LocalSpeechStatus") == null || window.Page.FindName("LocalSpeechList") == null) throw new Exception("Offline speech status is missing");
+                if (window.Page.FindName("OfflineSpeechDetails") is not Expander offlineDetails || offlineDetails.IsExpanded)
+                    throw new Exception("Offline engine details must be available but collapsed initially");
+                offlineDetails.IsExpanded = true;
+                window.UpdateLayout();
+                if (!((TextBlock)window.Page.FindName("LocalSpeechStatus")).IsVisible)
+                    throw new Exception("Offline speech status must be visible when details are opened");
+                offlineDetails.IsExpanded = false;
                 phase = 5; if (AppCursors.Arrow == System.Windows.Input.Cursors.Arrow || AppCursors.Hand == System.Windows.Input.Cursors.Hand)
                     throw new Exception("Custom cursor resource failed to load");
                 if (((Border)window.Page.FindName("ConnectionCard")).Background == null) throw new Exception("Connection surface missing");
@@ -344,9 +351,16 @@ internal static class Program
                     throw new Exception("Primary button is not the flat green Ivy surface");
                 phase = 7; CheckNotificationArea();
                 var language = (ComboBox)window.Page.FindName("SpokenLanguage");
-                language.SelectedValue = "ar";
-                window.UpdateLayout();
-                if (language.SelectedIndex != 6 || language.SelectedItem == null) throw new Exception("Arabic was not selectable in the searchable picker");
+                // Check what the closed field actually renders, not just its SelectedItem.
+                foreach (string code in new[] { "auto", "en", "hi", "pa", "es", "fr", "ar", "he", "ur" })
+                {
+                    language.SelectedValue = code;
+                    window.UpdateLayout();
+                    var selected = language.SelectedItem ?? throw new Exception($"Language {code} was not selectable");
+                    string expected = (string)selected.GetType().GetProperty("Display")!.GetValue(selected)!;
+                    if (!Descendants<TextBlock>(language).Any(text => text.IsVisible && text.Text == expected && text.ActualWidth > 0))
+                        throw new Exception($"Selected language {code} is not visible in the closed picker");
+                }
                 language.SelectedValue = "en";
                 language.IsDropDownOpen = true;
                 window.UpdateLayout();
@@ -893,6 +907,8 @@ internal static class Program
         string path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "IvySay", "preferences.json");
         byte[]? original = File.Exists(path) ? File.ReadAllBytes(path) : null;
         var vine = (CheckBox)page.FindName("ShowVine");
+        var language = (ComboBox)page.FindName("SpokenLanguage");
+        object? oldLanguage = language.SelectedValue;
         bool? oldVine = vine.IsChecked;
         try
         {
@@ -913,6 +929,7 @@ internal static class Program
             type.GetMethod("Save")!.Invoke(prefs, null);
             var before = type.GetMethod("Load")!.Invoke(null, null)!; // include normal migrations
             vine.IsChecked = false; // a real unrelated change through Settings
+            language.SelectedValue = "pa";
             save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             var after = type.GetMethod("Load")!.Invoke(null, null)!;
             foreach (var property in properties.Where(p => !edited.Contains(p.Name)))
@@ -922,12 +939,17 @@ internal static class Program
                 if (expected != actual) throw new Exception($"Settings save lost {property.Name}: expected {expected}, got {actual}");
             }
             if ((bool)type.GetProperty("ShowVine")!.GetValue(after)!) throw new Exception("Settings change was not saved");
+            if ((string)type.GetProperty("Language")!.GetValue(after)! != "pa") throw new Exception("The selected language was not saved");
+            var reopened = new SettingsView();
+            if ((string)((ComboBox)reopened.FindName("SpokenLanguage")).SelectedValue != "pa")
+                throw new Exception("The saved language was not restored when Settings reopened");
             using var json = System.Text.Json.JsonDocument.Parse(File.ReadAllText(path));
             if (json.RootElement.GetProperty("futureSetting").GetProperty("count").GetInt32() != 42) throw new Exception("Unknown future preference was lost");
         }
         finally
         {
             vine.IsChecked = oldVine;
+            language.SelectedValue = oldLanguage;
             if (original == null) { if (File.Exists(path)) File.Delete(path); }
             else File.WriteAllBytes(path, original);
         }

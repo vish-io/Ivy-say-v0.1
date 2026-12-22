@@ -49,7 +49,7 @@
       <TabItem Header="Start here">
         <StackPanel>
           <TextBlock x:Name="PageTitleStart" Text="Start here" Style="{StaticResource Display}"/>
-          <TextBlock Text="Your key, your microphone and your two shortcut keys." Style="{StaticResource SectionLead}"/>
+          <TextBlock Text="Set up your voice, shortcuts and connection." Style="{StaticResource SectionLead}"/>
 
           <TextBlock Text="Dictation" Style="{StaticResource GroupHeading}"/>
           <Border x:Name="ConnectionCard" Style="{StaticResource CardGroup}">
@@ -57,42 +57,22 @@
               <Border Style="{StaticResource SettingsRow}">
                 <Grid>
                   <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                  <StackPanel>
-                    <TextBlock Text="Hotkey" Style="{StaticResource RowLabel}"/>
-                    <TextBlock x:Name="ShortcutStatus" Text="Shortcut status not checked." Style="{StaticResource HintText}" TextWrapping="Wrap"/>
-                    <TextBlock x:Name="UndoStatus" Text="Undo status not checked." Style="{StaticResource HintText}" TextWrapping="Wrap"/>
+                  <StackPanel Margin="0,0,12,0">
+                    <TextBlock Text="Dictation shortcut" Style="{StaticResource RowLabel}"/>
+                    <TextBlock Text="Start and stop speaking." Style="{StaticResource HintText}" TextWrapping="Wrap"/>
+                    <TextBlock x:Name="ShortcutStatus" Text="Shortcut status not checked." Style="{StaticResource HintText}" TextWrapping="Wrap" Visibility="Collapsed" AutomationProperties.LiveSetting="Polite"/>
                   </StackPanel>
-                  <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                    <Button x:Name="ShortcutCapture" Click="CaptureShortcut" PreviewKeyDown="ShortcutKeyDown" LostKeyboardFocus="ShortcutCaptureLostFocus" Style="{StaticResource SecondaryButton}" FontFamily="{StaticResource MonoFont}" ToolTip="Click, then press your shortcut"/>
-                    <Button x:Name="UndoShortcutCapture" Click="CaptureUndoShortcut" PreviewKeyDown="ShortcutKeyDown" LostKeyboardFocus="ShortcutCaptureLostFocus" Style="{StaticResource SecondaryButton}" FontFamily="{StaticResource MonoFont}" Margin="8,0,0,0" ToolTip="Puts your original words back"/>
-                  </StackPanel>
+                  <Button x:Name="ShortcutCapture" Grid.Column="1" Click="CaptureShortcut" PreviewKeyDown="ShortcutKeyDown" LostKeyboardFocus="ShortcutCaptureLostFocus" Style="{StaticResource SecondaryButton}" FontFamily="{StaticResource MonoFont}" ToolTip="Click, then press your shortcut" AutomationProperties.Name="Dictation shortcut"/>
                 </Grid>
               </Border>
-              <Border Style="{StaticResource SettingsRow}">
-                <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                  <StackPanel>
-                    <TextBlock Text="Ask Ivy" Style="{StaticResource RowLabel}"/>
-                    <TextBlock Text="Select text, press the shortcut, say what you want, then press it again." Style="{StaticResource HintText}" TextWrapping="Wrap"/>
-                    <TextBlock Text="Nothing is inserted until you accept." Style="{StaticResource HintText}" TextWrapping="Wrap"/>
-                    <TextBlock Text="Ask Ivy follows each app's learned style." Style="{StaticResource HintText}" TextWrapping="Wrap"/>
-                    <CheckBox x:Name="ShowSelectionBubble" Content="Show Ask Ivy beside selected text" Margin="0,8,0,0" ToolTip="Shows a button when text is selected. Nothing is sent until you click." AutomationProperties.Name="Show the Ask Ivy bubble when text is selected"/>
-                    <TextBlock x:Name="CommandShortcutStatus" Text="Ask Ivy shortcut status not checked." Style="{StaticResource HintText}" TextWrapping="Wrap" Margin="0,2,0,0"/>
-                  </StackPanel>
-                  <Button x:Name="CommandShortcutCapture" Grid.Column="1" Click="CaptureCommandShortcut" PreviewKeyDown="ShortcutKeyDown" LostKeyboardFocus="ShortcutCaptureLostFocus" Style="{StaticResource SecondaryButton}" FontFamily="{StaticResource MonoFont}"/>
-                </Grid>
-              </Border>
-              <!-- The host's verdict on the keys above. Without this the app could say "shortcut
-                   taken" in the pill while this page showed the key as bound. -->
-              <TextBlock x:Name="ShortcutProblem" Foreground="{StaticResource StatusDanger}" FontSize="12" TextWrapping="Wrap" Margin="16,8,16,10" Visibility="Collapsed"/>
-
               <Border Style="{StaticResource SettingsRow}">
                 <Grid>
                   <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                   <StackPanel>
                     <TextBlock Text="Spoken language" Style="{StaticResource RowLabel}"/>
-                    <TextBlock Text="Search all eight languages. Auto handles mixed sentences." Style="{StaticResource HintText}" TextWrapping="Wrap"/>
+                    <TextBlock Text="Choose a language, or detect it automatically." Style="{StaticResource HintText}" TextWrapping="Wrap"/>
                   </StackPanel>
-                  <ComboBox x:Name="SpokenLanguage" Grid.Column="1" Style="{StaticResource FieldCombo}" IsEditable="True" IsTextSearchEnabled="True" TextSearch.TextPath="Search" DisplayMemberPath="Display" SelectedValuePath="Code" AutomationProperties.Name="Spoken language, type to search" ToolTip="Type a language name to search. Auto handles mixed sentences."/>
+                  <ComboBox x:Name="SpokenLanguage" Grid.Column="1" Style="{StaticResource FieldCombo}" IsTextSearchEnabled="True" TextSearch.TextPath="Display" DisplayMemberPath="Display" SelectedValuePath="Code" AutomationProperties.Name="Spoken language" ToolTip="Choose a language, or detect it automatically for mixed speech."/>
                 </Grid>
               </Border>
 
@@ -101,7 +81,7 @@
                   <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                   <StackPanel>
                     <TextBlock Text="Microphone" Style="{StaticResource RowLabel}"/>
-                    <TextBlock Text="Follows whatever Windows is using, including a new headset." Style="{StaticResource HintText}"/>
+                    <TextBlock Text="Use your Windows default or choose a device." Style="{StaticResource HintText}" TextWrapping="Wrap"/>
                   </StackPanel>
                   <ComboBox x:Name="Microphone" Grid.Column="1" Style="{StaticResource FieldCombo}" AutomationProperties.Name="Microphone" ToolTip="Follows whatever mic Windows is using, including a new headset.">
                     <ComboBox.ItemTemplate>
@@ -118,11 +98,43 @@
                   <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                   <StackPanel>
                     <TextBlock Text="Trigger" Style="{StaticResource RowLabel}"/>
-                    <TextBlock Text="Press once to start and stop, or hold the key while you speak." Style="{StaticResource HintText}"/>
+                    <TextBlock Text="Press to start and stop, or hold while speaking." Style="{StaticResource HintText}" TextWrapping="Wrap"/>
                   </StackPanel>
                   <ComboBox x:Name="ShortcutMode" Grid.Column="1" Style="{StaticResource FieldCombo}" SelectedIndex="0"><ComboBoxItem Content="Press once to start and stop"/><ComboBoxItem Content="Hold while you speak"/></ComboBox>
                 </Grid>
               </Border>
+            </StackPanel>
+          </Border>
+
+          <TextBlock Text="Shortcuts and Ask Ivy" Style="{StaticResource GroupHeading}"/>
+          <Border Style="{StaticResource CardGroup}">
+            <StackPanel>
+              <Border Style="{StaticResource SettingsRow}">
+                <Grid>
+                  <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                  <StackPanel Margin="0,0,12,0">
+                    <TextBlock Text="Undo shortcut" Style="{StaticResource RowLabel}"/>
+                    <TextBlock Text="Restore your original words." Style="{StaticResource HintText}" TextWrapping="Wrap"/>
+                    <TextBlock x:Name="UndoStatus" Text="Undo status not checked." Style="{StaticResource HintText}" TextWrapping="Wrap" Visibility="Collapsed" AutomationProperties.LiveSetting="Polite"/>
+                  </StackPanel>
+                  <Button x:Name="UndoShortcutCapture" Grid.Column="1" Click="CaptureUndoShortcut" PreviewKeyDown="ShortcutKeyDown" LostKeyboardFocus="ShortcutCaptureLostFocus" Style="{StaticResource SecondaryButton}" FontFamily="{StaticResource MonoFont}" ToolTip="Click, then press your undo shortcut" AutomationProperties.Name="Undo shortcut"/>
+                </Grid>
+              </Border>
+              <Border Style="{StaticResource SettingsRow}">
+                <Grid>
+                  <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                  <StackPanel Margin="0,0,12,0">
+                    <TextBlock Text="Ask Ivy shortcut" Style="{StaticResource RowLabel}"/>
+                    <TextBlock Text="Ask for a change to selected text; review it before inserting." Style="{StaticResource HintText}" TextWrapping="Wrap"/>
+                    <TextBlock x:Name="CommandShortcutStatus" Text="Ask Ivy shortcut status not checked." Style="{StaticResource HintText}" TextWrapping="Wrap" Visibility="Collapsed" AutomationProperties.LiveSetting="Polite"/>
+                  </StackPanel>
+                  <Button x:Name="CommandShortcutCapture" Grid.Column="1" Click="CaptureCommandShortcut" PreviewKeyDown="ShortcutKeyDown" LostKeyboardFocus="ShortcutCaptureLostFocus" Style="{StaticResource SecondaryButton}" FontFamily="{StaticResource MonoFont}" AutomationProperties.Name="Ask Ivy shortcut"/>
+                </Grid>
+              </Border>
+              <Border Style="{StaticResource SettingsRow}" BorderThickness="0">
+                <CheckBox x:Name="ShowSelectionBubble" Content="Show Ask Ivy beside selected text" ToolTip="Shows a button when text is selected. Nothing is sent until you click." AutomationProperties.Name="Show the Ask Ivy bubble when text is selected"/>
+              </Border>
+              <TextBlock x:Name="ShortcutProblem" Foreground="{StaticResource StatusDanger}" FontSize="12" TextWrapping="Wrap" Margin="16,8,16,10" Visibility="Collapsed" AutomationProperties.LiveSetting="Polite"/>
             </StackPanel>
           </Border>
 
@@ -153,14 +165,14 @@
             </StackPanel>
           </Border>
 
-          <TextBlock Text="Offline speech" Style="{StaticResource GroupHeading}"/>
+          <TextBlock Text="Speech engine" Style="{StaticResource GroupHeading}"/>
           <Border Style="{StaticResource Card}">
             <StackPanel>
               <Grid>
                 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                 <StackPanel>
                   <TextBlock Text="Engine" Style="{StaticResource RowLabel}"/>
-                  <TextBlock Text="Auto uses Groq, then Windows speech. Offline only never uploads audio." Style="{StaticResource HintText}" TextWrapping="Wrap"/>
+                  <TextBlock Text="Cloud sends audio to Groq. Offline only keeps audio on this device." Style="{StaticResource HintText}" TextWrapping="Wrap"/>
                 </StackPanel>
                 <ComboBox x:Name="TranscriptionMode" Grid.Column="1" Style="{StaticResource FieldCombo}" SelectionChanged="TranscriptionModeChanged" AutomationProperties.Name="Speech engine">
                   <ComboBoxItem Content="Auto · cloud, then offline"/>
@@ -168,6 +180,8 @@
                   <ComboBoxItem Content="Offline only"/>
                 </ComboBox>
               </Grid>
+              <Expander x:Name="OfflineSpeechDetails" Header="Manage offline speech" Margin="0,12,0,0" AutomationProperties.Name="Manage offline speech">
+                <StackPanel>
               <TextBlock Text="Windows speech uses language packs from Windows. No key is needed for offline only." Style="{StaticResource HintText}" TextWrapping="Wrap" Margin="0,10,0,0"/>
               <TextBlock Text="Offline speech uses uncompressed audio; the upload size setting applies to the cloud." Style="{StaticResource HintText}" TextWrapping="Wrap" Margin="0,4,0,0"/>
               <TextBlock x:Name="LocalSpeechStatus" Style="{StaticResource HintText}" TextWrapping="Wrap" Margin="0,6,0,0" AutomationProperties.LiveSetting="Polite"/>
@@ -177,15 +191,19 @@
               </WrapPanel>
               <StackPanel x:Name="LocalSpeechList" Margin="0,8,0,0"/>
               <TextBlock Text="Arabic, Hebrew and Urdu read right to left. Spell-checking is unchanged." Style="{StaticResource HintText}" TextWrapping="Wrap" Margin="0,6,0,0"/>
+                </StackPanel>
+              </Expander>
             </StackPanel>
           </Border>
 
           <Expander Style="{StaticResource Faq}" Margin="0,24,0,0">
             <StackPanel>
-              <TextBlock Text="How the two keys work" Style="{StaticResource FaqHead}"/>
+              <TextBlock Text="How shortcuts work" Style="{StaticResource FaqHead}"/>
               <TextBlock Text="Pick a key and modifiers. Hold mode listens while you hold it." Style="{StaticResource FaqLine}"/>
               <TextBlock Text="Undo puts your own words back. It works for one minute, in the same box." Style="{StaticResource FaqLine}"/>
               <TextBlock Text="If Windows refuses the key, this page says so and your old key keeps working." Style="{StaticResource FaqLine}"/>
+              <TextBlock Text="How Ask Ivy works" Style="{StaticResource FaqHead}"/>
+              <TextBlock Text="Select text, press the shortcut, say what you want and press it again. Review the result before accepting it." Style="{StaticResource FaqLine}"/>
               <TextBlock Text="Why the microphone follows Windows" Style="{StaticResource FaqHead}"/>
               <TextBlock Text="By default Ivy Say follows Windows, so a new headset just works." Style="{StaticResource FaqLine}"/>
             </StackPanel>
@@ -455,8 +473,7 @@
         <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
         <Ellipse x:Name="SaveDot" Width="6" Height="6" Fill="{StaticResource StatusSuccess}" VerticalAlignment="Center"/>
         <TextBlock x:Name="SaveState" Grid.Column="1" Text="All changes saved" TextWrapping="Wrap" Foreground="{StaticResource mutedForeground}" FontSize="12" VerticalAlignment="Center" Margin="8,0,0,0"/>
-        <Button x:Name="GeneralSettingsSave" Grid.Column="2" Content="Save" Click="SavePreferences" Style="{StaticResource PrimaryButton}" Margin="0,0,8,0"/>
-        <Button Grid.Column="3" Content="Back to Home" Click="BackToGarden" Style="{StaticResource SecondaryButton}"/>
+        <Button x:Name="GeneralSettingsSave" Grid.Column="2" Content="Save" Click="SavePreferences" Style="{StaticResource PrimaryButton}"/>
       </Grid>
     </Border>
   </Grid>

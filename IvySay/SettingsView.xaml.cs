@@ -83,6 +83,8 @@ public partial class SettingsView : UserControl
             if (!chosenCommand.Valid || chosenCommand == selectedUndoShortcut || (chosenCommand.Key == selectedShortcut.Key && chosenCommand.Modifiers == selectedShortcut.Modifiers)) return;
             selectedCommandShortcut = chosenCommand;
             CommandShortcutStatus.Text = "Ask Ivy shortcut not checked until saved.";
+            ShortcutStatus.Visibility = Visibility.Visible;
+            CommandShortcutStatus.Visibility = Visibility.Visible;
         }
         else if (capturingUndo)
         {
@@ -91,6 +93,7 @@ public partial class SettingsView : UserControl
             if (!chosenUndo.Valid || chosenUndo == selectedShortcut || chosenUndo == selectedCommandShortcut) return;
             selectedUndoShortcut = chosenUndo;
             UndoStatus.Text = "Undo shortcut not checked until saved.";
+            UndoStatus.Visibility = Visibility.Visible;
         }
         else
         {
@@ -561,6 +564,9 @@ public partial class SettingsView : UserControl
         ShortcutStatus.Text = dictationRegistered ? "Dictation shortcut registered with Windows." : "Dictation shortcut is not registered.";
         UndoStatus.Text = undoRegistered ? "Undo shortcut registered with Windows." : "Undo shortcut is not registered; choose another.";
         CommandShortcutStatus.Text = commandRegistered ? "Ask Ivy shortcut registered with Windows." : "Ask Ivy shortcut is not registered; choose another.";
+        ShortcutStatus.Visibility = dictationRegistered ? Visibility.Collapsed : Visibility.Visible;
+        UndoStatus.Visibility = undoRegistered ? Visibility.Collapsed : Visibility.Visible;
+        CommandShortcutStatus.Visibility = commandRegistered ? Visibility.Collapsed : Visibility.Visible;
     }
 
     internal void RefreshMicrophones()
