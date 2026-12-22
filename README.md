@@ -77,7 +77,7 @@ Enter the key in settings, focus a text field, and use the shortcut. The setting
 
 ### First-run setup
 
-A new installation opens Home with three steps: save your Groq key, test the registered dictation shortcut, and try a practice dictation. The initial dictation shortcut is **Win + Alt + Space**; if Windows cannot register it, choose another in Settings. Undo defaults to **Ctrl + Alt + Z**. Existing bare-backtick undo bindings are migrated to the safer modified default. The practice step needs a working microphone, network connection, and valid Groq key.
+A new installation opens Home with three steps: save your Groq key, test the registered dictation shortcut, and try a practice dictation. The initial dictation shortcut is **Win + Alt + Space**; if Windows cannot register it, choose another in Settings. Undo defaults to **Ctrl + Alt + Z**. Ivy waits for the shortcut keys to be released and attempts to replace only a verified selection in the original field; fields that do not expose a verifiable text range offer **Copy original words** instead. The user and the target app can still change the field between checks, so this is best effort rather than an OS-level transaction. Existing bare-backtick undo bindings are migrated to the safer modified default. The practice step needs a working microphone, network connection, and valid Groq key.
 
 ## Start with Windows
 

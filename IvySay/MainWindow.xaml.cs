@@ -1936,7 +1936,7 @@ public partial class MainWindow : Window
             var entry = undoBuffer.Peek!;
             HideUndoButton();
             try { Clipboard.SetText(entry.Original); SetStatus("Original words copied", "Paste them where you need them", PillState.Done); }
-            catch { SetStatus("Could not copy original words", "Try Session recovery instead", PillState.Problem); }
+            catch { SaveRecovery(entry.Original, "Could not copy the original words. They are available here to review and copy.", false); }
             return;
         }
         SetStatus("Nothing undone", decision.Reason, PillState.Problem);
