@@ -100,6 +100,15 @@ public sealed class IvyBudView : FrameworkElement
         base.OnRender(dc);
         double w = ActualWidth, h = ActualHeight;
         if (w <= 2 || h <= 2) return;
+        // The supplied mark stays consistent with the tray and window branding. The state
+        // glyph remains separate, so progress and error states still differ in shape.
+        BrandLogo.Draw(dc, w, h, backing: true);
+        double badgeSide = Math.Min(w, h) * 0.43;
+        double badgeX = (w - Math.Min(w, h)) / 2 + Math.Min(w, h) - badgeSide;
+        double badgeY = (h - Math.Min(w, h)) / 2 + Math.Min(w, h) - badgeSide;
+        dc.DrawEllipse(Brushes.Black, null, new Point(badgeX + badgeSide / 2, badgeY + badgeSide / 2), badgeSide / 2, badgeSide / 2);
+        dc.PushTransform(new TranslateTransform(badgeX, badgeY));
+        dc.PushTransform(new ScaleTransform(badgeSide / w, badgeSide / h));
         var pen = new Pen(Stem, 1.6) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round, LineJoin = PenLineJoin.Round };
         pen.Freeze();
         double growth = Math.Clamp(Growth, 0, 1);
@@ -119,7 +128,8 @@ public sealed class IvyBudView : FrameworkElement
             case BudState.Leaf: DrawLeaf(dc, w, h, pen); break;
             case BudState.Knot: DrawKnot(dc, w, h, pen); break;
         }
-        dc.Pop(); dc.Pop();
+        dc.Pop(); dc.Pop(); // state motion
+        dc.Pop(); dc.Pop(); // badge positioning
     }
 
     // Rest: a closed seed. A short vertical with a filled oval head, sitting on the baseline.
