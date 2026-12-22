@@ -24,7 +24,7 @@ public class SpeechLanguagesTests
         Assert.Equal(new[] { "ar", "he", "ur" }, SpeechLanguages.All.Where(x => x.Rtl).Select(x => x.Code));
         Assert.Equal("ar-SA", SpeechLanguages.CultureFor("ar"));
         Assert.Equal("he-IL", SpeechLanguages.CultureFor("he"));
-        Assert.Equal("العربية", SpeechLanguages.All.Single(x => x.Code == "ar").Display);
+        Assert.Equal("العربية · Arabic", SpeechLanguages.All.Single(x => x.Code == "ar").Display);
         Assert.Equal("English", SpeechLanguages.All.Single(x => x.Code == "en").Display);
         Assert.Contains("Arabic", SpeechLanguages.All.Single(x => x.Code == "ar").Search);
         Assert.Equal(8, SpeechLanguages.All.Count(x => x.Code != "auto" && x.FirstSentence.Length > 0));

@@ -8,7 +8,7 @@ internal sealed record SpeechLanguage(string Code, string Name, string EnglishNa
     // The picker shows the language in its own script; the English name remains the search term
     // so somebody who only knows "Arabic" can still find العربية. This is not a translation of
     // the interface, and the UI does not claim to be one.
-    public string Display => Name;
+    public string Display => Name == EnglishName ? Name : $"{Name} · {EnglishName}";
     public string Search => Name + " " + EnglishName;
 }
 internal static class SpeechLanguages
