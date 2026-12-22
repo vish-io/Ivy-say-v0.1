@@ -102,7 +102,7 @@ public sealed class IvyBudView : FrameworkElement
         if (w <= 2 || h <= 2) return;
         // The supplied mark stays consistent with the tray and window branding. The state
         // glyph remains separate, so progress and error states still differ in shape.
-        BrandLogo.Draw(dc, w, h, backing: true);
+        BrandLogo.Draw(dc, w, h);
         double badgeSide = Math.Min(w, h) * 0.43;
         double badgeX = (w - Math.Min(w, h)) / 2 + Math.Min(w, h) - badgeSide;
         double badgeY = (h - Math.Min(w, h)) / 2 + Math.Min(w, h) - badgeSide;
