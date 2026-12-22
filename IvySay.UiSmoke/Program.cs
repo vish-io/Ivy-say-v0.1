@@ -1191,7 +1191,7 @@ internal static class Program
         {
             preview.Show();
             preview.UpdateLayout();
-            Check(preview, "Ask Ivy preview");
+            Check(preview, "Ask Ivy preview", darkSurface: true);
             if (preview.FindName("DiffText") is not TextBlock diff || diff.Inlines.Count == 0)
                 throw new Exception("Ask Ivy preview has no diff");
             if (preview.FindName("EnterNote") is not Border note || note.Visibility != Visibility.Visible)
@@ -1202,6 +1202,18 @@ internal static class Program
                 throw new Exception("Ask Ivy preview has no Accept action");
             if (preview.FindName("DetailsPanel") is not StackPanel { Visibility: Visibility.Collapsed } || preview.FindName("DetailsButton") is not Button { Content: "Details" })
                 throw new Exception("Ask Ivy should start as a compact peek with details on demand");
+            // The command card is deliberately smaller than the old full-width review: the result
+            // and three decisions first, the original and tones only after Details.
+            if (preview.Width > 480 || preview.ActualHeight > 360)
+                throw new Exception($"Ask Ivy preview grew back to {preview.Width:F0}x{preview.ActualHeight:F0}");
+            if (preview.FindName("StatusText") is not TextBlock { Visibility: Visibility.Collapsed })
+                throw new Exception("Ask Ivy preview should not open with a paragraph of instructions");
+            if (preview.FindName("PreviewSurface") is not Border surface ||
+                surface.Background is not SolidColorBrush { Color: var surfaceColor } ||
+                surfaceColor != Color.FromRgb(0x1A, 0x1C, 0x20) ||
+                accept.Background is not SolidColorBrush { Color: var accentColor } ||
+                accentColor != Color.FromRgb(0x8E, 0xC5, 0xC0))
+                throw new Exception("Ask Ivy preview should use the dark command surface with a sea-glass Accept");
         }
         finally { preview.Close(); }
         CheckSelectionBubble();
@@ -1673,7 +1685,7 @@ internal static class Program
         Say($"{label}: scrolls {viewport:F0} of {extent:F0}");
     }
 
-    private static void Check(FrameworkElement surface, string tab)
+    private static void Check(FrameworkElement surface, string tab, bool darkSurface = false)
     {
         surface.UpdateLayout();
         // A page has no window of its own now, so the sizes come from the surface being checked.
@@ -1692,9 +1704,16 @@ internal static class Program
             if (bytes[i + 3] > 0 && bytes[i] > 150 && bytes[i + 1] > 150 && bytes[i + 2] > 150) light++;
         }
         Console.WriteLine($"{tab}: {bitmap.PixelWidth}x{bitmap.PixelHeight}, dark pixels {dark}, light pixels {light}");
-        // Paper is a light palette, so "there is text" is now light ink on a pale ground: the
-        // assertion is inverted with the palette, not dropped.
-        if (light < 10000 || dark < 40) throw new Exception($"{tab}: expected visible text on the light Paper surface");
+        // Paper is a light palette, so "there is text" is light ink on a pale ground. The Ask Ivy
+        // command card deliberately uses the floating Bud palette instead: dark ground, light ink.
+        if (darkSurface)
+        {
+            if (light < 200 || dark < 10000) throw new Exception($"{tab}: expected visible text on the dark command surface");
+        }
+        else if (light < 10000 || dark < 40)
+        {
+            throw new Exception($"{tab}: expected visible text on the light Paper surface");
+        }
     }
 
     // The host a Settings page needs to be checked as the user meets it: a real window with a
