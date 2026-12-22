@@ -829,15 +829,41 @@ public partial class MainWindow : Window
             await Task.Delay(40, token);
         if (Native.GetForegroundWindow() != target)
             return new(false, "Click the original text field, then press Accept again.", true);
+        // Hide() hands the foreground back asynchronously. Now that the window is really in front,
+        // run the attach-and-focus path once more so SetFocus lands on the original field rather
+        // than succeeding only against the browser frame.
+        Native.ActivateWindow(target, targetControl);
         try { await Task.Delay(80, token); } catch (OperationCanceledException) { return new(false, "Accept was cancelled.", true); }
-        bool verified = await CorrectionReader.TryAsync(() =>
-            CommandSelection.Verify(target, targetProcessId, selection) ? new object() : null)
-            .WaitAsync(TimeSpan.FromSeconds(2), token) != null;
-        if (!verified || Native.FocusedControl(target) != targetControl || Native.AssessTarget(target).risky)
+        // Browsers can take a moment to put focus back on the editable element after the preview
+        // hides. Give the focused control time to settle before asking UIA to verify the selection.
+        for (int attempt = 0; attempt < 10 && Native.FocusedControl(target) != targetControl; attempt++)
+            await Task.Delay(30, token);
+        if (Native.FocusedControl(target) != targetControl)
+        {
+            CommandSelection.Focus(selection);
+            await Task.Delay(40, token);
+        }
+        // Verify the UIA element, text and range, not the Win32 focus handle alone. Chromium
+        // exposes the editable element through UIA while the focused HWND can be its renderer
+        // frame or even a different child handle; requiring the old handle made every Accept fail
+        // in the browser even though the same selection was still there.
+        bool verified = false;
+        for (int attempt = 0; attempt < 8 && !verified; attempt++)
+        {
+            verified = await CorrectionReader.TryAsync(() =>
+                CommandSelection.Verify(target, targetProcessId, selection) ? new object() : null)
+                .WaitAsync(TimeSpan.FromSeconds(1), token) != null;
+            if (!verified) await Task.Delay(50, token);
+        }
+        if (!verified || Native.AssessTarget(target).risky)
             return new(false, "The original field or selection changed. Nothing was inserted; try again or discard.", true);
+        // Use the handle focus is actually on for the insertion-time guard. The UIA check above
+        // proves the same editable element and the same selection are still there; the old HWND
+        // may legitimately differ in a browser.
+        IntPtr insertionControl = Native.FocusedControl(target);
         try
         {
-            session.Insert(text, target, targetControl, validate: ValidateSettingsTarget);
+            session.Insert(text, target, insertionControl, validate: ValidateSettingsTarget);
         }
         catch (Exception)
         {
@@ -848,7 +874,8 @@ public partial class MainWindow : Window
         if (!pressEnter) return new(true, null);
         try
         {
-            if (Native.GetForegroundWindow() != target || Native.FocusedControl(target) != targetControl || Native.AssessTarget(target).risky)
+            if (Native.GetForegroundWindow() != target || Native.AssessTarget(target).risky ||
+                (insertionControl != IntPtr.Zero && Native.FocusedControl(target) != insertionControl))
                 return new(true, "The text was inserted, but focus changed before Enter; Enter was not sent.");
             ValidateSettingsTarget();
             Native.SendKey(0x0D);

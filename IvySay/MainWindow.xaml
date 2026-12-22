@@ -79,7 +79,10 @@
    <Border x:Name="ProcessingDots" Grid.Column="1" Visibility="Collapsed" CornerRadius="{StaticResource PillControlCorners}" Background="#23262B" BorderBrush="#2E3238" BorderThickness="1" Padding="7,5" Margin="0,0,8,0" VerticalAlignment="Center"><local:PillThinkingDots Width="35" Height="10"/></Border>
    <local:PillMeter x:Name="InputMeter" Grid.Column="1" Width="118" Height="24" Margin="0,0,8,0" VerticalAlignment="Center" Visibility="Collapsed"/>
    <TextBlock x:Name="StatusTitle" Grid.Column="2" VerticalAlignment="Center" Text="Ready" Foreground="#F4F2EE" FontFamily="Fonts/#Instrument Sans, Segoe UI, Nirmala UI" FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}" AutomationProperties.Name="Dictation status"/>
-   <TextBlock x:Name="ProcessingDetail" Grid.Column="3" Visibility="Collapsed" Margin="6,0,0,0" VerticalAlignment="Center" Foreground="#A6A9B0" FontSize="11" TextTrimming="CharacterEllipsis" AutomationProperties.Name="Processing detail"/>
+   <!-- The detail is two points smaller than the state word it sits beside. With both boxes
+        centre-aligned its optical midline rides a device pixel high; the extra top margin settles
+        the smaller line onto the state word for every status string, not just "Not inserted yet". -->
+   <TextBlock x:Name="ProcessingDetail" Grid.Column="3" Visibility="Collapsed" Margin="6,2,0,0" VerticalAlignment="Center" Foreground="#A6A9B0" FontSize="11" TextTrimming="CharacterEllipsis" AutomationProperties.Name="Processing detail"/>
    <!-- The elapsed time is a chip, not a sentence: it changes every second and must not drag the
         rest of the row around as it grows. -->
    <!-- Inlined rather than styled: this window deliberately merges no theme, so a StaticResource
