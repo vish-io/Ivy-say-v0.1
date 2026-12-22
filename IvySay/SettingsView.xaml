@@ -203,7 +203,7 @@
               <TextBlock Text="Undo puts your own words back. It works for one minute, in the same box." Style="{StaticResource FaqLine}"/>
               <TextBlock Text="If Windows refuses the key, this page says so and your old key keeps working." Style="{StaticResource FaqLine}"/>
               <TextBlock Text="How Ask Ivy works" Style="{StaticResource FaqHead}"/>
-              <TextBlock Text="Select text, press the shortcut, say what you want and press it again. Review the result before accepting it." Style="{StaticResource FaqLine}"/>
+              <TextBlock Text="Select text, press the shortcut, speak, and press it again. Review before accepting." Style="{StaticResource FaqLine}"/>
               <TextBlock Text="Why the microphone follows Windows" Style="{StaticResource FaqHead}"/>
               <TextBlock Text="By default Ivy Say follows Windows, so a new headset just works." Style="{StaticResource FaqLine}"/>
             </StackPanel>
