@@ -5,9 +5,9 @@ internal static class MotionSpec
 {
     // The cadence every hand-drawn surface paces itself to. WPF already delivers one
     // CompositionTarget.Rendering callback per presented frame; this is the floor that keeps a
-    // slow ambient scene from being redrawn on a 144 Hz monitor four times faster than the eye can
-    // read it, while still matching a 60 Hz display. It is one number instead of a 1d/30 literal
-    // in each view, so the Bud, the Garden and the pill cannot drift onto different clocks.
+    // scene from being redrawn on a 144 Hz monitor more than twice as often as the eye can read
+    // the movement, while still matching a 60 Hz display. It is one number instead of a 1d/30
+    // literal in each view, so the Bud and the Garden cannot drift onto different clocks.
     internal const double FrameSeconds = 1d / 60;
 
     internal const int PressMs = 90, ReleaseMs = 180, StateMs = 160, MenuMs = 180, PageMs = 240, DialogMs = 220;
@@ -27,9 +27,9 @@ internal static class MotionSpec
     // short enough that the state word beside it never feels behind.
     internal const int BudMs = 240;
 
-    // The Garden's three entrance layers share one duration and differ only by when they start.
-    // Different durations look like three unrelated animations; one duration with a stagger reads
-    // as one page arriving in order.
+    // The Garden's three entrance layers start together and each later one takes a fixed step
+    // longer, so the heading settles first and the statistics last. One rhythm, three lengths;
+    // three unrelated durations would read as three different animations.
     internal const int GardenEntranceMs = 300, GardenEntranceStaggerMs = 130;
 
     // The resting mark breathes; it must not blink. The full cycle is twice this, and the floor

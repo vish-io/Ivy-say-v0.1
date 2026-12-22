@@ -30,8 +30,24 @@ internal static class Lively
         element.RenderTransform = node.Group;
         return node;
     }
+    // Every UI transition shares the pill's curve. CubicEase EaseOut leaves its resting point at
+    // full speed, which reads as a lurch on a 200 ms entrance; the pill had already moved to a
+    // softer start, so the windows beside it were the last place still using the old curve.
+    //
+    // EasingFunctionBase applies the mode by reflecting EaseInCore, so this wrapper is the
+    // identity that makes its public Ease(t) equal IslandEase.EaseOutSoft(t). Keeping one curve
+    // means a page, a dialog, a menu and the pill cannot disagree about how motion feels.
+    private sealed class SoftEase : EasingFunctionBase
+    {
+        protected override double EaseInCore(double normalizedTime) =>
+            1 - IslandEase.EaseOutSoft(1 - Math.Clamp(normalizedTime, 0, 1));
+        protected override Freezable CreateInstanceCore() => new SoftEase();
+    }
+    // Callers that start an animation of their own (the switch thumb, the success breath) use the
+    // same instance shape rather than falling back to a different curve for one control.
+    internal static EasingFunctionBase Easing() => new SoftEase();
     private static DoubleAnimation Tween(double from, double to, int ms) => new(from, to, TimeSpan.FromMilliseconds(ms))
-    { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }, FillBehavior = FillBehavior.Stop };
+    { EasingFunction = Easing(), FillBehavior = FillBehavior.Stop };
     private static void Fade(UIElement element, double from, int ms)
     {
         element.BeginAnimation(UIElement.OpacityProperty, null);
@@ -92,7 +108,7 @@ internal static class Lively
         scale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
         scale.ScaleX = target;
         if (animate && MotionAllowed && Math.Abs(from - target) > .001)
-            scale.BeginAnimation(ScaleTransform.ScaleXProperty, Tween(from, target, 520));
+            scale.BeginAnimation(ScaleTransform.ScaleXProperty, Tween(from, target, MotionSpec.ProgressMs));
     }
     public static void FadeIn(UIElement element, int milliseconds = MotionSpec.StateMs) => Fade(element, .88, milliseconds);
     public static void RiseIn(UIElement element) => Shift(element, 0, MotionSpec.PanelDistance, MotionSpec.DialogMs);

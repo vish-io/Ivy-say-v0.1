@@ -73,6 +73,6 @@ internal static class MotionSwitch
         shift.X = target;
         if (animate && box.IsLoaded && Lively.MotionAllowed && Math.Abs(from - target) > .01)
             shift.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(from, target, TimeSpan.FromMilliseconds(MotionSpec.ReleaseMs))
-            { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }, FillBehavior = FillBehavior.Stop });
+            { EasingFunction = Lively.Easing(), FillBehavior = FillBehavior.Stop });
     }
 }
