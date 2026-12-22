@@ -108,6 +108,30 @@ internal static class Program
                 double workingWidth = pillRow.DesiredSize.Width + contentInset;
                 Say($"measure: working pill {workingWidth:F0} px of {maxPillWidth:F0} available at {workingWidth / maxPillWidth:P0}");
                 if (workingWidth > maxPillWidth) throw new Exception($"Cancel needs {workingWidth:F0} px and the pill holds {maxPillWidth:F0}");
+                // The confirmation must fit its actual text, not inherit the listening pill's
+                // 176 px minimum. Keep enough room for both variants of the optional action.
+                var shapeFlags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+                var shapeType = main.GetType();
+                var settleShape = shapeType.GetMethod("ApplyIslandShape", shapeFlags)!;
+                setStatus.Invoke(main, new[] { "Sent · 1.4s", "Typed for you", Enum.Parse(pillStateType, "Done") });
+                pillRow.Visibility = Visibility.Visible;
+                settleShape.Invoke(main, new object[] { true, false });
+                pillRow.Measure(new Size(double.PositiveInfinity, expandedHeight));
+                double sentNatural = pillRow.DesiredSize.Width + contentInset;
+                if (pillSurface.Width >= 176 || pillSurface.Width + 0.5 < sentNatural)
+                    throw new Exception($"Sent pill must fit its content without excess width: {pillSurface.Width:F0} px for {sentNatural:F0} px");
+                foreach (string label in new[] { "Undo", "Copy original" })
+                {
+                    undoAction.Content = label;
+                    undoAction.Visibility = Visibility.Visible;
+                    settleShape.Invoke(main, new object[] { true, false });
+                    pillRow.Measure(new Size(double.PositiveInfinity, expandedHeight));
+                    double needed = pillRow.DesiredSize.Width + contentInset;
+                    if (pillSurface.Width + 0.5 < needed || pillSurface.Width > maxPillWidth)
+                        throw new Exception($"Sent pill clips {label}: {pillSurface.Width:F0} px for {needed:F0} px");
+                }
+                undoAction.Visibility = Visibility.Collapsed;
+                setStatus.Invoke(main, new[] { "Tidying…", "Not inserted yet", Enum.Parse(pillStateType, "Working") });
                 // A streaming draft uses the existing secondary line rather than a second text
                 // block. It must stay display-only, keep "Not inserted" visible, and leave room.
                 // Use the widest legal tail (80 W characters) so the measurement is the real

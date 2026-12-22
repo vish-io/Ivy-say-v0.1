@@ -190,7 +190,7 @@ public partial class MainWindow : Window
             }
             else chunkSession.Update(recorder.SnapshotPcm());
         };
-        undoVisibilityTimer.Tick += (_, _) => { undoVisibilityTimer.Stop(); UndoButton.Visibility = Visibility.Collapsed; };
+        undoVisibilityTimer.Tick += (_, _) => { undoVisibilityTimer.Stop(); UndoButton.Visibility = Visibility.Collapsed; RefreshIslandWidth(); };
         retryExpiryTimer.Tick += (_, _) => PruneFailedAudio();
         recordingTimer.Tick += async (_, _) => { recordingTimer.Stop(); if (recorder != null) { memorySafetyStop = true; await ToggleAsync(); } };
         historyCleanupTimer.Tick += (_, _) => _ = CleanupHistoryAsync();
@@ -1889,6 +1889,8 @@ public partial class MainWindow : Window
         undoVisibilityTimer.Stop();
         undoVisibilityTimer.Start();
         RefreshUndoVisibility();
+        // Undo may become available after the completion status was measured.
+        RefreshIslandWidth();
     }
     // Undo is a resting-state action. During listening, working and failure the pill already
     // has a more urgent action, and three action groups would leave the preview no room in a
@@ -2799,6 +2801,9 @@ public partial class MainWindow : Window
     // The open pill's height depends on the state: the mock's working pill is 44 px, and its
     // sent confirmation is the shorter 36 px one. Both rest on the same bottom line.
     private double PillHeight() => pillVisualState == "done" ? IslandGeometry.SentHeight : IslandGeometry.ExpandedHeight;
+    private double ExpandedIslandWidth() => pillVisualState == "done"
+        ? IslandGeometry.CompletionWidth(IslandContentWidth())
+        : IslandGeometry.ExpandedWidth(IslandContentWidth());
     // One place decides what the surface looks like. "Settle" is the state the island must
     // converge to for the current pillVisualState; the animated path is only a transition
     // towards it, and every animation ends by re-applying it. That makes a stuck or
@@ -2810,7 +2815,7 @@ public partial class MainWindow : Window
         islandExpanded = expanded;
         if (animate && IslandMotionAllowed && IsVisible && PillSurface.IsLoaded)
         {
-            double width = expanded ? IslandGeometry.ExpandedWidth(IslandContentWidth()) : IslandGeometry.CollapsedWidth;
+            double width = expanded ? ExpandedIslandWidth() : IslandGeometry.CollapsedWidth;
             StartMorph(expanded ? IslandShape.Expanded(width, PillHeight()) : IslandShape.Collapsed,
                 expanded ? IslandGeometry.ExpandDuration : IslandGeometry.CollapseDuration);
             return; // The morph owns the shape until it completes and settles.
@@ -2955,7 +2960,7 @@ public partial class MainWindow : Window
     {
         StopMorph();
         bool expanded = islandExpanded;
-        double width = expanded ? IslandGeometry.ExpandedWidth(IslandContentWidth()) : IslandGeometry.CollapsedWidth;
+        double width = expanded ? ExpandedIslandWidth() : IslandGeometry.CollapsedWidth;
         var shape = expanded ? IslandShape.Expanded(width, PillHeight()) : IslandShape.Collapsed;
         ApplyShape(shape, final: true);
         PillSurface.Cursor = expanded ? AppCursors.Hand : AppCursors.Arrow;
@@ -3006,7 +3011,7 @@ public partial class MainWindow : Window
     private void RefreshIslandWidth()
     {
         if (!islandExpanded) return;
-        double width = IslandGeometry.ExpandedWidth(IslandContentWidth());
+        double width = ExpandedIslandWidth();
         double height = PillHeight();
         if (Math.Abs(width - PillSurface.Width) < 1 && Math.Abs(height - PillSurface.Height) < 0.5)
         {
