@@ -44,7 +44,7 @@
      <Style x:Key="MenuRow" TargetType="Grid"><Setter Property="MinWidth" Value="188"/></Style>
     </ContextMenu.Resources>
     <ContextMenu.Template><ControlTemplate TargetType="ContextMenu"><Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="12" Padding="{TemplateBinding Padding}"><StackPanel IsItemsHost="True"/></Border></ControlTemplate></ContextMenu.Template>
-    <MenuItem Click="OpenGarden"><MenuItem.Header><Grid Style="{StaticResource MenuRow}"><Grid.ColumnDefinitions><ColumnDefinition Width="26"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><TextBlock Text="❦" Style="{StaticResource MenuIcon}"/><TextBlock Grid.Column="1" Text="Open Ivy Say" VerticalAlignment="Center"/></Grid></MenuItem.Header></MenuItem>
+    <MenuItem Click="OpenGarden"><MenuItem.Header><Grid Style="{StaticResource MenuRow}"><Grid.ColumnDefinitions><ColumnDefinition Width="26"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><Border Width="18" Height="18" CornerRadius="9" Background="#FFFFFF" VerticalAlignment="Center" HorizontalAlignment="Left"><local:IvyMark Width="15" Height="15"/></Border><TextBlock Grid.Column="1" Text="Open Ivy Say" VerticalAlignment="Center"/></Grid></MenuItem.Header></MenuItem>
     <MenuItem Click="OpenSettings"><MenuItem.Header><Grid Style="{StaticResource MenuRow}"><Grid.ColumnDefinitions><ColumnDefinition Width="26"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock Text="⚙" Style="{StaticResource MenuIcon}"/><TextBlock Grid.Column="1" Text="Settings" VerticalAlignment="Center"/><TextBlock Grid.Column="2" Text="Ctrl+, " Margin="8,0,0,0" Style="{StaticResource MenuKey}"/></Grid></MenuItem.Header></MenuItem>
     <MenuItem x:Name="MissedFirstWordMenu" Visibility="Collapsed" Click="MissedFirstWordClicked"><MenuItem.Header><Grid Style="{StaticResource MenuRow}"><Grid.ColumnDefinitions><ColumnDefinition Width="26"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><TextBlock Text="?" Style="{StaticResource MenuIcon}"/><TextBlock Grid.Column="1" Text="Missed the first word?" VerticalAlignment="Center"/></Grid></MenuItem.Header></MenuItem>
     <MenuItem x:Name="RecoveryMenuItem" Visibility="Collapsed" Click="RecoverLastClicked"><MenuItem.Header><Grid Style="{StaticResource MenuRow}"><Grid.ColumnDefinitions><ColumnDefinition Width="26"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><TextBlock Text="↶" Style="{StaticResource MenuIcon}"/><TextBlock Grid.Column="1" Text="Session recovery" VerticalAlignment="Center"/></Grid></MenuItem.Header></MenuItem>
@@ -61,11 +61,10 @@
          cross-fade) and from SurfaceShift (the centring offset) so no two effects share a transform. -->
     <Grid x:Name="PillLayers" RenderTransformOrigin="0.5,0.5"><Grid.RenderTransform><ScaleTransform x:Name="PillLayersScale" ScaleX="1" ScaleY="1"/></Grid.RenderTransform>
     <Grid>
-    <!-- Collapsed: the seed. One 4 px bud mark and nothing else, so the resting bar reads as
-         a presence marker rather than a control. -->
+    <!-- Collapsed: a small branded mark, so the resting bar reads as a presence marker. -->
     <StackPanel x:Name="IslandDots" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" Visibility="Collapsed">
-     <!-- The mock's idle leaf bud: one 12 x 6 leaf in the capsule, breathing slowly. -->
-     <Border x:Name="IdleDot" Width="12" Height="6" CornerRadius="3" Background="#5FD39A" VerticalAlignment="Center"/>
+     <!-- A small branded mark in the resting capsule, breathing slowly. -->
+     <Border x:Name="IdleDot" Width="10" Height="10" CornerRadius="5" Background="#FFFFFF" VerticalAlignment="Center"><local:IvyMark Width="9" Height="9"/></Border>
     </StackPanel>
     <!-- The open pill, in the mock's order: the tone chip, the voice wave, the timer, the stop.
          The state word and the Bud sit between the chip and the wave, and only appear when the

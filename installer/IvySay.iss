@@ -13,6 +13,7 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir=output
 OutputBaseFilename=IvySay-Setup-x64
+SetupIconFile=..\IvySay\IvySay.ico
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern

@@ -108,6 +108,30 @@ internal static class Program
                 double workingWidth = pillRow.DesiredSize.Width + contentInset;
                 Say($"measure: working pill {workingWidth:F0} px of {maxPillWidth:F0} available at {workingWidth / maxPillWidth:P0}");
                 if (workingWidth > maxPillWidth) throw new Exception($"Cancel needs {workingWidth:F0} px and the pill holds {maxPillWidth:F0}");
+                // The confirmation must fit its actual text, not inherit the listening pill's
+                // 176 px minimum. Keep enough room for both variants of the optional action.
+                var shapeFlags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+                var shapeType = main.GetType();
+                var settleShape = shapeType.GetMethod("ApplyIslandShape", shapeFlags)!;
+                setStatus.Invoke(main, new[] { "Sent · 1.4s", "Typed for you", Enum.Parse(pillStateType, "Done") });
+                pillRow.Visibility = Visibility.Visible;
+                settleShape.Invoke(main, new object[] { true, false });
+                pillRow.Measure(new Size(double.PositiveInfinity, expandedHeight));
+                double sentNatural = pillRow.DesiredSize.Width + contentInset;
+                if (pillSurface.Width >= 176 || pillSurface.Width + 0.5 < sentNatural)
+                    throw new Exception($"Sent pill must fit its content without excess width: {pillSurface.Width:F0} px for {sentNatural:F0} px");
+                foreach (string label in new[] { "Undo", "Copy original" })
+                {
+                    undoAction.Content = label;
+                    undoAction.Visibility = Visibility.Visible;
+                    settleShape.Invoke(main, new object[] { true, false });
+                    pillRow.Measure(new Size(double.PositiveInfinity, expandedHeight));
+                    double needed = pillRow.DesiredSize.Width + contentInset;
+                    if (pillSurface.Width + 0.5 < needed || pillSurface.Width > maxPillWidth)
+                        throw new Exception($"Sent pill clips {label}: {pillSurface.Width:F0} px for {needed:F0} px");
+                }
+                undoAction.Visibility = Visibility.Collapsed;
+                setStatus.Invoke(main, new[] { "Tidying…", "Not inserted yet", Enum.Parse(pillStateType, "Working") });
                 // A streaming draft uses the existing secondary line rather than a second text
                 // block. It must stay display-only, keep "Not inserted" visible, and leave room.
                 // Use the widest legal tail (80 W characters) so the measurement is the real
@@ -814,6 +838,20 @@ internal static class Program
                     prefsType.GetMethod("Save")!.Invoke(gardenPrefs, null);
                     garden.RefreshGarden(); garden.UpdateLayout();
                 }
+                var brand = new IvyMark { Width = 40, Height = 40 };
+                brand.Measure(new Size(40, 40)); brand.Arrange(new Rect(0, 0, 40, 40));
+                var brandFrame = new RenderTargetBitmap(40, 40, 96, 96, PixelFormats.Pbgra32);
+                brandFrame.Render(brand);
+                var brandPixels = new byte[40 * 40 * 4]; brandFrame.CopyPixels(brandPixels, 40 * 4, 0);
+                bool green = false, ochre = false;
+                for (int i = 0; i < brandPixels.Length; i += 4)
+                {
+                    byte blue = brandPixels[i], g = brandPixels[i + 1], red = brandPixels[i + 2], alpha = brandPixels[i + 3];
+                    if (alpha > 200 && g > red * 1.2 && g > blue * 1.2) green = true;
+                    if (alpha > 200 && red > g * 1.2 && g > blue * 1.2) ochre = true;
+                }
+                if (!green || !ochre) throw new Exception("The embedded Ivy Say brand mark did not render both logo colours");
+                var budFrames = new List<byte[]>();
                 foreach (IvyBudView.BudState state in Enum.GetValues<IvyBudView.BudState>())
                 {
                     var bud = new IvyBudView { Width = 40, Height = 40, Growth = 1, State = state };
@@ -822,6 +860,8 @@ internal static class Program
                     frame.Render(bud);
                     var pixels = new byte[40 * 40 * 4]; frame.CopyPixels(pixels, 40 * 4, 0);
                     if (!pixels.Where((_, i) => i % 4 == 3).Any(alpha => alpha > 0)) throw new Exception("Empty Bud state: " + state);
+                    if (budFrames.Any(previous => previous.SequenceEqual(pixels))) throw new Exception("Bud states lost their distinct shapes: " + state);
+                    budFrames.Add(pixels);
                 }
                 garden.Close();
                 phase = 17;

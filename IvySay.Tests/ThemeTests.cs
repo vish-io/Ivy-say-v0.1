@@ -157,7 +157,7 @@ public class ThemeTests
         Assert.Contains("Background=\"#8EC5C0\"", undoButton);
         Assert.Contains("problem ? Palette.BudDanger : Palette.BudBorder", Read("IvySay/MainWindow.xaml.cs"));
         // The resting capsule is the mock's idle bud: a leaf inside a 48 x 16 surface.
-        Assert.Contains("x:Name=\"IdleDot\" Width=\"12\" Height=\"6\"", markup);
+        Assert.Contains("x:Name=\"IdleDot\" Width=\"10\" Height=\"10\"", markup);
         Assert.Contains("Width=\"48\" Height=\"16\" CornerRadius=\"8\"", markup);
         // And it floats 24 px above the taskbar, not on the top edge.
         Assert.Contains("BottomGap = 24", Read("IvySay/IslandGeometry.cs"));
@@ -340,6 +340,22 @@ public class ThemeTests
         var mark = Read("IvySay/IvyMark.cs");
         foreach (var type in new[] { "IvyMark", "VineSprig", "LevelBars" })
             Assert.Contains("class " + type, mark);
+    }
+
+    [Fact]
+    public void BrandSurfacesShareTheSuppliedLogo()
+    {
+        Assert.True(File.Exists(Path.Combine(RepoRoot(), "IvySay/Assets/Brand/IvySayLogo.png")));
+        Assert.Contains("Assets\\Brand\\*.png", Read("IvySay/IvySay.csproj"));
+        Assert.Contains("IvySayLogo.png", Read("IvySay/BrandLogo.cs"));
+        Assert.Contains("BrandLogo.Draw", Read("IvySay/IvyMark.cs"));
+        Assert.Contains("BrandLogo.Draw", Read("IvySay/IvyBudView.cs"));
+        Assert.Contains("SetupIconFile=..\\IvySay\\IvySay.ico", Read("installer/IvySay.iss"));
+        // ICO contains a multi-size image directory for the tray, windows and installer.
+        byte[] icon = File.ReadAllBytes(Path.Combine(RepoRoot(), "IvySay/IvySay.ico"));
+        Assert.Equal(0, BitConverter.ToUInt16(icon, 0));
+        Assert.Equal(1, BitConverter.ToUInt16(icon, 2));
+        Assert.True(BitConverter.ToUInt16(icon, 4) >= 6);
     }
 
     [Fact]

@@ -21,6 +21,17 @@ public class IslandGeometryTests
     }
 
     [Fact]
+    public void CompletionFitsItsContentWithoutTheListeningMinimum()
+    {
+        Assert.Equal(100, IslandGeometry.CompletionWidth(100));
+        Assert.Equal(IslandGeometry.SentHeight, IslandGeometry.CompletionWidth(0));
+        Assert.Equal(IslandGeometry.WindowWidth - IslandGeometry.WindowPadding * 2, IslandGeometry.CompletionWidth(5000));
+        Assert.True(IslandGeometry.CompletionWidth(100) < IslandGeometry.ExpandedWidth(100));
+        // A longer message or Undo must be given its natural width.
+        Assert.Equal(190, IslandGeometry.CompletionWidth(189.5));
+    }
+
+    [Fact]
     public void ThePillShrinksBackWhenItsContentGetsShorter()
     {
         // The pill's width comes from the measured content row. It must be a pure function of

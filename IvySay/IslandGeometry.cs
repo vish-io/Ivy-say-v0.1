@@ -63,6 +63,11 @@ internal static class IslandGeometry
     public static double ExpandedWidth(double contentWidth) =>
         Math.Clamp(Math.Ceiling(contentWidth), 176, WindowWidth - WindowPadding * 2);
 
+    // Completion has only a short status and, sometimes, an Undo action. Fit both rather than
+    // imposing the wider listening minimum; never make the capsule narrower than its height.
+    public static double CompletionWidth(double contentWidth) =>
+        Math.Clamp(Math.Ceiling(contentWidth), SentHeight, WindowWidth - WindowPadding * 2);
+
     // The width the pill needs for its content: the measured natural width of the pill row
     // plus the surface's own inset. The inset is 12 px of padding at each end, the 1 px border
     // on each side, and 2 px of slack. The padding belongs to the surface, not to the measured
