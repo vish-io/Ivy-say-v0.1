@@ -1,4 +1,4 @@
-using System.Windows;
+﻿using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Controls.Primitives;
@@ -62,6 +62,8 @@ public partial class MainWindow : Window
     private const int menuHotkeyId = 9196, undoHotkeyId = 9198;
     // Quick undo: the last insertion this app made, so "that came out wrong" has an answer.
     private readonly UndoBuffer undoBuffer = new();
+    private UndoSelection.Snapshot? undoSelection;
+    private bool undoInProgress;
     private ShortcutBinding undoShortcut = ShortcutBinding.Default;
     // A2: the one failed recording that may still be retried. Memory only — there is no file, no
     // history entry, no diagnostic record and no crash-report attachment for this audio anywhere.
@@ -619,12 +621,14 @@ public partial class MainWindow : Window
 
     private async Task ToggleAsync((IntPtr Window, uint ProcessId) captured = default)
     {
+        if (undoInProgress) { commandRecording = false; return; }
         if (busy) return;
         idleHideTimer.Stop();
         if (recorder == null)
         {
             HideUndoButton();
             undoBuffer.Clear();
+            undoSelection = null;
             LearningFeedback.Cancel("Learning check stopped because a new dictation started.");
             learningGeneration++; // A new dictation invalidates any pending edit observation.
             if (!EngineReady()) { Diagnostics.Record(DiagnosticKind.DictationFailed, DiagnosticStage.Setup, categoryOverride: DiagnosticError.MissingKey); commandRecording = false; noteInsertTarget = null; practiceInsert = false; ShowPill(); ShowGarden(); garden?.FocusKey(); return; }
@@ -1447,6 +1451,18 @@ public partial class MainWindow : Window
             // The text is in and the target is unchanged, so this is the one insertion quick undo
             // may take back. Remember the raw words too: undo puts those back verbatim.
             undoBuffer.Remember(target, targetControl, targetProcessId, insertedText, raw);
+            undoSelection = null;
+            if (undoBuffer.Peek is { } candidate && candidate.InsertedLength <= UndoBuffer.AutomaticUndoLimit && !InsertionGuard.HasUnsafeCharacters(candidate.Original))
+            {
+                try
+                {
+                    // The target processes SendInput asynchronously. Give it a moment, then
+                    // retain an exact UIA range only when the expected text and caret agree.
+                    await Task.Delay(80, lifetime.Token);
+                    undoSelection = await Task.Run(() => UndoSelection.Capture(candidate.Window, candidate.Control, candidate.ProcessId, candidate.Inserted)).WaitAsync(TimeSpan.FromMilliseconds(500), lifetime.Token);
+                }
+                catch (Exception) { undoSelection = null; } // Insertion already succeeded: fallback to Copy, never fail it.
+            }
             if (undoBuffer.Peek != null) ShowUndoButton();
             if (learningSnapshot != null)
             {
@@ -1859,18 +1875,14 @@ public partial class MainWindow : Window
         () => Native.ShortcutHeld(currentShortcut, currentShortcut.Hold ? holdShortcut?.TriggerHeld : null),
         () => SetStatus("Let go of the keys…", "Let go of the shortcut, or right-click to cancel", PillState.Listening),
         TimeSpan.FromSeconds(10), token);
-    // Quick undo: replace the last thing Ivy Say typed with what was actually said.
-    //
-    // It edits the target's own text rather than inserting the raw transcript after the tidy one,
-    // because "undo" that leaves the wrong sentence in place is not an undo. The caret is assumed
-    // to be at the end of the insertion, which is where typing leaves it; the text is removed from
-    // the end backwards, one backspace at a time, so no clipboard and no selection is involved and
-    // nothing but our own characters is touched.
+    // Undo only offers automatic replacement when a verified UIA range was captured.
+    // Unsupported targets get Copy original words instead of speculative backspaces.
     private UndoDecision EvaluateUndoPolicy()
     {
         var entry = undoBuffer.Peek;
-        return UndoPolicy.Evaluate(entry, busy, recorder != null, Native.GetForegroundWindow(),
+        var decision = UndoPolicy.Evaluate(entry, busy || undoInProgress, recorder != null, Native.GetForegroundWindow(),
             Native.FocusedControl(entry?.Window ?? IntPtr.Zero), DateTimeOffset.UtcNow);
+        return UndoPolicy.RequireVerifiedRange(decision, undoSelection != null && entry != null && undoSelection.Inserted == entry.Inserted);
     }
 
     private bool HasUndoOrCopy() => EvaluateUndoPolicy().Action is UndoAction.Undo or UndoAction.Copy;
@@ -1907,6 +1919,9 @@ public partial class MainWindow : Window
         UndoButton.Content = decision.Action == UndoAction.Copy ? "Copy original" : "Undo";
         UndoButton.ToolTip = label;
         System.Windows.Automation.AutomationProperties.SetName(UndoButton, label);
+        string shortcut = SettingsView.ShortcutLabel(undoShortcut);
+        System.Windows.Automation.AutomationProperties.SetAcceleratorKey(UndoButton, shortcut);
+        System.Windows.Automation.AutomationProperties.SetHelpText(UndoButton, "Pointer only; use " + shortcut + " or the tray menu for keyboard access without shifting target focus.");
         UndoButton.Visibility = Visibility.Visible;
     }
 
@@ -1927,43 +1942,57 @@ public partial class MainWindow : Window
         SetStatus("Nothing undone", decision.Reason, PillState.Problem);
     }
 
-    private void UndoLastDictation()
+    private async void UndoLastDictation()
     {
-        HideUndoButton();
         var entry = undoBuffer.Peek;
         var decision = EvaluateUndoPolicy();
-        if (decision.Action != UndoAction.Undo)
+        if (decision.Action != UndoAction.Undo || entry == null || undoSelection == null)
         {
-            // Say why in the user's terms. Every branch here means "nothing was removed".
             ShowPill(); SetStatus("Nothing undone", decision.Reason, PillState.Problem); ScheduleIdleHide();
             return;
         }
-        var undo = entry!;
+        var snapshot = undoSelection;
+        undoInProgress = true;
+        HideUndoButton();
+        bool replacementStarted = false;
         try
         {
-            ShowPill(); SetStatus("Retracting…", "Removing that last dictation", PillState.Working);
-            // The caret is left where typing put it, at the end. Nothing else is sent first: a
-            // synthetic click or Escape could act on the other app, and undo must only ever touch
-            // the text Ivy Say itself typed. Every keystroke is re-checked against the window and
-            // field it is going into, exactly as insertion is.
-            void ValidateTarget()
+            ShowPill(); SetStatus("Retracting…", "Checking the original text", PillState.Working);
+            // WM_HOTKEY arrives on key-down. Wait for the actual undo binding and all
+            // modifiers; Ctrl+Backspace or Alt-modified input must never reach the target.
+            await ShortcutReleaseWait.WaitAsync(() => Native.ShortcutHeld(undoShortcut),
+                () => SetStatus("Let go of the keys…", "Undo will continue after you release them", PillState.Working),
+                TimeSpan.FromSeconds(10), lifetime.Token);
+            if (InsertionGuard.HasUnsafeCharacters(entry.Original)) throw new InvalidOperationException("Original text needs review.");
+            bool selected = await Task.Run(() => UndoSelection.SelectVerified(snapshot, lifetime.Token));
+            if (!selected)
             {
-                if (Native.GetForegroundWindow() != undo.Window || (undo.Control != IntPtr.Zero && Native.FocusedControl(undo.Window) != undo.Control))
-                    throw new InvalidOperationException("The target or focused control changed.");
+                SaveRecovery(entry.Original, "The original insertion could not be verified. Nothing was replaced; copy your original words here.", false);
+                undoBuffer.Clear(); undoSelection = null;
+                return;
             }
-            Native.SendBackspace(undo.InsertedLength, ValidateTarget);
-            Native.TypeTextBatch(undo.Original, undo.Window, undo.Control);
-            undoBuffer.Clear();
+            // The target can still change between UIA validation and the OS accepting input.
+            // Recheck the exact selected range immediately before the one replacement batch.
+            await Task.Run(() =>
+            {
+                lifetime.Token.ThrowIfCancellationRequested();
+                if (!UndoSelection.SelectedMatches(snapshot) || Native.ShortcutHeld(undoShortcut))
+                    throw new InvalidOperationException("The selection or keyboard state changed.");
+                replacementStarted = true;
+                Native.TypeTextBatch(entry.Original + (entry.Inserted.EndsWith(' ') ? " " : ""), entry.Window, entry.Control,
+                    validateTarget: () => { if (!UndoSelection.SelectedMatches(snapshot)) throw new InvalidOperationException("The selection changed."); });
+            });
+            undoBuffer.Clear(); undoSelection = null;
             SetStatus("Undone", "Your original words are back", PillState.Done);
         }
         catch (Exception)
         {
-            // Partial removal cannot be retried: sending the same backspaces again would eat text
-            // that was never ours. Hand the raw words over instead.
-            SaveRecovery(undo.Original, "Undo could not finish. Some text may have been removed; your original words are here to copy.", false);
-            undoBuffer.Clear();
+            SaveRecovery(entry.Original, replacementStarted
+                ? "Undo could not finish. The field may have changed; your original words are here to copy."
+                : "Undo could not be verified. Your original words are here to copy.", false);
+            undoBuffer.Clear(); undoSelection = null;
         }
-        ScheduleIdleHide();
+        finally { undoInProgress = false; ScheduleIdleHide(); }
     }
 
     private static bool EngineReady() => TranscriptionSetup.IsReady(Preferences.Load(), KeyStore.Exists);

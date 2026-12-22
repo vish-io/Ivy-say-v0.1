@@ -14,7 +14,7 @@ internal sealed class UndoBuffer
     private Entry? entry;
     public void Remember(IntPtr window, IntPtr control, uint processId, string inserted, string original)
     {
-        if (string.IsNullOrEmpty(inserted) || string.IsNullOrEmpty(original) || string.Equals(inserted, original, StringComparison.Ordinal))
+        if (string.IsNullOrEmpty(inserted) || string.IsNullOrEmpty(original) || (string.Equals(inserted, original, StringComparison.Ordinal) || string.Equals(inserted, original + " ", StringComparison.Ordinal)))
         { entry = null; return; }
         entry = new Entry(window, control, processId, inserted, original, DateTimeOffset.UtcNow);
     }
@@ -37,6 +37,10 @@ internal static class UndoPolicy
 {
     public const string KeyboardShortcut = "Ctrl+Alt+Z";
     public static string ActionLabel(UndoAction action) => action == UndoAction.Copy ? "Copy original words" : "Undo last dictation";
+
+    // UIA is optional. An unreadable field must never fall back to guessed backspaces.
+    public static UndoDecision RequireVerifiedRange(UndoDecision decision, bool verified) =>
+        decision.Action == UndoAction.Undo && !verified ? new(UndoAction.Copy, "Copy original words") : decision;
 
     public static UndoDecision Evaluate(UndoBuffer.Entry? entry, bool busy, bool recording,
         IntPtr foreground, IntPtr focus, DateTimeOffset now)

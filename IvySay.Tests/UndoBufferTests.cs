@@ -46,6 +46,18 @@ public class UndoBufferTests
         var buffer = new UndoBuffer(); buffer.Remember(Window, Control, 11, "same words", "same words");
         Assert.Null(buffer.Peek); Assert.Equal(UndoAction.None, Decide(buffer.Peek).Action);
     }
+    [Fact] public void AutomaticProseSpaceDoesNotCreateFalseUndo()
+    {
+        var buffer = new UndoBuffer(); buffer.Remember(Window, Control, 11, "same words ", "same words");
+        Assert.Null(buffer.Peek);
+    }
+    [Fact] public void UnsupportedOrUnverifiedRangeOnlyOffersCopy()
+    {
+        Assert.Equal(UndoAction.Copy, UndoPolicy.RequireVerifiedRange(Decide(Entry()), false).Action);
+        Assert.Equal(UndoAction.Undo, UndoPolicy.RequireVerifiedRange(Decide(Entry()), true).Action);
+        Assert.Equal(UndoAction.None, UndoPolicy.RequireVerifiedRange(Decide(null), false).Action);
+        Assert.Equal(UndoAction.Copy, UndoPolicy.RequireVerifiedRange(Decide(Entry(new string('a', 1001))), true).Action);
+    }
     [Fact] public void ExactlyOneThousandElementsCanBeAutomaticallyUndone()
     {
         Assert.Equal(1000, UndoBuffer.AutomaticUndoLimit);
