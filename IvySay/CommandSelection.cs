@@ -1,4 +1,4 @@
-using System.Windows.Automation;
+﻿using System.Windows.Automation;
 using System.Windows.Automation.Text;
 
 namespace IvySay;
@@ -7,7 +7,7 @@ namespace IvySay;
 // a non-password state, and the same focused element at both capture and insertion time.
 internal static class CommandSelection
 {
-    internal sealed record Snapshot(int[] RuntimeId, string Text, TextPatternRange Range);
+    internal sealed record Snapshot(int[] RuntimeId, string Text, TextPatternRange Range, AutomationElement Element);
     internal sealed record SelectionPreview(string Text, double Left, double Top, double Right, double Bottom);
     // A read-only look used by the selection bubble. It reads only the focused field's selected
     // text and its screen bounds, does not clone or retain the UIA range, and refuses passwords,
@@ -61,7 +61,14 @@ internal static class CommandSelection
         if (text.Length > 16000 || string.IsNullOrWhiteSpace(text) || InsertionGuard.HasUnsafeCharacters(text) ||
             ranges[0].CompareEndpoints(TextPatternRangeEndpoint.Start, ranges[0], TextPatternRangeEndpoint.End) == 0 ||
             Native.GetForegroundWindow() != window) return null;
-        return new Snapshot(element.GetRuntimeId(), text, ranges[0].Clone());
+        return new Snapshot(element.GetRuntimeId(), text, ranges[0].Clone(), element);
+    }
+    // Browser and Electron fields do not always expose the editable element as the Win32 focused
+    // child. Asking the captured UIA element to take focus is the supported way to restore it
+    // without dropping any of the element, text or range checks in Verify.
+    internal static void Focus(Snapshot snapshot)
+    {
+        try { snapshot.Element.SetFocus(); } catch { /* Verification still decides whether to insert. */ }
     }
     internal static bool Verify(IntPtr window, uint process, Snapshot original)
     {

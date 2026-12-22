@@ -21,18 +21,18 @@ internal static class Native
     public static bool ActivateWindow(IntPtr window, IntPtr control = default)
     {
         if (window == IntPtr.Zero) return false;
-        if (GetForegroundWindow() == window)
-        {
-            if (control != IntPtr.Zero) SetFocus(control);
-            return true;
-        }
+        // Attach before SetFocus even when the window is already foreground. Hiding the Ask Ivy
+        // preview usually makes the target foreground again, and SetFocus is still a cross-thread
+        // call then: without the attachment it silently leaves focus on the browser frame instead
+        // of the text field, so Accept reports that the field changed.
         uint targetThread = GetWindowThreadProcessId(window, out _);
         uint currentThread = GetCurrentThreadId();
         bool attached = targetThread != 0 && targetThread != currentThread && AttachThreadInput(currentThread, targetThread, true);
         try
         {
-            SetForegroundWindow(window);
-            SetFocus(control != IntPtr.Zero ? control : window);
+            if (GetForegroundWindow() != window) SetForegroundWindow(window);
+            if (control != IntPtr.Zero) SetFocus(control);
+            else if (GetForegroundWindow() != window) SetFocus(window);
             return GetForegroundWindow() == window;
         }
         finally { if (attached) AttachThreadInput(currentThread, targetThread, false); }
