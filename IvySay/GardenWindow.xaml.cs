@@ -200,9 +200,9 @@ public partial class GardenWindow : Window
             Lively.State(icons[index]);
             if (index == 3)
             {
-                Lively.GardenEntrance(GardenHeading, 300);
-                Lively.GardenEntrance(GardenIntroduction, 430);
-                Lively.GardenEntrance(GardenStatsCard, 560);
+                Lively.GardenEntrance(GardenHeading, MotionSpec.GardenEntranceMs);
+                Lively.GardenEntrance(GardenIntroduction, MotionSpec.GardenEntranceMs + MotionSpec.GardenEntranceStaggerMs);
+                Lively.GardenEntrance(GardenStatsCard, MotionSpec.GardenEntranceMs + MotionSpec.GardenEntranceStaggerMs * 2);
             }
         }
     }
