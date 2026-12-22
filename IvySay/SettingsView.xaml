@@ -72,7 +72,9 @@
                     <TextBlock Text="Spoken language" Style="{StaticResource RowLabel}"/>
                     <TextBlock Text="Choose a language, or detect it automatically." Style="{StaticResource HintText}" TextWrapping="Wrap"/>
                   </StackPanel>
-                  <ComboBox x:Name="SpokenLanguage" Grid.Column="1" Style="{StaticResource FieldCombo}" IsTextSearchEnabled="True" TextSearch.TextPath="Display" DisplayMemberPath="Display" SelectedValuePath="Code" AutomationProperties.Name="Spoken language" ToolTip="Choose a language, or detect it automatically for mixed speech."/>
+                  <ComboBox x:Name="SpokenLanguage" Grid.Column="1" Style="{StaticResource FieldCombo}" IsTextSearchEnabled="True" TextSearch.TextPath="Display" SelectedValuePath="Code" AutomationProperties.Name="Spoken language" ToolTip="Choose a language, or detect it automatically for mixed speech.">
+                    <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Display}" TextTrimming="CharacterEllipsis"/></DataTemplate></ComboBox.ItemTemplate>
+                  </ComboBox>
                 </Grid>
               </Border>
 
