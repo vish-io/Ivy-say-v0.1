@@ -82,7 +82,7 @@ public sealed class GardenBreeze : FrameworkElement
     private void PreferencesChanged(object? sender, PropertyChangedEventArgs e) => UpdateMotion();
     private void UpdateMotion()
     {
-        if (!IsLoaded || !IsVisible || !SystemParameters.ClientAreaAnimation || SystemParameters.HighContrast)
+        if (!IsLoaded || !IsVisible || !Lively.MotionAllowed)
         { StopMotion(); phase = 0; previousWords = words; previousInsects = GardenGrowth.InsectCount(words); InvalidateVisual(); return; }
         if (rendering) return;
         rendering = true; clock.Restart(); lastFrame = -1; previousWords = words; previousInsects = GardenGrowth.InsectCount(words);
@@ -96,7 +96,11 @@ public sealed class GardenBreeze : FrameworkElement
     private void Animate(object? sender, EventArgs e)
     {
         double now = clock.Elapsed.TotalSeconds;
-        if (now - lastFrame < 1d / 30) return;
+        // Pace the whole scene to the compositor. The old 30 fps cap alternated two- and
+        // three-frame gaps on a 60 Hz display, which is visible on the butterflies even though the
+        // foliage moves slowly. The scene already has a fixed rendering budget, so 60 fps costs
+        // one bounded paint per presented frame and no more.
+        if (now - lastFrame < MotionSpec.FrameSeconds) return;
         lastFrame = now; phase = now;
         int pending = GardenGrowth.Unlocked(words) - GardenGrowth.Unlocked(previousWords);
         if (pending > 0 && now - revealAt >= GardenMotion.RevealSeconds + (pending - 1) * GardenMotion.StaggerSeconds)

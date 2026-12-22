@@ -96,6 +96,26 @@ public class IslandMorphStateTests
     }
 
     [Fact]
+    public void AReaimedSegmentStartsWithTheSpeedItAlreadyHad()
+    {
+        // The point of carrying a slope rather than restarting a curve: the first millisecond
+        // after an interruption covers roughly the distance the last millisecond before it did.
+        var state = IslandMorphState.Start(IslandShape.Collapsed, Open, Duration);
+        Run(state, TimeSpan.FromMilliseconds(16), 8);
+        var before = state.Snapshot();
+        state.Advance(TimeSpan.FromMilliseconds(1), out var justBefore);
+        double prior = justBefore.Height - before.Height;
+        Assert.True(prior > 0);
+        // A wider target at the same height: the height keeps moving, the width re-aims.
+        state.Retarget(IslandShape.Expanded(240), Duration);
+        state.Advance(TimeSpan.FromMilliseconds(1), out var after);
+        double carried = after.Height - justBefore.Height;
+        Assert.True(carried > 0, "a retarget stopped the surface");
+        Assert.True(carried > prior * .5,
+            $"the first frame after a retarget covered {carried:F4} px; the frame before covered {prior:F4}");
+    }
+
+    [Fact]
     public void EveryFrameMovesAndTheCurveIsMonotonic()
     {
         var state = IslandMorphState.Start(IslandShape.Collapsed, Open, Duration);

@@ -49,7 +49,8 @@ public partial class SelectionBubble : Window
         ShortcutBadge.Visibility = hasShortcut ? Visibility.Visible : Visibility.Collapsed;
         ShortcutHint.Text = hasShortcut ? shortcut : "";
         AskButton.ToolTip = hasShortcut ? "Ask Ivy about the selected text (" + shortcut + ")" : "Ask Ivy about the selected text";
-        if (!IsVisible) { Opacity = 0; Show(); }
+        bool appeared = !IsVisible;
+        if (appeared) { Opacity = 0; Show(); }
         UpdateLayout();
         if (handle == IntPtr.Zero) handle = new WindowInteropHelper(this).Handle;
         if (handle == IntPtr.Zero) return;
@@ -63,6 +64,10 @@ public partial class SelectionBubble : Window
             width, height, area.Left, area.Top, area.Right, area.Bottom, 8 * scale);
         SetWindowPos(handle, HWND_TOPMOST, (int)Math.Round(position.X), (int)Math.Round(position.Y), 0, 0, SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
         Opacity = 1;
+        // The bubble used to pop into existence on the first poll. It now rises 6 px and fades in
+        // on the same curve as every dialog; later polls reuse the visible window and do not
+        // restart the entrance.
+        if (appeared) Lively.Dialog(BubbleSurface);
     }
 
     private IntPtr KeepFocus(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam, ref bool handled)

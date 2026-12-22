@@ -35,7 +35,10 @@ public partial class MainWindow : Window
     // is open, at the caret, instead of being pasted into another application.
     private Action<string>? noteInsertTarget;
     private bool practiceInsert;
-    private readonly DispatcherTimer levelTimer = new() { Interval = TimeSpan.FromMilliseconds(80) };
+    // 30 Hz is enough for a real microphone level and leaves the compositor free to paint the
+    // meter between samples. The meter interpolates the value at the display's own rate, so the
+    // visible waveform is smooth even though the level itself is sampled coarsely.
+    private readonly DispatcherTimer levelTimer = new() { Interval = TimeSpan.FromMilliseconds(33) };
     private readonly DispatcherTimer chunkTimer = new() { Interval = TimeSpan.FromSeconds(1) };
     private IntPtr target;
     private IntPtr targetControl;
@@ -171,8 +174,9 @@ public partial class MainWindow : Window
             InputMeter.Level = recorder.Level;
             // The vine grows with the real level, so a quiet room keeps a short stem.
             Bud.Level = recorder.Level;
-            // The level tick is already 60 a second, so the elapsed chip rides on it instead of
-            // starting a second timer that would eventually disagree with the audio.
+            // The elapsed chip rides on the level tick instead of starting a second timer that
+            // would eventually disagree with the audio. The meter and the Bud do their own
+            // frame-rate interpolation from this value; the tick only supplies the measurement.
             string clock = ElapsedLabel();
             if (TimerText.Text != clock) TimerText.Text = clock;
             // While the room is quiet the bars still move gently: a dead meter reads as a dead app.
@@ -2073,10 +2077,13 @@ public partial class MainWindow : Window
     private void Breathe()
     {
         if (!Lively.MotionAllowed) return;
-        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
-        var up = new DoubleAnimationUsingKeyFrames();
-        up.KeyFrames.Add(new EasingDoubleKeyFrame(1.06, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(110))) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
-        up.KeyFrames.Add(new EasingDoubleKeyFrame(1, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(320))) { EasingFunction = ease });
+        // Start from the scale that is actually on screen. A second success inside the first
+        // pulse then continues from where the pill is, instead of snapping back to 1 to begin.
+        double from = PillLayersScale.ScaleX;
+        var up = new DoubleAnimationUsingKeyFrames { FillBehavior = FillBehavior.Stop };
+        up.KeyFrames.Add(new EasingDoubleKeyFrame(from, KeyTime.FromTimeSpan(TimeSpan.Zero)) { EasingFunction = Lively.Easing() });
+        up.KeyFrames.Add(new EasingDoubleKeyFrame(MotionSpec.SuccessScale, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(MotionSpec.SuccessPeakMs))) { EasingFunction = Lively.Easing() });
+        up.KeyFrames.Add(new EasingDoubleKeyFrame(1, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(MotionSpec.SuccessMs))) { EasingFunction = Lively.Easing() });
         PillLayersScale.BeginAnimation(ScaleTransform.ScaleXProperty, up);
         PillLayersScale.BeginAnimation(ScaleTransform.ScaleYProperty, up.Clone());
     }
@@ -2113,19 +2120,34 @@ public partial class MainWindow : Window
             Diagnostics.Record(diagnosticState, durationMs: Math.Min(diagnosticStateTimer.ElapsedMilliseconds, 3600000));
             diagnosticStateTimer.Restart();
             pillVisualState = visualState;
-            if (SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast)
+            if (Lively.MotionAllowed)
             {
-                var motion = new DoubleAnimation(0.96, 1, TimeSpan.FromMilliseconds(180)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } };
+                var motion = new DoubleAnimation(0.96, 1, TimeSpan.FromMilliseconds(MotionSpec.ReleaseMs))
+                { EasingFunction = Lively.Easing(), FillBehavior = FillBehavior.Stop };
                 PillScale.BeginAnimation(ScaleTransform.ScaleXProperty, motion);
                 PillScale.BeginAnimation(ScaleTransform.ScaleYProperty, motion.Clone());
+            }
+            else
+            {
+                // Turning Windows animations off must stop a transition already in flight, not
+                // leave the content parked at a partially scaled frame.
+                PillScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+                PillScale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+                PillScale.ScaleX = PillScale.ScaleY = 1;
             }
         }
         // The vine grows in, never pops. A seed that becomes a tendril over 240 ms reads as growth;
         // one that swaps over a single frame reads as a different icon. Reduced motion swaps it.
         double targetGrowth = listening || processing || done || problem ? 1 : 0;
-        if (SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast && Bud.IsLoaded)
-            Bud.BeginAnimation(IvyBudView.GrowthProperty, new DoubleAnimation(targetGrowth, TimeSpan.FromMilliseconds(240)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
-        else Bud.Growth = targetGrowth;
+        // Read the animated value before replacing the timeline, so a state change halfway through
+        // a growth continues from the current stem length instead of restarting at its base value.
+        double growthFrom = Bud.Growth;
+        Bud.BeginAnimation(IvyBudView.GrowthProperty, null);
+        Bud.Growth = targetGrowth;
+        if (Lively.MotionAllowed && Bud.IsLoaded && Math.Abs(growthFrom - targetGrowth) > .01)
+            Bud.BeginAnimation(IvyBudView.GrowthProperty,
+                new DoubleAnimation(growthFrom, targetGrowth, TimeSpan.FromMilliseconds(MotionSpec.BudMs))
+                { EasingFunction = Lively.Easing(), FillBehavior = FillBehavior.Stop });
         // The Bud shows the state as a shape; the word beside it says the same thing in text.
         // Neither is derived from the other, and neither is guessed from the status sentence.
         Bud.State = problem ? IvyBudView.BudState.Knot
@@ -2187,7 +2209,8 @@ public partial class MainWindow : Window
         // A finished dictation gets one small breath outward and back. It is the difference between
         // "the text was typed" and "the app noticed and is pleased about it".
         if (done && !problem && stateChanged) Breathe();
-        if (listening && SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast) levelTimer.Start(); else { levelTimer.Stop(); InputMeter.Level = 0; Bud.Level = 0; }
+        if (listening && Lively.MotionAllowed) levelTimer.Start();
+        else { levelTimer.Stop(); InputMeter.Level = 0; Bud.Level = 0; }
         // The elapsed time is read from the recorder's own start, so the chip can never drift
         // from the audio it is describing.
         TimerText.Text = listening ? ElapsedLabel() : processing ? "…" : "";
@@ -2790,7 +2813,10 @@ public partial class MainWindow : Window
     // the island opens it arrives just after the shape, the way content is revealed once the
     // island has opened. Everything is skipped for reduced motion or high contrast.
     private bool islandExpanded;
-    private static bool IslandMotionAllowed => SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast;
+    private bool idlePulseRunning;
+    // Motion permission is owned by Lively, which also owns the deterministic test override.
+    // A second copy here meant reduced-motion could settle every other surface while the pill
+    // still animated, and made the morph impossible to disable in the UI smoke test.
     private double IslandContentWidth()
     {
         // Measure even while collapsed, so the island opens to the right size in one motion
@@ -2813,7 +2839,7 @@ public partial class MainWindow : Window
     {
         if (!expanded) HideUndoButton();
         islandExpanded = expanded;
-        if (animate && IslandMotionAllowed && IsVisible && PillSurface.IsLoaded)
+        if (animate && Lively.MotionAllowed && IsVisible && PillSurface.IsLoaded)
         {
             double width = expanded ? ExpandedIslandWidth() : IslandGeometry.CollapsedWidth;
             StartMorph(expanded ? IslandShape.Expanded(width, PillHeight()) : IslandShape.Collapsed,
@@ -2835,7 +2861,12 @@ public partial class MainWindow : Window
     // less. The morph also advances by the frame's *real* elapsed time, so a frame that was long
     // (a slow layout pass, a sleeping machine) moves further instead of showing a jump.
     private IslandMorphState? morphState;
-    private TimeSpan morphTicks;
+    // CompositionTime is the time since the compositor started, not the time since this morph
+    // started. It begins at a large value, so treating it as a first delta advanced the morph by
+    // the 200 ms clamp on the very first frame: the pill appeared to jump most of the way open.
+    // MinValue is the "no frame has been presented yet" sentinel; the first callback only records
+    // the clock, and the second one advances by the real inter-frame time.
+    private TimeSpan morphTicks = TimeSpan.MinValue;
     private void StartMorph(IslandShape target, TimeSpan duration)
     {
         if (morphState is { Running: true }) morphState.Retarget(target, duration);
@@ -2845,8 +2876,12 @@ public partial class MainWindow : Window
         PillContent.IsHitTestVisible = false;
         IslandDots.IsHitTestVisible = false;
         // Opening stops the resting pulse: two independent motions over one surface read as noise.
-        if (islandExpanded) IdleDot.BeginAnimation(UIElement.OpacityProperty, null);
-        morphTicks = TimeSpan.Zero;
+        if (islandExpanded)
+        {
+            IdleDot.BeginAnimation(UIElement.OpacityProperty, null);
+            idlePulseRunning = false;
+        }
+        morphTicks = TimeSpan.MinValue;
         CompositionTarget.Rendering -= OnMorphFrame;
         CompositionTarget.Rendering += OnMorphFrame;
     }
@@ -2860,7 +2895,15 @@ public partial class MainWindow : Window
         if (morphState is not { Running: true }) { StopMorph(); SettleIsland(); return; }
         // RenderingEventArgs gives the composition clock, which is the same clock the frame will be
         // presented on. A negative or repeated stamp (possible on resume) advances by nothing.
-        var now = e is RenderingEventArgs args ? args.RenderingTime : morphTicks + TimeSpan.FromMilliseconds(16);
+        var now = e is RenderingEventArgs args ? args.RenderingTime
+            : morphTicks == TimeSpan.MinValue ? TimeSpan.Zero : morphTicks + TimeSpan.FromMilliseconds(16);
+        if (morphTicks == TimeSpan.MinValue)
+        {
+            // The shape is already on screen at its starting value; this callback is the clock's
+            // zero, not a frame of movement.
+            morphTicks = now;
+            return;
+        }
         var delta = now > morphTicks ? now - morphTicks : TimeSpan.Zero;
         morphTicks = now;
         if (!morphState.Advance(delta, out var shape))
@@ -2967,18 +3010,37 @@ public partial class MainWindow : Window
         PillContent.IsHitTestVisible = true;
         IslandDots.IsHitTestVisible = false;
         if (!expanded) { PillContent.Visibility = Visibility.Collapsed; PillContent.Opacity = 0; IslandDots.Visibility = Visibility.Visible; IslandDots.Opacity = 1; PulseIdleDot(); }
-        else { IslandDots.Visibility = Visibility.Collapsed; IslandDots.Opacity = 0; PillContent.Visibility = Visibility.Visible; PillContent.Opacity = 1; }
+        else
+        {
+            IslandDots.Visibility = Visibility.Collapsed; IslandDots.Opacity = 0;
+            PillContent.Visibility = Visibility.Visible; PillContent.Opacity = 1;
+            // The mark is not on screen in the open pill; ending the breath here keeps a hidden
+            // element from holding a forever timeline.
+            IdleDot.BeginAnimation(UIElement.OpacityProperty, null);
+            idlePulseRunning = false;
+        }
         PillScale.ScaleX = 1; PillScale.ScaleY = 1;
         // Re-anchor so the window's edge never drifts off screen as the surface grows.
         if (!double.IsNaN(islandAnchorX) && IsLoaded) PinToBottomEdge(islandAnchorX);
     }
-    // The resting bar's green dot breathes slowly, so the app looks awake even when nothing is
-    // happening. 2.6 s is slow enough to read as calm rather than as a notification demanding
-    // attention, and it stops the moment the pill opens so the two motions never compete.
+    // The resting mark breathes slowly, so the app looks awake even when nothing is happening.
+    // The full cycle is 2.6 s: slow enough to read as calm rather than as a notification demanding
+    // attention, and the pill's opening stops it so the two motions never compete.
     private void PulseIdleDot()
     {
-        if (!Lively.MotionAllowed) { IdleDot.Opacity = 1; return; }
-        var breathe = new DoubleAnimation(1, 0.35, TimeSpan.FromSeconds(1.3))
+        if (!Lively.MotionAllowed)
+        {
+            IdleDot.BeginAnimation(UIElement.OpacityProperty, null);
+            IdleDot.Opacity = 1;
+            idlePulseRunning = false;
+            return;
+        }
+        // SettleIsland runs after every status change. Starting a new repeating timeline each
+        // time reset the breath mid-exhale, which read as a flicker on a mark that is supposed to
+        // be the calmest thing in the app; one running pulse is enough.
+        if (idlePulseRunning) return;
+        idlePulseRunning = true;
+        var breathe = new DoubleAnimation(1, MotionSpec.IdlePulseMin, TimeSpan.FromMilliseconds(MotionSpec.IdlePulseMs))
         {
             AutoReverse = true,
             RepeatBehavior = RepeatBehavior.Forever,
@@ -3020,7 +3082,7 @@ public partial class MainWindow : Window
             PillSurface.CornerRadius = new CornerRadius(IslandGeometry.RadiusFor(true, PillSurface.Width, PillSurface.Height));
             return;
         }
-        if (!IslandMotionAllowed || !PillSurface.IsLoaded) { SettleIsland(); return; }
+        if (!Lively.MotionAllowed || !PillSurface.IsLoaded) { SettleIsland(); return; }
         // A status swap inside the open island only changes its bounds; it runs through the same
         // interpolator as a full morph so the outline stays a capsule while it resizes.
         StartMorph(IslandShape.Expanded(width, height), IslandGeometry.WidenDuration);
