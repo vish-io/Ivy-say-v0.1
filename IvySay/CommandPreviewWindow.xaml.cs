@@ -45,6 +45,7 @@ public partial class CommandPreviewWindow : Window
         SubtitleText.Text = string.IsNullOrWhiteSpace(instruction)
             ? "Review the change before it touches your text."
             : "You asked: " + (instruction.Length > 80 ? instruction[..80] + "…" : instruction);
+        SubtitleText.ToolTip = instruction;
         TextDirection.Apply(SubtitleText, instruction);
         OriginalText.Text = this.original;
         TextDirection.Apply(OriginalText, this.original);
@@ -52,8 +53,6 @@ public partial class CommandPreviewWindow : Window
         AppLabel.Text = appLabel == null ? "" : "for " + appLabel;
         AppLabel.Visibility = AppLabel.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         EnterNote.Visibility = pressEnter ? Visibility.Visible : Visibility.Collapsed;
-        if (pressEnter)
-            StatusText.Text = "Enter will be pressed after the text is inserted. Nothing happens until you accept.";
         TranslateLanguage.ItemsSource = CommandPresets.Languages;
         TranslateLanguage.SelectedIndex = 0;
         SetResult(this.result);
@@ -242,6 +241,7 @@ public partial class CommandPreviewWindow : Window
 
     private void Say(string text, bool problem = false)
     {
+        StatusText.Visibility = Visibility.Visible;
         StatusText.Text = text;
         StatusText.Foreground = SystemParameters.HighContrast
             ? SystemColors.WindowTextBrush

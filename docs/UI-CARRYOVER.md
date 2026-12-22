@@ -103,8 +103,10 @@ Each of these is now either implemented honestly or shown as absent in the UI. N
   where the test lives.
 - History, Notes, Recovery and the comparison view keep their own windows rather than becoming
   Garden pages. Review and Ask Ivy now open as compact peeks anchored above the pill, with the
-  full transcript, change list, audio and tone controls behind one Details action. Settings is
-  the one surface the design puts inside the Garden, and it is the one that moved.
+  full transcript, change list, audio and tone controls behind one Details action. Ask Ivy uses
+  the dark command palette with a sea-glass Accept so the rewrite card reads as part of the pill,
+  not as another Paper page. Settings is the one surface the design puts inside the Garden, and
+  it is the one that moved.
 - The drawer's Plan row is not shown: the mock's quota card describes a product that does not
   exist (see 2 above). The Garden's Settings page has no Plan tab for the same reason.
 - The mock's per-section vine is a stem that runs the length of each section. It is drawn that way
