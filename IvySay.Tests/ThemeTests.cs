@@ -345,11 +345,16 @@ public class ThemeTests
     [Fact]
     public void BrandSurfacesShareTheSuppliedLogo()
     {
-        Assert.True(File.Exists(Path.Combine(RepoRoot(), "IvySay/Assets/Brand/IvySayLogo.png")));
-        Assert.Contains("Assets\\Brand\\*.png", Read("IvySay/IvySay.csproj"));
-        Assert.Contains("IvySayLogo.png", Read("IvySay/BrandLogo.cs"));
+        Assert.True(File.Exists(Path.Combine(RepoRoot(), "IvySay/Assets/Brand/IvySayLogo.svg")));
+        Assert.Contains("Assets\\Brand\\*.svg", Read("IvySay/IvySay.csproj"));
+        Assert.Contains("IvySayLogo.svg", Read("IvySay/BrandLogo.cs"));
         Assert.Contains("BrandLogo.Draw", Read("IvySay/IvyMark.cs"));
         Assert.Contains("BrandLogo.Draw", Read("IvySay/IvyBudView.cs"));
+        var svg = XDocument.Parse(Read("IvySay/Assets/Brand/IvySayLogo.svg"));
+        Assert.Equal("0 0 512 512", (string?)svg.Root!.Attribute("viewBox"));
+        Assert.All(svg.Root.Elements(), e => Assert.Equal("path", e.Name.LocalName));
+        Assert.DoesNotContain("#FFFFFF", Read("IvySay/Assets/Brand/IvySayLogo.svg"), StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("backing:", Read("IvySay/IvyBudView.cs"));
         Assert.Contains("SetupIconFile=..\\IvySay\\IvySay.ico", Read("installer/IvySay.iss"));
         // ICO contains a multi-size image directory for the tray, windows and installer.
         byte[] icon = File.ReadAllBytes(Path.Combine(RepoRoot(), "IvySay/IvySay.ico"));

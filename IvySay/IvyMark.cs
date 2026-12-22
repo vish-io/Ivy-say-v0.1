@@ -9,7 +9,7 @@ public sealed class IvyMark : FrameworkElement
     protected override void OnRender(DrawingContext dc)
     {
         base.OnRender(dc);
-        BrandLogo.Draw(dc, ActualWidth, ActualHeight, backing: false);
+        BrandLogo.Draw(dc, ActualWidth, ActualHeight);
     }
 }
 
