@@ -160,7 +160,7 @@ public partial class MainWindow : Window
         ProcessingDetail.MaxWidth = IslandGeometry.DetailMaxWidth;
         // The tray icon must exist before anything that can be slow or throw, and the pill
         // fallback is wired into it so a broken pill never strands the user.
-        try { notificationArea = new NotificationArea(ShowSettingsFromMenu, () => Application.Current.Shutdown(), RecoverLast, ChangeMode, () => pendingRecovery != null, () => FormattingModes.Label(Preferences.Load().FormattingMode), ShowRecoveryMenu, ToggleNotes, ShowGarden, UndoOrCopyLast, HasUndoOrCopy, UndoActionLabel, RetryFailedDictation, DiscardFailedDictation, HasFailedAudio); }
+        try { notificationArea = new NotificationArea(ShowSettingsFromMenu, () => Application.Current.Shutdown(), RecoverLast, ChangeMode, () => pendingRecovery != null, () => FormattingModes.Label(Preferences.Load().FormattingMode), ShowRecoveryMenu, ToggleNotes, ShowGarden, () => UndoOrCopyLast(restoreTarget: true), HasUndoOrCopy, UndoActionLabel, RetryFailedDictation, DiscardFailedDictation, HasFailedAudio); }
         catch { notificationArea = null; } // Do not hide the only UI if the tray icon cannot be created.
         double startAnchor = SystemParameters.WorkArea.Left + SystemParameters.WorkArea.Width / 2;
         try
@@ -1919,23 +1919,25 @@ public partial class MainWindow : Window
         UndoButton.Visibility = Visibility.Visible;
     }
 
-    private void UndoOrCopyLastClicked(object sender, RoutedEventArgs e) => UndoOrCopyLast();
+    private void UndoOrCopyLastClicked(object sender, RoutedEventArgs e) => UndoOrCopyLast(restoreTarget: true);
 
     // Async void is the right shape for a hotkey, a tray command and a button: all three are
     // event sources that cannot await. The work that can wait (shortcut release) runs on the
     // dispatcher without blocking the hotkey message, and a stray failure stays in the app.
-    private async void UndoOrCopyLast()
+    private async void UndoOrCopyLast(bool restoreTarget = false)
     {
-        try { await UndoOrCopyLastAsync(); }
+        try { await UndoOrCopyLastAsync(restoreTarget); }
+        catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
         catch (Exception exception) { CrashGuard.Report(exception, "undoing the last dictation"); }
     }
 
-    private async Task UndoOrCopyLastAsync()
+    private async Task UndoOrCopyLastAsync(bool restoreTarget)
     {
         if (undoRunning) return;
         undoRunning = true;
         try
         {
+            if (restoreTarget) await RestoreUndoTargetAsync();
             var decision = EvaluateUndoPolicy();
             if (decision.Action == UndoAction.Undo) { await UndoLastDictationAsync(); return; }
             if (decision.Action == UndoAction.Copy)
@@ -1949,6 +1951,27 @@ public partial class MainWindow : Window
             SetStatus("Nothing undone", decision.Reason, PillState.Problem);
         }
         finally { undoRunning = false; }
+    }
+
+    // Clicking the pill's Undo button (or choosing it from the tray) can move focus just enough
+    // that the same window/focus guard refuses the action, which made the button answer
+    // "Nothing undone" while the shortcut worked. Put the caret back into the field the text
+    // went to, but never steal focus from a different application: only the pill itself or the
+    // recorded target window may be replaced as the foreground window.
+    private async Task RestoreUndoTargetAsync()
+    {
+        if (busy || recorder != null) return;
+        if (undoBuffer.Peek is not { } entry) return;
+        IntPtr foreground = Native.GetForegroundWindow();
+        bool focusMatches = entry.Control == IntPtr.Zero || Native.FocusedControl(entry.Window) == entry.Control;
+        if (!UndoPolicy.ShouldRestoreTarget(foreground, entry.Window, source?.Handle ?? IntPtr.Zero, focusMatches)) return;
+        Native.ActivateWindow(entry.Window, entry.Control);
+        for (int attempt = 0; attempt < 8; attempt++)
+        {
+            await Task.Delay(25, lifetime.Token);
+            if (Native.GetForegroundWindow() == entry.Window &&
+                (entry.Control == IntPtr.Zero || Native.FocusedControl(entry.Window) == entry.Control)) return;
+        }
     }
 
     private async Task UndoLastDictationAsync()
@@ -2001,6 +2024,10 @@ public partial class MainWindow : Window
                     throw new InvalidOperationException("The target or focused control changed.");
             }
             Native.SendBackspace(undo.InsertedLength, ValidateTarget);
+            // Give the target a chance to apply the deletions before the restored text arrives.
+            // Chromium can queue editing keys behind a renderer task; typing in the same instant
+            // left the original text in place, so the raw words looked like a second copy.
+            await Task.Delay(UndoBuffer.SettleMilliseconds, lifetime.Token);
             Native.TypeTextBatch(undo.Original, undo.Window, undo.Control);
             undoBuffer.Clear();
             SetStatus("Undone", "Your original words are back", PillState.Done);

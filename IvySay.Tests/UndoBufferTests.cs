@@ -67,6 +67,19 @@ public class UndoBufferTests
         buffer.Remember(Window, Control, 11, "second", "second raw");
         Assert.Equal("second raw", buffer.Peek!.Original); buffer.Clear(); Assert.Null(buffer.Peek);
     }
+    [Fact] public void ClickingUndoRestoresTheTargetOnlyWhenIvyHadFocusOrTheFieldChanged()
+    {
+        var pill = new IntPtr(99);
+        Assert.False(UndoPolicy.ShouldRestoreTarget(Window, Window, pill, focusMatches: true));
+        Assert.True(UndoPolicy.ShouldRestoreTarget(Window, Window, pill, focusMatches: false));
+        Assert.True(UndoPolicy.ShouldRestoreTarget(pill, Window, pill, focusMatches: false));
+        Assert.False(UndoPolicy.ShouldRestoreTarget(OtherWindow, Window, pill, focusMatches: false));
+        Assert.False(UndoPolicy.ShouldRestoreTarget(pill, IntPtr.Zero, pill, focusMatches: false));
+    }
+    [Fact] public void UndoGivesTheTargetTimeToApplyDeletionsBeforeTyping()
+    {
+        Assert.InRange(UndoBuffer.SettleMilliseconds, 50, 250);
+    }
     [Fact] public void ClearingAtNewRecordingStartCannotRestoreThePreviousOffer()
     {
         var buffer = new UndoBuffer(); buffer.Remember(Window, Control, 11, "polished", "raw words");
