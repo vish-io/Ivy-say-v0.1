@@ -1,12 +1,12 @@
 ﻿namespace IvySay;
 
-// What a quick undo may replace, and what it may not. The one recent dictation stays in memory.
+// What a quick undo may take back, and what it may not. The one recent dictation stays in memory.
 internal sealed class UndoBuffer
 {
     public static readonly TimeSpan Window = TimeSpan.FromSeconds(60);
     public const int AutomaticUndoLimit = 1000;
     // Renderers can acknowledge an injected Backspace before the caret has actually moved.
-    // Undo waits this long after the last deletion before typing the restored words.
+    // Undo waits this long before deciding that a deletion landed.
     public const int SettleMilliseconds = 150;
 
     public sealed record Entry(IntPtr Window, IntPtr Control, uint ProcessId, string Inserted, string Original, DateTimeOffset InsertedAt)
@@ -17,7 +17,7 @@ internal sealed class UndoBuffer
     private Entry? entry;
     public void Remember(IntPtr window, IntPtr control, uint processId, string inserted, string original)
     {
-        if (string.IsNullOrEmpty(inserted) || string.IsNullOrEmpty(original) || string.Equals(inserted, original, StringComparison.Ordinal))
+        if (string.IsNullOrEmpty(inserted) || string.IsNullOrEmpty(original))
         { entry = null; return; }
         entry = new Entry(window, control, processId, inserted, original, DateTimeOffset.UtcNow);
     }
@@ -26,8 +26,8 @@ internal sealed class UndoBuffer
 }
 
 // Small, testable rules for proving that a deletion removed exactly the remembered insertion.
-// Undo must never retype the raw words on a hopeful guess: a field that ignored the deletion
-// would end up with the tidy sentence and the raw sentence side by side.
+// Undo must not report success on a hopeful guess: a field that ignored the deletion would keep
+// the tidy sentence in place and the button would look broken.
 internal static class UndoTextEdit
 {
     public static bool TryExpected(string before, string inserted, out string expected)

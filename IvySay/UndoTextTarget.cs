@@ -7,7 +7,7 @@ namespace IvySay;
 // UI Automation helpers for quick undo. A web editor is free to ignore a synthesized Backspace
 // (some do), and then undo typed the raw words after the tidy sentence instead of replacing it.
 // These helpers read the text before the caret, select exactly the remembered insertion, and
-// collapse any selection left behind, so the caller can prove a removal before retyping.
+// collapse any selection left behind, so the caller can prove a removal before reporting success.
 internal static class UndoTextTarget
 {
     internal enum Result { Selected, Unsupported, Changed }
