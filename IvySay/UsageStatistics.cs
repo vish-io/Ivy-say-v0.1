@@ -35,7 +35,7 @@ internal sealed class UsageStatistics(string path)
     {
         int words = WordCount.Count(result);
         long milliseconds = (long)duration.TotalMilliseconds;
-        if (words == 0 || milliseconds <= 0 || milliseconds > 120_000) return;
+        if (words == 0 || milliseconds <= 0 || milliseconds > 32L * 60 * 1000) return;
         var entries = Read().Where(x => DateTime.TryParseExact(x.Date, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day) && day >= date.AddDays(-6) && day <= date && x.Words >= 0 && x.Milliseconds > 0).ToList();
         string key = date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
         var entry = entries.FirstOrDefault(x => x.Date == key);

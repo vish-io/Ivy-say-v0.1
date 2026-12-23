@@ -14,20 +14,20 @@ one; where a mock showed something that does not exist, the UI says so instead o
 | Feature | Was | Now |
 | --- | --- | --- |
 | Dictation status, stop, level, elapsed | pill only | pill (Bud + state word + meter + timer + stop) and the Garden's Canopy card |
-| Right-click menu | pill | pill: Open Ivy Say, Settings, Session recovery, Formatting style, Notes, How to use, Cancel processing, version, Quit |
+| Right-click menu | pill | pill: Open Ivy Say, Settings, Session recovery (only while there is text to recover), Notes, Cancel processing, version, Quit |
 | Session recovery / "Get last text back" | pill chip, menu, tray | unchanged, plus the Garden's Canopy card |
-| Formatting style (Clean / Concise / Structured) | pill menu | pill menu, and the Garden's Voice page explains what the three do |
-| Settings: 5 tabs | Settings window | **a page of the Garden** (`SettingsView`, hosted in `SettingsHost`), reached from the Garden drawer, the tray and the pill menu; no second window, no native title bar |
+| Formatting style (Clean / Concise / Structured) | pill menu | the pill's style chip and the Garden's Voice page (which explains what the three do); the menu row was removed |
+| Settings: 3 tabs | Settings window | **a page of the Garden** (`SettingsView`, hosted in `SettingsHost`), reached from the Garden drawer, the tray and the pill menu; no second window, no native title bar |
 | Shortcut and undo-shortcut capture | Settings → Start here | unchanged; the Garden shows the current shortcut as a fact, not a control |
 | Microphone picker, language, trigger mode | Settings → Start here | unchanged; the Garden's Voice page shows what they are set to and links to them |
-| Personal words, corrections, learning, app styles | Settings → My words | unchanged; the Garden's Words page shows the first four corrections and links to the rest |
-| Snippets and smart phrases | Settings → My words | unchanged; the Garden's Words page links to them |
+| Personal words, corrections, learning, app styles | Your words | the Garden's Your words page owns them; Settings no longer duplicates an editor |
+| Snippets and smart phrases | Your words | on the Garden's Your words page, under Saved phrases |
 | Notes and note versions | tray, Settings, pill menu | unchanged windows; still reachable from the tray, the pill menu and Settings |
-| Seven-day WPM and Clear stats | Settings → My words | unchanged, and the Garden's Today page shows the same average |
+| Seven-day WPM and Clear stats | Your words | on the Garden's Your words page; Home shows today's count |
 | History (opt-in, encrypted) | Settings → Advanced | unchanged; the Garden's Today page links straight to it |
-| Updates | Settings → Updates | unchanged |
+| Updates | Settings → Advanced | unchanged |
 | Comparison window (diagnostics) | Settings → Advanced switch | unchanged |
-| Review window | own window | restyled: warning banner, Keep mine / Use cleaned, Ctrl+Enter to insert |
+| Review peek | compact window above the pill | warning banner, Keep mine / Use cleaned, Enter to insert, Details on demand |
 | Onboarding | Welcome window | restyled: the Bud is the mark, and the last step shows the before-and-after sentence |
 | Tray menu | WinForms menu | Moss colours, and "Open Ivy Say" is the first row |
 | Reduced motion, high contrast | everywhere | honoured by the Bud's growth, the drawer, the tab underline and the pill morph |
@@ -44,7 +44,7 @@ than discovered later.
 2. **Snippets / smart phrases** — "say a phrase, get a paragraph". Shown in the Words page only as a
    link, because the mocks give Words entirely to corrections.
 3. **Correction and app-style learning, with its status line** — opt-in learning needs somewhere to
-   explain itself; it lives on in Settings → My words.
+   explain itself; it lives on in Your words.
 4. **The comparison window** — the per-stage diagnostic (raw transcript, corrections, formatter
    output, timings). Deliberately not in the Garden: it is a debugging surface.
 5. **The recovery window** — paste-or-copy of the last text when insertion could not be confirmed.
@@ -101,9 +101,12 @@ Each of these is now either implemented honestly or shown as absent in the UI. N
 
 - The Garden's Voice page has no microphone level meter of its own; "Test mic" opens Settings,
   where the test lives.
-- History, Notes, Review, Recovery and the comparison view keep their own windows rather than
-  becoming Garden pages. Settings is the one surface the design puts inside the Garden, and it is
-  the one that moved.
+- History, Notes, Recovery and the comparison view keep their own windows rather than becoming
+  Garden pages. Review and Ask Ivy now open as compact peeks anchored above the pill, with the
+  full transcript, change list, audio and tone controls behind one Details action. Ask Ivy uses
+  the dark command palette with a sea-glass Accept so the rewrite card reads as part of the pill,
+  not as another Paper page. Settings is the one surface the design puts inside the Garden, and
+  it is the one that moved.
 - The drawer's Plan row is not shown: the mock's quota card describes a product that does not
   exist (see 2 above). The Garden's Settings page has no Plan tab for the same reason.
 - The mock's per-section vine is a stem that runs the length of each section. It is drawn that way

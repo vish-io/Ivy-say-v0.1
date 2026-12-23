@@ -8,11 +8,11 @@ public class ShortcutBindingTests
         var preferences = new Preferences();
         // No invented dictation key: a key nobody chose may already belong to something else.
         Assert.False(ShortcutBinding.From(preferences).Valid);
-        // Undo is the one pre-assigned key besides the way back into the menu.
+        // Undo and Ask Ivy are deliberate product defaults; dictation is not.
         var undo = new ShortcutBinding(preferences.UndoShortcutKey, preferences.UndoShortcutModifiers, false);
         Assert.True(undo.Valid);
-        Assert.Equal(0xC0, undo.Key);
-        Assert.Equal(0u, undo.Modifiers);
+        Assert.Equal(0x5A, undo.Key);
+        Assert.Equal(3u, undo.Modifiers);
     }
     [Theory]
     [InlineData("AltWinSpace", 9u)]

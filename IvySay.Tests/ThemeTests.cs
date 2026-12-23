@@ -14,9 +14,9 @@ public class ThemeTests
     private static readonly string[] Windows =
     {
         "MainWindow.xaml", "SettingsView.xaml", "IvyDialog.xaml", "ReviewWindow.xaml",
-        "RecoveryWindow.xaml", "ComparisonWindow.xaml", "HistoryWindow.xaml",
+        "RecoveryWindow.xaml", "ComparisonWindow.xaml",
         "WelcomeWindow.xaml", "NotesWindow.xaml", "NoteVersionsWindow.xaml", "SnippetDraftWindow.xaml",
-        "GardenWindow.xaml",
+        "GardenWindow.xaml", "CommandPreviewWindow.xaml", "SelectionBubble.xaml",
     };
 
     private static string RepoRoot()
@@ -54,7 +54,7 @@ public class ThemeTests
             Assert.DoesNotContain("NightGlowTheme.xaml", markup);
         }
         // The deleted files must stay deleted, or two systems drift apart again.
-        foreach (var gone in new[] { "ObsidianTheme.xaml", "NightGlowTheme.xaml", "KineticGrid.cs", "SettingsWindow.xaml", "SettingsWindow.xaml.cs" })
+        foreach (var gone in new[] { "ObsidianTheme.xaml", "NightGlowTheme.xaml", "KineticGrid.cs", "SettingsWindow.xaml", "SettingsWindow.xaml.cs", "HistoryWindow.xaml", "HistoryWindow.xaml.cs" })
             Assert.False(File.Exists(Path.Combine(RepoRoot(), "IvySay", gone)), gone + " is back");
     }
 
@@ -81,10 +81,12 @@ public class ThemeTests
             // The floating pill, and the tray icon beside it.
             "#1A1C20", // budSurface
             "#23262B", // budRaised
-            "#2E3238", // budBorder
+            "#2E3238", // pill hover and dividers
+            "#6B7078", // budBorder: 3.4:1 on the pill and 4.2:1 on black
             "#F4F2EE", // budText
             "#A6A9B0", // budMutedForeground
             "#FFB454", // budAccent
+            "#8EC5C0", // voice input and undo
             "#5FD39A", // budLeaf
             "#FF6B6B", // budDanger
             "#F2D35E", // budWarning
@@ -115,7 +117,7 @@ public class ThemeTests
         var markup = Read("IvySay/MainWindow.xaml");
         var pill = Regex.Match(markup, "<Border x:Name=\"PillSurface\"[^>]*>").Value;
         Assert.Contains("Canvas.Left=\"0\"", pill);
-        Assert.Contains("BorderBrush=\"#2E3238\"", pill);
+        Assert.Contains("BorderBrush=\"#6B7078\"", pill);
         Assert.Contains("<SolidColorBrush Color=\"#1A1C20\"/>", markup);
         Assert.DoesNotContain("Gradient", markup);
         // The menu is a dark popover with a hairline border and no shadow; the pill's own
@@ -134,23 +136,28 @@ public class ThemeTests
     [Fact]
     public void PillIsTheMocksBottomFloatingBar()
     {
-        // The mock's floating pill, in the order it draws it: the tone chip, the amber voice
-        // wave, the timer, and the amber stop disc. The idle mark is a leaf bud in a dark capsule.
+        // The mock's floating pill, in the order it draws it: the tone chip, the voice
+        // wave, the timer, and the stop disc. The idle mark is a leaf bud in a dark capsule.
         var markup = Read("IvySay/MainWindow.xaml");
         int chip = markup.IndexOf("x:Name=\"ModeChip\"", StringComparison.Ordinal);
         int wave = markup.IndexOf("x:Name=\"InputMeter\"", StringComparison.Ordinal);
         int timer = markup.IndexOf("x:Name=\"TimerChip\"", StringComparison.Ordinal);
         int stop = markup.IndexOf("x:Name=\"StopButton\"", StringComparison.Ordinal);
         Assert.True(chip > 0 && wave > chip && timer > wave && stop > timer, "The pill's controls are out of the mock's order");
-        // The stop is a filled amber disc with a dark square inside, not an outlined ring.
+        // The stop is a filled sea-glass disc with a dark square inside, not an outlined ring.
         var stopButton = Regex.Match(markup, "<Button x:Name=\"StopButton\"[^>]*>.*?</Button>", RegexOptions.Singleline).Value;
-        Assert.Contains("Ellipse Fill=\"#FFB454\"", stopButton);
+        Assert.Contains("Ellipse Fill=\"#8EC5C0\"", stopButton);
         Assert.Contains("Rectangle Fill=\"#1A1C20\"", stopButton);
-        // The wave is the mock's 24-bar amber waveform, not a five-bar level meter.
+        // The wave is the mock's 24-bar waveform, not a five-bar level meter.
         Assert.Contains("Wave = { 0.28, 0.42, 0.70", Read("IvySay/PillMeter.cs"));
         Assert.Contains("Wave.Length", Read("IvySay/PillMeter.cs"));
+        Assert.Contains("Palette.BudVoice", Read("IvySay/PillMeter.cs"));
+        Assert.Contains("BudVoice = FromHex(0x8EC5C0)", Read("IvySay/Palette.cs"));
+        var undoButton = Regex.Match(markup, "<Button x:Name=\"UndoButton\"[^>]*>").Value;
+        Assert.Contains("Background=\"#8EC5C0\"", undoButton);
+        Assert.Contains("problem ? Palette.BudDanger : Palette.BudBorder", Read("IvySay/MainWindow.xaml.cs"));
         // The resting capsule is the mock's idle bud: a leaf inside a 48 x 16 surface.
-        Assert.Contains("x:Name=\"IdleDot\" Width=\"12\" Height=\"6\"", markup);
+        Assert.Contains("x:Name=\"IdleDot\" Width=\"10\" Height=\"10\"", markup);
         Assert.Contains("Width=\"48\" Height=\"16\" CornerRadius=\"8\"", markup);
         // And it floats 24 px above the taskbar, not on the top edge.
         Assert.Contains("BottomGap = 24", Read("IvySay/IslandGeometry.cs"));
@@ -160,21 +167,43 @@ public class ThemeTests
     [Fact]
     public void EveryRadiusStaysInTheScale()
     {
-        // Cards take the panel corner (12), controls 8, and only a chip or a capsule may go fully
-        // round. A radius past 20 in a hand-written window is a shape nobody designed.
+        // Cards take the panel corner (12), controls 8, and a fact chip takes the control corner
+        // too. A literal radius past 20 in a hand-written window is a shape nobody designed; the
+        // Ask Ivy selection bubble is the one capsule, and it takes ChipCorners by name.
         var offenders = new List<string>();
         foreach (var window in Windows)
             foreach (Match radius in Regex.Matches(Read("IvySay/" + window), "CornerRadius=\"([0-9,]+)\""))
                 foreach (var part in radius.Groups[1].Value.Split(','))
                 {
                     int value = int.Parse(part);
-                    // 9999 is the deliberate "fully rounded" chip: a capsule is not an accident.
-                    if (value != 9999 && value > 20) offenders.Add($"{window}:{radius.Groups[1].Value}");
+                    if (value > 20) offenders.Add($"{window}:{radius.Groups[1].Value}");
                 }
         Assert.True(offenders.Count == 0, "Corner radii outside the Living Ivy scale: " + string.Join(", ", offenders));
         // The named radii must exist and agree with the shape language.
-        Assert.Contains("<CornerRadius x:Key=\"LeafCorners\">12</CornerRadius>", Read("IvySay/LivingIvyTheme.xaml"));
-        Assert.Contains("<CornerRadius x:Key=\"ControlCorners\">8</CornerRadius>", Read("IvySay/LivingIvyTheme.xaml"));
+        var theme = Read("IvySay/LivingIvyTheme.xaml");
+        Assert.Contains("<CornerRadius x:Key=\"LeafCorners\">12</CornerRadius>", theme);
+        Assert.Contains("<CornerRadius x:Key=\"ControlCorners\">8</CornerRadius>", theme);
+        // A fact chip (the Edge badge in history, a language, a device) is a control, not a
+        // capsule, so it must share ControlCorners rather than hand-picking a radius.
+        var chip = Regex.Match(theme, "<Style x:Key=\"Chip\"[^>]*>.*?</Style>", RegexOptions.Singleline).Value;
+        Assert.Contains("Value=\"{StaticResource ControlCorners}\"", chip);
+    }
+
+    [Fact]
+    public void PillMenuKeepsOnlyTheSessionActions()
+    {
+        // The menu had grown into a second navigation pane. Opening the Garden covers How to use,
+        // the style chip in the pill cycles the mode, and Settings / Notes each keep one row.
+        var markup = Read("IvySay/MainWindow.xaml");
+        Assert.DoesNotContain("Formatting style", markup);
+        Assert.DoesNotContain("How to use Ivy Say", markup);
+        foreach (var kept in new[] { "Open Ivy Say", "Settings", "Session recovery", "Notes", "Quit Ivy Say" })
+            Assert.Contains(kept, markup);
+        // Recovery is a row only while there is something to recover, not a permanent badge.
+        Assert.Contains("x:Name=\"RecoveryMenuItem\" Visibility=\"Collapsed\"", markup);
+        Assert.DoesNotContain("RecoveryBadge", markup);
+        Assert.DoesNotContain("<MenuItem IsEnabled=\"False\"><MenuItem.Header><Grid Style=\"{StaticResource MenuRow}\">", markup);
+        Assert.Contains("x:Name=\"VersionBadge\" Grid.Column=\"2\"", markup);
     }
 
     [Fact]
@@ -221,13 +250,13 @@ public class ThemeTests
                  })
             Assert.Contains($"x:Key=\"{token}\" Color=\"{hex}\"", theme);
         // The dark set is only ever the floating surfaces, and it is exactly the mock's dark set.
-        foreach (var (token, hex) in new[] { ("budSurface", "#1A1C20"), ("budBorder", "#2E3238"), ("budText", "#F4F2EE"), ("budAccent", "#FFB454"), ("budLeaf", "#5FD39A"), ("budDanger", "#FF6B6B") })
+        foreach (var (token, hex) in new[] { ("budSurface", "#1A1C20"), ("budBorder", "#6B7078"), ("budText", "#F4F2EE"), ("budAccent", "#FFB454"), ("budLeaf", "#5FD39A"), ("budDanger", "#FF6B6B") })
             Assert.Contains($"x:Key=\"{token}\" Color=\"{hex}\"", theme);
         // The pill draws its own colours inline (it merges no dictionary), so its file is the one
         // place outside the theme that has to agree with the dark tokens.
         var pill = Read("IvySay/MainWindow.xaml");
         Assert.Contains("Color=\"#1A1C20\"", pill);
-        Assert.Contains("#FFB454", pill);
+        Assert.Contains("#8EC5C0", pill);
         Assert.DoesNotContain("#FAF8F4", pill);
     }
 
@@ -280,35 +309,53 @@ public class ThemeTests
     public void TheShellShowsWhatItDoesNotHaveInsteadOfFakingIt()
     {
         // The mock's plan card and quota are designed, not built. What must never appear is a
-        // number the product cannot honour, or a second palette switch that changes nothing.
+        // number or tier the product cannot honour, or a second palette switch that changes
+        // nothing. The footer states only what is true: the words written so far.
         var garden = Read("IvySay/GardenWindow.xaml");
         Assert.DoesNotContain("2,000 words", garden);
         Assert.DoesNotContain("₹199", garden);
         Assert.DoesNotContain("Pro ₹", garden);
-        // The footer states what the plan slot really contains: the words written this week.
+        Assert.DoesNotContain("PlanTitle", garden);
+        Assert.DoesNotContain("Text=\"Free\"", garden);
         Assert.Contains("x:Name=\"PlanWords\"", garden);
-        Assert.Contains("x:Name=\"PlanTitle\"", garden);
         var code = Read("IvySay/GardenWindow.xaml.cs");
+        Assert.DoesNotContain("PlanTitle", code);
         Assert.Contains("\"Home\", \"Your words\", \"Style\", \"Garden\", \"History\", \"Settings\"", code);
     }
 
     [Fact]
-    public void TheVineIsDrawnFromRealUsageNotDecorated()
+    public void GardenArtworkIsDecorativeAndTheNumbersComeFromRealUsage()
     {
-        // A drawn plant is a chart: one leaf per hundred words, a flower at a thousand, and three
-        // weekly branches. If the numbers stopped feeding it, this is decoration pretending to
-        // be information.
-        var canvas = Read("IvySay/VineCanvas.cs");
-        Assert.Contains("lifetime >= 1000", canvas);
-        Assert.Contains("SetData", canvas);
-        // And the numbers come from the app's own counts, not from a drawing of its own.
+        var markup = Read("IvySay/GardenWindow.xaml");
+        Assert.DoesNotContain("garden-scene.png", markup);
+        Assert.Contains("GardenBreezeLayer", markup);
+        Assert.Contains("GardenBreeze", markup);
+        Assert.DoesNotContain("<local:VineCanvas", markup);
+        Assert.DoesNotContain("SaveVineImage", markup);
         var garden = Read("IvySay/GardenWindow.xaml.cs");
         Assert.Contains("UsageStatistics.Default.WordsThisWeek(now)", garden);
         Assert.Contains("SproutHistory.Default.Read(now)", garden);
-        // And the mark that draws the wordmark is a real drawing, not a glyph.
+        Assert.Contains("weekly.Aggregate(0L", garden);
+        Assert.Contains("GardenBreezeLayer.SetWords(words)", garden);
         var mark = Read("IvySay/IvyMark.cs");
         foreach (var type in new[] { "IvyMark", "VineSprig", "LevelBars" })
             Assert.Contains("class " + type, mark);
+    }
+
+    [Fact]
+    public void BrandSurfacesShareTheSuppliedLogo()
+    {
+        Assert.True(File.Exists(Path.Combine(RepoRoot(), "IvySay/Assets/Brand/IvySayLogo.png")));
+        Assert.Contains("Assets\\Brand\\*.png", Read("IvySay/IvySay.csproj"));
+        Assert.Contains("IvySayLogo.png", Read("IvySay/BrandLogo.cs"));
+        Assert.Contains("BrandLogo.Draw", Read("IvySay/IvyMark.cs"));
+        Assert.Contains("BrandLogo.Draw", Read("IvySay/IvyBudView.cs"));
+        Assert.Contains("SetupIconFile=..\\IvySay\\IvySay.ico", Read("installer/IvySay.iss"));
+        // ICO contains a multi-size image directory for the tray, windows and installer.
+        byte[] icon = File.ReadAllBytes(Path.Combine(RepoRoot(), "IvySay/IvySay.ico"));
+        Assert.Equal(0, BitConverter.ToUInt16(icon, 0));
+        Assert.Equal(1, BitConverter.ToUInt16(icon, 2));
+        Assert.True(BitConverter.ToUInt16(icon, 4) >= 6);
     }
 
     [Fact]
@@ -354,7 +401,7 @@ public class ThemeTests
         var doc = XDocument.Parse(settings);
         XNamespace w = "http://schemas.microsoft.com/winfx/2006/xaml/presentation";
         var tabs = doc.Descendants(w + "TabItem").ToArray();
-        Assert.Equal(5, tabs.Length);
+        Assert.Equal(3, tabs.Length);
         string[] controlTags = { "Button", "CheckBox", "ComboBox", "TextBox", "PasswordBox", "Expander", "Slider", "RadioButton" };
         foreach (var tab in tabs)
         {
@@ -379,6 +426,19 @@ public class ThemeTests
             "Ghost button styles must come after the implicit style they build on");
         // A tab header row aligned Left clips its own labels; it has to fill the row.
         Assert.Contains("TabPanel IsItemsHost=\"True\" HorizontalAlignment=\"Stretch\"", theme);
+    }
+
+    [Fact]
+    public void SubTabChipKeepsItsOutline()
+    {
+        // TabPanel subtracts a TabItem's margin from both Measure and Arrange, so a right margin
+        // on the TabItem squeezes the template by 8 px and clips the selected chip's right border
+        // while the left border stays visible. The gap belongs on the template Border.
+        var style = Regex.Match(Read("IvySay/LivingIvyTheme.xaml"),
+            "<Style x:Key=\"SubTabItem\"[^>]*>.*?</Style>", RegexOptions.Singleline).Value;
+        Assert.DoesNotContain("Property=\"Margin\"", style);
+        Assert.Contains("x:Name=\"Chip\"", style);
+        Assert.Contains("Margin=\"0,0,8,0\"", style);
     }
 
     [Fact]

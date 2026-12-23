@@ -79,8 +79,8 @@ configured, it keeps working; new users never see it.
 
 ## The genuinely new feature: notes → snippets, in bulk
 
-Snippets today are a text box where you type `spoken phrase => text`, one per line, inside Settings →
-My words, with two separate checkboxes to enable. That is a high bar for the value they give.
+Snippets today are a text box where you type `spoken phrase => text`, one per line, on the Garden’s
+Your words page, with two separate checkboxes to enable. That is a high bar for the value they give.
 
 **New:** in the Notes window, select one or more notes (or open one), press **"Make snippets…"**.
 Every note becomes a snippet draft: the note's title (or first few words) becomes the spoken phrase,

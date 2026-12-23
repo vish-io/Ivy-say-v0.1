@@ -13,13 +13,25 @@ internal static class Program
     // Write and flush one line. Buffered output is lost when the CI watchdog kills this process,
     // and the lines before a hang are exactly the ones worth keeping.
     private static void Say(string line) { Console.WriteLine(line); Console.Out.Flush(); }
+    // The smoke host has no microphone and no reliable speech language pack. Pin the model
+    // catalogue to empty so the first-run checks exercise the key path on every runner; the
+    // Windows-speech path has its own manual checklist.
+    private static void DisableLocalSpeech()
+    {
+        var assembly = typeof(App).Assembly;
+        var models = assembly.GetType("IvySay.LocalSpeechModels")!;
+        var model = assembly.GetType("IvySay.LocalSpeechModel")!;
+        models.GetField("cached", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!
+            .SetValue(null, Array.CreateInstance(model, 0));
+    }
     // Which check is running. The step's stderr is only reachable through the job's blob storage,
     // which is not always fetchable, so the exit code carries the number instead: an annotation
     // reading "smoke test failed: 37" says exactly which check to look at.
     private static int phase;
     [STAThread]
-    private static int Main()
+    private static int Main(string[] args)
     {
+        if (args.Contains("--first-run-integration")) return FirstRunIntegration();
         // A crash anywhere — including in a WPF static initialiser or a window constructor, before
         // the timer's own catch exists — still has to name itself. Silent death is what sent the
         // last few runs looking at a log that could not be fetched.
@@ -31,6 +43,247 @@ internal static class Program
             return Math.Max(1, Math.Min(99, phase));
         }
     }
+    // Runs in its own process with a clean LOCALAPPDATA supplied by the workflow.
+    // Recording itself is substituted by a completed result; no CI microphone or Groq key is used.
+    private static int FirstRunIntegration()
+    {
+        string root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "IvySay");
+        if (Directory.Exists(root)) { Console.Error.WriteLine("First-run test requires a clean LOCALAPPDATA."); return 1; }
+        DisableLocalSpeech();
+        var app = new App(); app.InitializeComponent();
+        int result = 1;
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
+        timer.Tick += (_, _) =>
+        {
+            timer.Stop();
+            try
+            {
+                var main = app.MainWindow ?? throw new Exception("Main window missing");
+                if (!main.IsVisible) throw new Exception("Main window is not visible on first launch");
+                // The first launch must arrive as the readable pill, not the 48 x 16 resting
+                // bud: setup has not been read yet, and a bud reads as nothing on a dark desktop.
+                var firstPill = main.FindName("PillSurface") as Border ?? throw new Exception("Pill surface missing");
+                if (firstPill.ActualHeight < 40) throw new Exception($"First launch showed a {firstPill.ActualHeight:F0} px pill instead of the expanded pill");
+                // The pill is deliberately non-activated and its button is pointer-only; keyboard
+                // users use the registered shortcut or tray menu so the target app keeps its caret.
+                var undoAction = main.FindName("UndoButton") as Button ?? throw new Exception("Undo action missing");
+                string helpText = System.Windows.Automation.AutomationProperties.GetHelpText(undoAction);
+                if (undoAction.Focusable || undoAction.IsTabStop || main.ShowActivated ||
+                    !helpText.Contains("Ctrl+Alt+Z", StringComparison.Ordinal) ||
+                    System.Windows.Automation.AutomationProperties.GetAcceleratorKey(undoAction) != "Ctrl+Alt+Z")
+                    throw new Exception("Non-activated undo action must expose the keyboard shortcut and tray route");
+                // Shrink only the painted fill: the existing 44 x 28 hit target and text remain.
+                undoAction.ApplyTemplate();
+                var undoFill = undoAction.Template.FindName("UndoFill", undoAction) as Border ?? throw new Exception("Undo fill missing");
+                if (undoFill.RenderTransform is not ScaleTransform fillScale ||
+                    Math.Abs(fillScale.ScaleX * fillScale.ScaleY - 0.8) > 0.001 ||
+                    undoAction.MinWidth < 44 || undoAction.Height < 28)
+                    throw new Exception("Undo fill must use 80% of its original area without shrinking its hit target");
+                var pillStateType = main.GetType().Assembly.GetType("IvySay.PillState")!;
+                var setStatus = main.GetType().GetMethod("SetStatus", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic, null,
+                    new[] { typeof(string), typeof(string), pillStateType }, null)!;
+                setStatus.Invoke(main, new[] { "Tidying…", "Not inserted yet", Enum.Parse(pillStateType, "Working") });
+                var processingDetail = main.FindName("ProcessingDetail") as TextBlock ?? throw new Exception("Processing detail missing");
+                if (processingDetail.Visibility != Visibility.Visible || processingDetail.Text != "Not inserted yet")
+                    throw new Exception("Processing detail must be visible in the pill, not only in its tooltip");
+                var cancelAction = main.FindName("CancelButton") as Button ?? throw new Exception("Cancel action missing");
+                if (cancelAction.Visibility != Visibility.Visible || cancelAction.Focusable || cancelAction.IsTabStop ||
+                    System.Windows.Automation.AutomationProperties.GetName(cancelAction) != "Cancel processing")
+                    throw new Exception("Working pill must show a pointer-only Cancel action");
+                // The window's fixed box and the geometry must agree. If either drifts, the
+                // surface is clipped by its own window before any content check can see it.
+                var geometry = main.GetType().Assembly.GetType("IvySay.IslandGeometry")!;
+                double Geometry(string name) => (double)geometry.GetField(name)!.GetValue(null)!;
+                double windowWidth = Geometry("WindowWidth"), windowHeight = Geometry("WindowHeight");
+                double expandedHeight = Geometry("ExpandedHeight"), contentInset = Geometry("ContentInset");
+                double maxPillWidth = windowWidth - 2 * Geometry("WindowPadding");
+                if (Math.Abs(main.Width - windowWidth) > 0.5 || Math.Abs(main.Height - windowHeight) > 0.5)
+                    throw new Exception($"Pill window is {main.Width:F0}x{main.Height:F0}; geometry says {windowWidth:F0}x{windowHeight:F0}");
+                var pillRow = main.FindName("PillContent") as Grid ?? throw new Exception("Pill content missing");
+                var pillSurface = main.FindName("PillSurface") as Border ?? throw new Exception("Pill surface missing");
+                if (pillRow.Margin != new Thickness(0) || pillSurface.Padding != new Thickness(12, 0, 12, 0) || pillSurface.BorderThickness.Left != 1)
+                    throw new Exception("Pill inset belongs to the surface padding, not to the row margin");
+                var pillActions = main.FindName("PillActions") as FrameworkElement ?? throw new Exception("Pill action group missing");
+                pillRow.Measure(new Size(double.PositiveInfinity, expandedHeight));
+                double workingWidth = pillRow.DesiredSize.Width + contentInset;
+                Say($"measure: working pill {workingWidth:F0} px of {maxPillWidth:F0} available at {workingWidth / maxPillWidth:P0}");
+                if (workingWidth > maxPillWidth) throw new Exception($"Cancel needs {workingWidth:F0} px and the pill holds {maxPillWidth:F0}");
+                // The confirmation must fit its actual text, not inherit the listening pill's
+                // 176 px minimum. Keep enough room for both variants of the optional action.
+                var shapeFlags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+                var shapeType = main.GetType();
+                var settleShape = shapeType.GetMethod("ApplyIslandShape", shapeFlags)!;
+                setStatus.Invoke(main, new[] { "Sent · 1.4s", "Typed for you", Enum.Parse(pillStateType, "Done") });
+                pillRow.Visibility = Visibility.Visible;
+                settleShape.Invoke(main, new object[] { true, false });
+                pillRow.Measure(new Size(double.PositiveInfinity, expandedHeight));
+                double sentNatural = pillRow.DesiredSize.Width + contentInset;
+                if (pillSurface.Width >= 176 || pillSurface.Width + 0.5 < sentNatural)
+                    throw new Exception($"Sent pill must fit its content without excess width: {pillSurface.Width:F0} px for {sentNatural:F0} px");
+                foreach (string label in new[] { "Undo", "Copy original" })
+                {
+                    undoAction.Content = label;
+                    undoAction.Visibility = Visibility.Visible;
+                    settleShape.Invoke(main, new object[] { true, false });
+                    pillRow.Measure(new Size(double.PositiveInfinity, expandedHeight));
+                    double needed = pillRow.DesiredSize.Width + contentInset;
+                    if (pillSurface.Width + 0.5 < needed || pillSurface.Width > maxPillWidth)
+                        throw new Exception($"Sent pill clips {label}: {pillSurface.Width:F0} px for {needed:F0} px");
+                }
+                undoAction.Visibility = Visibility.Collapsed;
+                setStatus.Invoke(main, new[] { "Tidying…", "Not inserted yet", Enum.Parse(pillStateType, "Working") });
+                // A streaming draft uses the existing secondary line rather than a second text
+                // block. It must stay display-only, keep "Not inserted" visible, and leave room.
+                // Use the widest legal tail (80 W characters) so the measurement is the real
+                // worst case, not a 13-character sample that flatters the result.
+                string longPreview = new string('W', 80);
+                setStatus.Invoke(main, new[] { "Preview · not inserted", longPreview, Enum.Parse(pillStateType, "Working") });
+                main.UpdateLayout();
+                var statusTitle = main.FindName("StatusTitle") as TextBlock ?? throw new Exception("Status title missing");
+                var modeChip = main.FindName("ModeChip") as Button ?? throw new Exception("Mode chip missing");
+                if (processingDetail.Text != longPreview || statusTitle.Text != "Not inserted" || modeChip.Visibility != Visibility.Collapsed)
+                    throw new Exception("Draft preview did not replace the secondary line while keeping Not inserted visible");
+                if (System.Windows.Automation.AutomationProperties.GetName(processingDetail) != "Draft preview, not inserted")
+                    throw new Exception("Draft preview is not announced as uninserted text");
+                pillRow.InvalidateMeasure();
+                pillRow.Measure(new Size(double.PositiveInfinity, expandedHeight));
+                double previewWidth = pillRow.DesiredSize.Width + contentInset;
+                Say($"measure: full preview pill {previewWidth:F0} px of {maxPillWidth:F0} available at {previewWidth / maxPillWidth:P0}");
+                if (previewWidth > maxPillWidth) throw new Exception($"Draft preview needs {previewWidth:F0} px and the pill holds {maxPillWidth:F0}");
+                // The flexible detail column has to give way when a state action and a stale
+                // undo are both present. This is the case the old StackPanel could not survive:
+                // Copy original plus a full preview used to push Cancel beyond the capsule. The
+                // row's real slot is the surface minus its 12 px padding and 1 px border at each
+                // end, not the outer 440 px surface.
+                double contentBox = maxPillWidth - 12 * 2 - 1 * 2;
+                undoAction.Content = "Copy original";
+                undoAction.Visibility = Visibility.Visible;
+                pillRow.InvalidateMeasure();
+                pillRow.Measure(new Size(contentBox, expandedHeight));
+                pillRow.Arrange(new Rect(0, 0, contentBox, expandedHeight));
+                if (pillRow.DesiredSize.Width > contentBox + 0.5)
+                    throw new Exception($"Preview plus Copy original needs {pillRow.DesiredSize.Width:F0} px; the content box holds {contentBox:F0}");
+                if (undoAction.ActualHeight < 28 || undoAction.ActualWidth < 28)
+                    throw new Exception($"Undo action is {undoAction.ActualWidth:F0}x{undoAction.ActualHeight:F0}, below the 28 px target");
+                double actionRight = pillActions.TransformToAncestor(pillRow).Transform(new Point(pillActions.ActualWidth, 0)).X;
+                if (actionRight > contentBox + 0.5)
+                    throw new Exception($"Preview plus Copy original puts the actions {actionRight:F0} px into a {contentBox:F0} px content box");
+                if (processingDetail.ActualWidth < 40)
+                    throw new Exception("Preview plus Copy original collapsed the preview entirely instead of trimming it");
+                Say($"measure: preview plus Copy original keeps actions at {actionRight:F0} px of {contentBox:F0} and detail at {processingDetail.ActualWidth:F0} px");
+                undoAction.Visibility = Visibility.Visible;
+                setStatus.Invoke(main, new[] { "Ready", "", Enum.Parse(pillStateType, "Idle") });
+                if (undoAction.Visibility != Visibility.Collapsed)
+                    throw new Exception("A non-resting state must hide Undo before it competes with the state action");
+                setStatus.Invoke(main, new[] { "Preview · not inserted", longPreview, Enum.Parse(pillStateType, "Working") });
+                if (cancelAction.Visibility != Visibility.Visible) throw new Exception("Cancel must return after the undo probe");
+                setStatus.Invoke(main, new[] { "Ready", "", Enum.Parse(pillStateType, "Idle") });
+                if (cancelAction.Visibility != Visibility.Collapsed) throw new Exception("Cancel must disappear when the pill is idle");
+                // The popup remains anchored and ordinary dismissal remains available while idle.
+                var menuFlags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+                var mainType = main.GetType();
+                var menu = (ContextMenu)mainType.GetField("PillMenu", menuFlags)!.GetValue(main)!;
+                var idleTimer = (DispatcherTimer)mainType.GetField("idleHideTimer", menuFlags)!.GetValue(main)!;
+                var expanded = mainType.GetField("islandExpanded", menuFlags)!;
+                mainType.GetMethod("ApplyIslandShape", menuFlags)!.Invoke(main, new object[] { true, false });
+                mainType.GetField("hoverExpanded", menuFlags)!.SetValue(main, false);
+                idleTimer.Start();
+                menu.IsOpen = true;
+                if (idleTimer.IsEnabled) throw new Exception("Opening the pill menu must stop the idle timer");
+                menu.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+                if (menu.DesiredSize.Width >= 280)
+                    throw new Exception($"The resting menu is unexpectedly wide: {menu.DesiredSize.Width:F0} px");
+                foreach (var item in menu.Items.OfType<MenuItem>().Where(item => item.Visibility == Visibility.Visible))
+                {
+                    item.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+                    if (item.DesiredSize.Height < 30) throw new Exception("A menu action is too short to target");
+                }
+                mainType.GetMethod("ScheduleIdleHide", menuFlags)!.Invoke(main, new object?[] { null });
+                if (idleTimer.IsEnabled) throw new Exception("Idle collapse was scheduled under an open menu");
+                mainType.GetMethod("UpdateIslandShape", menuFlags)!.Invoke(main, new object[] { false });
+                if (!(bool)expanded.GetValue(main)!) throw new Exception("The pill collapsed while the popup was open");
+                var version = (TextBlock)mainType.GetField("VersionBadge", menuFlags)!.GetValue(main)!;
+                if (!version.Text.StartsWith("v", StringComparison.Ordinal) || version.ToolTip is not string stamp || !stamp.StartsWith("Ivy Say ", StringComparison.Ordinal))
+                    throw new Exception("The menu must expose the compact version and full build stamp");
+                menu.IsOpen = false;
+                if (menu.IsOpen) throw new Exception("The pill menu did not close");
+                // A2: the retry chips are pointer-only and live in a fixed-width pill. Measure the
+                // real row with both chips and the longest retry status instead of trusting a font
+                // size: a clipped action is invisible to every other check in this file.
+                var retryAction = main.FindName("RetryButton") as Button ?? throw new Exception("Retry action missing");
+                var discardAction = main.FindName("DiscardButton") as Button ?? throw new Exception("Discard action missing");
+                if (retryAction.Focusable || retryAction.IsTabStop || discardAction.Focusable || discardAction.IsTabStop)
+                    throw new Exception("The retry actions must stay pointer-only, like undo");
+                if (!System.Windows.Automation.AutomationProperties.GetHelpText(retryAction).Contains("menu", StringComparison.Ordinal))
+                    throw new Exception("The retry action must name the menu route for keyboard users");
+                setStatus.Invoke(main, new[] { "Recording too large to retry", "This recording is over the retry limit. Nothing was saved.", Enum.Parse(pillStateType, "Problem") });
+                retryAction.Visibility = Visibility.Visible;
+                discardAction.Visibility = Visibility.Visible;
+                pillRow.InvalidateMeasure();
+                pillRow.Measure(new Size(double.PositiveInfinity, expandedHeight));
+                // contentInset is the surface's 12 px padding at each end plus its border and slack.
+                double rowWidth = pillRow.DesiredSize.Width + contentInset;
+                // "measure:" lines become annotations in CI, because this repository's step logs
+                // are not always fetchable and the number is the evidence for the review.
+                Say($"measure: retry chips {rowWidth:F0} px of {maxPillWidth:F0} available at {rowWidth / maxPillWidth:P0}");
+                if (rowWidth > maxPillWidth) throw new Exception($"Retry chips need {rowWidth:F0} px and the pill holds {maxPillWidth:F0}");
+                pillRow.Arrange(new Rect(0, 0, rowWidth, expandedHeight));
+                if (retryAction.ActualHeight < 28 || discardAction.ActualHeight < 28 ||
+                    retryAction.ActualWidth < 28 || discardAction.ActualWidth < 28)
+                    throw new Exception("Retry or Discard is below the 28 px target");
+                setStatus.Invoke(main, new[] { "Ready", "", Enum.Parse(pillStateType, "Idle") });
+                var garden = app.Windows.OfType<GardenWindow>().Single(w => w.IsVisible);
+                var title = (TextBlock)garden.FindName("OnboardingTitle");
+                if (!title.Text.Contains("One sentence")) throw new Exception("Clean startup did not enter the one-step receiver");
+                if (!File.Exists(Path.Combine(root, "onboarding.pending"))) throw new Exception("Missing pending marker");
+                var firstRun = typeof(GardenWindow).Assembly.GetType("IvySay.FirstRunSession")!;
+                if (!(bool)firstRun.GetMethod("Prepare")!.Invoke(null, null)!) throw new Exception("Interrupted setup did not resume");
+                using (var prefs = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(root, "preferences.json"))))
+                    if (prefs.RootElement.GetProperty("ShortcutKey").GetInt32() != 32 || prefs.RootElement.GetProperty("ShortcutModifiers").GetUInt32() != 9) throw new Exception("First-run default shortcut was not saved");
+                var keyBox = (PasswordBox)garden.FindName("OnboardingKey");
+                var saveKey = (Button)garden.FindName("OnboardingSaveKey");
+                if (((Button)garden.FindName("OnboardingTryButton")).Visibility != Visibility.Collapsed) throw new Exception("The receiver was offered before a key existed");
+                keyBox.Password = "not-a-groq-key";
+                saveKey.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                if (!((TextBlock)garden.FindName("OnboardingKeyStatus")).Text.Contains("gsk_")) throw new Exception("An invalid key did not explain itself on the same page");
+                if (!title.Text.Contains("One sentence")) throw new Exception("An invalid key moved the user to a second step");
+                keyBox.Password = "gsk_first_run_test_key";
+                saveKey.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                if (!title.Text.Contains("One sentence")) throw new Exception("Saving the key moved the user to a second step");
+                var practice = (TextBox)garden.FindName("OnboardingPractice");
+                if (!practice.IsEnabled) throw new Exception("Saving the key did not unlock the receiver");
+                if (((Button)garden.FindName("OnboardingTryButton")).Visibility != Visibility.Visible) throw new Exception("Saving the key did not offer the first dictation");
+                if (((FrameworkElement)garden.FindName("OnboardingKeyPanel")).Visibility != Visibility.Collapsed) throw new Exception("Saved key panel stayed open");
+                var keyStatus = (TextBlock)garden.FindName("OnboardingKeyStatus");
+                if (keyStatus.Visibility != Visibility.Visible || !keyStatus.Text.Contains("Key saved")) throw new Exception("Saving the key did not keep its confirmation visible");
+                var flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+                if (!(bool)main.GetType().GetField("hotkeyRegistered", flags)!.GetValue(main)!) throw new Exception("Default shortcut was not registered");
+                garden.Activate();
+                if (!(bool)garden.GetType().GetProperty("AwaitingPractice", flags)!.GetValue(garden)!) throw new Exception("The saved key did not arm the shortcut");
+                // CI has no microphone. Substitute the output of transcription while still
+                // exercising the real receiver on the same page.
+                typeof(GardenWindow).GetMethod("InsertPracticeText", flags)!.Invoke(garden, new object[] { "Practice result" });
+                if (practice.Text != "Practice result") throw new Exception("The first dictation did not land in the receiver");
+                if (!title.Text.Contains("That's it")) throw new Exception("The first dictation did not finish the setup");
+                var finish = (Button)garden.FindName("OnboardingFinish");
+                if (finish.Visibility != Visibility.Visible) throw new Exception("Practice did not offer completion");
+                finish.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                if (((FrameworkElement)garden.FindName("NormalHome")).Visibility != Visibility.Visible) throw new Exception("Finishing did not return to the normal Home");
+                if (File.Exists(Path.Combine(root, "onboarding.pending"))) throw new Exception("Completion did not clear marker");
+                if ((bool)firstRun.GetMethod("Prepare")!.Invoke(null, null)!) throw new Exception("Completed setup would repeat");
+                result = 0;
+            }
+            catch (Exception ex) { Console.Error.WriteLine(ex); }
+            finally { app.Shutdown(); }
+        };
+        timer.Start(); app.Run();
+        // The Windows known-folder API may ignore LOCALAPPDATA overrides. This directory was
+        // confirmed absent before the test, so remove only the data created by this process.
+        try { if (Directory.Exists(root)) Directory.Delete(root, true); }
+        catch (Exception ex) { Console.Error.WriteLine("Could not clean first-run test data: " + ex.Message); result = 1; }
+        return result;
+    }
+
     private static int Run()
     {
         // Run with a temporary LOCALAPPDATA supplied by CI: never touch a real user's data.
@@ -56,6 +309,7 @@ internal static class Program
             }
         }) { IsBackground = true };
         watchdog.Start();
+        DisableLocalSpeech();
         var app = new App();
         app.InitializeComponent();
         // Settings is a page of the Garden now, so the harness hosts it exactly as the app does:
@@ -75,13 +329,25 @@ internal static class Program
                 // sentence, and every card on it holds a control. A card that is only prose is a
                 // paragraph pretending to be a setting, so it belongs in "About this page".
                 CheckSettingsStory(window);
-                // Startup and the bar are no longer switches; the labels that replaced them
-                // must exist, and the switches must be gone.
-                phase = 2; if (window.Page.FindName("StartOnLogin") != null || window.Page.FindName("HidePillWhenIdle") != null)
-                    throw new Exception("Removed startup switches are still on the page");
+                // Startup is a user choice again; the retired hide-the-bar option stays gone.
+                phase = 2; if (window.Page.FindName("StartOnLogin") is not CheckBox startupSwitch || startupSwitch.IsChecked != true || window.Page.FindName("HidePillWhenIdle") != null)
+                    throw new Exception("Startup must default on; the retired hide switch must remain absent");
                 if (window.Page.FindName("StartupStatus") == null) throw new Exception("Startup status is missing");
                 phase = 3; CheckStartupRegistration();
-                phase = 4; if (((ComboBox)window.Page.FindName("SpokenLanguage")).SelectedIndex != 1) throw new Exception("New installation general defaults are incorrect");
+                phase = 4;
+                var spokenLanguage = (ComboBox)window.Page.FindName("SpokenLanguage");
+                if (spokenLanguage.SelectedIndex != 1) throw new Exception("New installation general defaults are incorrect");
+                if (spokenLanguage.Items.Count != 9) throw new Exception("Spoken language picker must offer eight languages plus Auto");
+                var mode = (ComboBox)window.Page.FindName("TranscriptionMode");
+                if (mode == null || mode.SelectedIndex != 0 || mode.Items.Count != 3) throw new Exception("Speech engine picker is missing or has the wrong default");
+                if (window.Page.FindName("LocalSpeechStatus") == null || window.Page.FindName("LocalSpeechList") == null) throw new Exception("Offline speech status is missing");
+                if (window.Page.FindName("OfflineSpeechDetails") is not Expander offlineDetails || offlineDetails.IsExpanded)
+                    throw new Exception("Offline engine details must be available but collapsed initially");
+                offlineDetails.IsExpanded = true;
+                window.UpdateLayout();
+                if (!((TextBlock)window.Page.FindName("LocalSpeechStatus")).IsVisible)
+                    throw new Exception("Offline speech status must be visible when details are opened");
+                offlineDetails.IsExpanded = false;
                 phase = 5; if (AppCursors.Arrow == System.Windows.Input.Cursors.Arrow || AppCursors.Hand == System.Windows.Input.Cursors.Hand)
                     throw new Exception("Custom cursor resource failed to load");
                 if (((Border)window.Page.FindName("ConnectionCard")).Background == null) throw new Exception("Connection surface missing");
@@ -109,6 +375,17 @@ internal static class Program
                     throw new Exception("Primary button is not the flat green Ivy surface");
                 phase = 7; CheckNotificationArea();
                 var language = (ComboBox)window.Page.FindName("SpokenLanguage");
+                // Check what the closed field actually renders, not just its SelectedItem.
+                foreach (string code in new[] { "auto", "en", "hi", "pa", "es", "fr", "ar", "he", "ur" })
+                {
+                    language.SelectedValue = code;
+                    window.UpdateLayout();
+                    var selected = language.SelectedItem ?? throw new Exception($"Language {code} was not selectable");
+                    string expected = (string)selected.GetType().GetProperty("Display")!.GetValue(selected)!;
+                    if (!Descendants<TextBlock>(language).Any(text => text.IsVisible && text.Text == expected && text.ActualWidth > 0))
+                        throw new Exception($"Selected language {code} not visible: expected={expected}; control visible={language.IsVisible}, width={language.ActualWidth:F0}; selection={language.SelectionBoxItem}; texts={string.Join("|", Descendants<TextBlock>(language).Select(t => $"{t.Text}:{t.IsVisible}:{t.ActualWidth:F0}"))}");
+                }
+                language.SelectedValue = "en";
                 language.IsDropDownOpen = true;
                 window.UpdateLayout();
                 language.IsDropDownOpen = false;
@@ -117,13 +394,47 @@ internal static class Program
                 // The order is a design decision, not an implementation detail: the two tabs a
                 // new user can act on come first, and the walls of options come last.
                 var order = tabs.Items.Cast<TabItem>().Select(i => (string)i.Header).ToArray();
-                if (!order.SequenceEqual(new[] { "Start here", "Extras", "My words", "Updates", "Advanced" }))
+                if (!order.SequenceEqual(new[] { "Start here", "Extras", "Advanced" }))
                     throw new Exception("Settings tab order changed: " + string.Join(", ", order));
                 // Testing tools are opt-in, and the comparison option hides until enabled.
                 if (((CheckBox)window.Page.FindName("ShowTestingTools")).IsChecked != false) throw new Exception("Testing tools must be off by default");
                 if (((StackPanel)window.Page.FindName("TestingTools")).Visibility != Visibility.Collapsed) throw new Exception("Diagnostic controls must start hidden");
                 // The comparison window is a diagnostic surface that used to be reachable only by
                 // first opening the testing panel. It must be off, and switchable on its own.
+                CheckPreferenceRoundTrip(window.Page, save);
+                var nearbySharing = (CheckBox)window.Page.FindName("ShareNearbyText");
+                if (nearbySharing.IsChecked != false) throw new Exception("Nearby sharing must be off by default");
+                // Saving on and then off must survive a settings reload, not just repaint a switch.
+                nearbySharing.IsChecked = true;
+                save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                string settingsFile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "IvySay", "preferences.json");
+                using (var saved = System.Text.Json.JsonDocument.Parse(File.ReadAllText(settingsFile)))
+                    if (!saved.RootElement.GetProperty("ShareNearbyText").GetBoolean() || !saved.RootElement.GetProperty("NearbySharingChoiceMade").GetBoolean()) throw new Exception("Nearby sharing opt-in did not save");
+                var reloadedSettings = new SettingsView();
+                if (((CheckBox)reloadedSettings.FindName("ShareNearbyText")).IsChecked != true) throw new Exception("Nearby sharing opt-in did not reload");
+                nearbySharing.IsChecked = false;
+                save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                using (var saved = System.Text.Json.JsonDocument.Parse(File.ReadAllText(settingsFile)))
+                    if (saved.RootElement.GetProperty("ShareNearbyText").GetBoolean()) throw new Exception("Nearby sharing opt-out did not save");
+                var disabledSettings = new SettingsView();
+                if (((CheckBox)disabledSettings.FindName("ShareNearbyText")).IsChecked != false) throw new Exception("Nearby sharing opt-out did not reload");
+                var preRoll = (CheckBox)window.Page.FindName("PreRollEnabled");
+                if (preRoll.IsChecked != false) throw new Exception("Pre-roll must default off");
+                if (System.Windows.Automation.AutomationProperties.GetName(preRoll) != "Keep the first word (pre-roll)") throw new Exception("Pre-roll switch needs an accessible name");
+                preRoll.IsChecked = true;
+                save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                if (((CheckBox)new SettingsView().FindName("PreRollEnabled")).IsChecked != true) throw new Exception("Pre-roll opt-in did not persist");
+                int deleted = 0;
+                typeof(SettingsView).GetProperty("DeletePreRoll", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.SetValue(window.Page, (Action)(() => deleted++));
+                ((Button)window.Page.FindName("DeletePreRollButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                if (deleted != 1 || preRoll.IsChecked != true) throw new Exception("Delete buffered audio must clear without disabling pre-roll");
+                preRoll.IsChecked = false;
+                using (var saved = System.Text.Json.JsonDocument.Parse(File.ReadAllText(settingsFile)))
+                    if (saved.RootElement.GetProperty("PreRollEnabled").GetBoolean()) throw new Exception("Pre-roll opt-out did not save immediately");
+                save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                if (((CheckBox)new SettingsView().FindName("PreRollEnabled")).IsChecked != false) throw new Exception("Pre-roll opt-out did not reload");
+                CheckStartupSetting(window.Page, startupSwitch, save);
+
                 var comparisonSwitch = (CheckBox)window.Page.FindName("ShowComparison");
                 if (comparisonSwitch.IsChecked != false) throw new Exception("The comparison window must be off by default");
                 // Asserted on the Advanced tab (below): IsVisible is false for any element in a
@@ -132,25 +443,30 @@ internal static class Program
                 // A tab, a switch or an explanation for either would be a regression.
                 if (window.Page.FindName("SecurityLevel") != null || window.Page.FindName("SecurityDescription") != null || window.Page.FindName("Polish") != null)
                     throw new Exception("Removed Writing controls are still on the page");
-                // Exactly two shortcuts are pre-assigned, and both are on this tab: start and undo.
-                // A missing undo picker would mean the feature exists without a way to change it.
-                if (window.Page.FindName("ShortcutCapture") == null || window.Page.FindName("UndoShortcutCapture") == null)
-                    throw new Exception("Both shortcut pickers must be on the page");
+                // Three shortcuts are deliberate product defaults on this tab: dictation (unset
+                // until chosen), Ask Ivy and undo. A missing picker would mean the feature exists
+                // without a way to change it.
+                if (window.Page.FindName("ShortcutCapture") == null || window.Page.FindName("UndoShortcutCapture") == null || window.Page.FindName("CommandShortcutCapture") == null)
+                    throw new Exception("All three shortcut pickers must be on the page");
                 // An unchosen dictation shortcut must read as an instruction, not a blank button.
                 if (((Button)window.Page.FindName("ShortcutCapture")).Content is not string startLabel || !startLabel.Contains("Not set", StringComparison.OrdinalIgnoreCase))
                     throw new Exception("An unset dictation shortcut must say so");
-                if (((Button)window.Page.FindName("UndoShortcutCapture")).Content is not string undoLabel || undoLabel != "`")
-                    throw new Exception("The undo shortcut must read as the key above Tab, not an OEM code");
-                phase = 9; tabs.SelectedIndex = 3;
+                if (((Button)window.Page.FindName("UndoShortcutCapture")).Content is not string undoLabel || undoLabel != "Ctrl + Alt + Z")
+                    throw new Exception("The undo shortcut must use Ctrl + Alt + Z");
+                if (((Button)window.Page.FindName("CommandShortcutCapture")).Content is not string commandLabel || commandLabel != "Ctrl + Alt + R")
+                    throw new Exception("Ask Ivy must be bound to Ctrl + Alt + R by default");
+                if (window.Page.FindName("ShowSelectionBubble") is not CheckBox bubbleSwitch || bubbleSwitch.IsChecked != true)
+                    throw new Exception("Ask Ivy selection bubble must be offered and on by default");
+                phase = 9; tabs.SelectedIndex = 2;
                 window.UpdateLayout();
-                Check(window.Page, "Updates");
+                Check(window.Page, "Advanced");
                 if (((TextBlock)window.Page.FindName("UpdateStatus")).Text.Length == 0) throw new Exception("Update status missing");
                 if (!((TextBlock)window.Page.FindName("UpdateStatus")).Text.StartsWith("Version ")) throw new Exception("Update status must lead with the running version");
-                phase = 10; tabs.SelectedIndex = 2;
-                window.UpdateLayout();
-                Check(window.Page, "My words");
-                if (((TextBlock)window.Page.FindName("LearningStatus")).Text.Length == 0) throw new Exception("Learning feedback missing");
-                if (((CheckBox)window.Page.FindName("LearnCorrections")).IsChecked != false || ((CheckBox)window.Page.FindName("LearnAppStyles")).IsChecked != false) throw new Exception("Correction learning must be opt-in");
+                // Words are on the Garden's own Your words page; the Settings page must not keep a
+                // second editable copy of the same store.
+                if (window.Page.FindName("Vocabulary") != null || window.Page.FindName("LearnCorrections") != null)
+                    throw new Exception("Your words controls are still duplicated in Settings");
+                phase = 10;
                 var assembly = typeof(SettingsView).Assembly;
                 var dataType = assembly.GetType("IvySay.PersonalizationData")!;
                 var storeType = assembly.GetType("IvySay.PersonalizationStore")!;
@@ -169,16 +485,60 @@ internal static class Program
                 var hint = styleType.GetMethod("Hint")!.Invoke(null, new object?[] { savedStyles, "notepad", "hello", "clean" });
                 if ((string?)hint != "Omit the final period on ordinary statements.") throw new Exception("App style did not round-trip");
                 storeType.GetMethod("Delete")!.Invoke(null, null);
-                phase = 11; var vocabulary = (TextBox)window.Page.FindName("Vocabulary");
-                vocabulary.ApplyTemplate();
-                if (vocabulary.Template.FindName("PART_ContentHost", vocabulary) == null || vocabulary.Template.FindName("Shine", vocabulary) != null)
-                    throw new Exception("Text field must host its content with no gradient shine layer");
-                phase = 12; var statsCard = (Border)window.Page.FindName("StatsCard");
-                if (statsCard.ActualWidth < 100) throw new Exception("Stats surface did not lay out");
-                CheckCardSurface(statsCard);
-                phase = 13; tabs.SelectedIndex = 4;
+                phase = 13; tabs.SelectedIndex = 2;
                 window.UpdateLayout();
                 Check(window.Page, "Advanced");
+                var diagnosticsSwitch = (CheckBox)window.Page.FindName("DiagnosticsEnabled");
+                if (diagnosticsSwitch.IsChecked != false) throw new Exception("Diagnostics history must default off");
+                if (window.Page.FindName("CopyDiagnosticsButton") is not Button || window.Page.FindName("ClearDiagnosticsButton") is not Button || window.Page.FindName("TestMicrophoneButton") is not Button) throw new Exception("Diagnostics actions missing");
+                diagnosticsSwitch.IsChecked = true;
+                save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                if (((CheckBox)new SettingsView().FindName("DiagnosticsEnabled")).IsChecked != true) throw new Exception("Diagnostics opt-in did not persist");
+                diagnosticsSwitch.IsChecked = false;
+                save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                if (((CheckBox)new SettingsView().FindName("DiagnosticsEnabled")).IsChecked != false) throw new Exception("Diagnostics opt-out did not persist");
+                var report = typeof(SettingsView).GetMethod("DiagnosticsReport", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+                string copied = (string)report.Invoke(window.Page, new object[] { false })!;
+                if (!copied.Contains("Nothing is uploaded automatically") || !copied.Contains("Ivy Say")) throw new Exception("Sanitized report missing status");
+                // Both switch directions must settle immediately when motion is disabled.
+                var lively = typeof(SettingsView).Assembly.GetType("IvySay.Lively")!;
+                var motionOverride = lively.GetProperty("MotionOverride", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
+                try
+                {
+                    motionOverride.SetValue(null, false);
+                    diagnosticsSwitch.ApplyTemplate();
+                    diagnosticsSwitch.IsChecked = true;
+                    var thumb = (TranslateTransform)diagnosticsSwitch.Template.FindName("ThumbShift", diagnosticsSwitch);
+                    if (thumb == null || thumb.X != 20) throw new Exception("Reduced-motion switch did not settle on");
+                    diagnosticsSwitch.IsChecked = false;
+                    if (thumb.X != 0) throw new Exception("Reduced-motion switch did not settle off");
+                    motionOverride.SetValue(null, true);
+                    diagnosticsSwitch.IsChecked = true; diagnosticsSwitch.IsChecked = false; diagnosticsSwitch.IsChecked = true;
+                    motionOverride.SetValue(null, false);
+                    diagnosticsSwitch.IsChecked = false;
+                    if (thumb.X != 0) throw new Exception("Rapid switch changes left a stale thumb");
+                    // The animation layer must compose with, not replace, an existing transform.
+                    var originalTransform = new RotateTransform(12);
+                    var motionTarget = new Border { RenderTransform = originalTransform };
+                    lively.GetMethod("PressScale", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public)!.Invoke(null, new object[] { motionTarget, .975 });
+                    if (motionTarget.RenderTransform is not TransformGroup group || !group.Children.Contains(originalTransform) || group.Children.OfType<ScaleTransform>().Single().ScaleX != 1)
+                        throw new Exception("Reduced-motion press changed the hit surface or replaced its transform");
+                }
+                finally { diagnosticsSwitch.IsChecked = false; motionOverride.SetValue(null, null); }
+
+                var preferencesType = typeof(SettingsView).Assembly.GetType("IvySay.Preferences")!;
+                var preferences = preferencesType.GetMethod("Load")!.Invoke(null, null)!;
+                var microphoneProperty = preferencesType.GetProperty("Microphone")!;
+                object? oldMicrophone = microphoneProperty.GetValue(preferences);
+                try
+                {
+                    microphoneProperty.SetValue(preferences, "private-device-name");
+                    preferencesType.GetMethod("Save")!.Invoke(preferences, null);
+                    string safe = (string)report.Invoke(window.Page, new object[] { false })!;
+                    string local = (string)report.Invoke(window.Page, new object[] { true })!;
+                    if (!local.Contains("private-device-name") || safe.Contains("private-device-name")) throw new Exception("Device name inclusion must follow the explicit report option");
+                }
+                finally { microphoneProperty.SetValue(preferences, oldMicrophone); preferencesType.GetMethod("Save")!.Invoke(preferences, null); }
                 // On the tab it lives on, the comparison switch must be reachable while the
                 // testing panel is still closed: it used to be inside that panel, which is how a
                 // saved true kept opening the window with no way to turn it off.
@@ -187,15 +547,32 @@ internal static class Program
                 ((CheckBox)window.Page.FindName("ShowTestingTools")).IsChecked = true;
                 window.UpdateLayout();
                 if (((StackPanel)window.Page.FindName("TestingTools")).Visibility != Visibility.Visible) throw new Exception("Diagnostic controls did not appear");
-                if (((CheckBox)window.Page.FindName("HistoryEnabled")).IsChecked != false || ((CheckBox)window.Page.FindName("HistoryAudioEnabled")).IsChecked != false) throw new Exception("History must be opt-in");
+                if (window.Page.FindName("HistoryEnabled") != null || window.Page.FindName("HistoryAudioEnabled") != null || window.Page.FindName("HistoryDays") != null || window.Page.FindName("HistoryOptions") != null)
+                    throw new Exception("History settings must live only on the History page");
+                if (window.Page.FindName("OpenHistoryButton") is not Button historyLink || historyLink.Content?.ToString() != "Open History")
+                    throw new Exception("Settings does not link to the one History page");
                 CheckHistoryStorage();
                 phase = 14; var recovery = new RecoveryWindow("sample", "Test"); recovery.Show(); recovery.UpdateLayout();
                 var recoveryText = (TextBox)recovery.FindName("ResultText"); recoveryText.ApplyTemplate();
                 if (recovery.WindowStyle != WindowStyle.None || recoveryText.Template.FindName("Surface", recoveryText) is not Border { BorderBrush: SolidColorBrush { Color: var inputRim } } || inputRim != Color.FromRgb(0x85, 0x82, 0x7B))
                     throw new Exception("Recovery styling must use the Paper control hairline");
+                var copyAction = (Button)recovery.FindName("CopyButton");
+                if (copyAction.Content?.ToString() != "Copy words" || !copyAction.IsDefault ||
+                    copyAction.Background is not SolidColorBrush { Color: var copyFill } || copyFill != Color.FromRgb(0xA2, 0x57, 0x00))
+                    throw new Exception("Recovery must make Copy the filled, default action");
+                if (!((TextBlock)recovery.FindName("Promise")).Text.StartsWith("Nothing was typed", StringComparison.Ordinal))
+                    throw new Exception("Recovery must not claim a partial insert typed nothing");
+                var partial = new RecoveryWindow("sample", "Some text may already have been inserted."); partial.Show(); partial.UpdateLayout();
+                if (!((TextBlock)partial.FindName("Promise")).Text.StartsWith("Some text may already", StringComparison.Ordinal))
+                    throw new Exception("Recovery must describe a partial insert honestly");
+                partial.Close();
                 recovery.Close();
                 phase = 15; var review = new ReviewWindow("sample draft", "sample transcript", "Review", new byte[44], null);
                 review.Show(); review.UpdateLayout();
+                if (!review.Topmost || review.WindowStartupLocation != WindowStartupLocation.Manual) throw new Exception("Review must be a topmost peek above the pill");
+                if (review.FindName("DetailsPanel") is not StackPanel { Visibility: Visibility.Collapsed } || review.FindName("DetailsButton") is not Button { Content: "Details" })
+                    throw new Exception("Review must start as a compact peek with details on demand");
+                if (!((Button)review.FindName("PlayButton")).IsEnabled) throw new Exception("Normal review audio should remain playable");
                 if (((TextBlock)review.FindName("EditBadge")).Visibility != Visibility.Collapsed) throw new Exception("Edit badge must stay hidden for prose results");
                 review.Close();
                 var editReview = new ReviewWindow("sample draft", "sample text", "Review", new byte[44], null, true);
@@ -207,14 +584,25 @@ internal static class Program
                 unitReview.Show(); unitReview.UpdateLayout();
                 if (((TextBox)unitReview.FindName("Draft")).Text != "sample draft" || ((TextBox)unitReview.FindName("Transcript")).Text != "sample transcript" || ((Button)unitReview.FindName("InsertButton")).IsEnabled) throw new Exception("Review window state incorrect");
                 unitReview.Close();
+                var privateReview = new ReviewWindow("sample draft", "sample transcript", "Review", null, null);
+                privateReview.Show(); privateReview.UpdateLayout();
+                if (((Button)privateReview.FindName("PlayButton")).IsEnabled || !((TextBlock)privateReview.FindName("AudioNote")).Text.Contains("pre-roll was used")) throw new Exception("Review must disable and explain pre-roll playback");
+                if (typeof(ReviewWindow).GetField("audio", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(privateReview) != null) throw new Exception("Review received pre-roll audio");
+                privateReview.Close();
                 phase = 16; var comparison = new ComparisonWindow("raw", "corrected", "output", "Whisper", TimeSpan.Zero, TimeSpan.FromSeconds(1), TimeSpan.FromMilliseconds(100), null, "formatter", false, true, true, new byte[44], "default", "test");
                 comparison.Show(); comparison.UpdateLayout();
+                if (!((Button)comparison.FindName("PlayButton")).IsEnabled) throw new Exception("Normal comparison audio should remain playable");
                 if (((TextBox)comparison.FindName("RawText")).Text != "raw" || ((TextBox)comparison.FindName("OutputText")).Text != "output") throw new Exception("Comparison stages missing");
                 comparison.Width = 600; comparison.UpdateLayout(); comparison.Close();
                 var snippetComparison = new ComparisonWindow("raw", "corrected", null, "Whisper", TimeSpan.Zero, null, null, null, "formatter", false, false, false, new byte[44], "default", "test", "snippet expansion");
                 snippetComparison.Show(); snippetComparison.UpdateLayout();
                 if (((TextBox)snippetComparison.FindName("OutputText")).Text != "snippet expansion") throw new Exception("Snippet comparison shows the wrong output");
                 snippetComparison.Close();
+                var privateComparison = new ComparisonWindow("raw", "corrected", null, "Whisper", TimeSpan.Zero, null, null, null, "formatter", false, false, false, null, "default", "test");
+                privateComparison.Show(); privateComparison.UpdateLayout();
+                if (((Button)privateComparison.FindName("PlayButton")).IsEnabled || !((TextBlock)privateComparison.FindName("Summary")).Text.Contains("pre-roll was used")) throw new Exception("Comparison must disable and explain pre-roll playback");
+                if (typeof(ComparisonWindow).GetField("capturedWav", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(privateComparison) != null) throw new Exception("Comparison received pre-roll audio");
+                privateComparison.Close();
                 // The pill merges no theme on purpose, so every colour in it is inlined. A
                 // StaticResource left in that file parses fine and fails at runtime, which is
                 // exactly the kind of breakage a headless check can catch: construct it.
@@ -247,6 +635,26 @@ internal static class Program
                 }
                 if (((TextBlock)garden.FindName("StatusLine")).Text.Length == 0) throw new Exception("The Home status line is empty");
                 if (((TextBlock)garden.FindName("GreetingLine")).Text.Length == 0) throw new Exception("Home has no greeting");
+                // First run: add a key directly on Home, without opening Settings or a welcome wizard.
+                var homeKey = (PasswordBox)garden.FindName("HomeKey");
+                var homeKeyPanel = (FrameworkElement)garden.FindName("HomeKeyPanel");
+                var saveHomeKey = (Button)garden.FindName("HomeSaveKey");
+                var practice = (TextBox)garden.FindName("PracticeText");
+                if (homeKeyPanel.Visibility != Visibility.Visible) throw new Exception("Home must show key entry when no key exists");
+                homeKey.Password = "bad";
+                saveHomeKey.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                if (!((TextBlock)garden.FindName("HomeKeyStatus")).Text.Contains("gsk_")) throw new Exception("Home must explain an invalid key");
+                homeKey.Password = "gsk_example_key_for_smoke_test";
+                saveHomeKey.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                if (homeKey.Password.Length != 0 || homeKeyPanel.Visibility != Visibility.Collapsed) throw new Exception("Saving a key must clear and close the editor");
+                if (!((TextBlock)garden.FindName("HomeKeyStatus")).Text.Contains("not been checked")) throw new Exception("Home must not claim the key was verified");
+                var keyStore = typeof(GardenWindow).Assembly.GetType("IvySay.KeyStore")!;
+                keyStore.GetMethod("Delete")!.Invoke(null, null);
+                garden.RefreshGarden();
+                if (homeKeyPanel.Visibility != Visibility.Visible) throw new Exception("Home must offer key entry again after removal");
+                typeof(GardenWindow).GetMethod("InsertPracticeText", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(garden, new object[] { "Hello there" });
+                if (practice.Text != "Hello there") throw new Exception("Practice insertion did not reach the home editor");
+                practice.Clear();
                 // The vine sprig is drawn, and it says how many leaves the words have earned.
                 var sprig = (VineSprig)garden.FindName("HomeSprig");
                 if (sprig == null || sprig.ActualWidth < 20) throw new Exception("The Home vine sprig did not lay out");
@@ -269,6 +677,21 @@ internal static class Program
                     if (navs[page].Background is not SolidColorBrush marked || marked.Color != ((SolidColorBrush)garden.FindResource("secondary")).Color)
                         throw new Exception($"Sidebar row {page} is not marked as the current page");
                 }
+                var motionType = typeof(GardenWindow).Assembly.GetType("IvySay.Lively")!;
+                var overrideProperty = motionType.GetProperty("MotionOverride", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
+                try
+                {
+                    overrideProperty.SetValue(null, false);
+                    navs[3].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    navs[0].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    navs[3].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    var activeGarden = (FrameworkElement)garden.FindName("PageGarden");
+                    if (garden.FindName("NavIndicatorShift") is not TranslateTransform marker || marker.Y != 3 * 38)
+                        throw new Exception("Reduced-motion navigation marker did not settle on the selected destination");
+                    if (activeGarden.Visibility != Visibility.Visible || activeGarden.Opacity != 1 || !garden.StartPageName.Equals("Garden"))
+                        throw new Exception("Rapid reduced-motion navigation did not settle on the selected page");
+                }
+                finally { overrideProperty.SetValue(null, null); }
                 CheckGardenCorrections(garden, navs[1]);
                 navs[0].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 garden.UpdateLayout();
@@ -326,11 +749,38 @@ internal static class Program
                 if (garden.FindName("SettingsSlot") is not ContentControl minSlot || minSlot.Content is not SettingsView minPage)
                     throw new Exception("Settings was not re-hosted at the minimum size");
                 var minTabs = (TabControl)minPage.FindName("SettingsTabs");
-                minTabs.SelectedIndex = 4;
-                garden.UpdateLayout();
                 if (minTabs.Template.FindName("TabScroll", minTabs) is not ScrollViewer minScroller)
                     throw new Exception("The settings tabs have no scroll region at the minimum size");
-                CheckScrolls(minScroller, "Settings tab 4 at minimum size");
+                for (int tab = 0; tab < minTabs.Items.Count; tab++)
+                {
+                    minTabs.SelectedIndex = tab;
+                    garden.UpdateLayout();
+                    Check(minPage, "Settings at minimum size, tab " + tab);
+                    CheckScrolls(minScroller, "Settings tab " + tab + " at minimum size");
+                }
+                minTabs.SelectedIndex = 0;
+                garden.UpdateLayout();
+                // The trigger's selected text must fit the control's real content box (260 px
+                // field minus the template's 12 px left and 32 px right insets).
+                var minTrigger = (ComboBox)minPage.FindName("ShortcutMode");
+                if (minTrigger.Template.FindName("Toggle", minTrigger) is null)
+                    throw new Exception("The trigger picker lost its template");
+                foreach (ComboBoxItem option in minTrigger.Items)
+                {
+                    string optionText = option.Content?.ToString() ?? "";
+                    var probe = new TextBlock { Text = optionText, FontFamily = minTrigger.FontFamily, FontSize = minTrigger.FontSize };
+                    probe.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+                    if (probe.DesiredSize.Width > minTrigger.ActualWidth - 44 + 0.5)
+                        throw new Exception($"Trigger option \"{optionText}\" needs {probe.DesiredSize.Width:F0} px in a {minTrigger.ActualWidth:F0} px field");
+                }
+                // Long microphone names are ellipsized in the closed picker and keep the full
+                // name in a tooltip, so a Realtek/Jabra/Intel device name cannot clip silently.
+                var minMicrophone = (ComboBox)minPage.FindName("Microphone");
+                if (minMicrophone.ItemTemplate?.LoadContent() is not TextBlock microphoneText ||
+                    microphoneText.TextTrimming != TextTrimming.CharacterEllipsis)
+                    throw new Exception("Microphone items must ellipsize long device names");
+                minTabs.SelectedIndex = 2;
+                garden.UpdateLayout();
                 var saveBar = (FrameworkElement)minPage.FindName("GeneralSettingsSave");
                 double saveBottom = saveBar.TransformToAncestor(garden).Transform(new Point(0, saveBar.ActualHeight)).Y;
                 if (saveBottom > garden.ActualHeight + 1)
@@ -342,28 +792,66 @@ internal static class Program
                 garden.Width = 960; garden.Height = 680;
                 garden.UpdateLayout();
                 Check(garden, "Shell at its design size");
-                // The vine is a chart, so it has to draw: five hundred words is five leaves. It
-                // lives on the Garden page, so look at it there.
+                // The Garden is now an illustrated scene, not the old plant or animal card.
                 navs[3].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 garden.UpdateLayout();
-                var vine = (VineCanvas)garden.FindName("Vine");
-                if (vine == null || vine.ActualWidth < 100) throw new Exception("The vine did not lay out");
-                vine.SetData(500, new (string, int)[] { ("This week", 100), ("1-2 weeks ago", 200), ("2-3 weeks ago", 0) });
-                vine.Measure(new Size(560, 280)); vine.Arrange(new Rect(0, 0, 560, 280));
-                var vineBitmap = new RenderTargetBitmap(560, 280, 96, 96, PixelFormats.Pbgra32);
-                vineBitmap.Render(vine);
-                var vinePixels = new byte[560 * 280 * 4];
-                vineBitmap.CopyPixels(vinePixels, 560 * 4, 0);
-                int vineInk = 0;
-                for (int i = 0; i < vinePixels.Length; i += 4) if (vinePixels[i + 3] > 40) vineInk++;
-                if (vineInk < 400) throw new Exception("The vine rendered nothing");
-                // Render the completed milestone scene too: the entrance animation can otherwise
-                // hide the flower and bird when this synchronous smoke test takes its snapshot.
-                vine.SetData(1000, new (string, int)[] { ("This week", 300), ("Earlier", 200), ("Oldest", 100) });
-                typeof(VineCanvas).GetField("reveal", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.SetValue(vine, 1d);
-                vine.InvalidateVisual();
-                var fullVine = new RenderTargetBitmap(560, 280, 96, 96, PixelFormats.Pbgra32);
-                fullVine.Render(vine);
+                var scene = (Border)garden.FindName("GardenScene");
+                if (scene == null || scene.ActualWidth < 100 || scene.ActualHeight < 200)
+                    throw new Exception("Garden artwork did not lay out");
+                if (garden.FindName("Vine") != null || garden.FindName("VineCard") != null)
+                    throw new Exception("The old garden plant must not return");
+                if (garden.FindName("GardenBreezeLayer") is not GardenBreeze breeze || breeze.IsHitTestVisible)
+                    throw new Exception("Garden motion must be decorative and not intercept input");
+                foreach (string name in new[] { "GardenWords", "GardenWeek", "GardenStreak", "GardenMessage", "GardenNext" })
+                    if (((TextBlock)garden.FindName(name)).Text.Length == 0) throw new Exception("Garden status missing: " + name);
+                int sceneWidth = (int)scene.ActualWidth, sceneHeight = (int)scene.ActualHeight;
+                var sceneBitmap = new RenderTargetBitmap(sceneWidth, sceneHeight, 96, 96, PixelFormats.Pbgra32);
+                sceneBitmap.Render(scene);
+                var scenePixels = new byte[sceneWidth * sceneHeight * 4];
+                sceneBitmap.CopyPixels(scenePixels, sceneWidth * 4, 0);
+                int coloured = 0;
+                for (int i = 0; i < scenePixels.Length; i += 4)
+                    if (scenePixels[i + 3] > 0 && scenePixels[i + 1] < 220 && scenePixels[i + 2] < 220) coloured++;
+                if (coloured < 500) throw new Exception("Garden artwork rendered blank");
+                var pageViewport = (ScrollViewer)garden.FindName("PageScroll");
+                if (scene.ActualWidth < pageViewport.ViewportWidth - 8 || scene.ActualHeight < pageViewport.ViewportHeight - 8)
+                    throw new Exception("Garden scene must fill the available page");
+                // Switching the existing artwork preference off must stop animation and remove
+                // the entire scene, without hiding the factual usage counts.
+                var prefsType = typeof(GardenWindow).Assembly.GetType("IvySay.Preferences")!;
+                var gardenPrefs = prefsType.GetMethod("Load")!.Invoke(null, null)!;
+                var showVineProperty = prefsType.GetProperty("ShowVine")!;
+                object? showVineBefore = showVineProperty.GetValue(gardenPrefs);
+                try
+                {
+                    showVineProperty.SetValue(gardenPrefs, false);
+                    prefsType.GetMethod("Save")!.Invoke(gardenPrefs, null);
+                    garden.RefreshGarden(); garden.UpdateLayout();
+                    if (scene.Visibility != Visibility.Collapsed || ((Border)garden.FindName("GardenDisabled")).Visibility != Visibility.Visible)
+                        throw new Exception("Turning off garden artwork did not hide it");
+                    if ((bool)typeof(GardenBreeze).GetField("rendering", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(breeze)!)
+                        throw new Exception("Hidden garden animation did not stop");
+                }
+                finally
+                {
+                    showVineProperty.SetValue(gardenPrefs, showVineBefore);
+                    prefsType.GetMethod("Save")!.Invoke(gardenPrefs, null);
+                    garden.RefreshGarden(); garden.UpdateLayout();
+                }
+                var brand = new IvyMark { Width = 40, Height = 40 };
+                brand.Measure(new Size(40, 40)); brand.Arrange(new Rect(0, 0, 40, 40));
+                var brandFrame = new RenderTargetBitmap(40, 40, 96, 96, PixelFormats.Pbgra32);
+                brandFrame.Render(brand);
+                var brandPixels = new byte[40 * 40 * 4]; brandFrame.CopyPixels(brandPixels, 40 * 4, 0);
+                bool green = false, ochre = false;
+                for (int i = 0; i < brandPixels.Length; i += 4)
+                {
+                    byte blue = brandPixels[i], g = brandPixels[i + 1], red = brandPixels[i + 2], alpha = brandPixels[i + 3];
+                    if (alpha > 200 && g > red * 1.2 && g > blue * 1.2) green = true;
+                    if (alpha > 200 && red > g * 1.2 && g > blue * 1.2) ochre = true;
+                }
+                if (!green || !ochre) throw new Exception("The embedded Ivy Say brand mark did not render both logo colours");
+                var budFrames = new List<byte[]>();
                 foreach (IvyBudView.BudState state in Enum.GetValues<IvyBudView.BudState>())
                 {
                     var bud = new IvyBudView { Width = 40, Height = 40, Growth = 1, State = state };
@@ -372,9 +860,17 @@ internal static class Program
                     frame.Render(bud);
                     var pixels = new byte[40 * 40 * 4]; frame.CopyPixels(pixels, 40 * 4, 0);
                     if (!pixels.Where((_, i) => i % 4 == 3).Any(alpha => alpha > 0)) throw new Exception("Empty Bud state: " + state);
+                    if (budFrames.Any(previous => previous.SequenceEqual(pixels))) throw new Exception("Bud states lost their distinct shapes: " + state);
+                    budFrames.Add(pixels);
                 }
                 garden.Close();
-                phase = 17; var historyWindow = new HistoryWindow(); historyWindow.Show(); historyWindow.UpdateLayout(); historyWindow.Close();
+                phase = 17;
+                var historyGarden = new GardenWindow();
+                historyGarden.Show(); historyGarden.StartPage = 4; historyGarden.UpdateLayout();
+                if (((Grid)historyGarden.FindName("PageHistory")).Visibility != Visibility.Visible) throw new Exception("History is not a Garden page");
+                if (((TextBlock)historyGarden.FindName("HistoryHeading")).Text != "History") throw new Exception("History has no heading");
+                if (((Button)historyGarden.FindName("HistoryToggle")).Content is not string historyToggle || historyToggle.Length == 0) throw new Exception("History has no on/off action");
+                historyGarden.Close();
                 // The welcome screen is the entire first run, so it has to lay out and be readable
                 // on its own: no owner, no key in the store, nothing else on screen.
                 phase = 18; var welcome = new WelcomeWindow(); welcome.Show(); welcome.UpdateLayout(); Check(welcome, "Welcome");
@@ -391,20 +887,13 @@ internal static class Program
                 if (((ComboBox)window.Page.FindName("Compression")).SelectedIndex != 1 || window.Page.FindName("StatusSounds") != null || window.Page.FindName("VoiceCommandsEnabled") != null || window.Page.FindName("VoiceCommandsAutoOpen") != null || window.Page.FindName("VoiceCommandOptions") != null || window.Page.FindName("WarmConnection") != null) throw new Exception("New installation advanced defaults are incorrect");
                 // Six options left the page. A product does not ask these questions, so a
                 // control for any of them would be a regression, not a convenience.
-                foreach (string removed in new[] { "EditBasedFormatting", "CleanHesitations", "SmartFormatterRouting", "FormatterWordThreshold", "StreamingMode", "UseAppContext", "UseNearbyText", "ShareNearbyText", "ThresholdOptions", "NearbyOptions" })
+                foreach (string removed in new[] { "EditBasedFormatting", "CleanHesitations", "SmartFormatterRouting", "FormatterWordThreshold", "StreamingMode", "UseAppContext", "UseNearbyText", "ThresholdOptions", "NearbyOptions" })
                     if (window.Page.FindName(removed) != null) throw new Exception($"Removed option {removed} is still on the page");
                 // The accuracy picker and the streaming-transcription switch are fixed behaviour.
                 // A control for either, or for its seconds box, would ask a question the product
                 // has already answered.
                 foreach (string fixedChoice in new[] { "Model", "Accuracy", "EnableChunking", "ChunkOptions", "ChunkThreshold" })
                     if (window.Page.FindName(fixedChoice) != null) throw new Exception($"Retired option {fixedChoice} is still on the page");
-                ((CheckBox)window.Page.FindName("HistoryEnabled")).IsChecked = false;
-                window.UpdateLayout();
-                if (((StackPanel)window.Page.FindName("HistoryOptions")).IsEnabled) throw new Exception("History options must be disabled while history is off");
-                ((CheckBox)window.Page.FindName("HistoryEnabled")).IsChecked = true;
-                window.UpdateLayout();
-                if (!((StackPanel)window.Page.FindName("HistoryOptions")).IsEnabled) throw new Exception("History options did not enable");
-                if (((ComboBox)window.Page.FindName("HistoryDays")).SelectedIndex != 1) throw new Exception("History should default to 30 days");
                 phase = 19; var meter = new PillMeter { Width = 26, Height = 22, Level = 0.5 }; meter.Measure(new Size(26, 22)); meter.Arrange(new Rect(0, 0, 26, 22));
                 var meterBitmap = new RenderTargetBitmap(26, 22, 96, 96, PixelFormats.Pbgra32); meterBitmap.Render(meter);
                 if (meter.Level != 0.5) throw new Exception("Pill meter level incorrect");
@@ -418,6 +907,9 @@ internal static class Program
                 phase = 27; CheckDialog(MessageBoxResult.No, "NoButton");
                 phase = 28; CheckDialog(MessageBoxResult.Yes, "YesButton");
                 phase = 29; CheckDialog(MessageBoxResult.OK, "OkButton");
+                phase = 30; CheckPreRollOfferButtons();
+                phase = 31; CheckHighContrast();
+                phase = 32; CheckCommandPreview();
                 result = 0;
             }
             catch (Exception ex)
@@ -438,6 +930,116 @@ internal static class Program
         Dispatcher.Run();
         return result;
     }
+    // Exercise the real Settings save with properties changed after the page was opened. New
+    // properties automatically join this test unless they are intentionally owned by the page.
+    // History is owned by its own Garden page now, so Settings must preserve it untouched.
+    private static void CheckPreferenceRoundTrip(SettingsView page, Button save)
+    {
+        var type = typeof(SettingsView).Assembly.GetType("IvySay.Preferences")!;
+        var properties = type.GetProperties(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public)
+            .Where(p => p.CanRead && p.CanWrite && p.GetIndexParameters().Length == 0).ToArray();
+        var edited = new HashSet<string>(StringComparer.Ordinal) {
+            "ShortcutKey", "ShortcutModifiers", "ShortcutMode", "Shortcut", "UndoShortcutKey", "UndoShortcutModifiers",
+            "CommandShortcutKey", "CommandShortcutModifiers", "ShowSelectionBubble", "StartOnLogin", "KeepMicrophoneReady", "CompressionKbps",
+            "QuickNotesFolder", "Language", "SpellingHints", "Microphone", "ShowVine", "ShowComparison",
+            "ComparisonSettingMigrated", "ShowTestingTools", "DiagnosticsEnabled", "ShareNearbyText", "TranscriptionMode", "RecentLanguages"
+        };
+        string path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "IvySay", "preferences.json");
+        byte[]? original = File.Exists(path) ? File.ReadAllBytes(path) : null;
+        var vine = (CheckBox)page.FindName("ShowVine");
+        var language = (ComboBox)page.FindName("SpokenLanguage");
+        object? oldLanguage = language.SelectedValue;
+        bool? oldVine = vine.IsChecked;
+        try
+        {
+            object prefs = type.GetMethod("Load")!.Invoke(null, null)!;
+            foreach (var property in properties.Where(p => !edited.Contains(p.Name)))
+            {
+                object? old = property.GetValue(prefs);
+                object value = property.PropertyType == typeof(bool) ? !(bool)old! :
+                    property.PropertyType == typeof(int) ? 71 :
+                    property.PropertyType == typeof(uint) ? 7u :
+                    property.PropertyType == typeof(string) ? "retained preference" :
+                    property.PropertyType == typeof(double?) ? 421.5 :
+                    property.Name == "AdditionalProperties" ? new Dictionary<string, System.Text.Json.JsonElement> {
+                        ["futureSetting"] = System.Text.Json.JsonSerializer.SerializeToElement(new { enabled = true, count = 42 })
+                    } : throw new Exception("Add a round-trip test value for preference type " + property.PropertyType);
+                property.SetValue(prefs, value);
+            }
+            type.GetMethod("Save")!.Invoke(prefs, null);
+            var before = type.GetMethod("Load")!.Invoke(null, null)!; // include normal migrations
+            vine.IsChecked = false; // a real unrelated change through Settings
+            language.SelectedValue = "pa";
+            save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var after = type.GetMethod("Load")!.Invoke(null, null)!;
+            foreach (var property in properties.Where(p => !edited.Contains(p.Name)))
+            {
+                string expected = System.Text.Json.JsonSerializer.Serialize(property.GetValue(before), property.PropertyType);
+                string actual = System.Text.Json.JsonSerializer.Serialize(property.GetValue(after), property.PropertyType);
+                if (expected != actual) throw new Exception($"Settings save lost {property.Name}: expected {expected}, got {actual}");
+            }
+            if ((bool)type.GetProperty("ShowVine")!.GetValue(after)!) throw new Exception("Settings change was not saved");
+            if ((string)type.GetProperty("Language")!.GetValue(after)! != "pa") throw new Exception("The selected language was not saved");
+            var reopened = new SettingsView();
+            if ((string)((ComboBox)reopened.FindName("SpokenLanguage")).SelectedValue != "pa")
+                throw new Exception("The saved language was not restored when Settings reopened");
+            using var json = System.Text.Json.JsonDocument.Parse(File.ReadAllText(path));
+            if (json.RootElement.GetProperty("futureSetting").GetProperty("count").GetInt32() != 42) throw new Exception("Unknown future preference was lost");
+        }
+        finally
+        {
+            vine.IsChecked = oldVine;
+            language.SelectedValue = oldLanguage;
+            if (original == null) { if (File.Exists(path)) File.Delete(path); }
+            else File.WriteAllBytes(path, original);
+        }
+    }
+
+    private static void CheckStartupSetting(SettingsView page, CheckBox toggle, Button save)
+    {
+        string subkey = @"Software\IvySaySmokeTests\" + Guid.NewGuid().ToString("N");
+        string temp = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "startup-setting-smoke");
+        Directory.CreateDirectory(temp);
+        string app = Path.Combine(temp, "IvySay.exe");
+        File.WriteAllText(app, "test file");
+        var flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        var keyPath = typeof(SettingsView).GetProperty("StartupKeyPath", flags)!;
+        var executable = typeof(SettingsView).GetProperty("StartupExecutable", flags)!;
+        string oldKeyPath = (string)keyPath.GetValue(page)!;
+        try
+        {
+            keyPath.SetValue(page, subkey); executable.SetValue(page, app);
+            using (var key = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(subkey, true)) key.SetValue("IvySay", "old entry");
+            toggle.IsChecked = false;
+            save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            using (var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(subkey))
+                if (key!.GetValue("IvySay") != null) throw new Exception("Turning startup off must remove its Run entry");
+            var reloaded = new SettingsView();
+            if (((CheckBox)reloaded.FindName("StartOnLogin")).IsChecked != false) throw new Exception("Startup off did not survive reload");
+            toggle.IsChecked = true;
+            save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            using (var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(subkey))
+                if ((string?)key!.GetValue("IvySay") != "\"" + app + "\" --startup") throw new Exception("Turning startup on must set the Run entry");
+            var enabled = new SettingsView();
+            if (((CheckBox)enabled.FindName("StartOnLogin")).IsChecked != true) throw new Exception("Startup on did not survive reload");
+        }
+        finally
+        {
+            keyPath.SetValue(page, oldKeyPath); executable.SetValue(page, null);
+            Microsoft.Win32.Registry.CurrentUser.DeleteSubKeyTree(subkey, false);
+            Directory.Delete(temp, true);
+        }
+    }
+    private static IEnumerable<T> LogicalChildren<T>(DependencyObject root) where T : DependencyObject
+    {
+        foreach (var child in LogicalTreeHelper.GetChildren(root))
+        {
+            if (child is T match) yield return match;
+            if (child is DependencyObject node)
+                foreach (var nested in LogicalChildren<T>(node)) yield return nested;
+        }
+    }
+
     private static void CheckStartupRegistration()
     {
         var type = typeof(SettingsView).Assembly.GetType("IvySay.StartupRegistration")!;
@@ -474,7 +1076,7 @@ internal static class Program
         prefsType.GetProperty("HistoryAudioEnabled")!.SetValue(prefs, true);
         prefsType.GetMethod("Save")!.Invoke(prefs, null);
         long generation = (long)store.GetProperty("Generation")!.GetValue(null)!;
-        var save = store.GetMethod("RecordAsync")!.Invoke(null, new object[] { "private transcript marker", "private result marker", new byte[44], true, generation, "whatsapp" })!;
+        var save = store.GetMethod("RecordAsync")!.Invoke(null, new object[] { "private transcript marker", "private result marker", new byte[44], true, generation, "whatsapp", null! })!;
         ((Task)save).GetAwaiter().GetResult();
         if (!(bool)save.GetType().GetProperty("Result")!.GetValue(save)!) throw new Exception("History save failed");
         string dir = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "IvySay", "history");
@@ -494,9 +1096,42 @@ internal static class Program
         ((Task)read).GetAwaiter().GetResult();
         var withoutAudio = read.GetType().GetProperty("Result")!.GetValue(read)!;
         if (withoutAudio.GetType().GetProperty("Audio")!.GetValue(withoutAudio) != null) throw new Exception("Saved audio not deleted");
+        if (withoutAudio.GetType().GetProperty("AudioOmittedReason")!.GetValue(withoutAudio) != null) throw new Exception("Deleted audio must not acquire an omission reason");
+        generation = (long)store.GetProperty("Generation")!.GetValue(null)!;
+        var preRollSave = store.GetMethod("RecordAsync")!.Invoke(null, new object?[] { "pre-roll heard", "pre-roll result", Array.Empty<byte>(), false, generation, null, "PreRoll" })!;
+        ((Task)preRollSave).GetAwaiter().GetResult();
+        if (!(bool)preRollSave.GetType().GetProperty("Result")!.GetValue(preRollSave)!) throw new Exception("Pre-roll text history save failed");
+        var noAudioSave = store.GetMethod("RecordAsync")!.Invoke(null, new object?[] { "normal heard", "normal result", Array.Empty<byte>(), false, generation, null, null })!;
+        ((Task)noAudioSave).GetAwaiter().GetResult();
+        if (!(bool)noAudioSave.GetType().GetProperty("Result")!.GetValue(noAudioSave)!) throw new Exception("Text-only history save failed");
+        listTask = store.GetMethod("ListAsync")!.Invoke(null, new object[] { 30 })!;
+        ((Task)listTask).GetAwaiter().GetResult();
+        list = (System.Collections.IList)listTask.GetType().GetProperty("Result")!.GetValue(listTask)!;
+        var entries = list.Cast<object>().ToArray();
+        var preRollEntry = entries.Single(e => (string)e.GetType().GetProperty("Raw")!.GetValue(e)! == "pre-roll heard");
+        if ((bool)preRollEntry.GetType().GetProperty("HasAudio")!.GetValue(preRollEntry)! || (string?)preRollEntry.GetType().GetProperty("AudioOmittedReason")!.GetValue(preRollEntry) != "PreRoll") throw new Exception("Pre-roll history omission was not recorded");
+        var normalEntry = entries.Single(e => (string)e.GetType().GetProperty("Raw")!.GetValue(e)! == "normal heard");
+        if (normalEntry.GetType().GetProperty("AudioOmittedReason")!.GetValue(normalEntry) != null) throw new Exception("Text-only normal history falsely claims pre-roll");
+        // The Garden page is the only History UI now. Exercise its real row builder with the
+        // stored entries: pre-roll omission is explained in the row, a normal text-only entry is
+        // not mislabelled, and an entry that still has audio offers playback.
+        var historyGarden = new GardenWindow();
+        historyGarden.Show(); historyGarden.UpdateLayout();
+        var rowMethod = typeof(GardenWindow).GetMethod("HistoryRow", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        Border RowFor(object historyEntry) => (Border)rowMethod.Invoke(historyGarden, new[] { historyEntry })!;
+        string[] Texts(Border row) => LogicalChildren<TextBlock>(row).Select(t => t.Text).ToArray();
+        var preRollExplanation = "Audio was not saved for this dictation because pre-roll was used.";
+        var preRollRow = RowFor(preRollEntry);
+        if (!Texts(preRollRow).Contains(preRollExplanation)) throw new Exception("History does not explain pre-roll audio omission");
+        if (LogicalChildren<Button>(preRollRow).Any(b => Equals(b.ToolTip, "Play audio"))) throw new Exception("History offers playback for an entry without audio");
+        var normalRow = RowFor(normalEntry);
+        if (Texts(normalRow).Contains(preRollExplanation)) throw new Exception("History falsely explains a normal text-only entry as pre-roll");
+        var audioRow = RowFor(entry);
+        if (!LogicalChildren<Button>(audioRow).Any(b => Equals(b.ToolTip, "Play audio"))) throw new Exception("History row does not offer playback for saved audio");
+        historyGarden.Close();
         ((Task)store.GetMethod("ClearAsync")!.Invoke(null, null)!).GetAwaiter().GetResult();
         if (System.IO.Directory.GetFiles(dir, "*.dat").Length != 0) throw new Exception("History not deleted");
-        var stale = store.GetMethod("RecordAsync")!.Invoke(null, new object[] { "old", "old", new byte[44], false, generation, null! })!;
+        var stale = store.GetMethod("RecordAsync")!.Invoke(null, new object[] { "old", "old", new byte[44], false, generation, null!, null! })!;
         ((Task)stale).GetAwaiter().GetResult();
         if ((bool)stale.GetType().GetProperty("Result")!.GetValue(stale)!) throw new Exception("A cleared pending record reappeared");
         prefsType.GetProperty("HistoryEnabled")!.SetValue(prefs, false); prefsType.GetProperty("HistoryAudioEnabled")!.SetValue(prefs, false); prefsType.GetMethod("Save")!.Invoke(prefs, null);
@@ -562,6 +1197,138 @@ internal static class Program
     // The pill must be a capsule at every point of its morph, must rest small, and must rest
     // again quickly after an insertion. The old geometry animated the corner radius from a
     // small fixed value while the height grew, so a tall pill passed through a square shape.
+    // High contrast is a Windows setting, not a CI runner setting. Force the palette through its
+    // test hook, then verify both the theme brushes and the pill's inlined surface take the system
+    // colours and give the design system back when the hook is cleared.
+    private static void CheckHighContrast()
+    {
+        var type = typeof(SettingsView).Assembly.GetType("IvySay.HighContrastPalette") ?? throw new Exception("HighContrastPalette missing");
+        var flags = System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic;
+        var force = type.GetField("ForTests", flags) ?? throw new Exception("High contrast test hook missing");
+        var apply = type.GetMethod("Apply", flags, null, new[] { typeof(Window) }, null) ?? throw new Exception("High contrast apply missing");
+        var garden = new GardenWindow();
+        garden.Show();
+        garden.UpdateLayout();
+        if (garden.Foreground is not SolidColorBrush original)
+            throw new Exception("The Garden does not use a theme brush");
+        Color before = original.Color;
+        try
+        {
+            force.SetValue(null, true);
+            apply.Invoke(null, new object[] { garden });
+            if (garden.Foreground is not SolidColorBrush changed || changed.Color != SystemColors.WindowTextColor)
+                throw new Exception("High contrast did not recolor theme text");
+        }
+        finally
+        {
+            force.SetValue(null, null);
+            apply.Invoke(null, new object[] { garden });
+            garden.Close();
+        }
+        if (garden.Foreground is not SolidColorBrush restored || restored.Color != before)
+            throw new Exception("Leaving high contrast did not restore the theme text");
+        if (Application.Current.MainWindow is MainWindow main)
+        {
+            var surface = (Border)(main.FindName("PillSurface") ?? throw new Exception("Pill surface missing"));
+            force.SetValue(null, true);
+            try
+            {
+                apply.Invoke(null, new object[] { main });
+                if (surface.Background != SystemColors.WindowBrush) throw new Exception("High contrast did not recolor the pill surface");
+            }
+            finally
+            {
+                force.SetValue(null, null);
+                apply.Invoke(null, new object[] { main });
+            }
+        }
+    }
+
+    private static void CheckCommandPreview()
+    {
+        var preview = new CommandPreviewWindow("The quick brown fox", "The quick red fox", "Make it shorter", "chrome", true,
+            _ => Task.FromResult("The quick red fox."),
+            _ => Task.FromResult(new CommandAcceptResult(false, "not inserted in this check"))) { ShowInTaskbar = false };
+        try
+        {
+            preview.Show();
+            preview.UpdateLayout();
+            Check(preview, "Ask Ivy preview", darkSurface: true);
+            if (preview.FindName("DiffText") is not TextBlock diff || diff.Inlines.Count == 0)
+                throw new Exception("Ask Ivy preview has no diff");
+            if (preview.FindName("EnterNote") is not Border note || note.Visibility != Visibility.Visible)
+                throw new Exception("Ask Ivy preview lost the Enter notice");
+            if (preview.FindName("TranslateLanguage") is not ComboBox languages || languages.Items.Count < 5)
+                throw new Exception("Ask Ivy preview has no translation choices");
+            if (preview.FindName("AcceptButton") is not Button accept || accept.Content as string != "Accept")
+                throw new Exception("Ask Ivy preview has no Accept action");
+            if (preview.FindName("DetailsPanel") is not StackPanel { Visibility: Visibility.Collapsed } || preview.FindName("DetailsButton") is not Button { Content: "Details" })
+                throw new Exception("Ask Ivy should start as a compact peek with details on demand");
+            // The command card is deliberately smaller than the old full-width review: the result
+            // and three decisions first, the original and tones only after Details.
+            if (preview.Width > 480 || preview.ActualHeight > 360)
+                throw new Exception($"Ask Ivy preview grew back to {preview.Width:F0}x{preview.ActualHeight:F0}");
+            if (preview.FindName("StatusText") is not TextBlock { Visibility: Visibility.Collapsed })
+                throw new Exception("Ask Ivy preview should not open with a paragraph of instructions");
+            if (preview.FindName("PreviewSurface") is not Border surface ||
+                surface.Background is not SolidColorBrush { Color: var surfaceColor } ||
+                surfaceColor != Color.FromRgb(0x1A, 0x1C, 0x20) ||
+                accept.Background is not SolidColorBrush { Color: var accentColor } ||
+                accentColor != Color.FromRgb(0x8E, 0xC5, 0xC0))
+                throw new Exception("Ask Ivy preview should use the dark command surface with a sea-glass Accept");
+        }
+        finally { preview.Close(); }
+        CheckSelectionBubble();
+    }
+
+    private static void CheckSelectionBubble()
+    {
+        var type = typeof(SettingsView).Assembly.GetType("IvySay.SelectionBubble")
+            ?? throw new Exception("Ask Ivy selection bubble missing");
+        var constructor = type.GetConstructor(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic,
+            null, new[] { typeof(Action), typeof(Action) }, null)
+            ?? throw new Exception("Ask Ivy selection bubble cannot be constructed");
+        var bubble = (Window)constructor.Invoke(new object[] { new Action(() => { }), null });
+        try
+        {
+            bubble.Show();
+            bubble.UpdateLayout();
+            // The bubble is intentionally smaller than a page, so Check's page-sized threshold
+            // does not apply. Assert its own content and the non-activation contract instead.
+            if (bubble.ActualWidth < 100 || bubble.ActualHeight < 24)
+                throw new Exception("Ask Ivy selection bubble has no layout");
+            if (bubble.FindName("AskButton") is not Button ask || ask.Content == null)
+                throw new Exception("Ask Ivy selection bubble has no Ask action");
+            if (bubble.FindName("ShortcutHint") is not TextBlock hint || string.IsNullOrWhiteSpace(hint.Text))
+                throw new Exception("Ask Ivy selection bubble has no hint");
+            if (bubble.ShowActivated || bubble.Focusable || ask.Focusable || ask.IsTabStop)
+                throw new Exception("Ask Ivy selection bubble could take focus");
+            if (bubble.FindName("DismissButton") is not Button dismiss || dismiss.Focusable || dismiss.IsTabStop ||
+                dismiss.ActualWidth < 36 || dismiss.ActualHeight < 36 || ask.ActualHeight < 36)
+                throw new Exception("Ask Ivy actions must be non-activating and at least 36 pixels tall");
+            if (bubble.FindName("BubbleSurface") is not Border surface || surface.CornerRadius.TopLeft > 20)
+                throw new Exception("Ask Ivy selection surface should be a compact rounded card, not an oval");
+            if (bubble.FindName("ShortcutBadge") is not Border badge)
+                throw new Exception("Ask Ivy shortcut badge is missing");
+            var previewType = type.Assembly.GetType("IvySay.CommandSelection+SelectionPreview")
+                ?? throw new Exception("Ask Ivy selection preview type missing");
+            var selection = Activator.CreateInstance(previewType, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic,
+                null, new object[] { "Selected text", 100d, 100d, 200d, 120d }, null)
+                ?? throw new Exception("Ask Ivy selection preview cannot be constructed");
+            var showAt = type.GetMethod("ShowAt", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
+                ?? throw new Exception("Ask Ivy selection bubble cannot be placed");
+            showAt.Invoke(bubble, new[] { selection, "Ctrl + Alt + R" });
+            bubble.UpdateLayout();
+            if (bubble.Opacity != 1 || hint.Text != "Ctrl + Alt + R" || badge.Visibility != Visibility.Visible)
+                throw new Exception("Ask Ivy selection bubble did not show the actual shortcut");
+            showAt.Invoke(bubble, new[] { selection, "Click to use" });
+            bubble.UpdateLayout();
+            if (badge.Visibility != Visibility.Collapsed || (string)ask.ToolTip != "Ask Ivy about the selected text")
+                throw new Exception("Ask Ivy must not show a misleading shortcut when registration failed");
+        }
+        finally { bubble.Close(); }
+    }
+
     private static void CheckPillShape()
     {
         // IslandGeometry is internal to the app, so reflect on it the way the rest of this file
@@ -759,6 +1526,22 @@ internal static class Program
         for (int i = 0; i < bytes.Length; i += 4) if (bytes[i + 3] > 15) visible++;
         if (visible < 100) throw new Exception("Thinking orb failed to render");
     }
+    private static void CheckPreRollOfferButtons()
+    {
+        const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        var create = typeof(IvyDialog).GetMethod("CreatePreRollOffer", flags)!;
+        foreach (var (name, result) in new[] { ("YesButton", MessageBoxResult.Yes), ("NoButton", MessageBoxResult.No), ("OkButton", MessageBoxResult.OK) })
+        {
+            var dialog = (Window)create.Invoke(null, new object[] { false })!;
+            dialog.Show(); dialog.UpdateLayout();
+            var actions = (StackPanel)dialog.FindName("Actions");
+            var labels = actions.Children.OfType<Button>().Select(button => (string)button.Content).ToArray();
+            if (!labels.SequenceEqual(new[] { "Turn on pre-roll", "Not now", "Don’t ask again" })) throw new Exception("Pre-roll offer buttons are in the wrong order");
+            ((Button)dialog.FindName(name)).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if ((MessageBoxResult)typeof(IvyDialog).GetField("result", flags)!.GetValue(dialog)! != result) throw new Exception("Pre-roll offer returned the wrong choice");
+            if (dialog.IsVisible) dialog.Close();
+        }
+    }
     private static void CheckDialog(MessageBoxResult expected, string buttonName)
     {
         // This used to call IvyDialog.Show and click the button from inside its nested message
@@ -781,6 +1564,9 @@ internal static class Program
         try
         {
             Check(dialog, "Dialog");
+            var scrollers = Descendants<ScrollViewer>(dialog).ToArray();
+            if (scrollers.Length != 1 || scrollers[0].VerticalScrollBarVisibility != ScrollBarVisibility.Auto)
+                throw new Exception("Dialog must have exactly one scrolling body");
             var button = (Button)(dialog.FindName(buttonName) ?? throw new Exception($"{buttonName} is missing"));
             if (!button.IsVisible) throw new Exception($"{buttonName} is not visible");
             // Keyboard safety: a Yes/No prompt defaults to No, and Escape chooses No. The OK
@@ -815,6 +1601,35 @@ internal static class Program
         try
         {
             wordsNav.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); garden.UpdateLayout();
+            // Your words lives here now, and it has to carry the whole story Settings used to
+            // tell: learning is opt-in, the fields are real fields, and stats lay out.
+            var wordsTabs = (TabControl)garden.FindName("WordsTabs");
+            wordsTabs.SelectedIndex = 0;
+            garden.UpdateLayout();
+            if (((TextBlock)garden.FindName("LearningStatus")).Text.Length == 0) throw new Exception("Learning feedback missing");
+            if (((CheckBox)garden.FindName("LearnCorrections")).IsChecked != false || ((CheckBox)garden.FindName("LearnAppStyles")).IsChecked != false)
+                throw new Exception("Correction learning must be opt-in");
+            var vocabulary = (TextBox)garden.FindName("Vocabulary");
+            vocabulary.ApplyTemplate();
+            if (vocabulary.Template.FindName("PART_ContentHost", vocabulary) == null || vocabulary.Template.FindName("Shine", vocabulary) != null)
+                throw new Exception("Text field must host its content with no gradient shine layer");
+            var statsCard = (Border)garden.FindName("StatsCard");
+            if (statsCard.ActualWidth < 100) throw new Exception("Stats surface did not lay out");
+            CheckCardSurface(statsCard);
+            // The page's own Save button is the only write path now. Editing must reveal it, and
+            // pressing it must reach the encrypted store rather than only repainting the page.
+            vocabulary.Text = "Prabhjot";
+            var saveWords = (Button)garden.FindName("WordsSaveButton");
+            if (saveWords.Visibility != Visibility.Visible) throw new Exception("Editing your words must offer Save words");
+            saveWords.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            garden.UpdateLayout();
+            string savedVocabulary = (string)testData.GetType().GetProperty("Vocabulary")!.GetValue(load.Invoke(null, null))!;
+            if (!savedVocabulary.Contains("Prabhjot")) throw new Exception("Save words did not reach the store");
+            if (saveWords.Visibility != Visibility.Collapsed) throw new Exception("Save words stayed visible after saving");
+            // The row actions live on the Corrections sub-tab, so make that tab visible before
+            // checking that its buttons are reachable.
+            wordsTabs.SelectedIndex = 1;
+            garden.UpdateLayout();
             var rows = (StackPanel)garden.FindName("CorrectionRows");
             if (rows.Children.Count != 2) throw new Exception("Correction rows did not load");
             Button[] Actions(int i)
@@ -932,7 +1747,7 @@ internal static class Program
         Say($"{label}: scrolls {viewport:F0} of {extent:F0}");
     }
 
-    private static void Check(FrameworkElement surface, string tab)
+    private static void Check(FrameworkElement surface, string tab, bool darkSurface = false)
     {
         surface.UpdateLayout();
         // A page has no window of its own now, so the sizes come from the surface being checked.
@@ -951,9 +1766,16 @@ internal static class Program
             if (bytes[i + 3] > 0 && bytes[i] > 150 && bytes[i + 1] > 150 && bytes[i + 2] > 150) light++;
         }
         Console.WriteLine($"{tab}: {bitmap.PixelWidth}x{bitmap.PixelHeight}, dark pixels {dark}, light pixels {light}");
-        // Paper is a light palette, so "there is text" is now light ink on a pale ground: the
-        // assertion is inverted with the palette, not dropped.
-        if (light < 10000 || dark < 40) throw new Exception($"{tab}: expected visible text on the light Paper surface");
+        // Paper is a light palette, so "there is text" is light ink on a pale ground. The Ask Ivy
+        // command card deliberately uses the floating Bud palette instead: dark ground, light ink.
+        if (darkSurface)
+        {
+            if (light < 200 || dark < 10000) throw new Exception($"{tab}: expected visible text on the dark command surface");
+        }
+        else if (light < 10000 || dark < 40)
+        {
+            throw new Exception($"{tab}: expected visible text on the light Paper surface");
+        }
     }
 
     // The host a Settings page needs to be checked as the user meets it: a real window with a
@@ -966,7 +1788,7 @@ internal static class Program
         {
             Page = page;
             Title = "Ivy Say · Settings";
-            Width = 900; Height = 760; MinWidth = 520; MinHeight = 540;
+            Width = 760; Height = 520; MinWidth = 760; MinHeight = 520;
             WindowStartupLocation = WindowStartupLocation.CenterScreen;
             // Paper, inline: this window merges no dictionary, exactly like the pill.
             Background = new SolidColorBrush(Color.FromRgb(0xFA, 0xF8, 0xF4));

@@ -11,6 +11,32 @@ internal static class Native
     [DllImport("user32.dll", SetLastError = true)] public static extern bool RegisterHotKey(IntPtr hWnd, int id, uint modifiers, uint key);
     [DllImport("user32.dll")] public static extern bool UnregisterHotKey(IntPtr hWnd, int id);
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
+    [DllImport("user32.dll")] public static extern IntPtr SetFocus(IntPtr hWnd);
+    [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
+    [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint attach, uint attachTo, bool value);
+    // Windows can refuse SetForegroundWindow from a process that is not currently foreground. The
+    // preview has just hidden itself, so attach to the target's input queue for the one call and
+    // verify the result instead of silently typing into the wrong place.
+    public static bool ActivateWindow(IntPtr window, IntPtr control = default)
+    {
+        if (window == IntPtr.Zero) return false;
+        // Attach before SetFocus even when the window is already foreground. Hiding the Ask Ivy
+        // preview usually makes the target foreground again, and SetFocus is still a cross-thread
+        // call then: without the attachment it silently leaves focus on the browser frame instead
+        // of the text field, so Accept reports that the field changed.
+        uint targetThread = GetWindowThreadProcessId(window, out _);
+        uint currentThread = GetCurrentThreadId();
+        bool attached = targetThread != 0 && targetThread != currentThread && AttachThreadInput(currentThread, targetThread, true);
+        try
+        {
+            if (GetForegroundWindow() != window) SetForegroundWindow(window);
+            if (control != IntPtr.Zero) SetFocus(control);
+            else if (GetForegroundWindow() != window) SetFocus(window);
+            return GetForegroundWindow() == window;
+        }
+        finally { if (attached) AttachThreadInput(currentThread, targetThread, false); }
+    }
     // Pointer position in physical screen pixels. Kept here with the other user32 calls so the
     // window code never talks to Win32 directly.
     [StructLayout(LayoutKind.Sequential)] public struct Point { public int X; public int Y; }
@@ -18,6 +44,10 @@ internal static class Native
     // Shell broadcasts such as "TaskbarCreated" have no fixed message number; they are
     // registered by name so a restarted Explorer can be detected.
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern uint RegisterWindowMessage(string message);
+    // Used only to ask an already-running copy to show its Garden. Broadcast reaches every top-level
+    // window, so the running app needs no handle or pipe endpoint that the second launch can look up.
+    public const int HWND_BROADCAST = 0xFFFF;
+    [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
     [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int key);
     public static bool KeyHeld(int key) => (GetAsyncKeyState(key) & 0x8000) != 0;
     public static bool ShortcutHeld(ShortcutBinding shortcut, bool? hookTriggerHeld = null) => ShortcutReleasePolicy.IsHeld(

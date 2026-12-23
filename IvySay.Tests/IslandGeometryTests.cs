@@ -21,6 +21,17 @@ public class IslandGeometryTests
     }
 
     [Fact]
+    public void CompletionFitsItsContentWithoutTheListeningMinimum()
+    {
+        Assert.Equal(100, IslandGeometry.CompletionWidth(100));
+        Assert.Equal(IslandGeometry.SentHeight, IslandGeometry.CompletionWidth(0));
+        Assert.Equal(IslandGeometry.WindowWidth - IslandGeometry.WindowPadding * 2, IslandGeometry.CompletionWidth(5000));
+        Assert.True(IslandGeometry.CompletionWidth(100) < IslandGeometry.ExpandedWidth(100));
+        // A longer message or Undo must be given its natural width.
+        Assert.Equal(190, IslandGeometry.CompletionWidth(189.5));
+    }
+
+    [Fact]
     public void ThePillShrinksBackWhenItsContentGetsShorter()
     {
         // The pill's width comes from the measured content row. It must be a pure function of
@@ -35,6 +46,29 @@ public class IslandGeometryTests
         Assert.Equal(IslandGeometry.MinContentWidth, IslandGeometry.ContentWidth(-4), 3);
         // And the result still clamps into the window.
         Assert.Equal(176, IslandGeometry.ExpandedWidth(IslandGeometry.ContentWidth(50)), 3);
+    }
+
+    [Fact]
+    public void ContentInsetIsSurfacePaddingBorderAndSlack()
+    {
+        // 12 px of surface padding at each end, a 1 px border at each end, and 2 px of slack.
+        // Keeping this formula here is what stops a row Margin from being counted twice by
+        // DesiredSize and silently widening the pill.
+        Assert.Equal(12 * 2 + 1 * 2 + 2, IslandGeometry.ContentInset);
+    }
+
+    [Fact]
+    public void TextLimitsLeaveRoomForTheWidestPreviewAndActions()
+    {
+        Assert.True(IslandGeometry.StatusTitleMaxWidth > 0);
+        Assert.True(IslandGeometry.RetryTitleMaxWidth <= IslandGeometry.StatusTitleMaxWidth);
+        Assert.True(IslandGeometry.PreviewDetailMaxWidth > IslandGeometry.DetailMaxWidth);
+        // The surface's content box at its widest must hold the title, the longest detail, the
+        // Cancel action and the 2 px slack the inset formula promises.
+        double contentBox = IslandGeometry.ExpandedWidth(5000) - 12 * 2 - 2;
+        // The retry title is the smallest title limit; using it here is conservative for the
+        // preview state, whose title is the fixed "Not inserted" word.
+        Assert.True(IslandGeometry.RetryTitleMaxWidth + IslandGeometry.PreviewDetailMaxWidth + 28 <= contentBox);
     }
 
     [Fact]
@@ -72,7 +106,7 @@ public class IslandGeometryTests
     {
         // The offset is measured from a zero Canvas.Left, so its centre must land on the
         // window's centre for the bar and for every expanded width.
-        foreach (var width in new[] { IslandGeometry.CollapsedWidth, 176, 260, IslandGeometry.WindowWidth - 20 })
+        foreach (var width in new[] { IslandGeometry.CollapsedWidth, 176, 260, IslandGeometry.WindowWidth - IslandGeometry.WindowPadding })
             Assert.Equal(IslandGeometry.WindowWidth / 2, IslandGeometry.LeftFor(width) + width / 2, 3);
         Assert.Equal(0, IslandGeometry.LeftFor(IslandGeometry.WindowWidth), 3);
     }
@@ -102,14 +136,15 @@ public class IslandGeometryTests
         // taller than the surface by its padding, so the surface's own bottom edge lands 24 px
         // above the taskbar at every height.
         double top = IslandGeometry.TopFor(0, 1080);
-        // The window straddles the surface by WindowPadding, so its bottom edge sits a little
-        // below the surface's own bottom edge.
-        Assert.Equal(1080 - IslandGeometry.WindowHeight - IslandGeometry.BottomGap + IslandGeometry.WindowPadding, top, 3);
+        // The window straddles the surface by WindowBottomPadding, so its bottom edge sits a
+        // little below the surface's own bottom edge.
+        Assert.Equal(1080 - IslandGeometry.WindowHeight - IslandGeometry.BottomGap + IslandGeometry.WindowBottomPadding, top, 3);
+        Assert.Equal(1080, top + IslandGeometry.WindowHeight, 3);
         // The surface is bottom-aligned inside the window, so both the open pill and the resting
         // capsule end on the same line, BottomGap above the taskbar.
-        double surfaceTop = top + IslandGeometry.WindowHeight - IslandGeometry.WindowPadding - IslandGeometry.ExpandedHeight;
+        double surfaceTop = top + IslandGeometry.WindowHeight - IslandGeometry.WindowBottomPadding - IslandGeometry.ExpandedHeight;
         Assert.Equal(1080 - IslandGeometry.BottomGap, surfaceTop + IslandGeometry.ExpandedHeight, 3);
-        double capsuleTop = top + IslandGeometry.WindowHeight - IslandGeometry.WindowPadding - IslandGeometry.CollapsedHeight;
+        double capsuleTop = top + IslandGeometry.WindowHeight - IslandGeometry.WindowBottomPadding - IslandGeometry.CollapsedHeight;
         Assert.Equal(1080 - IslandGeometry.BottomGap, capsuleTop + IslandGeometry.CollapsedHeight, 3);
     }
 
@@ -125,7 +160,7 @@ public class IslandGeometryTests
         Assert.Equal(IslandGeometry.SentHeight, sent.Height, 3);
         Assert.Equal(IslandGeometry.SentHeight / 2, sent.Radius, 3);
         double top = IslandGeometry.TopFor(0, 1080);
-        double sentTop = top + IslandGeometry.WindowHeight - IslandGeometry.WindowPadding - sent.Height;
+        double sentTop = top + IslandGeometry.WindowHeight - IslandGeometry.WindowBottomPadding - sent.Height;
         Assert.Equal(1080 - IslandGeometry.BottomGap, sentTop + sent.Height, 3);
     }
 
@@ -133,10 +168,12 @@ public class IslandGeometryTests
     public void WindowLeavesRoomForThePillShadow()
     {
         // The pill carries the design system's ambient shadow (0 8px 24px rgba(0,0,0,.30)).
-        // Offset plus blur half-spread is about 20 px below the pill, so the fixed window keeps
-        // at least that much padding on every side or the shadow is cut off square.
-        Assert.True(IslandGeometry.WindowPadding >= 20, "Window padding must fit the pill's 8 px offset and 24 px blur");
-        Assert.Equal(IslandGeometry.ExpandedHeight + IslandGeometry.WindowPadding * 2, IslandGeometry.WindowHeight, 3);
+        // The blur reaches the full 24 px plus the 8 px offset, so the top and sides keep 32 px
+        // or the shadow is cut off square. The bottom keeps the old 24 px so the window ends at
+        // the working area; the screen edge, not the window, clips the last of the downward glow.
+        Assert.True(IslandGeometry.WindowPadding >= 32, "The top and side padding must fit the pill's 8 px offset and 24 px blur");
+        Assert.True(IslandGeometry.WindowBottomPadding >= IslandGeometry.BottomGap, "The window must end at the working area, not over the taskbar");
+        Assert.Equal(IslandGeometry.ExpandedHeight + IslandGeometry.WindowPadding + IslandGeometry.WindowBottomPadding, IslandGeometry.WindowHeight, 3);
         Assert.True(IslandGeometry.ExpandedWidth(5000) <= IslandGeometry.WindowWidth - IslandGeometry.WindowPadding * 2);
     }
 

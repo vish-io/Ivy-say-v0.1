@@ -27,9 +27,11 @@ internal sealed class IslandMorphState
     public TimeSpan Duration { get; private set; }
 
     private double elapsedMs;
-    // Distance already covered, as a fraction of the remaining distance, per millisecond. Used
-    // only to select the opening speed of the next segment.
-    private double speed;
+    // The first segment uses the product's soft entrance. A retarget uses a Hermite segment whose
+    // opening slope is the speed the previous segment actually had; that is what makes an
+    // interruption turn the corner instead of stopping and starting again.
+    private bool curved;
+    private double initialSlope;
 
     public static IslandMorphState Start(IslandShape from, IslandShape target, TimeSpan duration) => new()
     {
@@ -38,23 +40,49 @@ internal sealed class IslandMorphState
         Duration = duration <= TimeSpan.Zero ? TimeSpan.FromMilliseconds(1) : duration,
         elapsedMs = 0,
         Running = true,
-        // A morph started from rest has no velocity to carry.
-        speed = 0
+        curved = false,
+        initialSlope = 0
     };
 
-    // Re-aim an in-flight morph. The new segment starts from wherever the surface currently is
-    // (which is in From), so there is no jump, and it starts already moving at the speed the
-    // surface was already moving, so there is no stop either.
+    // Re-aim an in-flight morph. The new segment starts from wherever the surface currently is,
+    // so there is no jump, and its opening speed is measured from the old curve rather than
+    // reset, so there is no stop either.
     public void Retarget(IslandShape target, TimeSpan duration)
     {
-        From = Snapshot();
+        IslandShape from = Snapshot();
+        double oldMs = Math.Max(1, Duration.TotalMilliseconds);
+        double newMs = Math.Max(1, (duration <= TimeSpan.Zero ? TimeSpan.FromMilliseconds(1) : duration).TotalMilliseconds);
+        double oldDistance = Distance(From, Target);
+        double newDistance = Distance(from, target);
+        // A reversal has a negative old distance relative to the new one. Carrying that momentum
+        // literally would push the pill away from the target before it turned around; a small
+        // overshoot outward is exactly what a capsule must not do. Start a reversal at rest.
+        double slope = oldDistance * newDistance > .0001
+            ? (oldDistance / oldMs * CurveDerivative(Progress)) / (newDistance / newMs)
+            : 0;
+        From = from;
         Target = target;
         Duration = duration <= TimeSpan.Zero ? TimeSpan.FromMilliseconds(1) : duration;
         elapsedMs = 0;
         Running = true;
-        // Carry the speed across, damped: full carry would overshoot a much shorter target.
-        speed = Math.Clamp(speed, -2, 2) * 0.5;
+        curved = true;
+        // Two is enough to carry a normal interruption; more makes the capsule visibly overshoot.
+        initialSlope = Math.Clamp(slope, 0, 2);
     }
+
+    private static double Distance(IslandShape a, IslandShape b)
+    {
+        // Height is the dimension a state change almost always moves. Width-only changes (a longer
+        // status) use width so the velocity is not taken from a zero height delta.
+        double height = b.Height - a.Height;
+        return Math.Abs(height) > .01 ? height : b.Width - a.Width;
+    }
+
+    private double Curve(double t) => curved ? IslandEase.Hermite(t, initialSlope) : IslandEase.Smooth(t);
+
+    private double CurveDerivative(double t) => curved
+        ? IslandEase.HermiteDerivative(t, initialSlope)
+        : IslandEase.EaseOutSoftDerivative(t);
 
     // Advance by the real elapsed time and return the shape for this frame. Returns false when the
     // morph has arrived; the caller then settles to the exact resting shape.
@@ -65,18 +93,17 @@ internal sealed class IslandMorphState
         double dt = Math.Clamp(delta.TotalMilliseconds, 0, 200);
         elapsedMs += dt;
         double progress = Math.Clamp(elapsedMs / Duration.TotalMilliseconds, 0, 1);
-        speed = speed * 0.5 + (1 - IslandEase.Smooth(progress)) * 0.5;
         if (progress >= 1)
         {
             Running = false;
             shape = Target;
             return false;
         }
-        shape = IslandShape.Lerp(From, Target, IslandEase.Smooth(progress));
+        shape = IslandShape.Lerp(From, Target, Curve(progress));
         return true;
     }
 
-    public IslandShape Snapshot() => Running ? IslandShape.Lerp(From, Target, IslandEase.Smooth(Progress)) : Target;
+    public IslandShape Snapshot() => Running ? IslandShape.Lerp(From, Target, Curve(Progress)) : Target;
 
     private double Progress => Math.Clamp(elapsedMs / Duration.TotalMilliseconds, 0, 1);
 

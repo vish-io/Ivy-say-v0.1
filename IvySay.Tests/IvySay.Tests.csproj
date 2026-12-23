@@ -9,18 +9,34 @@
     <PackageReference Include="Concentus.Oggfile" Version="1.0.7" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
     <PackageReference Include="xunit" Version="2.9.2" />
-    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="4.0.2" />
+    <Compile Include="../IvySay/MotionSpec.cs" Link="MotionSpec.cs" />
+    <Compile Include="../IvySay/GardenGrowth.cs" Link="GardenGrowth.cs" />
+    <Compile Include="../IvySay/GardenMotion.cs" Link="GardenMotion.cs" />
+    <Compile Include="../IvySay/SelectionBubblePlacement.cs" Link="SelectionBubblePlacement.cs" />
+    <Compile Include="../IvySay/DiagnosticsStore.cs" Link="DiagnosticsStore.cs" />
+    <Compile Include="../IvySay/LocalActivation.cs" Link="LocalActivation.cs" />
+    <Compile Include="../IvySay/HistoryEntry.cs" Link="HistoryEntry.cs" />
     <Compile Include="../IvySay/HistoryPolicy.cs" Link="HistoryPolicy.cs" />
     <Compile Include="../IvySay/NearbyContext.cs" Link="NearbyContext.cs" />
     <Compile Include="../IvySay/AppStyleProfiles.cs" Link="AppStyleProfiles.cs" />
     <Compile Include="../IvySay/CorrectionLearning.cs" Link="CorrectionLearning.cs" />
     <Compile Include="../IvySay/DictationGuard.cs" Link="DictationGuard.cs" />
     <Compile Include="../IvySay/DictationPorts.cs" Link="DictationPorts.cs" />
+    <Compile Include="../IvySay/SpeechLanguages.cs" Link="SpeechLanguages.cs" />
+    <Compile Include="../IvySay/TextDirection.cs" Link="TextDirection.cs" />
+    <Compile Include="../IvySay/TranscriptionModes.cs" Link="TranscriptionModes.cs" />
+    <Compile Include="../IvySay/TranscriptionRouter.cs" Link="TranscriptionRouter.cs" />
     <Compile Include="../IvySay/SessionCoordinator.cs" Link="SessionCoordinator.cs" />
     <Compile Include="../IvySay/ShortcutReleaseWait.cs" Link="ShortcutReleaseWait.cs" />
     <Compile Include="../IvySay/DirectStreamBuffer.cs" Link="DirectStreamBuffer.cs" />
+    <Compile Include="../IvySay/DraftPreview.cs" Link="DraftPreview.cs" />
+    <Compile Include="../IvySay/LatencySummary.cs" Link="LatencySummary.cs" />
     <Compile Include="../IvySay/BatchInsertion.cs" Link="BatchInsertion.cs" />
     <Compile Include="../IvySay/FormattingModes.cs" Link="FormattingModes.cs" />
+    <Compile Include="../IvySay/AutomaticUpdates.cs" Link="AutomaticUpdates.cs" />
+    <Compile Include="../IvySay/UpdateReleaseSelection.cs" Link="UpdateReleaseSelection.cs" />
+    <Compile Include="../IvySay/UpdateCheckSingleFlight.cs" Link="UpdateCheckSingleFlight.cs" />
     <Compile Include="../IvySay/UpdatePolicy.cs" Link="UpdatePolicy.cs" />
     <Compile Include="../IvySay/SignedUpdateManifest.cs" Link="SignedUpdateManifest.cs" />
     <Compile Include="../IvySay/SmartSnippets.cs" Link="SmartSnippets.cs" />
@@ -34,6 +50,9 @@
     <Compile Include="../IvySay/ShortcutBinding.cs" Link="ShortcutBinding.cs" />
     <Compile Include="../IvySay/ShortcutNames.cs" Link="ShortcutNames.cs" />
     <Compile Include="../IvySay/UndoBuffer.cs" Link="UndoBuffer.cs" />
+    <!-- A2: the failed recording that lives in memory only. Linked so its retention, expiry and
+         classification rules are tested without a window, a microphone or a network. -->
+    <Compile Include="../IvySay/FailedDictation.cs" Link="FailedDictation.cs" />
     <Compile Include="../IvySay/PillVisibilityPolicy.cs" Link="PillVisibilityPolicy.cs" />
     <Compile Include="../IvySay/IslandGeometry.cs" Link="IslandGeometry.cs" />
     <Compile Include="../IvySay/IslandMorph.cs" Link="IslandMorph.cs" />
@@ -47,6 +66,10 @@
     <Compile Include="../IvySay/AppVersion.cs" Link="AppVersion.cs" />
     <Compile Include="../IvySay/MicrophoneSelection.cs" Link="MicrophoneSelection.cs" />
     <Compile Include="../IvySay/AudioCapture.cs" Link="AudioCapture.cs" />
+    <Compile Include="../IvySay/PreRollOffer.cs" Link="PreRollOffer.cs" />
+    <Compile Include="../IvySay/PlaybackPrivacy.cs" Link="PlaybackPrivacy.cs" />
+    <Compile Include="../IvySay/PreRollState.cs" Link="PreRollState.cs" />
+    <Compile Include="../IvySay/PreRollBuffer.cs" Link="PreRollBuffer.cs" />
     <Compile Include="../IvySay/MicrophoneKeepPolicy.cs" Link="MicrophoneKeepPolicy.cs" />
     <Compile Include="../IvySay/ShortRecordingGuide.cs" Link="ShortRecordingGuide.cs" />
     <Compile Include="../IvySay/RecoveryAccess.cs" Link="RecoveryAccess.cs" />
@@ -63,6 +86,8 @@
     <Compile Include="../IvySay/SpeechCleanup.cs" Link="SpeechCleanup.cs" />
     <Compile Include="../IvySay/SpokenFormatting.cs" Link="SpokenFormatting.cs" />
     <Compile Include="../IvySay/CommandInstruction.cs" Link="CommandInstruction.cs" />
+    <Compile Include="../IvySay/CommandDiff.cs" Link="CommandDiff.cs" />
+    <Compile Include="../IvySay/CommandPresets.cs" Link="CommandPresets.cs" />
     <Compile Include="../IvySay/SpeechCommands.cs" Link="SpeechCommands.cs" />
     <Compile Include="../IvySay/FormatterEdits.cs" Link="FormatterEdits.cs" />
     <Compile Include="../IvySay/ProductDefaults.cs" Link="ProductDefaults.cs" />

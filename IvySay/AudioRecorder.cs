@@ -10,11 +10,13 @@ internal sealed class AudioRecorder : IDisposable
     private TaskCompletionSource<Exception?> stopped = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly object sync = new();
     private bool limitReached;
+    private volatile bool paused;
     private int level;
     // Latest microphone RMS only; not retained or sent as telemetry.
-    public double Level => borrowed != null ? borrowed.Level : Math.Min(1.0, System.Threading.Volatile.Read(ref level) / 7000.0);
-    // Bound memory usage and upload size to two minutes of 16 kHz mono PCM.
-    private const int MaxBytes = 16000 * 2 * 120;
+    public double Level => borrowed != null ? borrowed.Level : paused ? 0 : Math.Min(1.0, System.Threading.Volatile.Read(ref level) / 7000.0);
+    // A bounded in-memory safety ceiling: over 32 minutes of 16 kHz mono PCM.
+    // No audio is written to disk. The UI stops before the hard limit is reached.
+    internal const int MaxBytes = 16000 * 2 * 32 * 60;
     // Which input the last recorder actually opened, and why it differs from the saved choice.
     // The pill reports this so a fallback is never silent.
     public static string LastSelectionDetail { get; private set; } = "";
@@ -91,7 +93,7 @@ internal sealed class AudioRecorder : IDisposable
     private WaveInEvent Attach(WaveInEvent device)
     {
         device.RecordingStopped += (_, e) => stopped.TrySetResult(e.Exception);
-        device.DataAvailable += (_, e) => { long energy = 0; int count = e.BytesRecorded / 2; for (int i = 0; i + 1 < e.BytesRecorded; i += 2) { int sample = (short)(e.Buffer[i] | e.Buffer[i + 1] << 8); energy += (long)sample * sample; } System.Threading.Volatile.Write(ref level, count == 0 ? 0 : (int)Math.Sqrt((double)energy / count)); lock (sync) { int remaining = MaxBytes - (int)pcm.Length; if (remaining > 0) pcm.Write(e.Buffer, 0, Math.Min(remaining, e.BytesRecorded)); if (e.BytesRecorded > remaining) limitReached = true; } if (e.BytesRecorded > 0) firstBuffer.TrySetResult(true); };
+        device.DataAvailable += (_, e) => { long energy = 0; int count = e.BytesRecorded / 2; for (int i = 0; i + 1 < e.BytesRecorded; i += 2) { int sample = (short)(e.Buffer[i] | e.Buffer[i + 1] << 8); energy += (long)sample * sample; } System.Threading.Volatile.Write(ref level, count == 0 ? 0 : (int)Math.Sqrt((double)energy / count)); lock (sync) { if (!paused) { int remaining = MaxBytes - (int)pcm.Length; if (remaining > 0) pcm.Write(e.Buffer, 0, Math.Min(remaining, e.BytesRecorded)); if (e.BytesRecorded > remaining) limitReached = true; } } if (e.BytesRecorded > 0) firstBuffer.TrySetResult(true); };
         return device;
     }
 
@@ -238,9 +240,30 @@ internal sealed class AudioRecorder : IDisposable
             throw new AudioCapture.AudioCaptureException(verdict, error);
         }
     }
+    // The microphone handle remains open while paused, but incoming buffers are discarded.
+    public void SetPaused(bool value)
+    {
+        if (borrowed != null) { borrowed.SetPaused(value); return; }
+        lock (sync) { paused = value; if (value) System.Threading.Volatile.Write(ref level, 0); }
+    }
     public byte[] SnapshotPcm() => borrowed?.SnapshotPcm() ?? SnapshotOwn();
+    public byte[] SnapshotFrom(int offset)
+    {
+        if (borrowed != null) return borrowed.SnapshotFrom(offset);
+        lock (sync)
+        {
+            int start = Math.Clamp(offset, 0, (int)pcm.Length);
+            int length = (int)pcm.Length - start;
+            var data = new byte[length];
+            Buffer.BlockCopy(pcm.GetBuffer(), start, data, 0, length);
+            return data;
+        }
+    }
     private byte[] SnapshotOwn() { lock (sync) return pcm.ToArray(); }
+    public bool LimitReached { get { if (borrowed != null) return borrowed.LimitReached; lock (sync) return limitReached; } }
+    public bool PreRollUsed => borrowed?.PrependedBytes > 0;
     public int CapturedBytes => borrowed?.CapturedBytes ?? CapturedOwn();
+    public int NewCapturedBytes => borrowed?.NewCapturedBytes ?? CapturedOwn();
     private int CapturedOwn() { lock (sync) return (int)pcm.Length; }
     public async Task<byte[]> StopAsync()
     {
@@ -267,14 +290,13 @@ internal sealed class AudioRecorder : IDisposable
         }
         lock (sync)
         {
-            if (limitReached) throw new InvalidOperationException("Recording exceeded the two-minute limit. Please try a shorter dictation.");
             if (pcm.Length < 3200) throw new InvalidOperationException("Recording was too short. Please try again.");
             return WavEncoder.Encode16KhzMono(pcm.ToArray());
         }
     }
     public void Dispose()
     {
-        if (borrowed != null) return; // The keeper keeps its handle; nothing here to release.
+        if (borrowed != null) { borrowed.DiscardCapture(); return; } // Keep the handle, discard samples.
         // The handle may already be gone after a failed reopen; disposal must not throw while
         // the failure path is unwinding.
         try { input.Dispose(); } catch { /* Already released. */ }

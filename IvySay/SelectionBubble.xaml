@@ -1,0 +1,65 @@
+<Window x:Class="IvySay.SelectionBubble"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:IvySay"
+        Title="Ask Ivy"
+        SizeToContent="WidthAndHeight"
+        WindowStyle="None" AllowsTransparency="True" Background="Transparent"
+        ShowActivated="False" ShowInTaskbar="False" ResizeMode="NoResize"
+        Topmost="True" Focusable="False" UseLayoutRounding="True" SnapsToDevicePixels="True"
+        Cursor="{x:Static local:AppCursors.Arrow}">
+  <Window.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.MergedDictionaries>
+        <ResourceDictionary Source="LivingIvyTheme.xaml"/>
+      </ResourceDictionary.MergedDictionaries>
+      <!-- Explicit hover and pressed surfaces make both actions feel interactive without
+           activating this window or disturbing the user's selection. -->
+      <Style x:Key="BubbleAction" TargetType="Button">
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="Foreground" Value="{StaticResource budText}"/>
+        <Setter Property="BorderThickness" Value="0"/>
+        <Setter Property="Focusable" Value="False"/>
+        <Setter Property="IsTabStop" Value="False"/>
+        <Setter Property="Cursor" Value="{x:Static local:AppCursors.Hand}"/>
+        <Setter Property="Template">
+          <Setter.Value>
+            <ControlTemplate TargetType="Button">
+              <Border x:Name="ActionSurface" Background="{TemplateBinding Background}" CornerRadius="{StaticResource ControlCorners}">
+                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+              </Border>
+              <ControlTemplate.Triggers>
+                <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="ActionSurface" Property="Background" Value="{StaticResource budRaised}"/></Trigger>
+                <Trigger Property="IsPressed" Value="True"><Setter TargetName="ActionSurface" Property="Opacity" Value="0.7"/></Trigger>
+              </ControlTemplate.Triggers>
+            </ControlTemplate>
+          </Setter.Value>
+        </Setter>
+      </Style>
+    </ResourceDictionary>
+  </Window.Resources>
+  <Border x:Name="BubbleSurface" Background="{StaticResource budSurface}" BorderBrush="{StaticResource budBorder}"
+          BorderThickness="1" CornerRadius="{StaticResource LeafCorners}" Padding="3">
+    <Grid>
+      <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+      <Button x:Name="AskButton" Click="Ask" Style="{StaticResource BubbleAction}" MinHeight="38"
+              ToolTip="Ask Ivy about the selected text" AutomationProperties.Name="Ask Ivy about the selected text">
+        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="9,0,8,0">
+          <Border Width="26" Height="26" CornerRadius="{StaticResource ControlCorners}" Background="{StaticResource budRaised}" Margin="0,0,9,0">
+            <local:IvyBudView Width="14" Height="14" State="Leaf" Growth="1"/>
+          </Border>
+          <TextBlock Text="Ask Ivy" VerticalAlignment="Center" Foreground="{StaticResource budText}"
+                     FontFamily="{StaticResource BodyFont}" FontWeight="SemiBold" FontSize="13"/>
+          <Border x:Name="ShortcutBadge" Background="{StaticResource budRaised}" CornerRadius="{StaticResource ControlCorners}" Padding="6,3" Margin="10,0,0,0" VerticalAlignment="Center">
+            <TextBlock x:Name="ShortcutHint" Text="Ctrl + Alt + R" MaxWidth="130" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+                       Foreground="{StaticResource budMutedForeground}" FontFamily="{StaticResource BodyFont}" FontSize="11"/>
+          </Border>
+        </StackPanel>
+      </Button>
+      <Button x:Name="DismissButton" Grid.Column="1" Click="Dismiss" Style="{StaticResource BubbleAction}"
+              Width="36" Height="38" ToolTip="Hide until you select text again" AutomationProperties.Name="Hide Ask Ivy bubble">
+        <TextBlock Text="×" Foreground="{StaticResource budMutedForeground}" FontFamily="Segoe UI" FontSize="17" VerticalAlignment="Center"/>
+      </Button>
+    </Grid>
+  </Border>
+</Window>

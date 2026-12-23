@@ -34,8 +34,8 @@ the product is.
 **Now:** one small window — one headline, one field, one button. It checks that a pasted key
 looks like a key (`gsk_`) before saving, so a bad paste is caught here rather than at the first
 dictation, where it would look like the app failing. It becomes a confirmation when the key is
-saved, then closes. The same screen is one click away forever from the pill menu as **How to use
-Ivy Say**, because it is the best explanation of the app anybody has written.
+saved, then closes. The same screen is one click away forever from the pill menu as **Open Ivy
+Say**, because it is the best explanation of the app anybody has written.
 
 `FirstRun.IsWelcomeNeeded` is a pure function on three booleans and is tested, because the case
 that matters most is the one that is easy to get wrong: an **existing** user upgrading must never

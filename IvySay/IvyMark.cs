@@ -3,39 +3,13 @@ using System.Windows.Media;
 
 namespace IvySay;
 
-// The brand mark and the two drawings that carry the vine metaphor. They are vector, not glyphs,
-// for one reason: the mark appears at 20 px in a sidebar and 280 px in the Garden, and a font
-// glyph that survives one of those sizes does not survive the other.
-
-// The wordmark's leaf: a single leaf with its midrib, drawn in leaf green.
+// The same supplied logo is used in the window headers, tray icon and pill.
 public sealed class IvyMark : FrameworkElement
 {
     protected override void OnRender(DrawingContext dc)
     {
         base.OnRender(dc);
-        double side = Math.Min(ActualWidth, ActualHeight);
-        if (side < 4) return;
-        var leaf = Palette.Brush(Palette.Leaf);
-        var fill = Palette.Brush(Color.FromArgb(0x28, Palette.Leaf.R, Palette.Leaf.G, Palette.Leaf.B));
-        double k = side / 24d;
-        dc.PushTransform(new TranslateTransform((ActualWidth - side) / 2, (ActualHeight - side) / 2));
-        dc.PushTransform(new ScaleTransform(k, k));
-        // The blade: a leaf shape from the stem at bottom-left to the tip at top-right.
-        var geometry = new StreamGeometry();
-        using (var g = geometry.Open())
-        {
-            g.BeginFigure(new Point(5, 19), true, true);
-            g.BezierTo(new Point(5, 10), new Point(9, 6), new Point(16, 6), true, false);
-            g.BezierTo(new Point(16, 14), new Point(12, 18), new Point(5, 19), true, false);
-        }
-        geometry.Freeze();
-        var pen = new Pen(leaf, 1.8) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round, LineJoin = PenLineJoin.Round };
-        pen.Freeze();
-        dc.DrawGeometry(fill, pen, geometry);
-        // The midrib, so the mark reads as a leaf and not as a drop.
-        dc.DrawLine(pen, new Point(6, 18), new Point(15, 7));
-        dc.Pop();
-        dc.Pop();
+        BrandLogo.Draw(dc, ActualWidth, ActualHeight, backing: false);
     }
 }
 

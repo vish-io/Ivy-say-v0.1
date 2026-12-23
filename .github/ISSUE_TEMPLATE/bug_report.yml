@@ -1,0 +1,28 @@
+name: Report a problem
+description: Report a problem with Ivy Say
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please review everything before posting. Issues are public. Do not include API keys, dictated text, audio, paths, or other private information. Copied diagnostics include your microphone name; remove it if you prefer.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What happened?
+      description: Describe the problem without including private content.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+    validations:
+      required: false
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics
+      description: In Ivy Say, open Settings → Advanced → This PC, choose Copy diagnostics and paste it here, or save a report and attach it. Review it before sharing. Optional.
+      render: text
+    validations:
+      required: false

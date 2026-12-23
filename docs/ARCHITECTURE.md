@@ -109,7 +109,7 @@ The classification is carried out as a **type** (`AudioCaptureException`), not a
 
 Per buffer the recorder computes RMS in integer arithmetic and stores it in a single `int` for the level meter — **no audio is retained for the meter, and nothing about the level leaves the process**.
 
-A hard ceiling of `16000 × 2 × 120` bytes (two minutes) caps memory and upload size. `recordingTimer` (115 s) triggers an automatic stop just under it.
+A ceiling of `16000 × 2 × 32 × 60` bytes bounds retained PCM; the recording timer stops just under 32 minutes. Long sessions are sent in bounded segments and use incremental snapshots. Quiet intervals are preferred, with forced cuts when necessary; this is an energy gate, not a speech-classifying VAD. Failed or ambiguous joins are surfaced for review, not silently inserted. No audio is spilled to disk.
 
 ---
 
@@ -345,7 +345,7 @@ Everything here is best-effort and can never change what was already typed.
 - **History.** Opt-in. The transcript and result, plus the audio if you enabled that separately, DPAPI-encrypted per user under `history\`, with a 7/30/90-day retention, 100 entries and 64 MB cap, cleaned hourly.
 - **Learning.** Opt-in. A snapshot of the 24 characters either side of the caret is taken *before* insertion; one second later the app verifies the inserted text is exactly there; 24 seconds later it reads the field again. Only a **single small spelling edit** with reliable boundaries becomes a learned word (`CorrectionLearning.Candidate`). App-style profiles need three consistent signals about final periods or list layout. Neither ever touches password fields (`IsPasswordProperty`), and both finish with a session-only explanation of what happened.
 - **Quick undo.** A successful automatic insertion is remembered in `UndoBuffer`: the window, the focused control, the process, exactly what was sent, the raw transcript, and the time. Undo is offered for **one** insertion, for **60 seconds**, only while the same window (and the same control, when the app can name it) is foreground, and never while a recording or a pipeline is running. It is *not* remembered for review-window insertions, snippets, or anything partially typed, because those are not ours to take back.
-  Undo **edits the target's own text**: it sends backspaces to remove exactly the characters it typed, then types the raw transcript in their place. It does not select, delete or use the clipboard, and it does not insert the raw words after the tidy ones — an undo that leaves the wrong sentence in place is not an undo. The caret is assumed to be where typing left it, and nothing is sent beforehand: a synthetic click or an `Esc` could act on the other application, so undo touches nothing but the characters it typed. Every keystroke is checked for the foreground window and focused control, the same discipline as insertion. A failed removal is never retried (that would eat text that was never ours): the raw transcript goes into **Get last text back** and the buffer is cleared.
+  Undo **edits the target's own text**: it sends backspaces to remove exactly the characters it typed, then types the raw transcript in their place. It does not select, delete or use the clipboard, and it does not insert the raw words after the tidy ones — an undo that leaves the wrong sentence in place is not an undo. It waits for every key in the undo chord to be released before sending anything: otherwise the target would receive `Ctrl+Backspace` or interpret the restored letters as menu accelerators. The caret is assumed to be where typing left it, and nothing else is sent beforehand: a synthetic click or an `Esc` could act on the other application, so undo touches nothing but the characters it typed. Every keystroke is checked for the foreground window and focused control, the same discipline as insertion. A failed removal is never retried (that would eat text that was never ours): the raw transcript goes into **Get last text back** and the buffer is cleared.
 - **Recovery.** On any failure after text may have been produced, the text is kept in memory (`SaveRecovery`) with an explanation, the pill says *"Needs a quick look"*, and **Get last text back** offers copy (or insert, where safe). One item only, never written to disk.
 
 ---
@@ -386,13 +386,11 @@ gone. These were Advanced options and are now properties of the product:
 | type while words appear | never | half-written text in somebody's document is not a trade a product offers |
 | tidy-up (polish) | always | it also carries the negation and retraction checks, so it is not a cosmetic choice |
 | insertion safety level | always guarded | a product cannot let a preference file decide whether typed text reaches a shell |
-| start with Windows | always | the app is meant to be there when you sign in |
 | hide the bar when idle | never | hiding was a support surface, not a preference |
 | use the app name | always | makes the text better; disclosed |
-| read nearby text, and send it | always | disclosed in Settings beside what it reads |
+| read nearby text locally | always | disclosed in Settings beside the sharing control |
 
-`Preferences.ParseExisting` pins every one of them, so a `preferences.json` written while the
-switches existed cannot keep a different answer alive.
+`Preferences.ParseExisting` pins these fixed behaviours. Start with Windows is a separate setting, on by default, and its saved value is respected.
 
 ---
 
@@ -406,7 +404,7 @@ switches existed cannot keep a different answer alive.
 | cleaned transcript | Groq `chat/completions` | only if tidy-up is enabled |
 | app name (process name only) | Groq, as `<app>` | always, when tidy-up is on |
 | app-style hint | Groq, as `<app_style>` | if style learning is on (default off) |
-| nearby text (≤256 chars) | Groq, as `<nearby>` | always, whenever one is available (disclosed in Settings; no switch) |
+| nearby text (≤256 chars) | Groq, as `<nearby>` | only when sharing is enabled in Settings and context is available |
 | saved-phrase **titles** + random markers | Groq | only for smart phrase matching |
 | API key | `Authorization: Bearer` | every request |
 

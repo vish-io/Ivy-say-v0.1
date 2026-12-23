@@ -39,9 +39,10 @@ internal static class Palette
     // The floating pill, and only the pill. It sits over other people's applications, so it is
     // always the dark set, on a white document and on a black canvas alike.
     public static readonly Color BudSurface = FromHex(0x1A1C20);
-    public static readonly Color BudBorder = FromHex(0x2E3238);
+    public static readonly Color BudBorder = FromHex(0x6B7078);
     public static readonly Color BudText = FromHex(0xF4F2EE);
     public static readonly Color BudAccent = FromHex(0xFFB454);
+    public static readonly Color BudVoice = FromHex(0x8EC5C0);
     public static readonly Color BudRaised = FromHex(0x23262B);
     public static readonly Color BudMutedForeground = FromHex(0xA6A9B0);
     public static readonly Color BudLeaf = FromHex(0x5FD39A);

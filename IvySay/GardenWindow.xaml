@@ -32,7 +32,8 @@
             <Button x:Name="CloseButton" Grid.Column="2" Content="✕" Style="{StaticResource IconButton}" Width="24" Height="24" FontSize="11" Click="CloseGarden" ToolTip="Close (Esc)" AutomationProperties.Name="Close Ivy Say"/>
           </Grid>
 
-          <StackPanel Grid.Row="1">
+          <Grid Grid.Row="1">
+          <StackPanel>
             <!-- Six destinations. The selected one is a raised row with an amber glyph and a
                  semibold label; nothing else on the row is coloured, so "where am I" reads by
                  shape and weight before it reads by hue. -->
@@ -67,16 +68,18 @@
                 <TextBlock x:Name="NavSettingsLabel" Grid.Column="1" Text="Settings" Style="{StaticResource NavLabel}"/></Grid>
             </Button>
           </StackPanel>
+          <!-- The small leaf-coloured marker travels to the selected destination. -->
+          <Border x:Name="NavIndicator" Width="3" Height="18" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="0,9,0,0" CornerRadius="2" Background="{StaticResource leaf}" IsHitTestVisible="False">
+            <Border.RenderTransform><TranslateTransform x:Name="NavIndicatorShift"/></Border.RenderTransform>
+          </Border>
+          </Grid>
 
-          <!-- Plan footer. Ivy Say is free and has no quota to sell, so this states what is true:
+          <!-- Words footer. There is no quota to sell, so this states what is true:
                how many words you have written, not how many you have left. -->
           <StackPanel Grid.Row="2">
             <Rectangle Height="1" Fill="{StaticResource border}" Margin="4,12,4,12"/>
             <Border Padding="12,8" Background="Transparent" CornerRadius="8">
-              <StackPanel>
-                <TextBlock x:Name="PlanTitle" Text="Free" Style="{StaticResource RowLabel}"/>
-                <TextBlock x:Name="PlanWords" Style="{StaticResource HintText}"/>
-              </StackPanel>
+              <TextBlock x:Name="PlanWords" Style="{StaticResource HintText}"/>
             </Border>
           </StackPanel>
         </Grid>
@@ -112,6 +115,71 @@
                 </Border>
               </Grid>
 
+              <!-- One first run, one page, one receiver. The key and the shortcut test are not
+                   separate steps: saving the key unlocks the sentence, and pressing the shortcut
+                   (or Try it) sends the first real dictation into the box on this card. The
+                   normal Home cards stay out of the way until setup is finished. -->
+              <Border x:Name="OnboardingCard" Style="{StaticResource Card}" Margin="0,20,0,0" Visibility="Collapsed">
+                <StackPanel>
+                  <TextBlock x:Name="OnboardingTitle" Text="One sentence and you're in." Style="{StaticResource SectionTitle}"/>
+                  <TextBlock x:Name="OnboardingDetail" Style="{StaticResource HintText}" TextWrapping="Wrap" Margin="0,6,0,0"/>
+
+                  <StackPanel x:Name="OnboardingKeyPanel" Margin="0,14,0,0">
+                    <TextBlock Text="Your Groq key" Style="{StaticResource FieldLabel}"/>
+                    <Grid>
+                      <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                      <PasswordBox x:Name="OnboardingKey" MaxLength="512" KeyDown="OnboardingKeyKeyDown" ToolTip="Paste your Groq key" AutomationProperties.Name="Groq key" Margin="0,0,8,0"/>
+                      <Button x:Name="OnboardingSaveKey" Grid.Column="1" Content="Save key" Click="SaveOnboardingKey" Style="{StaticResource PrimaryButton}" AutomationProperties.Name="Save Groq key"/>
+                    </Grid>
+                  </StackPanel>
+                  <Button x:Name="OnboardingUseOffline" Content="Use offline speech" Click="UseOfflineSpeech" Style="{StaticResource QuietButton}" HorizontalAlignment="Left" Margin="0,6,0,0" Visibility="Collapsed" AutomationProperties.Name="Use offline speech"/>
+                  <TextBlock x:Name="OnboardingKeyStatus" Text="Starts with gsk_. Get one at console.groq.com. It stays on this PC." Style="{StaticResource HintText}" TextWrapping="Wrap" Margin="0,8,0,0" AutomationProperties.LiveSetting="Polite"/>
+                  <Button x:Name="OnboardingChangeKey" Content="Change key" Click="ChangeOnboardingKey" Style="{StaticResource QuietButton}" HorizontalAlignment="Left" Margin="0,6,0,0" Visibility="Collapsed" AutomationProperties.Name="Change Groq key"/>
+
+                  <Border Style="{StaticResource Well}" Margin="0,14,0,0" Padding="14">
+                    <StackPanel>
+                      <TextBlock Text="Say this sentence" Style="{StaticResource FieldLabel}"/>
+                      <TextBlock x:Name="OnboardingPrompt" Text="This is my first sentence with Ivy Say." Style="{StaticResource Title2}" FontSize="18" Margin="0,4,0,0"/>
+                      <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                        <TextBlock Text="Hold" Style="{StaticResource HintText}" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                        <Border Style="{StaticResource Chip}" VerticalAlignment="Center"><TextBlock x:Name="OnboardingShortcut" Text="Win + Alt + Space" Style="{StaticResource ChipText}" FontFamily="{StaticResource MonoFont}"/></Border>
+                        <TextBlock Text="and speak." Style="{StaticResource HintText}" VerticalAlignment="Center" Margin="8,0,0,0"/>
+                      </StackPanel>
+                    </StackPanel>
+                  </Border>
+
+                  <TextBlock Text="Your words" Style="{StaticResource FieldLabel}" Margin="0,14,0,0"/>
+                  <TextBox x:Name="OnboardingPractice" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="86" VerticalScrollBarVisibility="Auto" Tag="Your dictated text appears here. You can edit it." AutomationProperties.Name="Your first dictation"/>
+                  <TextBlock x:Name="OnboardingStatus" Style="{StaticResource HintText}" TextWrapping="Wrap" Margin="0,8,0,0" AutomationProperties.LiveSetting="Polite"/>
+
+                  <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+                    <Button x:Name="OnboardingTryButton" Content="Try it" Click="StartDictation" Style="{StaticResource PrimaryButton}" AutomationProperties.Name="Try your shortcut"/>
+                    <Button x:Name="OnboardingChange" Content="Change shortcut" Click="OpenStartSettings" Style="{StaticResource SecondaryButton}" Margin="8,0,0,0" Visibility="Collapsed"/>
+                    <Button x:Name="OnboardingFinish" Content="Finish setup" Click="FinishOnboarding" Style="{StaticResource PrimaryButton}" Margin="8,0,0,0" Visibility="Collapsed"/>
+                  </StackPanel>
+                </StackPanel>
+              </Border>
+
+              <StackPanel x:Name="NormalHome">
+              <!-- The first-run key is available right on Home, with no setup detour. -->
+              <Border Style="{StaticResource Card}" Margin="0,20,0,0">
+                <StackPanel>
+                  <Grid>
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                    <TextBlock x:Name="HomeKeyTitle" Text="Groq key" Style="{StaticResource SectionTitle}"/>
+                    <Button x:Name="HomeKeyChange" Grid.Column="1" Content="Change key" Click="ChangeHomeKey" Style="{StaticResource SecondaryButton}" AutomationProperties.Name="Change Groq key"/>
+                  </Grid>
+                  <StackPanel x:Name="HomeKeyPanel" Margin="0,10,0,0">
+                    <Grid>
+                      <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                      <PasswordBox x:Name="HomeKey" MaxLength="512" KeyDown="HomeKeyKeyDown" ToolTip="Paste your Groq key" AutomationProperties.Name="Groq key" Margin="0,0,8,0"/>
+                      <Button x:Name="HomeSaveKey" Grid.Column="1" Content="Save key" Click="SaveHomeKey" Style="{StaticResource PrimaryButton}" AutomationProperties.Name="Save Groq key"/>
+                    </Grid>
+                  </StackPanel>
+                  <TextBlock x:Name="HomeKeyStatus" Style="{StaticResource HintText}" TextWrapping="Wrap" Margin="0,8,0,0"/>
+                </StackPanel>
+              </Border>
+
               <!-- Ready state. The sentence carries the shortcut as a keycap, because it is the
                    thing the user has to press and prose buries it. -->
               <Border Style="{StaticResource Card}" Margin="0,24,0,0">
@@ -139,7 +207,7 @@
                     <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                     <StackPanel>
                       <TextBlock Text="Say something messy…" Style="{StaticResource SectionTitle}"/>
-                      <TextBlock Text="Try a quick sentence in English, Hindi, Punjabi, or Hinglish." Style="{StaticResource SectionLead}"/>
+                      <TextBlock Text="Try a sentence in any of eight languages, or mix two." Style="{StaticResource SectionLead}"/>
                     </StackPanel>
                     <Button x:Name="StartHereButton" Grid.Column="1" Click="StartDictation" Style="{StaticResource PrimaryButton}" VerticalAlignment="Top" Margin="12,0,0,0" ToolTip="Starts the same recording as your key">
                       <StackPanel Orientation="Horizontal">
@@ -148,6 +216,14 @@
                       </StackPanel>
                     </Button>
                   </Grid>
+                  <TextBlock Text="Press Try it, speak, then press Stop. Audio is used only for this dictation." Style="{StaticResource HintText}" TextWrapping="Wrap" Margin="0,10,0,0"/>
+                  <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                    <TextBlock Text="Style:" Style="{StaticResource HintText}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                    <Button Content="Clean" Tag="clean" Click="ChooseTone" Style="{StaticResource SecondaryButton}" Margin="0,0,6,0"/>
+                    <Button Content="Concise" Tag="concise" Click="ChooseTone" Style="{StaticResource SecondaryButton}" Margin="0,0,6,0"/>
+                    <Button Content="Structured" Tag="structured" Click="ChooseTone" Style="{StaticResource SecondaryButton}"/>
+                  </StackPanel>
+                  <TextBox x:Name="PracticeText" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="90" VerticalScrollBarVisibility="Auto" Margin="0,12,0,0" Tag="Your dictated text appears here. You can edit it." AutomationProperties.Name="Dictation practice"/>
                   <Border Style="{StaticResource Well}" Margin="0,16,0,0">
                     <Grid>
                       <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
@@ -190,6 +266,7 @@
                   </StackPanel>
                 </Border>
               </Grid>
+              </StackPanel>
             </StackPanel>
           </Grid>
 
@@ -198,6 +275,11 @@
             <StackPanel>
               <TextBlock Text="Your words" Style="{StaticResource Display}"/>
               <TextBlock Text="Teach Ivy the names, Hinglish spellings, and phrases it should always get right." Style="{StaticResource SectionLead}" Margin="0,4,0,24"/>
+              <Grid Margin="0,0,0,12">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <TextBlock x:Name="WordsSaveState" Text="All changes saved" Style="{StaticResource HintText}" VerticalAlignment="Center"/>
+                <Button x:Name="WordsSaveButton" Grid.Column="1" Content="Save words" Click="SaveWords" Style="{StaticResource PrimaryButton}" Margin="12,0,0,0" Visibility="Collapsed"/>
+              </Grid>
 
               <TabControl x:Name="WordsTabs" Style="{StaticResource SubTabs}" SelectionChanged="WordsTabChanged">
                 <TabItem Header="Words" Style="{StaticResource SubTabItem}">
@@ -206,8 +288,8 @@
                       <StackPanel>
                         <TextBlock Text="Words you use" Style="{StaticResource SectionTitle}"/>
                         <TextBlock Text="Names and words Ivy should spell your way, one per line." Style="{StaticResource HintText}"/>
-                        <CheckBox x:Name="UsePersonalization" Content="Use my words and corrections" Margin="0,14,0,0"/>
-                        <TextBox x:Name="Vocabulary" Margin="0,12,0,0" AcceptsReturn="True" Height="120" VerticalScrollBarVisibility="Auto" TextWrapping="Wrap" MaxLength="1000" Tag="Example: a name, place, or product you say often" AutomationProperties.Name="Personal names and words, one per line"/>
+                        <CheckBox x:Name="UsePersonalization" Content="Use my words and corrections" Margin="0,14,0,0" Checked="WordsToggleChanged" Unchecked="WordsToggleChanged"/>
+                        <TextBox x:Name="Vocabulary" Margin="0,12,0,0" AcceptsReturn="True" Height="120" VerticalScrollBarVisibility="Auto" TextWrapping="Wrap" MaxLength="1000" Tag="Example: a name, place, or product you say often" AutomationProperties.Name="Personal names and words, one per line" TextChanged="WordsTextChanged"/>
                       </StackPanel>
                     </Border>
                     <Border Style="{StaticResource Card}" Margin="0,16,0,0">
@@ -215,20 +297,22 @@
                         <TextBlock Text="What Ivy has learned" Style="{StaticResource SectionTitle}"/>
                         <TextBlock Text="Words taken from the edits you make after dictating." Style="{StaticResource HintText}"/>
                         <StackPanel Margin="0,14,0,0">
-                          <CheckBox x:Name="LearnCorrections" Content="Learn words from my edits"/>
-                          <CheckBox x:Name="LearnAppStyles" Content="Learn formatting for each app" Margin="0,12,0,0"/>
+                          <CheckBox x:Name="LearnCorrections" Content="Learn words from my edits" Checked="WordsToggleChanged" Unchecked="WordsToggleChanged"/>
+                          <CheckBox x:Name="LearnAppStyles" Content="Learn formatting for each app" Margin="0,12,0,0" Checked="WordsToggleChanged" Unchecked="WordsToggleChanged"/>
                         </StackPanel>
                         <TextBlock x:Name="LearningStatus" Style="{StaticResource HintText}" Margin="0,12,0,0"/>
-                        <TextBox x:Name="LearnedWords" Margin="0,12,0,0" AcceptsReturn="True" Height="90" VerticalScrollBarVisibility="Auto" TextWrapping="Wrap" MaxLength="1000" Tag="Words learned from eligible edits appear here" AutomationProperties.Name="Learned words"/>
+                        <TextBox x:Name="LearnedWords" Margin="0,12,0,0" AcceptsReturn="True" Height="90" VerticalScrollBarVisibility="Auto" TextWrapping="Wrap" MaxLength="1000" Tag="Words learned from eligible edits appear here" AutomationProperties.Name="Learned words" TextChanged="WordsTextChanged"/>
                         <TextBlock Text="Apps Ivy Say has learned" Style="{StaticResource FieldLabel}" Margin="0,14,0,6"/>
                         <ComboBox x:Name="AppStyleList" HorizontalAlignment="Stretch"/>
                         <WrapPanel Margin="0,12,0,0">
                           <Button Content="Remove selected" Click="RemoveAppStyle" Style="{StaticResource SecondaryButton}"/>
                           <Button Content="Clear all app styles" Click="ClearAppStyles" Style="{StaticResource SecondaryButton}" Margin="8,0,0,0"/>
                         </WrapPanel>
+                        <Rectangle Height="1" Fill="{StaticResource border}" Margin="0,18,0,14"/>
+                        <Button Content="Delete everything Ivy has learned" Click="DeletePersonalization" Style="{StaticResource DestructiveButton}" HorizontalAlignment="Left"/>
                       </StackPanel>
                     </Border>
-                    <Border Style="{StaticResource Card}" Margin="0,16,0,0">
+                    <Border x:Name="StatsCard" Style="{StaticResource Card}" Margin="0,16,0,0">
                       <Grid>
                         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                         <StackPanel>
@@ -239,6 +323,19 @@
                         <Button Grid.Column="1" Content="Clear stats" Click="ClearStats" Style="{StaticResource SecondaryButton}" VerticalAlignment="Center" Margin="12,0,0,0"/>
                       </Grid>
                     </Border>
+                    <Expander Style="{StaticResource Faq}" Margin="0,24,0,0">
+                      <StackPanel>
+                        <TextBlock Text="Corrections" Style="{StaticResource FaqHead}"/>
+                        <TextBlock Text="Say it your way, get it written your way: left is spoken, right typed." Style="{StaticResource FaqLine}"/>
+                        <TextBlock Text="Your words are saved privately on this device. Don't add passwords or secrets." Style="{StaticResource FaqLine}"/>
+                        <TextBlock Text="Learning from your fixes" Style="{StaticResource FaqHead}"/>
+                        <TextBlock Text="Off unless you turn it on. It notices words you correct, in some apps only." Style="{StaticResource FaqLine}"/>
+                        <TextBlock Text="It notices when you always fix full stops in one app, then does it too." Style="{StaticResource FaqLine}"/>
+                        <TextBlock Text="Phrases" Style="{StaticResource FaqHead}"/>
+                        <TextBlock Text="Say a saved phrase and its text is typed. Only names are sent, never text." Style="{StaticResource FaqLine}"/>
+                        <TextBlock Text="Don't put secrets in phrase names." Style="{StaticResource FaqLine}"/>
+                      </StackPanel>
+                    </Expander>
                   </StackPanel>
                 </TabItem>
 
@@ -293,6 +390,14 @@
                       <TextBlock x:Name="CorrectionCount" Style="{StaticResource HintText}" Margin="0"/>
                       <TextBlock Grid.Column="1" Text="Max 80 characters each side" Style="{StaticResource HintText}" Margin="0"/>
                     </Grid>
+
+                    <Expander Header="Edit all corrections as text" Foreground="{StaticResource mutedForeground}" Margin="0,16,0,0">
+                      <StackPanel>
+                        <TextBlock Text="One per line: what you say = what to write" Style="{StaticResource HintText}" Margin="0,8,0,6"/>
+                        <TextBox x:Name="Corrections" Tag="Example: ivy say =&gt; Ivy Say" AutomationProperties.Name="Corrections, one per line" TextChanged="WordsTextChanged" AcceptsReturn="True" MaxLength="4500" Height="120" VerticalScrollBarVisibility="Auto" TextWrapping="Wrap"/>
+                        <TextBlock Text="Saved privately on this device. Don't add passwords or secrets." Style="{StaticResource HintText}"/>
+                      </StackPanel>
+                    </Expander>
                   </StackPanel>
                 </TabItem>
 
@@ -302,10 +407,10 @@
                       <StackPanel>
                         <TextBlock Text="Saved phrases" Style="{StaticResource SectionTitle}"/>
                         <TextBlock Text="Say a phrase and the whole text is typed for you." Style="{StaticResource HintText}"/>
-                        <CheckBox x:Name="UseSnippets" Content="Type saved text when I say a phrase" Margin="0,14,0,0"/>
-                        <CheckBox x:Name="SmartSnippetsEnabled" Content="Match phrases even if worded differently" Margin="0,12,0,0"/>
+                        <CheckBox x:Name="UseSnippets" Content="Type saved text when I say a phrase" Margin="0,14,0,0" Checked="WordsToggleChanged" Unchecked="WordsToggleChanged"/>
+                        <CheckBox x:Name="SmartSnippetsEnabled" Content="Match phrases even if worded differently" Margin="0,12,0,0" Checked="WordsToggleChanged" Unchecked="WordsToggleChanged"/>
                         <TextBlock Text="One per line: what you say = what to type" Style="{StaticResource FieldLabel}" Margin="0,16,0,6"/>
-                        <TextBox x:Name="Snippets" AcceptsReturn="True" Height="140" VerticalScrollBarVisibility="Auto" TextWrapping="Wrap" MaxLength="10000" Tag="Example: my sign off =&gt; Best wishes, Alex" AutomationProperties.Name="Phrases and their text"/>
+                        <TextBox x:Name="Snippets" AcceptsReturn="True" Height="140" VerticalScrollBarVisibility="Auto" TextWrapping="Wrap" MaxLength="10000" Tag="Example: my sign off =&gt; Best wishes, Alex" AutomationProperties.Name="Phrases and their text" TextChanged="WordsTextChanged"/>
                         <WrapPanel Margin="0,12,0,0">
                           <Button Content="Make a phrase from a note" Click="OpenNotesForSnippets" Style="{StaticResource SecondaryButton}"/>
                         </WrapPanel>
@@ -390,35 +495,51 @@
             </StackPanel>
           </Grid>
 
-          <!-- ============ Garden: the vine ============ -->
-          <Grid x:Name="PageGarden" Visibility="Collapsed">
-            <StackPanel>
-              <Grid>
-                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                <StackPanel>
-                  <TextBlock Text="Your vine" Style="{StaticResource Display}"/>
-                  <TextBlock Text="Every 100 words grows a leaf. It never wilts or loses progress." Style="{StaticResource SectionLead}"/>
-                </StackPanel>
-                <Button Grid.Column="1" Content="↓  Save as image" Click="SaveVineImage" Style="{StaticResource SecondaryButton}" VerticalAlignment="Top"/>
-              </Grid>
+          <!-- ============ Garden: the whole page is the garden ============ -->
+          <Grid x:Name="PageGarden" Visibility="Collapsed" ClipToBounds="True" Background="{DynamicResource background}">
+            <Border x:Name="GardenScene" ClipToBounds="True" IsHitTestVisible="False">
+              <local:GardenBreeze x:Name="GardenBreezeLayer" IsHitTestVisible="False"/>
+            </Border>
+            <Border x:Name="GardenDisabled" Visibility="Collapsed" Background="{DynamicResource background}" IsHitTestVisible="False"/>
+            <Grid Margin="40,30,40,28">
+              <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+              <StackPanel x:Name="GardenHeading" HorizontalAlignment="Left">
+                <TextBlock Text="Your little corner" Style="{StaticResource Eyebrow}"/>
+                <TextBlock Text="The garden" Style="{StaticResource Display}" Margin="0,2,0,0"/>
+              </StackPanel>
 
-              <Border x:Name="VineCard" Style="{StaticResource Card}" Padding="24" Margin="0,24,0,0">
+              <StackPanel x:Name="GardenIntroduction" Grid.Row="1" HorizontalAlignment="Left" VerticalAlignment="Center" MaxWidth="390" Margin="0,10,0,10">
+                <TextBlock Text="A little more life,&#10;with every word." FontFamily="Georgia" FontSize="37" LineHeight="45" Foreground="{DynamicResource foreground}" TextWrapping="Wrap"/>
+                <TextBlock Text="A quiet place that grows with you." Style="{StaticResource SectionLead}" Margin="0,12,0,0"/>
+              </StackPanel>
+
+              <Border x:Name="GardenStatsCard" Grid.Row="2" HorizontalAlignment="Left" Width="390" MaxWidth="390" Padding="18,14" Background="{StaticResource card}" BorderBrush="{StaticResource border}" BorderThickness="1" CornerRadius="12">
                 <StackPanel>
-                  <Grid>
-                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                    <TextBlock x:Name="VineLeaves" Style="{StaticResource RowLabel}" Foreground="{StaticResource leaf}"/>
-                    <TextBlock x:Name="VineHint" Grid.Column="1" Text="Hover a branch to inspect that week" Style="{StaticResource HintText}" Margin="0"/>
-                  </Grid>
-                  <local:VineCanvas x:Name="Vine" Height="280" Margin="0,16,0,0" HorizontalAlignment="Center"/>
-                  <Rectangle Height="1" Fill="{StaticResource border}" Margin="0,16,0,12"/>
-                  <Grid>
-                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                    <TextBlock x:Name="VineLifetime" Style="{StaticResource Body}" Margin="0"/>
-                    <TextBlock x:Name="VineNext" Grid.Column="1" Style="{StaticResource HintText}" Margin="0"/>
+                  <TextBlock x:Name="GardenMessage" TextWrapping="Wrap" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource foreground}"/>
+                  <TextBlock x:Name="GardenNext" TextWrapping="Wrap" Style="{StaticResource HintText}" Margin="0,3,0,0"/>
+                  <Border x:Name="GardenProgress" Height="3" HorizontalAlignment="Stretch" Background="{StaticResource secondary}" CornerRadius="2" Margin="0,10,0,0" ClipToBounds="True">
+                    <Border Background="{StaticResource leaf}" HorizontalAlignment="Stretch" RenderTransformOrigin="0,0.5">
+                      <Border.RenderTransform><ScaleTransform x:Name="GardenProgressScale" ScaleX="0"/></Border.RenderTransform>
+                    </Border>
+                  </Border>
+                  <Grid Margin="0,13,0,0">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                    <StackPanel>
+                      <TextBlock x:Name="GardenWords" FontFamily="Georgia" FontSize="20" Foreground="{DynamicResource foreground}"/>
+                      <TextBlock Text="words spoken" Style="{StaticResource HintText}"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="1">
+                      <TextBlock x:Name="GardenWeek" FontFamily="Georgia" FontSize="20" Foreground="{DynamicResource foreground}"/>
+                      <TextBlock Text="last 7 days" Style="{StaticResource HintText}"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="2">
+                      <TextBlock x:Name="GardenStreak" FontFamily="Georgia" FontSize="20" Foreground="{DynamicResource foreground}"/>
+                      <TextBlock Text="day streak" Style="{StaticResource HintText}"/>
+                    </StackPanel>
                   </Grid>
                 </StackPanel>
               </Border>
-            </StackPanel>
+            </Grid>
           </Grid>
 
           <!-- ============ History ============ -->
@@ -427,10 +548,10 @@
               <Grid>
                 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                 <StackPanel>
-                  <TextBlock Text="History" Style="{StaticResource Display}"/>
-                  <TextBlock Text="Encrypted on this PC. Off by default, up to 100 entries." Style="{StaticResource SectionLead}"/>
+                  <TextBlock x:Name="HistoryHeading" Text="History" Style="{StaticResource Display}" Focusable="True" AutomationProperties.Name="History"/>
+                  <TextBlock Text="Encrypted on this PC. Off by default; the newest dictations appear first." Style="{StaticResource SectionLead}"/>
                 </StackPanel>
-                <Button Grid.Column="1" Content="Delete all" Click="DeleteAllHistory" Style="{StaticResource DestructiveButton}" VerticalAlignment="Top"/>
+                <Button x:Name="DeleteAllHistoryButton" Grid.Column="1" Content="Delete all" Click="DeleteAllHistory" Style="{StaticResource DestructiveButton}" VerticalAlignment="Top" AutomationProperties.Name="Delete all saved dictations"/>
               </Grid>
 
               <!-- Retention and audio, on the page the entries are on, because that is where the
@@ -446,18 +567,19 @@
                   </StackPanel>
                   <StackPanel Grid.Column="1" Orientation="Horizontal">
                     <TextBlock Text="Save audio" Style="{StaticResource HintText}" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                    <CheckBox x:Name="HistoryAudio" VerticalAlignment="Center" AutomationProperties.Name="Save audio"/>
+                    <CheckBox x:Name="HistoryAudio" VerticalAlignment="Center" Click="ToggleHistoryAudio" AutomationProperties.Name="Save audio"/>
                   </StackPanel>
                 </Grid>
               </Border>
 
-              <Border Style="{StaticResource CardGroup}" Margin="0,16,0,0">
+              <Border x:Name="HistoryListCard" Style="{StaticResource CardGroup}" Margin="0,16,0,0" Visibility="Collapsed">
                 <StackPanel x:Name="HistoryRows"/>
               </Border>
               <TextBlock x:Name="HistoryEmpty" Style="{StaticResource HintText}" TextWrapping="Wrap" Margin="4,16,0,0"/>
+              <TextBlock x:Name="HistoryStatus" Style="{StaticResource HintText}" TextWrapping="Wrap" Margin="4,8,0,0" AutomationProperties.LiveSetting="Polite"/>
 
               <WrapPanel Margin="0,16,0,0">
-                <Button Content="Turning history on" Click="EnableHistory" Style="{StaticResource SecondaryButton}" Margin="0,0,8,0"/>
+                <Button x:Name="HistoryToggle" Content="Turn history on" Click="EnableHistory" Style="{StaticResource SecondaryButton}" Margin="0,0,8,0"/>
                 <Button Content="Delete all audio" Click="DeleteAllAudio" Style="{StaticResource QuietButton}"/>
               </WrapPanel>
             </StackPanel>

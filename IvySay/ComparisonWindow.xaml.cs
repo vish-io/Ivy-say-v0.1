@@ -12,7 +12,7 @@ public partial class ComparisonWindow : Window
             ? "on (the model reasoned before editing; the reasoning text is discarded and never inserted)."
             : "off or absent for this response. A model that answers in one pass is more likely to miss small edits such as a dropped \"not\" on a long dictation.");
 
-    public ComparisonWindow(string raw, string corrected, string? polished, string model, TimeSpan transcriptionTime, TimeSpan? formattingTime, TimeSpan? firstDeltaTime, string? error, string formattingModel, bool usedFallback, bool polishEnabled, bool personalized, byte[] wav, string microphone, string routingReason, string? snippetOutput = null)
+    public ComparisonWindow(string raw, string corrected, string? polished, string model, TimeSpan transcriptionTime, TimeSpan? formattingTime, TimeSpan? firstDeltaTime, string? error, string formattingModel, bool usedFallback, bool polishEnabled, bool personalized, byte[]? wav, string microphone, string routingReason, string? snippetOutput = null)
     {
         InitializeComponent();
 
@@ -21,9 +21,12 @@ public partial class ComparisonWindow : Window
         // assume is stuck.
         PreviewKeyDown += EscapeCloses;
         capturedWav = wav;
+        PlayButton.IsEnabled = wav != null;
         Closed += (_, _) => { StopPlayback(); capturedWav = null; };
         RawText.Text = raw;
+        TextDirection.Apply(RawText, raw);
         PersonalText.Text = corrected;
+        TextDirection.Apply(PersonalText, corrected);
         PersonalLabel.Text = personalized ? "2 · After your fixes" : "2 · No fixes applied";
         if (snippetOutput != null)
         {
@@ -41,14 +44,15 @@ public partial class ComparisonWindow : Window
         {
             OutputLabel.Text = "3 · Typed without cleanup";
             OutputText.Text = corrected;
-            Summary.Text = $"{model}: {transcriptionTime.TotalSeconds:F2}s · " + (polishEnabled ? $"{formattingModel}{(usedFallback ? " (fallback attempted)" : " (selected)")} · routing: {routingReason} · Formatting not used: {error ?? "unknown error"}." : "AI formatting is disabled in settings.");
+            Summary.Text = $"{model}: {transcriptionTime.TotalSeconds:F2}s · " + (polishEnabled ? $"{formattingModel}{(usedFallback ? " (fallback attempted)" : " (selected)")} · routing: {routingReason} · Formatting not used: {error ?? "unknown error"}." : "AI formatting is disabled, or the offline engine was used.");
         }
+        TextDirection.Apply(OutputText, OutputText.Text);
         // Whether the formatter reasoned is the first thing to check when a long dictation came
         // back with the wrong edit: it usually means the model skipped reasoning, not that it
         // could not do the edit. Reported from the stream, not guessed.
         Summary.Text += StreamReasoningNote();
         Summary.Text += "\nCheck the app itself: text sent may not appear exactly.";
-        Summary.Text += $"\nMic: {microphone}. Playback is the original recording.";
+        Summary.Text += $"\nMic: {microphone}. " + (wav == null ? PlaybackPrivacy.UnavailableMessage : "Playback is the original recording.");
     }
     private void ArrangeStages(object sender, SizeChangedEventArgs e)
     {
@@ -70,9 +74,10 @@ public partial class ComparisonWindow : Window
     private void PlayAudio(object sender, RoutedEventArgs e)
     {
         StopPlayback();
+        if (capturedWav == null) return;
         try
         {
-            reader = new WaveFileReader(new MemoryStream(capturedWav!, writable: false));
+            reader = new WaveFileReader(new MemoryStream(capturedWav, writable: false));
             player = new WaveOutEvent();
             player.Init(reader);
             player.Play();

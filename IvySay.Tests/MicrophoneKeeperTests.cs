@@ -104,23 +104,28 @@ public class SingleMicrophoneHandleTests
         string recorder = File.ReadAllText(Path.Combine(RepoRoot(), "IvySay", "AudioRecorder.cs"));
         Assert.Contains("AudioRecorder(string? microphone, MicrophoneKeeper? keeper)", recorder);
         // When the keeper lends its handle the recorder must never open or dispose one of its own.
-        Assert.Contains("if (borrowed != null) return; // The keeper keeps its handle", recorder);
+        Assert.Contains("if (borrowed != null) { borrowed.DiscardCapture(); return; }", recorder);
+        Assert.Contains("internal void DiscardCapture()", keeper);
         Assert.Contains("if (borrowed != null) return borrowed.EndCapture();", recorder);
 
         // And the app must construct the recorder with the keeper, not beside it.
         string window = File.ReadAllText(Path.Combine(RepoRoot(), "IvySay", "MainWindow.xaml.cs"));
-        Assert.Contains("new AudioRecorder(settingsSnapshot.Microphone, microphoneKeeper)", window);
+        Assert.Contains("new AudioRecorder(settingsSnapshot.Microphone, settingsSnapshot.KeepMicrophoneReady ? microphoneKeeper : null)", window);
         Assert.DoesNotContain("microphoneKeeper.Stop();\n                recorder = new AudioRecorder", window);
     }
 
     [Fact]
     public void OnlyOneBufferIsHeldAndItIsClearedPerDictation()
     {
-        // Nothing is retained between dictations: the buffer is truncated at the start of each
-        // one, which is what keeps an always-open handle from being a recording.
+        // The capture is reset at each start; only explicitly enabled, bounded pre-roll may be retained while idle.
         var source = File.ReadAllText(Path.Combine(RepoRoot(), "IvySay", "MicrophoneKeeper.cs"));
         Assert.Contains("captured.SetLength(0)", source);
-        Assert.Contains("if (!capturing) { level = 0; return; }", source);
+        Assert.Contains("if (!capturing && !paused) preRoll.AddIdleAudio", source);
+        string recorder = File.ReadAllText(Path.Combine(RepoRoot(), "IvySay", "AudioRecorder.cs"));
+        Assert.Contains("if (!paused) { int remaining", recorder);
+        Assert.Contains("borrowed.SetPaused(value)", recorder);
+        string window = File.ReadAllText(Path.Combine(RepoRoot(), "IvySay", "MainWindow.xaml.cs"));
+        Assert.Contains("CaptureSafetySeconds - recorder.CapturedBytes / 32000d", window);
     }
 
     [Fact]

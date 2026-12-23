@@ -84,4 +84,31 @@ internal static class IslandEase
     // ease-out's, which removes the lurch, while the derivative at t=1 is still small, which keeps
     // the settle soft.
     public static double Smooth(double t) => EaseOutSoft(t);
+
+    // Derivative of EaseOutSoft. Kept next to the curve so retargeting can ask how fast the shape
+    // is actually moving instead of guessing from a progress value.
+    public static double EaseOutSoftDerivative(double t)
+    {
+        t = Math.Clamp(t, 0, 1);
+        double inverse = 1 - t;
+        return 0.65 * 6 * t * inverse + 0.35 * 3 * inverse * inverse;
+    }
+
+    // A segment that starts with the speed the previous segment had and still arrives at rest.
+    // h(0)=0, h(1)=1, h'(0)=initialSlope, h'(1)=0. With initialSlope 0 this is the symmetric
+    // smoothstep; with the measured slope it keeps the old momentum through an interruption.
+    // The slope is clamped by the caller; a bounded value keeps the curve monotonic.
+    public static double Hermite(double t, double initialSlope)
+    {
+        t = Math.Clamp(t, 0, 1);
+        double t2 = t * t, t3 = t2 * t;
+        return Math.Clamp(3 * t2 - 2 * t3 + initialSlope * (t - 2 * t2 + t3), 0, 1);
+    }
+
+    // Derivative of Hermite, used when a retarget interrupts another retarget.
+    public static double HermiteDerivative(double t, double initialSlope)
+    {
+        t = Math.Clamp(t, 0, 1);
+        return 6 * t - 6 * t * t + initialSlope * (1 - 4 * t + 3 * t * t);
+    }
 }
