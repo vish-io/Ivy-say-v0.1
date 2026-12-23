@@ -851,6 +851,13 @@ internal static class Program
                     if (alpha > 200 && red > g * 1.2 && g > blue * 1.2) ochre = true;
                 }
                 if (!green || !ochre) throw new Exception("The embedded Ivy Say brand mark did not render both logo colours");
+                if (brandPixels[3] != 0) throw new Exception("Brand mark has an opaque background");
+                var transparentBud = new IvyBudView { Width = 40, Height = 40, Growth = 1, State = IvyBudView.BudState.Leaf };
+                transparentBud.Measure(new Size(40, 40)); transparentBud.Arrange(new Rect(0, 0, 40, 40));
+                var transparentFrame = new RenderTargetBitmap(40, 40, 96, 96, PixelFormats.Pbgra32);
+                transparentFrame.Render(transparentBud);
+                var transparentPixels = new byte[40 * 40 * 4]; transparentFrame.CopyPixels(transparentPixels, 40 * 4, 0);
+                if (transparentPixels[3] != 0) throw new Exception("Pill brand mark has an opaque background");
                 var budFrames = new List<byte[]>();
                 foreach (IvyBudView.BudState state in Enum.GetValues<IvyBudView.BudState>())
                 {
