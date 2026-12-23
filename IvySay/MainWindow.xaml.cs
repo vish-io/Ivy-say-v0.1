@@ -1574,7 +1574,7 @@ public partial class MainWindow : Window
                 // a retry is not the same as throwing the words away (RT-11).
                 retryCancelled = true;
                 if (retryAttempt) { if (!retryDiscarded) SetStatus(RetryCopy.CancelledTitle, RetryCopy.CancelledDetail, PillState.Problem); }
-                else SetStatus("Cancelled", stage is "Microphone" or "Transcription"
+                else SetStatus("Cancelled", !commandRecording && stage is ("Microphone" or "Transcription")
                     ? "Nothing was typed. A provider request may already have been sent."
                     : "Check the target; a request or input may already have been sent", PillState.Problem);
             }

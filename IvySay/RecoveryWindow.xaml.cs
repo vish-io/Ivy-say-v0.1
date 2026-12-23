@@ -37,16 +37,18 @@ public partial class RecoveryWindow : Window
         try
         {
             Clipboard.SetText(ResultText.Text);
-            SetCopyState("Copied. Paste it where you need it.");
         }
         catch (System.Runtime.InteropServices.ExternalException)
         {
             SetCopyState("The clipboard is busy. Try Copy again, or select the text and press Ctrl+C.");
+            return;
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             SetCopyState("Couldn't copy. Your text is still here; try again or select it and press Ctrl+C.");
+            return;
         }
+        SetCopyState("Copied. Paste it where you need it.");
     }
     // WPF has no built-in live-region announcement: setting the text is not enough. Raising the
     // event on the TextBlock's own peer is what makes "Copied" reach a screen reader without
