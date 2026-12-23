@@ -1866,14 +1866,14 @@ public partial class MainWindow : Window
         () => Native.ShortcutHeld(currentShortcut, currentShortcut.Hold ? holdShortcut?.TriggerHeld : null),
         () => SetStatus("Let go of the keys…", "Let go of the shortcut, or right-click to cancel", PillState.Listening),
         TimeSpan.FromSeconds(10), token);
-    // Quick undo: replace the last thing Ivy Say typed with what was actually said.
+    // Quick undo: take back the last thing Ivy Say typed, without typing anything in its place.
     //
-    // It edits the target's own text rather than inserting the raw transcript after the tidy one,
-    // because "undo" that leaves the wrong sentence in place is not an undo. The caret is assumed
-    // to be at the end of the insertion, which is where typing leaves it. Removal is proven with
-    // UI Automation before the raw words are typed: Backspace first, then an exact UIA selection
-    // plus Delete, then the application's own undo, then a posted key message. No clipboard is
-    // used, and a removal that cannot be proven never retypes anything.
+    // It edits the target's own text and never types anything back: undo removes exactly what
+    // Ivy inserted, leaving the field as it was before the dictation. The caret is assumed to be
+    // at the end of the insertion, which is where typing leaves it. Removal is proven with UI
+    // Automation: Backspace first, then an exact UIA selection plus Delete, then the application's
+    // own undo, then a posted key message. No clipboard is used, and a removal that cannot be
+    // proven never retypes anything.
     private UndoDecision EvaluateUndoPolicy()
     {
         var entry = undoBuffer.Peek;
@@ -2182,13 +2182,8 @@ public partial class MainWindow : Window
                     return;
                 }
             }
-            // A field that dropped the separator may have removed it along with the words. Put
-            // it back before the raw words arrive so they do not run into the previous word.
-            if (after != null && after != expected && expected.EndsWith(' ') && after == expected.TrimEnd())
-                Native.TypeTextBatch(" ", undo.Window, undo.Control);
-            Native.TypeTextBatch(undo.Original, undo.Window, undo.Control);
             undoBuffer.Clear();
-            SetStatus("Undone", "Your original words are back", PillState.Done);
+            SetStatus("Undone", "The last dictation was removed", PillState.Done);
         }
         catch (TimeoutException)
         {
@@ -2199,7 +2194,7 @@ public partial class MainWindow : Window
         catch (Exception)
         {
             // Partial removal cannot be retried: sending the same backspaces again would eat text
-            // that was never ours. Hand the raw words over instead.
+            // that was never ours. Offer the original words in recovery instead.
             SaveRecovery(undo.Original, "Undo could not finish. Some text may have been removed; your original words are here to copy.", false);
             undoBuffer.Clear();
         }

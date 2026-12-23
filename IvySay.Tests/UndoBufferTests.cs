@@ -41,10 +41,10 @@ public class UndoBufferTests
         Assert.Equal(UndoAction.Undo, Decide(unknownControl, focus: OtherControl).Action);
         Assert.Equal(UndoAction.None, Decide(unknownControl, window: OtherWindow).Action);
     }
-    [Fact] public void NoOpTextIsNotRemembered()
+    [Fact] public void UnchangedTidyTextCanStillBeRemoved()
     {
         var buffer = new UndoBuffer(); buffer.Remember(Window, Control, 11, "same words", "same words");
-        Assert.Null(buffer.Peek); Assert.Equal(UndoAction.None, Decide(buffer.Peek).Action);
+        Assert.NotNull(buffer.Peek); Assert.Equal(UndoAction.Undo, Decide(buffer.Peek).Action);
     }
     [Fact] public void ExactlyOneThousandElementsCanBeAutomaticallyUndone()
     {
@@ -75,7 +75,7 @@ public class UndoBufferTests
         Assert.True(UndoPolicy.ShouldRestoreTarget(OtherWindow, Window, focusMatches: true));
         Assert.False(UndoPolicy.ShouldRestoreTarget(OtherWindow, IntPtr.Zero, focusMatches: false));
     }
-    [Fact] public void UndoGivesTheTargetTimeToApplyDeletionsBeforeTyping()
+    [Fact] public void UndoGivesTheTargetTimeToApplyDeletionsBeforeReportingSuccess()
     {
         Assert.InRange(UndoBuffer.SettleMilliseconds, 50, 250);
     }
