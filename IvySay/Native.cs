@@ -150,30 +150,28 @@ internal static class Native
         }
     }
 
-    // Chromium and several browser editors do not reliably apply a synthesized editing key
-    // that carries only a virtual-key and a zero scan code. Hardware sends a scan code, so
-    // Backspace and Enter are sent the same way: map the virtual key to its scan code and mark
-    // the event KEYEVENTF_SCANCODE. Without this, undo's backspaces were accepted by Windows but
-    // ignored by the focused field in a browser, and the raw words were then typed after the
-    // original sentence instead of replacing it.
+    // Chromium builds the browser's KeyboardEvent.code from the hardware scan code, and its
+    // editing path can drop a Backspace that has no scan code. Windows ignores KEYBDINPUT.wScan
+    // unless KEYEVENTF_SCANCODE is set, so this must be a scan-code event, not merely a virtual
+    // key with a scan field filled in. The OS maps the scan code back to VK_BACK for the target.
+    // Without this, undo was told it succeeded while the sentence stayed in the browser field.
     [DllImport("user32.dll")] private static extern uint MapVirtualKey(uint code, uint mapType);
     private static INPUT KeyInput(int virtualKey, bool up)
     {
         uint scan = MapVirtualKey((uint)virtualKey, 0); // MAPVK_VK_TO_VSC
+        bool scanned = scan != 0;
         return new INPUT
         {
             type = 1,
             data = new InputUnion
             {
-                // Carry both the virtual key and its hardware scan code. Apps that identify a key
-                // by scan code (Chromium's editing path, Flutter/remote-desktop targets) then see
-                // the real Backspace instead of scan code zero; apps that read the virtual key
-                // still get VK_BACK unchanged.
                 keyboard = new KEYBDINPUT
                 {
-                    vk = (ushort)virtualKey,
+                    // With KEYEVENTF_SCANCODE the virtual key is ignored; keep it zero. If the
+                    // layout has no mapping, fall back to a normal virtual-key event.
+                    vk = scanned ? (ushort)0 : (ushort)virtualKey,
                     scan = (ushort)scan,
-                    flags = up ? 2u : 0u // KEYEVENTF_KEYUP
+                    flags = (scanned ? 8u : 0u) | (up ? 2u : 0u) // KEYEVENTF_SCANCODE / KEYEVENTF_KEYUP
                 }
             }
         };

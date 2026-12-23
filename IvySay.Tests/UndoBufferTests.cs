@@ -67,14 +67,13 @@ public class UndoBufferTests
         buffer.Remember(Window, Control, 11, "second", "second raw");
         Assert.Equal("second raw", buffer.Peek!.Original); buffer.Clear(); Assert.Null(buffer.Peek);
     }
-    [Fact] public void ClickingUndoRestoresTheTargetOnlyWhenIvyHadFocusOrTheFieldChanged()
+    [Fact] public void ClickingUndoRestoresTheRecordedFieldUnlessItAlreadyHasExactFocus()
     {
-        var pill = new IntPtr(99);
-        Assert.False(UndoPolicy.ShouldRestoreTarget(Window, Window, pill, focusMatches: true));
-        Assert.True(UndoPolicy.ShouldRestoreTarget(Window, Window, pill, focusMatches: false));
-        Assert.True(UndoPolicy.ShouldRestoreTarget(pill, Window, pill, focusMatches: false));
-        Assert.False(UndoPolicy.ShouldRestoreTarget(OtherWindow, Window, pill, focusMatches: false));
-        Assert.False(UndoPolicy.ShouldRestoreTarget(pill, IntPtr.Zero, pill, focusMatches: false));
+        Assert.False(UndoPolicy.ShouldRestoreTarget(Window, Window, focusMatches: true));
+        Assert.True(UndoPolicy.ShouldRestoreTarget(Window, Window, focusMatches: false));
+        Assert.True(UndoPolicy.ShouldRestoreTarget(OtherWindow, Window, focusMatches: false));
+        Assert.True(UndoPolicy.ShouldRestoreTarget(OtherWindow, Window, focusMatches: true));
+        Assert.False(UndoPolicy.ShouldRestoreTarget(OtherWindow, IntPtr.Zero, focusMatches: false));
     }
     [Fact] public void UndoGivesTheTargetTimeToApplyDeletionsBeforeTyping()
     {
