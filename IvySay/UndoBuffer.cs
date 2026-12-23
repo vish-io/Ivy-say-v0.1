@@ -42,10 +42,12 @@ internal static class UndoPolicy
     public static string ActionLabel(UndoAction action) => action == UndoAction.Copy ? "Copy original words" : "Undo last dictation";
 
     // A click on the pill can move focus just enough to fail the same-window/same-field guard.
-    // Put the target back only when the pill itself had focus, or the recorded window is still in
-    // front but its field changed. Never steal focus from an unrelated application.
-    public static bool ShouldRestoreTarget(IntPtr foreground, IntPtr target, IntPtr pill, bool focusMatches) =>
-        target != IntPtr.Zero && !(foreground == target && focusMatches) && (foreground == pill || foreground == target);
+    // An explicit Undo click is a request to act on the recorded field, so put the recorded
+    // window and field back in front whenever they are not already the exact foreground/focus.
+    // The global shortcut never calls this: it still refuses rather than taking focus from another
+    // application.
+    public static bool ShouldRestoreTarget(IntPtr foreground, IntPtr target, bool focusMatches) =>
+        target != IntPtr.Zero && !(foreground == target && focusMatches);
 
     public static UndoDecision Evaluate(UndoBuffer.Entry? entry, bool busy, bool recording,
         IntPtr foreground, IntPtr focus, DateTimeOffset now)

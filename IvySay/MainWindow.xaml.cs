@@ -1955,16 +1955,15 @@ public partial class MainWindow : Window
 
     // Clicking the pill's Undo button (or choosing it from the tray) can move focus just enough
     // that the same window/focus guard refuses the action, which made the button answer
-    // "Nothing undone" while the shortcut worked. Put the caret back into the field the text
-    // went to, but never steal focus from a different application: only the pill itself or the
-    // recorded target window may be replaced as the foreground window.
+    // "Nothing undone" while the shortcut worked. An explicit click is a request to act on the
+    // recorded field, so put that window and field back in front before re-running the guard.
     private async Task RestoreUndoTargetAsync()
     {
         if (busy || recorder != null) return;
         if (undoBuffer.Peek is not { } entry) return;
         IntPtr foreground = Native.GetForegroundWindow();
         bool focusMatches = entry.Control == IntPtr.Zero || Native.FocusedControl(entry.Window) == entry.Control;
-        if (!UndoPolicy.ShouldRestoreTarget(foreground, entry.Window, source?.Handle ?? IntPtr.Zero, focusMatches)) return;
+        if (!UndoPolicy.ShouldRestoreTarget(foreground, entry.Window, focusMatches)) return;
         Native.ActivateWindow(entry.Window, entry.Control);
         for (int attempt = 0; attempt < 8; attempt++)
         {
@@ -2023,11 +2022,30 @@ public partial class MainWindow : Window
                 if (Native.GetForegroundWindow() != undo.Window || (undo.Control != IntPtr.Zero && Native.FocusedControl(undo.Window) != undo.Control))
                     throw new InvalidOperationException("The target or focused control changed.");
             }
-            Native.SendBackspace(undo.InsertedLength, ValidateTarget);
-            // Give the target a chance to apply the deletions before the restored text arrives.
-            // Chromium can queue editing keys behind a renderer task; typing in the same instant
-            // left the original text in place, so the raw words looked like a second copy.
-            await Task.Delay(UndoBuffer.SettleMilliseconds, lifetime.Token);
+            // In a field that exposes its text, select exactly the remembered insertion and type
+            // over it. This is both more precise than counting backspaces and immune to a web
+            // editor that chooses not to apply a synthesized Backspace. If the remembered text
+            // is no longer at the caret, stop rather than deleting something that is not ours.
+            var target = await Task.Run(() => UndoTextTarget.TrySelect(undo.Window, undo.ProcessId, undo.Inserted), lifetime.Token);
+            if (target == UndoTextTarget.Result.Changed)
+            {
+                SetStatus("Nothing undone", "The text has changed since it was typed", PillState.Problem);
+                undoBuffer.Clear();
+                ScheduleIdleHide();
+                return;
+            }
+            if (target == UndoTextTarget.Result.Selected)
+            {
+                await Task.Delay(40, lifetime.Token);
+            }
+            else
+            {
+                Native.SendBackspace(undo.InsertedLength, ValidateTarget);
+                // Give the target a chance to apply the deletions before the restored text arrives.
+                // Chromium can queue editing keys behind a renderer task; typing in the same instant
+                // left the original text in place, so the raw words looked like a second copy.
+                await Task.Delay(UndoBuffer.SettleMilliseconds, lifetime.Token);
+            }
             Native.TypeTextBatch(undo.Original, undo.Window, undo.Control);
             undoBuffer.Clear();
             SetStatus("Undone", "Your original words are back", PillState.Done);
