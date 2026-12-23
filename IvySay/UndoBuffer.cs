@@ -25,6 +25,41 @@ internal sealed class UndoBuffer
     public Entry? Peek => entry;
 }
 
+// Small, testable rules for proving that a deletion removed exactly the remembered insertion.
+// Undo must never retype the raw words on a hopeful guess: a field that ignored the deletion
+// would end up with the tidy sentence and the raw sentence side by side.
+internal static class UndoTextEdit
+{
+    public static bool TryExpected(string before, string inserted, out string expected)
+    {
+        expected = "";
+        if (inserted.Length == 0) return false;
+        if (before.EndsWith(inserted, StringComparison.Ordinal))
+        {
+            expected = before[..^inserted.Length];
+            return true;
+        }
+        string trimmed = inserted.TrimEnd();
+        if (trimmed.Length != inserted.Length && before.EndsWith(trimmed, StringComparison.Ordinal))
+        {
+            expected = before[..^trimmed.Length];
+            return true;
+        }
+        return false;
+    }
+
+    public static bool RemovedExactly(string expected, string? after) =>
+        after != null && (after == expected || (expected.EndsWith(' ') && after == expected.TrimEnd()));
+
+    // A partial deletion or a browser undo that went one character too far leaves the field as a
+    // prefix of what it held before. The caller can type that missing suffix back to restore the
+    // original insertion before trying another removal route.
+    public static string? MissingSuffix(string before, string? after) =>
+        after != null && after.Length < before.Length && before.StartsWith(after, StringComparison.Ordinal)
+            ? before[after.Length..]
+            : null;
+}
+
 internal static class AtomicCommitPolicy
 {
     // Saved preferences cannot enable this compile-time-disabled streaming path.

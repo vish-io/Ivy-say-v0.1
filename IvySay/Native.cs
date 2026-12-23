@@ -7,6 +7,8 @@ internal static class Native
     public const int WM_HOTKEY = 0x0312;
     // Virtual keys used for editing the target's own text.
     public const int VK_BACK = 0x08;
+    public const int VK_DELETE = 0x2E;
+    public const int VK_CONTROL = 0x11;
     public const uint MOD_ALT = 0x0001, MOD_CONTROL = 0x0002, MOD_SHIFT = 0x0004, MOD_WIN = 0x0008, MOD_NOREPEAT = 0x4000, VK_SPACE = 0x20;
     [DllImport("user32.dll", SetLastError = true)] public static extern bool RegisterHotKey(IntPtr hWnd, int id, uint modifiers, uint key);
     [DllImport("user32.dll")] public static extern bool UnregisterHotKey(IntPtr hWnd, int id);
@@ -68,6 +70,33 @@ internal static class Native
         if (window == IntPtr.Zero || GetWindowThreadProcessId(window, out uint pid) == 0) return (window, 0);
         return (window, pid);
     }
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string? className, string? title);
+    [DllImport("user32.dll")]
+    private static extern IntPtr SendMessageTimeout(IntPtr window, uint message, IntPtr wParam, IntPtr lParam, uint flags, uint timeout, out IntPtr result);
+
+    // Chromium keeps its accessibility tree off until an assistive client asks the renderer for
+    // it. A UIA query can otherwise see only the browser frame and no text pattern, which made
+    // every exact-selection route look unsupported in Chrome and Edge. This is the standard
+    // WM_GETOBJECT(OBJID_CLIENT) probe; it is harmless in apps without a Chromium render child.
+    private static readonly HashSet<IntPtr> accessibilityAsked = new();
+    public static void EnableAccessibility(IntPtr window)
+    {
+        if (window == IntPtr.Zero) return;
+        lock (accessibilityAsked) if (accessibilityAsked.Contains(window)) return;
+        foreach (string className in new[] { "Chrome_RenderWidgetHostHWND", "Chrome_RenderWidgetHostHWND1" })
+        {
+            IntPtr renderer = FindWindowEx(window, IntPtr.Zero, className, null);
+            if (renderer == IntPtr.Zero) continue;
+            lock (accessibilityAsked) accessibilityAsked.Add(window);
+            // 1 is what Chromium's own accessibility bootstrap looks for; OBJID_CLIENT (-4) is
+            // the documented object id, so send both and let the renderer ignore the other.
+            SendMessageTimeout(renderer, 0x003D /* WM_GETOBJECT */, IntPtr.Zero, (IntPtr)1, 0x0002 /* SMTO_ABORTIFHUNG */, 150, out _);
+            SendMessageTimeout(renderer, 0x003D, IntPtr.Zero, (IntPtr)(-4), 0x0002, 150, out _);
+            return;
+        }
+    }
+
     public static string? ResolveProcessName((IntPtr Window, uint ProcessId) snapshot)
     {
         if (snapshot.Window == IntPtr.Zero || snapshot.ProcessId == 0) return null;
@@ -167,14 +196,40 @@ internal static class Native
             {
                 keyboard = new KEYBDINPUT
                 {
-                    // With KEYEVENTF_SCANCODE the virtual key is ignored; keep it zero. If the
-                    // layout has no mapping, fall back to a normal virtual-key event.
-                    vk = scanned ? (ushort)0 : (ushort)virtualKey,
+                    // Keep both the virtual key and the scan code. Windows documents the
+                    // virtual key as ignored when KEYEVENTF_SCANCODE is set, but some targets
+                    // still read it and the combination is what a hardware keyboard presents.
+                    vk = (ushort)virtualKey,
                     scan = (ushort)scan,
                     flags = (scanned ? 8u : 0u) | (up ? 2u : 0u) // KEYEVENTF_SCANCODE / KEYEVENTF_KEYUP
                 }
             }
         };
+    }
+
+    public static void SendUndo()
+    {
+        // The browser's own undo command. Used only after deleting the remembered characters
+        // did not change the field, and only with verification before anything is retyped.
+        var inputs = new[] { KeyInput(VK_CONTROL, false), KeyInput(0x5A, false), KeyInput(0x5A, true), KeyInput(VK_CONTROL, true) };
+        if (SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<INPUT>()) != inputs.Length)
+            throw new InvalidOperationException("Windows did not accept the undo command.");
+    }
+
+    public static void PostBackspace(IntPtr control, int count)
+    {
+        // Last resort for a target that ignores SendInput editing keys. Posting WM_KEYDOWN to
+        // the focused child is a different route into the same keyboard handler; verification
+        // still decides whether the text actually left before anything is retyped.
+        if (control == IntPtr.Zero) return;
+        uint scan = MapVirtualKey(VK_BACK, 0);
+        IntPtr down = (IntPtr)(1u | (scan << 16));
+        IntPtr up = (IntPtr)(1u | (scan << 16) | (1u << 30) | (1u << 31));
+        for (int i = 0; i < count; i++)
+        {
+            if (!PostMessage(control, 0x0100, (IntPtr)VK_BACK, down)) return;
+            PostMessage(control, 0x0101, (IntPtr)VK_BACK, up);
+        }
     }
 
     public static void TypeTextBatch(string text, IntPtr target, IntPtr focus, Action<char>? onAccepted = null, Action? validateTarget = null)
