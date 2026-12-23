@@ -181,7 +181,10 @@ public class FailedAudioPrivacyTests
         int tryBegin = main.IndexOf("if (!session.TryBegin())", StringComparison.Ordinal);
         int release = main.IndexOf("// RT-05/RT-06: a new recording replaces whatever was waiting to be retried, and it is", StringComparison.Ordinal);
         Assert.True(keyCheck >= 0 && tryBegin > keyCheck, "The session is still started before the key is checked");
-        Assert.True(release > tryBegin, "The failed recording must be released only once a new dictation is really starting");
+        int targetCheck = main.IndexOf("await DictationTarget.CheckAsync(", tryBegin, StringComparison.Ordinal);
+        int captureStart = main.IndexOf("await recorder.StartAsync(recordingCancellation.Token);", tryBegin, StringComparison.Ordinal);
+        Assert.True(targetCheck > tryBegin && captureStart > targetCheck && release > captureStart,
+            "A failed target check or microphone start must not discard the waiting recording");
     }
 
     [Fact]

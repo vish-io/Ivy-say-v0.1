@@ -641,13 +641,6 @@ public partial class MainWindow : Window
             if (!EngineReady()) { Diagnostics.Record(DiagnosticKind.DictationFailed, DiagnosticStage.Setup, categoryOverride: DiagnosticError.MissingKey); commandRecording = false; noteInsertTarget = null; practiceInsert = false; ShowPill(); ShowGarden(); garden?.FocusKey(); return; }
             if (!session.TryBegin()) { commandRecording = false; noteInsertTarget = null; practiceInsert = false; return; }
             captureInterruptedBySleep = false;
-            // RT-05/RT-06: a new recording replaces whatever was waiting to be retried, and it is
-            // released only once this dictation is really starting. A press that only opens the
-            // key prompt, or one that arrives while another session runs, must not throw the
-            // recording away: no recording started, so nothing replaced it.
-            failedAudio.Clear();
-            retryDiscarded = false;
-            RefreshRetryAffordances();
             diagnosticDictationTimer = Stopwatch.StartNew();
             string startStage = "Setup";
             try
@@ -752,6 +745,12 @@ public partial class MainWindow : Window
                 SetStatus("Getting your mic…", "Wait for Listening before speaking", PillState.Working);
                 await recorder.StartAsync(recordingCancellation.Token);
                 if (captureInterruptedBySleep) throw new OperationCanceledException();
+                // RT-05/RT-06: a new recording replaces whatever was waiting to be retried, and it is
+                // released only after capture actually starts. Rejected targets and setup failures
+                // must not discard a previous recording.
+                failedAudio.Clear();
+                retryDiscarded = false;
+                RefreshRetryAffordances();
                 Diagnostics.Record(recorder.SelectionFellBack ? DiagnosticKind.MicrophoneFallback : DiagnosticKind.MicrophoneOpened, DiagnosticStage.Microphone);
                 recordingPaused = false;
                 memorySafetyStop = false;
