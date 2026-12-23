@@ -272,6 +272,28 @@ internal static class UndoTextTarget
         }
     }
 
+    // A cheap check before trying a whole-value removal. The write is the fastest route for a
+    // paragraph, but only worth attempting when the resolved field actually exposes a writable
+    // value; otherwise the held-key runs handle it.
+    public static bool CanWriteValue(IntPtr window, uint processId, UndoFocusSnapshot? focus = null)
+    {
+        try
+        {
+            if (window == IntPtr.Zero || processId == 0) return false;
+            var element = Resolve(window, processId, focus);
+            if (element == null) return false;
+            var host = ValueHost(element);
+            if (host == null || !host.TryGetCurrentPattern(ValuePattern.Pattern, out object valueObject)) return false;
+            var pattern = (ValuePattern)valueObject;
+            return !pattern.Current.IsReadOnly && !string.IsNullOrEmpty(pattern.Current.Value);
+        }
+        catch (Exception e) when (e is ElementNotAvailableException or InvalidOperationException or NotSupportedException
+            or ArgumentException or System.Runtime.InteropServices.COMException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
     // The field's whole text, independent of where the caret is. A deletion can land while the
     // caret range becomes unreadable; this is the evidence that keeps a successful removal from
     // being reported as "Nothing undone".

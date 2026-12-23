@@ -2133,6 +2133,15 @@ public partial class MainWindow : Window
             // characters that were matched, not the longer remembered string.
             int removeUnits = new StringInfo(before[expected.Length..]).LengthInTextElements;
             bool removed = false;
+            // A paragraph is one whole-value write instead of hundreds of key presses when the
+            // field exposes a writable ValuePattern. A failed write is restored by the route.
+            if (removeUnits > 24 &&
+                await Task.Run(() => UndoTextTarget.CanWriteValue(undo.Window, undo.ProcessId, undo.Focus), lifetime.Token) &&
+                await Task.Run(() => UndoTextTarget.TryRemoveValue(undo.Window, undo.ProcessId, undo.Inserted, undo.Focus), lifetime.Token))
+            {
+                Succeed();
+                return;
+            }
             // Route 1: the ordinary editing key, sent as a hardware scan code.
             Native.SendBackspace(removeUnits, ValidateTarget);
             await Task.Delay(UndoBuffer.SettleMilliseconds, lifetime.Token);
