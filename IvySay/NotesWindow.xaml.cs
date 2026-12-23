@@ -318,7 +318,7 @@ public partial class NotesWindow : Window
     {
         if (NoteList.SelectedItem is not Row row) return;
         var restored = await NotesStore.RestoreAsync(null, row.Note, CancellationToken.None);
-        if (restored == null) { SaveState.Text = "That note couldn't be put back. It may already be gone."; return; }
+        if (restored == null) { SaveState.Text = "Restore could not be confirmed. Check both Notes and Trash before trying again."; return; }
         showingTrash = false;
         TrashButton.Content = "Trash";
         LiveActions.Visibility = Visibility.Visible;

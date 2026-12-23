@@ -117,6 +117,21 @@ public class NotesStoreTests : IDisposable
     }
 
     [Fact]
+    public async Task RestoreDoesNotOverwriteAnExistingNote()
+    {
+        var first = await NotesStore.SaveAsync(root, New("trashed words"), CancellationToken.None);
+        await NotesStore.DeleteAsync(root, first.Id, CancellationToken.None);
+        var trashed = NotesStore.Trash(root).Single();
+        var replacement = New("new words"); replacement.Id = first.Id;
+        await NotesStore.SaveAsync(root, replacement, CancellationToken.None);
+        var restored = await NotesStore.RestoreAsync(root, trashed, CancellationToken.None);
+        Assert.NotNull(restored);
+        Assert.NotEqual(first.Id, restored!.Id);
+        Assert.Contains(NotesStore.List(root), note => note.Body == "trashed words");
+        Assert.Contains(NotesStore.List(root), note => note.Body == "new words");
+    }
+
+    [Fact]
     public void OverwritingANoteKeepsAnEarlierVersion()
     {
         var note = New("first body", "Note");

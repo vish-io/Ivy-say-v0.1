@@ -328,9 +328,17 @@ internal static class NotesStore
                     trashed.Title = suffix == 1 ? trashed.Title : $"{trashed.Title} ({suffix})";
                     suffix++;
                 }
-                File.Move(source, target);
+                // Write the restored copy before removing the original from Trash. A failed
+                // write must not consume the only copy, and the final move never overwrites.
                 trashed.ModifiedUtc = DateTimeOffset.UtcNow;
-                await File.WriteAllTextAsync(target, Compose(trashed), token).ConfigureAwait(false);
+                string temp = target + ".restore-" + Guid.NewGuid().ToString("N") + ".tmp";
+                try
+                {
+                    await File.WriteAllTextAsync(temp, Compose(trashed), new UTF8Encoding(false), token).ConfigureAwait(false);
+                    File.Move(temp, target);
+                    File.Delete(source);
+                }
+                finally { if (File.Exists(temp)) File.Delete(temp); }
                 return trashed;
             }
             finally { Gate.Release(); }
