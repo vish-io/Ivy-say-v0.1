@@ -23,10 +23,12 @@ internal sealed class FailedDictation
 
     public FailedDictation(byte[] audio, Preferences settings, string hints, IntPtr window, IntPtr control,
         uint processId, string? appName, string model, RetryFailureCategory category, DateTimeOffset failedAt,
-        object? personal = null, bool preRollUsed = false)
+        object? personal = null, bool preRollUsed = false, bool captureLimited = false, bool captureInterrupted = false)
     {
         Audio = audio;
         PreRollUsed = preRollUsed;
+        CaptureLimited = captureLimited;
+        CaptureInterrupted = captureInterrupted;
         Settings = settings;
         Personal = personal;
         Window = window;
@@ -41,6 +43,8 @@ internal sealed class FailedDictation
     // The WAV bytes exactly as the recorder produced them. Never serialized, never copied to disk.
     public byte[] Audio { get; }
     public bool PreRollUsed { get; }
+    public bool CaptureLimited { get; }
+    public bool CaptureInterrupted { get; }
     // The settings the failed session used. Held by reference on purpose: Preferences.Load()
     // returns a fresh object every time, so this snapshot cannot change under a retry.
     public Preferences Settings { get; }

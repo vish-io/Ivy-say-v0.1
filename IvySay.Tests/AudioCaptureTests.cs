@@ -150,7 +150,8 @@ public class AudioCaptureTests
     {
         var tap = ShortRecordingGuide.Explain(120, 64);
         Assert.Equal(ShortRecordingGuide.Cause.StartsAndStopsImmediately, tap.Cause);
-        Assert.Contains("a tap", tap.Explanation);
+        Assert.Contains("very short", tap.Explanation);
+        Assert.DoesNotContain("not a dictation", tap.Explanation);
 
         var chimeOnly = ShortRecordingGuide.Explain(900, 500);
         Assert.Equal(ShortRecordingGuide.Cause.StopTooSoon, chimeOnly.Cause);

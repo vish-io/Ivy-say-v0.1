@@ -33,6 +33,8 @@ internal sealed class MicrophoneKeeper : IDisposable
     private WaveInEvent? input;
     private int openedDevice = int.MinValue;
     private bool capturing, paused;
+    private bool captureInterrupted;
+    public bool CaptureInterrupted { get { lock (sync) return captureInterrupted; } }
     private volatile bool running;
     private bool limitReached;
     private int level;
@@ -95,7 +97,7 @@ internal sealed class MicrophoneKeeper : IDisposable
             {
                 var device = new WaveInEvent { DeviceNumber = decision.DeviceNumber, WaveFormat = new WaveFormat(16000, 16, 1), BufferMilliseconds = 50 };
                 device.DataAvailable += OnData;
-                device.RecordingStopped += (sender, e) => { lock (sync) { if (ReferenceEquals(sender, input)) { running = false; preRoll.DeviceClosed(); } } var source = stopped; if (source != null) source.TrySetResult(e.Exception); };
+                device.RecordingStopped += (sender, e) => { lock (sync) { if (ReferenceEquals(sender, input)) { if (capturing) captureInterrupted = true; running = false; preRoll.DeviceClosed(); } } var source = stopped; if (source != null) source.TrySetResult(e.Exception); };
                 device.StartRecording();
                 input = device;
                 running = true;
@@ -144,6 +146,7 @@ internal sealed class MicrophoneKeeper : IDisposable
             Start(microphone);
             if (input == null) { preRoll.Clear(); return false; }
             captured.SetLength(0);
+            captureInterrupted = false;
             prependedBytes = preRoll.BeginCapture(captured);
             limitReached = false;
             level = 0;

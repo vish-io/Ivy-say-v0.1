@@ -30,12 +30,12 @@ internal static class ShortRecordingGuide
         double capturedMs = capturedBytes / 32d; // 16 kHz, 16-bit mono = 32 bytes per millisecond
         if (durationMs < 400)
             return new(Cause.StartsAndStopsImmediately,
-                "That was a tap, not a dictation. Press the shortcut once to start, speak, then press it again to finish.");
+                "Recording was very short. Wait for Listening, speak, then finish with your shortcut.");
         if (capturedMs < 700)
             return new(Cause.StopTooSoon,
                 "Recording stopped almost immediately. Hold the shortcut while you speak, or press it again only once you have finished talking.");
         return new(Cause.StartChimeOnly,
-            "Only the start sound was captured. Speak after you see Listening, then press the shortcut again to finish.");
+            "The recording was too short to use. Wait for Listening and try speaking again.");
     }
 
     // 0.1 s of 16 kHz 16-bit mono, the floor below which no transcript is plausible.

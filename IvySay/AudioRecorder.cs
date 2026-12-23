@@ -10,6 +10,10 @@ internal sealed class AudioRecorder : IDisposable
     private TaskCompletionSource<Exception?> stopped = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly object sync = new();
     private bool limitReached;
+    private volatile bool stopping;
+    private volatile bool interrupted;
+    // An unexpected stop can leave usable audio, but it may be incomplete.
+    public bool CaptureInterrupted => borrowed?.CaptureInterrupted ?? interrupted;
     private volatile bool paused;
     private int level;
     // Latest microphone RMS only; not retained or sent as telemetry.
@@ -92,7 +96,7 @@ internal sealed class AudioRecorder : IDisposable
     // dead handle can be replaced without rebuilding the buffers.
     private WaveInEvent Attach(WaveInEvent device)
     {
-        device.RecordingStopped += (_, e) => stopped.TrySetResult(e.Exception);
+        device.RecordingStopped += (sender, e) => { if (!ReferenceEquals(sender, input)) return; if (!stopping) interrupted = true; stopped.TrySetResult(e.Exception); };
         device.DataAvailable += (_, e) => { long energy = 0; int count = e.BytesRecorded / 2; for (int i = 0; i + 1 < e.BytesRecorded; i += 2) { int sample = (short)(e.Buffer[i] | e.Buffer[i + 1] << 8); energy += (long)sample * sample; } System.Threading.Volatile.Write(ref level, count == 0 ? 0 : (int)Math.Sqrt((double)energy / count)); lock (sync) { if (!paused) { int remaining = MaxBytes - (int)pcm.Length; if (remaining > 0) pcm.Write(e.Buffer, 0, Math.Min(remaining, e.BytesRecorded)); if (e.BytesRecorded > remaining) limitReached = true; } } if (e.BytesRecorded > 0) firstBuffer.TrySetResult(true); };
         return device;
     }
@@ -142,7 +146,7 @@ internal sealed class AudioRecorder : IDisposable
         try { input.Dispose(); } catch { /* The handle is already dead. */ }
         firstBuffer = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         stopped = new TaskCompletionSource<Exception?>(TaskCreationOptions.RunContinuationsAsynchronously);
-        try { input = Attach(Open(-1, pinned: false)); }
+        try { input = Attach(Open(-1, pinned: false)); interrupted = false; }
         catch (AudioCapture.AudioCaptureException) { throw; }
         catch (Exception error)
         {
@@ -269,18 +273,20 @@ internal sealed class AudioRecorder : IDisposable
     {
         if (borrowed != null) return borrowed.EndCapture();
         Exception? error = null;
+        stopping = true;
         try { input.StopRecording(); }
         catch (Exception stopError)
         {
             // A device removed mid-recording must still yield the audio captured so far; the
             // reason is kept for diagnostics but does not discard usable audio.
             error = stopError;
+            interrupted = true;
             LastFault = AudioCapture.Classify(stopError, pinnedDevice);
         }
         try
         {
             Exception? reported = await stopped.Task.WaitAsync(TimeSpan.FromSeconds(5));
-            if (reported != null) { error = reported; LastFault = AudioCapture.Classify(reported, pinnedDevice); }
+            if (reported != null) { error = reported; interrupted = true; LastFault = AudioCapture.Classify(reported, pinnedDevice); }
         }
         catch (TimeoutException) { /* Stop was acknowledged by the driver path above. */ }
         if (error != null && CapturedBytes < 3200)

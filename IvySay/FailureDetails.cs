@@ -64,6 +64,14 @@ internal static class FailureDetails
         "No audio arrived in time. Check that the microphone is not muted and that Windows allows microphone access, then try again.";
     private static bool SafeMessage(string message) => message is
         "Focus the app where you want to type first." or
+        "Ask Ivy is not available in terminals or consoles." or
+        "Can't read this field's selection. Select text in a supported non-password field." or
+        "Focus changed before Ask Ivy started." or
+        "Click an editable text box before starting dictation." or
+        "This field is protected. Choose a non-password text box." or
+        "Focus changed before recording. Click the intended text box and try again." or
+        "Ivy Say could not verify this text box. Choose an editable text box and try again." or
+        "Recording stopped when Windows slept. No recording is available to retry. Start a new dictation." or
         "Click an editable text box before starting dictation. The API key field cannot be used for dictation." or
         "Microphone stopped before recording began. Check the selected input and Windows permissions." or
         "Microphone recording failed." or

@@ -40,6 +40,22 @@ public class FailedDictationTests
         RetryFailureCategory category = RetryFailureCategory.Network, string hints = "Anika", string? appName = "Code") =>
         new(audio ?? Wav(), Settings(), hints, Window, Control, 11, appName, GroqClient.DefaultModel, category, at ?? Now);
 
+    [Fact]
+    public void IncompleteCaptureFlagsSurviveInTheMemoryOnlyRetry()
+    {
+        var failed = new FailedDictation(Wav(), Settings(), "", Window, Control, 11, null,
+            GroqClient.DefaultModel, RetryFailureCategory.Network, Now,
+            preRollUsed: true, captureLimited: true, captureInterrupted: true);
+        var store = new FailedAudioStore();
+        Assert.Equal(FailedAudioKeep.Kept, store.Keep(failed));
+        var restored = store.Live(Now.AddMinutes(1));
+        Assert.NotNull(restored);
+        Assert.True(restored.PreRollUsed);
+        Assert.True(restored.CaptureLimited);
+        Assert.True(restored.CaptureInterrupted);
+        Assert.Null(store.Live(Now.AddMinutes(10)));
+    }
+
     // --- RT-04: what a retry is allowed to make another attempt at ---------------------------
 
     [Fact]

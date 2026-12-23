@@ -72,6 +72,8 @@
     <Compile Include="../IvySay/PreRollBuffer.cs" Link="PreRollBuffer.cs" />
     <Compile Include="../IvySay/MicrophoneKeepPolicy.cs" Link="MicrophoneKeepPolicy.cs" />
     <Compile Include="../IvySay/ShortRecordingGuide.cs" Link="ShortRecordingGuide.cs" />
+    <Compile Include="../IvySay/CaptureReview.cs" Link="CaptureReview.cs" />
+    <Compile Include="../IvySay/DictationTargetPolicy.cs" Link="DictationTargetPolicy.cs" />
     <Compile Include="../IvySay/RecoveryAccess.cs" Link="RecoveryAccess.cs" />
     <Compile Include="../IvySay/Native.cs" Link="Native.cs" />
     <Compile Include="../IvySay/SettingsTargetGuard.cs" Link="SettingsTargetGuard.cs" />
