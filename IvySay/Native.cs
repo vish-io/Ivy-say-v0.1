@@ -178,13 +178,30 @@ internal static class Native
 
     public static void SendBackspace(int count, Action? validateTarget = null)
     {
-        // One call per press, with the target re-checked first every time. A batch of backspaces
-        // can outrun a heavy editor's own key handling, and a dropped press would leave text
-        // behind that undo then believes is gone.
-        for (int i = 0; i < count; i++)
+        // Press the key in small runs with the key held down between the run's downs and ups.
+        // One press at a time cost 20 ms per character, which made a paragraph crawl. The run
+        // keeps the physical key down while the target handles each repeat, and verification
+        // still runs afterwards.
+        const int run = 6;
+        int sent = 0;
+        while (sent < count)
         {
             validateTarget?.Invoke();
-            SendKey(VK_BACK);
+            int n = Math.Min(run, count - sent);
+            var downs = new INPUT[n];
+            var ups = new INPUT[n];
+            for (int i = 0; i < n; i++)
+            {
+                downs[i] = KeyInput(VK_BACK, up: false);
+                ups[i] = KeyInput(VK_BACK, up: true);
+            }
+            if (SendInput((uint)n, downs, Marshal.SizeOf<INPUT>()) != n)
+                throw new InvalidOperationException("Windows did not accept the keystroke. Some text may already have been removed.");
+            Thread.Sleep(10);
+            if (SendInput((uint)n, ups, Marshal.SizeOf<INPUT>()) != n)
+                throw new InvalidOperationException("Windows did not accept the keystroke. Some text may already have been removed.");
+            sent += n;
+            if (sent < count) Thread.Sleep(10);
         }
     }
 

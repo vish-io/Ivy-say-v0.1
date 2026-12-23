@@ -1987,6 +1987,78 @@ public partial class MainWindow : Window
             return;
         }
         var undo = entry!;
+        void ValidateTarget()
+        {
+            if (Native.GetForegroundWindow() != undo.Window || (undo.Control != IntPtr.Zero && Native.FocusedControl(undo.Window) != undo.Control))
+                throw new InvalidOperationException("The target or focused control changed.");
+        }
+        int units = undo.InsertedLength;
+        async Task<string?> ReadBeforeAsync(int wanted) =>
+            await Task.Run(() => UndoTextTarget.ReadBefore(undo.Window, undo.ProcessId, wanted, undo.Focus), lifetime.Token);
+        async Task CollapseAsync() =>
+            await Task.Run(() => UndoTextTarget.CollapseSelection(undo.Window, undo.ProcessId, undo.Focus), lifetime.Token);
+        async Task<string?> ReadDocumentAsync() =>
+            await Task.Run(() => UndoTextTarget.ReadDocument(undo.Window, undo.ProcessId, undo.Inserted, undo.Focus), lifetime.Token);
+        string expected = "";
+        bool expectedKnown = false;
+        bool DocumentMatches(string? document) =>
+            expectedKnown && document != null && (document == expected || document.TrimEnd() == expected.TrimEnd());
+        void Succeed()
+        {
+            undoBuffer.Clear();
+            SetStatus("Undone", "The last dictation was removed", PillState.Done);
+            ScheduleIdleHide();
+        }
+        async Task<(string? Text, bool Removed)> WaitForRemovalAsync(int wanted, int timeoutMilliseconds)
+        {
+            string? latest = null;
+            for (int waited = 0; waited <= timeoutMilliseconds; waited += 100)
+            {
+                latest = await ReadBeforeAsync(wanted);
+                if (UndoTextEdit.RemovedExactly(expected, latest)) return (latest, true);
+                // The caret range can go unreadable the instant the field changes. The whole
+                // document is the authoritative answer and must be checked before deciding
+                // that a deletion did not land.
+                if (DocumentMatches(await ReadDocumentAsync())) return (expected, true);
+                if (waited < timeoutMilliseconds) await Task.Delay(100, lifetime.Token);
+            }
+            return (latest, false);
+        }
+        async Task<bool> RestoreAsync(string before, string? after)
+        {
+            if (after == null) return false;
+            if (after == before) return true;
+            string? missing = UndoTextEdit.MissingSuffix(before, after);
+            if (missing == null) return false;
+            if (missing.Length > 0)
+            {
+                Native.TypeTextBatch(missing, undo.Window, undo.Control);
+                await Task.Delay(80, lifetime.Token);
+                string? repaired = await ReadBeforeAsync(Math.Min(before.Length + 8, 4096));
+                if (repaired == null || (repaired != before && repaired.TrimEnd() != before.TrimEnd())) return false;
+            }
+            return true;
+        }
+        async Task FailSafelyAsync(string detail)
+        {
+            // A route can remove the text and still leave the caret unreadable, which used
+            // to show the red "Nothing undone" pill over a field that had already been undone.
+            // Give a busy renderer a moment to publish the final value.
+            for (int attempt = 0; attempt < 8; attempt++)
+            {
+                if (DocumentMatches(await ReadDocumentAsync()))
+                {
+                    Succeed();
+                    return;
+                }
+                await Task.Delay(100, lifetime.Token);
+            }
+            SaveRecovery(undo.Original, detail.TrimEnd('.') + ". Nothing was typed. Your words are here to copy.", false);
+            undoBuffer.Clear();
+            SetStatus("Nothing undone", detail, PillState.Problem);
+            ScheduleIdleHide();
+        }
+
         try
         {
             ShowPill();
@@ -2019,51 +2091,6 @@ public partial class MainWindow : Window
             // synthetic click or Escape could act on the other app, and undo must only ever touch
             // the text Ivy Say itself typed. Every keystroke is re-checked against the window and
             // field it is going into, exactly as insertion is.
-            void ValidateTarget()
-            {
-                if (Native.GetForegroundWindow() != undo.Window || (undo.Control != IntPtr.Zero && Native.FocusedControl(undo.Window) != undo.Control))
-                    throw new InvalidOperationException("The target or focused control changed.");
-            }
-            int units = undo.InsertedLength;
-            async Task<string?> ReadBeforeAsync(int wanted) =>
-                await Task.Run(() => UndoTextTarget.ReadBefore(undo.Window, undo.ProcessId, wanted, undo.Focus), lifetime.Token);
-            async Task CollapseAsync() =>
-                await Task.Run(() => UndoTextTarget.CollapseSelection(undo.Window, undo.ProcessId, undo.Focus), lifetime.Token);
-            string expected = "";
-            async Task<(string? Text, bool Removed)> WaitForRemovalAsync(int wanted, int timeoutMilliseconds)
-            {
-                string? latest = null;
-                for (int waited = 0; waited <= timeoutMilliseconds; waited += 100)
-                {
-                    latest = await ReadBeforeAsync(wanted);
-                    if (UndoTextEdit.RemovedExactly(expected, latest)) return (latest, true);
-                    if (waited < timeoutMilliseconds) await Task.Delay(100, lifetime.Token);
-                }
-                return (latest, false);
-            }
-            async Task<bool> RestoreAsync(string before, string? after)
-            {
-                if (after == null) return false;
-                if (after == before) return true;
-                string? missing = UndoTextEdit.MissingSuffix(before, after);
-                if (missing == null) return false;
-                if (missing.Length > 0)
-                {
-                    Native.TypeTextBatch(missing, undo.Window, undo.Control);
-                    await Task.Delay(80, lifetime.Token);
-                    string? repaired = await ReadBeforeAsync(Math.Min(before.Length + 8, 4096));
-                    if (repaired == null || (repaired != before && repaired.TrimEnd() != before.TrimEnd())) return false;
-                }
-                return true;
-            }
-            void FailSafely(string detail)
-            {
-                SaveRecovery(undo.Original, detail.TrimEnd('.') + ". Nothing was typed. Your words are here to copy.", false);
-                undoBuffer.Clear();
-                SetStatus("Nothing undone", detail, PillState.Problem);
-                ScheduleIdleHide();
-            }
-
             // Put the recorded window and field back in front even on the shortcut path. A
             // browser can keep the right window foreground while its internal field focus moved
             // to the frame; without this, Backspace and Ctrl+Z went nowhere.
@@ -2080,11 +2107,10 @@ public partial class MainWindow : Window
                 // same value minus the remembered insertion and types nothing.
                 if (await Task.Run(() => UndoTextTarget.TryRemoveValue(undo.Window, undo.ProcessId, undo.Inserted, undo.Focus), lifetime.Token))
                 {
-                    undoBuffer.Clear();
-                    SetStatus("Undone", "The last dictation was removed", PillState.Done);
+                    Succeed();
                     return;
                 }
-                FailSafely("This field could not be checked safely");
+                await FailSafelyAsync("This field could not be checked safely");
                 return;
             }
             if (!UndoTextEdit.TryExpected(before, undo.Inserted, out expected))
@@ -2094,8 +2120,7 @@ public partial class MainWindow : Window
                 // value itself ends with exactly the remembered insertion.
                 if (await Task.Run(() => UndoTextTarget.TryRemoveValue(undo.Window, undo.ProcessId, undo.Inserted, undo.Focus), lifetime.Token))
                 {
-                    undoBuffer.Clear();
-                    SetStatus("Undone", "The last dictation was removed", PillState.Done);
+                    Succeed();
                     return;
                 }
                 SetStatus("Nothing undone", "The text has changed since it was typed", PillState.Problem);
@@ -2103,6 +2128,7 @@ public partial class MainWindow : Window
                 ScheduleIdleHide();
                 return;
             }
+            expectedKnown = true;
             // The field may have trimmed the trailing separator Ivy appended. Delete exactly the
             // characters that were matched, not the longer remembered string.
             int removeUnits = new StringInfo(before[expected.Length..]).LengthInTextElements;
@@ -2118,7 +2144,7 @@ public partial class MainWindow : Window
                 // another route is tried, so the field always starts from the same insertion.
                 if (!await RestoreAsync(before, after))
                 {
-                    FailSafely("The text could not be put back safely");
+                    await FailSafelyAsync("The text could not be put back safely");
                     return;
                 }
                 // Route 2: select the exact insertion through UI Automation and delete that
@@ -2152,7 +2178,7 @@ public partial class MainWindow : Window
                         after = await ReadBeforeAsync(units * 3 + 16) ?? after;
                         if (!await RestoreAsync(before, after))
                         {
-                            FailSafely("The text could not be put back safely");
+                            await FailSafelyAsync("The text could not be put back safely");
                             return;
                         }
                     }
@@ -2175,7 +2201,7 @@ public partial class MainWindow : Window
                         after = await ReadBeforeAsync(units * 3 + 16) ?? after;
                         if (!await RestoreAsync(before, after))
                         {
-                            FailSafely("The text could not be put back safely");
+                            await FailSafelyAsync("The text could not be put back safely");
                             return;
                         }
                     }
@@ -2212,7 +2238,7 @@ public partial class MainWindow : Window
                     after = await ReadBeforeAsync(units * 3 + 16) ?? after;
                     if (!await RestoreAsync(before, after))
                     {
-                        FailSafely("The text could not be put back safely");
+                        await FailSafelyAsync("The text could not be put back safely");
                         return;
                     }
                 }
@@ -2225,7 +2251,7 @@ public partial class MainWindow : Window
                 after = await ReadBeforeAsync(units * 3 + 16) ?? after;
                 if (!await RestoreAsync(before, after))
                 {
-                    FailSafely("The text could not be put back safely");
+                    await FailSafelyAsync("The text could not be put back safely");
                     return;
                 }
                 if (undo.Control != IntPtr.Zero)
@@ -2239,15 +2265,14 @@ public partial class MainWindow : Window
                     after = await ReadBeforeAsync(units * 3 + 16) ?? after;
                     if (!await RestoreAsync(before, after))
                     {
-                        FailSafely("The text could not be put back safely");
+                        await FailSafelyAsync("The text could not be put back safely");
                         return;
                     }
-                    FailSafely("This field would not give the text back");
+                    await FailSafelyAsync("This field would not give the text back");
                     return;
                 }
             }
-            undoBuffer.Clear();
-            SetStatus("Undone", "The last dictation was removed", PillState.Done);
+            Succeed();
         }
         catch (TimeoutException)
         {
@@ -2257,6 +2282,13 @@ public partial class MainWindow : Window
         catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
         catch (Exception)
         {
+            // The edit may have landed before a later call failed. Check the field before
+            // showing a failure over text that is already gone.
+            if (DocumentMatches(await ReadDocumentAsync()))
+            {
+                Succeed();
+                return;
+            }
             // Partial removal cannot be retried: sending the same backspaces again would eat text
             // that was never ours. Offer the original words in recovery instead.
             SaveRecovery(undo.Original, "Undo could not finish. Some text may have been removed; your original words are here to copy.", false);
