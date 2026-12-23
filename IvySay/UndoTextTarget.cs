@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Linq;
 using System.Windows.Automation;
 using System.Windows.Automation.Text;
 
@@ -12,13 +13,14 @@ internal static class UndoTextTarget
 {
     internal enum Result { Selected, Unsupported, Changed }
 
-    public static Result TrySelect(IntPtr window, uint processId, string inserted)
+    public static Result TrySelect(IntPtr window, uint processId, string inserted, UndoFocusSnapshot? focus = null)
     {
         try
         {
             if (window == IntPtr.Zero || processId == 0 || inserted.Length == 0) return Result.Unsupported;
-            var element = Focused(window, processId);
+            var element = Resolve(window, processId, focus);
             if (element == null) return Result.Unsupported;
+            EnsureFocus(element);
             if (element.GetCurrentPropertyValue(AutomationElement.IsPasswordProperty, true) is not bool password || password)
                 return Result.Unsupported;
             if (!element.TryGetCurrentPattern(TextPattern.Pattern, out object patternObject)) return Result.Unsupported;
@@ -72,12 +74,12 @@ internal static class UndoTextTarget
     // The text immediately before the caret, used to prove that a deletion really landed and
     // that nothing beyond the remembered insertion was touched. Null means this field cannot be
     // read safely, so undo must not retype anything blindly.
-    public static string? ReadBefore(IntPtr window, uint processId, int units)
+    public static string? ReadBefore(IntPtr window, uint processId, int units, UndoFocusSnapshot? focus = null)
     {
         try
         {
             if (window == IntPtr.Zero || processId == 0 || units <= 0) return null;
-            var element = Focused(window, processId);
+            var element = Resolve(window, processId, focus);
             if (element == null) return null;
             if (element.GetCurrentPropertyValue(AutomationElement.IsPasswordProperty, true) is not bool password || password)
                 return null;
@@ -100,12 +102,12 @@ internal static class UndoTextTarget
 
     // Used only after a failed deletion: put the caret after any selection left behind so repair
     // text is appended at the end of the original insertion, not typed over a live selection.
-    public static void CollapseSelection(IntPtr window, uint processId)
+    public static void CollapseSelection(IntPtr window, uint processId, UndoFocusSnapshot? focus = null)
     {
         try
         {
             if (window == IntPtr.Zero || processId == 0) return;
-            var element = Focused(window, processId);
+            var element = Resolve(window, processId, focus);
             if (element == null) return;
             if (!element.TryGetCurrentPattern(TextPattern.Pattern, out object patternObject)) return;
             var pattern = (TextPattern)patternObject;
@@ -126,16 +128,19 @@ internal static class UndoTextTarget
     // remembered insertion removed is a different route from Backspace and does not type
     // anything. The write is accepted only when TextPattern (when available) shows the new
     // value; otherwise the ValuePattern read-back is the only evidence we have.
-    public static bool TryRemoveValue(IntPtr window, uint processId, string inserted)
+    public static bool TryRemoveValue(IntPtr window, uint processId, string inserted, UndoFocusSnapshot? focus = null)
     {
         try
         {
             if (window == IntPtr.Zero || processId == 0 || inserted.Length == 0) return false;
-            var element = Focused(window, processId);
+            var element = Resolve(window, processId, focus);
             if (element == null) return false;
+            EnsureFocus(element);
             if (element.GetCurrentPropertyValue(AutomationElement.IsPasswordProperty, true) is not bool password || password)
                 return false;
-            if (!element.TryGetCurrentPattern(ValuePattern.Pattern, out object valueObject)) return false;
+            var valueElement = ValueHost(element) ?? DescendantValueHost(element, inserted);
+            if (valueElement == null) return false;
+            if (!valueElement.TryGetCurrentPattern(ValuePattern.Pattern, out object valueObject)) return false;
             var valuePattern = (ValuePattern)valueObject;
             if (valuePattern.Current.IsReadOnly) return false;
             string value = valuePattern.Current.Value;
@@ -143,8 +148,7 @@ internal static class UndoTextTarget
 
             string? candidate = null;
             int at = -1;
-            string? prefixText = CaretPrefix(element);
-            bool prefixRead = prefixText != null;
+            string? prefixText = CaretPrefix(element) ?? CaretPrefix(valueElement);
             // Prefer the actual caret: finding the last matching suffix of the whole value can
             // remove the wrong copy when the same words happen to end the field.
             if (prefixText is { } prefix)
@@ -163,12 +167,12 @@ internal static class UndoTextTarget
                         at = -1;
                 }
             }
-            if (candidate == null && !prefixRead && value.EndsWith(inserted, StringComparison.Ordinal))
+            if (candidate == null && value.EndsWith(inserted, StringComparison.Ordinal))
             {
                 candidate = inserted;
                 at = value.Length - candidate.Length;
             }
-            if (candidate == null && !prefixRead)
+            if (candidate == null)
             {
                 string trimmed = inserted.TrimEnd();
                 if (trimmed.Length != inserted.Length && value.EndsWith(trimmed, StringComparison.Ordinal))
@@ -181,14 +185,14 @@ internal static class UndoTextTarget
 
             string replacement = value.Remove(at, candidate.Length);
             valuePattern.SetValue(replacement);
-            for (int attempt = 0; attempt < 5; attempt++)
+            for (int attempt = 0; attempt < 15; attempt++)
             {
-                if (attempt > 0) Thread.Sleep(50);
-                if (DocumentText(element) is { } document)
-                {
-                    if (document == replacement || document.TrimEnd() == replacement.TrimEnd()) return true;
-                }
-                else if (valuePattern.Current.Value == replacement)
+                if (attempt > 0) Thread.Sleep(100);
+                string? document = DocumentText(element);
+                if (document != null && (document == replacement || document.TrimEnd() == replacement.TrimEnd())) return true;
+                string? valueDocument = DocumentText(valueElement);
+                if (valueDocument != null && (valueDocument == replacement || valueDocument.TrimEnd() == replacement.TrimEnd())) return true;
+                if (document == null && valueDocument == null && valuePattern.Current.Value == replacement)
                 {
                     // No TextPattern is available, so this is the provider's own report. It is
                     // the best evidence this field offers; the caller still never types back.
@@ -204,6 +208,31 @@ internal static class UndoTextTarget
         {
             return false;
         }
+    }
+
+    private static AutomationElement? DescendantValueHost(AutomationElement element, string inserted)
+    {
+        try
+        {
+            var hosts = element.FindAll(TreeScope.Descendants,
+                new PropertyCondition(AutomationElement.IsValuePatternAvailableProperty, true));
+            foreach (AutomationElement host in hosts)
+            {
+                try
+                {
+                    var pattern = (ValuePattern)host.GetCurrentPattern(ValuePattern.Pattern);
+                    string value = pattern.Current.Value;
+                    string trimmed = inserted.TrimEnd();
+                    if (value.EndsWith(inserted, StringComparison.Ordinal) ||
+                        (trimmed.Length > 0 && value.EndsWith(trimmed, StringComparison.Ordinal))) return host;
+                }
+                catch (Exception e) when (e is ElementNotAvailableException or InvalidOperationException or NotSupportedException
+                    or ArgumentException or System.Runtime.InteropServices.COMException or UnauthorizedAccessException) { }
+            }
+        }
+        catch (Exception e) when (e is ElementNotAvailableException or InvalidOperationException or NotSupportedException
+            or ArgumentException or System.Runtime.InteropServices.COMException or UnauthorizedAccessException) { }
+        return null;
     }
 
     private static string? CaretPrefix(AutomationElement element)
@@ -241,6 +270,128 @@ internal static class UndoTextTarget
         {
             return null;
         }
+    }
+
+    // Record the exact field at insertion time. Undo can then find it again even when the
+    // browser's focus has moved to its frame or to the pill.
+    public static UndoFocusSnapshot? CaptureFocus(IntPtr window, uint processId)
+    {
+        try
+        {
+            var element = Focused(window, processId);
+            if (element == null) return null;
+            int[]? id = element.GetRuntimeId();
+            if (id == null || id.Length == 0) return null;
+            var bounds = element.Current.BoundingRectangle;
+            int width = bounds.IsEmpty ? 0 : Math.Max(0, (int)bounds.Width);
+            int height = bounds.IsEmpty ? 0 : Math.Max(0, (int)bounds.Height);
+            return new UndoFocusSnapshot(id, element.Current.ControlType.Id, element.Current.Name ?? "",
+                bounds.IsEmpty ? 0 : (int)bounds.Left, bounds.IsEmpty ? 0 : (int)bounds.Top, width, height);
+        }
+        catch (Exception e) when (e is ElementNotAvailableException or InvalidOperationException or NotSupportedException
+            or ArgumentException or System.Runtime.InteropServices.COMException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    // Prefer the recorded field, then the accessibility tree by runtime id, then the recorded
+    // screen position. Falling back to whatever happens to be focused is what made undo act on
+    // the browser frame instead of the input that received the words.
+    private static AutomationElement? Resolve(IntPtr window, uint processId, UndoFocusSnapshot? snapshot)
+    {
+        var current = Focused(window, processId);
+        if (snapshot == null) return current;
+        if (current != null && Matches(current, snapshot)) return current;
+        try
+        {
+            var root = AutomationElement.FromHandle(window);
+            if (root != null)
+            {
+                var condition = new PropertyCondition(AutomationElement.RuntimeIdProperty, snapshot.RuntimeId);
+                var found = root.FindFirst(TreeScope.Descendants, condition);
+                if (found != null) return found;
+            }
+        }
+        catch (Exception e) when (e is ElementNotAvailableException or InvalidOperationException or NotSupportedException
+            or ArgumentException or System.Runtime.InteropServices.COMException or UnauthorizedAccessException) { }
+        if (snapshot.Width > 0 && snapshot.Height > 0)
+        {
+            try
+            {
+                var at = AutomationElement.FromPoint(new System.Windows.Point(
+                    snapshot.Left + snapshot.Width / 2.0, snapshot.Top + snapshot.Height / 2.0));
+                if (at != null)
+                {
+                    var typed = at;
+                    for (int i = 0; i < 4 && typed != null; i++)
+                    {
+                        if (typed.Current.ControlType.Id == snapshot.ControlType) return typed;
+                        typed = TreeWalker.RawViewWalker.GetParent(typed);
+                    }
+                    if (at.TryGetCurrentPattern(TextPattern.Pattern, out _)) return at;
+                }
+            }
+            catch (Exception e) when (e is ElementNotAvailableException or InvalidOperationException or NotSupportedException
+                or ArgumentException or System.Runtime.InteropServices.COMException or UnauthorizedAccessException) { }
+        }
+        return current ?? SafeRoot(window);
+    }
+
+    private static AutomationElement? SafeRoot(IntPtr window)
+    {
+        try { return AutomationElement.FromHandle(window); }
+        catch (Exception e) when (e is ElementNotAvailableException or InvalidOperationException or NotSupportedException
+            or ArgumentException or System.Runtime.InteropServices.COMException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    private static bool Matches(AutomationElement element, UndoFocusSnapshot snapshot)
+    {
+        try
+        {
+            int[]? id = element.GetRuntimeId();
+            return id != null && id.SequenceEqual(snapshot.RuntimeId);
+        }
+        catch (Exception e) when (e is ElementNotAvailableException or InvalidOperationException or NotSupportedException
+            or ArgumentException or System.Runtime.InteropServices.COMException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    // A text field can expose ValuePattern on the input while TextPattern lives on the document
+    // child. Walk up a few levels so either half can be used.
+    private static AutomationElement? ValueHost(AutomationElement element)
+    {
+        AutomationElement? current = element;
+        for (int i = 0; i < 5 && current != null; i++)
+        {
+            try
+            {
+                if (current.TryGetCurrentPattern(ValuePattern.Pattern, out _)) return current;
+                current = TreeWalker.RawViewWalker.GetParent(current);
+            }
+            catch (Exception e) when (e is ElementNotAvailableException or InvalidOperationException or NotSupportedException
+                or ArgumentException or System.Runtime.InteropServices.COMException or UnauthorizedAccessException)
+            {
+                return null;
+            }
+        }
+        return null;
+    }
+
+    private static void EnsureFocus(AutomationElement element)
+    {
+        try
+        {
+            element.SetFocus();
+            Thread.Sleep(50);
+        }
+        catch (Exception e) when (e is ElementNotAvailableException or InvalidOperationException or NotSupportedException
+            or ArgumentException or System.Runtime.InteropServices.COMException or UnauthorizedAccessException) { }
     }
 
     // Chromium's accessibility element can live in a renderer process while the top-level window

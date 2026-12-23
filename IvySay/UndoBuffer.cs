@@ -1,5 +1,9 @@
 ﻿namespace IvySay;
 
+// The field UI Automation saw when the text was inserted. Runtime id is stable while the page
+// is open, and the bounds are a last-resort way back if the accessibility tree is rebuilt.
+internal sealed record UndoFocusSnapshot(int[] RuntimeId, int ControlType, string Name, int Left, int Top, int Width, int Height);
+
 // What a quick undo may take back, and what it may not. The one recent dictation stays in memory.
 internal sealed class UndoBuffer
 {
@@ -7,19 +11,19 @@ internal sealed class UndoBuffer
     public const int AutomaticUndoLimit = 1000;
     // Renderers can acknowledge an injected Backspace before the caret has actually moved.
     // Undo waits this long before deciding that a deletion landed.
-    public const int SettleMilliseconds = 150;
+    public const int SettleMilliseconds = 350;
 
-    public sealed record Entry(IntPtr Window, IntPtr Control, uint ProcessId, string Inserted, string Original, DateTimeOffset InsertedAt)
+    public sealed record Entry(IntPtr Window, IntPtr Control, uint ProcessId, string Inserted, string Original, DateTimeOffset InsertedAt, UndoFocusSnapshot? Focus = null)
     {
         public int InsertedLength => new System.Globalization.StringInfo(Inserted).LengthInTextElements;
     }
 
     private Entry? entry;
-    public void Remember(IntPtr window, IntPtr control, uint processId, string inserted, string original)
+    public void Remember(IntPtr window, IntPtr control, uint processId, string inserted, string original, UndoFocusSnapshot? focus = null)
     {
         if (string.IsNullOrEmpty(inserted) || string.IsNullOrEmpty(original))
         { entry = null; return; }
-        entry = new Entry(window, control, processId, inserted, original, DateTimeOffset.UtcNow);
+        entry = new Entry(window, control, processId, inserted, original, DateTimeOffset.UtcNow, focus);
     }
     public void Clear() => entry = null;
     public Entry? Peek => entry;

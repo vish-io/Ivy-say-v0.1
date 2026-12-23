@@ -77,7 +77,7 @@ public class UndoBufferTests
     }
     [Fact] public void UndoGivesTheTargetTimeToApplyDeletionsBeforeReportingSuccess()
     {
-        Assert.InRange(UndoBuffer.SettleMilliseconds, 50, 250);
+        Assert.InRange(UndoBuffer.SettleMilliseconds, 50, 1000);
     }
     [Fact] public void ClearingAtNewRecordingStartCannotRestoreThePreviousOffer()
     {
