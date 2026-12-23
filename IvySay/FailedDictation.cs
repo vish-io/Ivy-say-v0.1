@@ -208,6 +208,17 @@ internal static class RetryTargetPolicy
 // disagree. English literals, because the localization layer lands later (Group B).
 internal static class RetryCopy
 {
+    public static string Reason(RetryFailureCategory category) => category switch
+    {
+        RetryFailureCategory.Network => "Connection failed",
+        RetryFailureCategory.Timeout or RetryFailureCategory.Http408 => "Request timed out",
+        RetryFailureCategory.Http429 => "Groq limit reached",
+        RetryFailureCategory.Http5xx => "Groq is unavailable",
+        RetryFailureCategory.UnreadableResponse => "Groq returned an unreadable response",
+        _ => "Could not transcribe"
+    };
+    public static string Detail(RetryFailureCategory category, DateTimeOffset expiresAt) =>
+        $"{Reason(category)}. Audio stays in memory until {expiresAt.ToLocalTime():t}. Retry sends it again.";
     public const string FailureTitle = "Couldn't send that";
     public const string FailureDetail = "Your recording is still safe here";
     public const string RetryFailedTitle = "Still not sent";

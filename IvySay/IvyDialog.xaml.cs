@@ -40,6 +40,20 @@ public partial class IvyDialog : Window
         dialog.ShowDialog();
         return dialog.result;
     }
+    public static MessageBoxResult ConfirmDiscardForNewRecording()
+    {
+        var dialog = new IvyDialog("Starting a new recording requires discarding the recording waiting to retry. If you discard it, return to your text box and press the shortcut again.",
+            "Discard waiting recording?", MessageBoxButton.YesNo, MessageBoxImage.Warning);
+        dialog.YesButton.Content = "Discard recording";
+        dialog.NoButton.Content = "Keep recording";
+        var owner = Application.Current?.Windows.OfType<Window>().FirstOrDefault(w => w.IsVisible && w.IsActive)
+                    ?? (Application.Current?.MainWindow is { IsVisible: true } main ? main : null);
+        if (owner != null) { dialog.Owner = owner; dialog.Topmost = owner.Topmost; dialog.WindowStartupLocation = WindowStartupLocation.CenterOwner; }
+        else dialog.WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        dialog.ShowDialog();
+        return dialog.result;
+    }
+
     // This offer reuses the existing dialog and preserves its conservative close behavior.
     private static IvyDialog CreatePreRollOffer(bool keeperReady)
     {

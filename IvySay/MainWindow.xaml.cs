@@ -628,12 +628,33 @@ public partial class MainWindow : Window
         else if (!busy) holdSession = false;
     }
 
+    private bool retryReplacementPromptOpen;
     private async Task ToggleAsync((IntPtr Window, uint ProcessId) captured = default)
     {
-        if (busy) return;
+        if (busy || retryReplacementPromptOpen) return;
         idleHideTimer.Stop();
         if (recorder == null)
         {
+            var waiting = failedAudio.Live(DateTimeOffset.UtcNow);
+            if (waiting != null)
+            {
+                retryReplacementPromptOpen = true;
+                MessageBoxResult choice;
+                try { choice = IvyDialog.ConfirmDiscardForNewRecording(); }
+                finally { retryReplacementPromptOpen = false; }
+                // The modal may outlive expiry or a discard. Never clear a different recording.
+                if (choice == MessageBoxResult.Yes && ReferenceEquals(failedAudio.Live(DateTimeOffset.UtcNow), waiting))
+                {
+                    failedAudio.Clear();
+                    RefreshRetryAffordances();
+                    ShowPill();
+                    SetStatus("Recording discarded", "Return to your text box and press the shortcut again", PillState.Idle);
+                }
+                else RefreshRetryAffordances();
+                commandRecording = false; noteInsertTarget = null; practiceInsert = false; holdSession = false;
+                ScheduleIdleHide();
+                return;
+            }
             HideUndoButton();
             undoBuffer.Clear();
             LearningFeedback.Cancel("Learning check stopped because a new dictation started.");
@@ -1092,10 +1113,12 @@ public partial class MainWindow : Window
             }
             else chunkSession!.Update(wav[44..]);
             string raw = await chunkSession!.FinishAsync(wav);
+            if (retried && (retryDiscarded || !RetryStillAvailable())) return;
             string? captureReview = CaptureReview.Explanation(captureLimited, false, captureInterrupted, chunkSession.NeedsReview);
             if (captureReview != null)
             {
                 SaveRecovery(raw, captureReview, false);
+                new RecoveryWindow(raw, captureReview, mayHaveTyped: false).Show();
                 return;
             }
             if (chunkSession.UsedFullRecordingFallback) { Diagnostics.Record(DiagnosticKind.TranscriptionFallback, DiagnosticStage.Transcription); SetStatus("Heard you", "Full recording retry used", PillState.Working); }
@@ -1415,6 +1438,7 @@ public partial class MainWindow : Window
                     new ComparisonWindow(raw, corrected, polishedText, TranscribeLabel() + (chunkSession!.UsedFullRecordingFallback ? " · full WAV retry" : chunkSession.ChunkCount > 0 ? " · chunked" : " · full recording"), transcriptionTimer.Elapsed, formattingTime, firstDeltaTime, formattingError, ModelLabel(formattingModel), usedFallback, cloudText && preferences.Polish && !isSnippet, preferences.UsePersonalization, PlaybackPrivacy.ForWindow(wav, preRollUsed), preferences.Microphone ?? "Windows default (may change after restart)", formatterChoice.Reason, isSnippet ? expansion : null).Show();
                 return;
             }
+            if (retried && (retryDiscarded || !RetryStillAvailable())) { recoverableText = null; return; }
             // Never review, insert, or record a missing result. This also makes the
             // non-null invariant explicit after the early-return streaming paths.
             if (recoverableText is not string resultText)
@@ -1463,13 +1487,22 @@ public partial class MainWindow : Window
                 LocalActivation.Observe(keyReady: true, dictationSucceeded: true);
                 Diagnostics.Record(DiagnosticKind.OutputLatency, DiagnosticStage.Insertion, durationMs: stopToInsertion.ElapsedMilliseconds);
                 noteInsertTarget = null;
-                SetStatus(practiceInsert ? "Practice text ready" : "Note updated", practiceInsert ? "Try another style or sentence" : "Saved automatically", PillState.Done);
+                SetStatus(formattingError != null ? "Added without cleanup" : practiceInsert ? "Practice text ready" : "Note updated",
+                    formattingError != null ? "AI cleanup failed; your original words were added" : practiceInsert ? "Try another style or sentence" : "Saved automatically", PillState.Done);
                 return;
             }
             // A discard that landed while this retry was finishing has the last word: nothing is
             // typed, and the retry's cleanup reports the discard. Without this check the text could
             // still appear after the user let the recording go.
             if (retried && retryDiscarded) { recoverableText = null; return; }
+            if (retried && !RetryStillAvailable()) { recoverableText = null; return; }
+            if (retried && (Native.CaptureForeground().ProcessId != targetProcessId ||
+                RetryTargetPolicy.Decide(target, targetControl, Native.GetForegroundWindow(), Native.FocusedControl(target)) != RetryTarget.SameField))
+            {
+                SaveRecovery(resultText, RetryCopy.TargetChangedDetail, allowUnsafeCopy, false);
+                recoverableText = null;
+                return;
+            }
             session.Insert(insertedText, target, targetControl, polishedText != null && firstWordTimer != null ? firstWordTimer.Observe : null, ValidateSettingsTarget);
             Diagnostics.Record(DiagnosticKind.DictationSucceeded, DiagnosticStage.Insertion, durationMs: diagnosticDictationTimer?.ElapsedMilliseconds);
             LocalActivation.Observe(keyReady: true, dictationSucceeded: true);
@@ -1491,7 +1524,7 @@ public partial class MainWindow : Window
             // Retries clear recordingHistoryTarget; this guard is additional defence in depth.
             if (preferences.HistoryEnabled && !isSnippet && !retried) _ = SaveHistoryAsync(raw, resultText, preRollUsed ? Array.Empty<byte>() : wav, preferences.HistoryAudioEnabled && !preRollUsed, preRollUsed ? HistoryEntry.PreRollReason : null, recordingHistoryTarget, recordingHistoryGeneration, lifetime.Token);
             recoverableText = null;
-            if (formattingError != null) SetStatus("Typed untidied", usedFallback ? $"{formattingError} · cleanup failed" : formattingError, PillState.Done);
+            if (formattingError != null) SetStatus("Typed untidied", $"AI cleanup failed; text was typed without it. {formattingError}", PillState.Done);
             else if (isSnippet) SetStatus("Phrase typed", "AI formatting skipped", PillState.Done);
             else if (polishedText != null) SetCompletionStatus(firstWordTimer, formattingModel, usedFallback);
             else SetStatus("Ready", shortcutLabel, PillState.Idle);
@@ -1502,7 +1535,14 @@ public partial class MainWindow : Window
         catch (Exception ex) when (ex is TimeoutException || (ex is OperationCanceledException && sessionToken.IsCancellationRequested))
         {
             Diagnostics.Record(DiagnosticKind.DictationFailed, stage == "Microphone" ? DiagnosticStage.Microphone : stage == "Transcription" ? DiagnosticStage.Transcription : stage == "Formatting" ? DiagnosticStage.Formatting : DiagnosticStage.Insertion, ex, durationMs: diagnosticDictationTimer?.ElapsedMilliseconds);
-            if (recoverableText != null) { SaveRecovery(recoverableText, "Processing was cancelled or timed out. Check the target before copying; text may already have been sent.", allowUnsafeCopy, true); recoverableText = null; }
+            if (recoverableText != null)
+            {
+                bool duringFormatting = stage == "Formatting";
+                SaveRecovery(recoverableText, duringFormatting
+                    ? "AI cleanup did not finish. This is your text without AI cleanup; nothing was typed."
+                    : "Processing was cancelled or timed out. Check the target before copying; text may already have been sent.", allowUnsafeCopy, !duringFormatting);
+                recoverableText = null;
+            }
             else if (ex is TimeoutException)
             {
                 // A budget running out is transient: offer the same recording again.
@@ -1619,10 +1659,19 @@ public partial class MainWindow : Window
         }
         retryOffered = true;
         ShowPill();
-        SetStatus(retryAttempt ? RetryCopy.RetryFailedTitle : RetryCopy.FailureTitle, RetryCopy.FailureDetail, PillState.Problem);
+        SetStatus(retryAttempt ? RetryCopy.RetryFailedTitle : RetryCopy.FailureTitle, RetryCopy.Detail(verdict.Category, failed.ExpiresAt), PillState.Problem);
         RefreshRetryAffordances();
         notificationArea?.ShowRetryAvailable();
         return RetryOffer.Offered;
+    }
+
+    private bool RetryStillAvailable()
+    {
+        if (retryDiscarded) return false;
+        if (failedAudio.Live(DateTimeOffset.UtcNow) != null) return true;
+        RefreshRetryAffordances();
+        SetStatus(RetryCopy.ExpiredTitle, RetryCopy.ExpiredDetail, PillState.Problem);
+        return false;
     }
 
     private void RetryFailedClicked(object sender, RoutedEventArgs e) => RetryFailedDictation();
@@ -1677,14 +1726,13 @@ public partial class MainWindow : Window
         string key;
         try
         {
-            if (!EngineReady()) throw new InvalidOperationException("A Groq key or offline speech language is needed before a retry can be sent.");
+            if (!TranscriptionSetup.IsReady(failed.Settings, KeyStore.Exists)) throw new InvalidOperationException("A Groq key or offline speech language is needed before a retry can be sent.");
             key = KeyStore.Exists ? KeyStore.Load() : "";
         }
         catch
         {
-            // RT-03: a missing or unreadable key cannot succeed on a second attempt, so the
-            // recording is released instead of being kept for a retry that cannot work.
-            failedAudio.Clear();
+            // Do not send until configuration is fixed; preserve the original in-memory offer
+            // until its original expiry so the user can correct the key.
             RefreshRetryAffordances();
             ShowPill();
             ShowGarden();
@@ -1731,7 +1779,8 @@ public partial class MainWindow : Window
             session.BeginProcessing();
             // RT-09/RT-10: the words go back into the field that failed, or to recovery when that
             // field is no longer in front. Never into whatever the user happens to be looking at.
-            if (RetryTargetPolicy.Decide(target, targetControl, Native.GetForegroundWindow(), Native.FocusedControl(target)) == RetryTarget.SameField)
+            if (Native.CaptureForeground().ProcessId == targetProcessId &&
+                RetryTargetPolicy.Decide(target, targetControl, Native.GetForegroundWindow(), Native.FocusedControl(target)) == RetryTarget.SameField)
                 await ProcessDictationAsync(null, failed.Audio, retried: true, savedPreRollUsed: failed.PreRollUsed, savedCaptureLimited: failed.CaptureLimited, savedCaptureInterrupted: failed.CaptureInterrupted);
             else await TranscribeToRecoveryAsync(failed);
         }
@@ -1777,11 +1826,17 @@ public partial class MainWindow : Window
             var single = new ChunkedTranscription(Preferences.TranscribeAfterSeconds, TranscriptionSetup.CompressionFor(failed.Settings, failed.Snapshot.CompressionKbps), failed.Snapshot.Hints,
                 (audio, opus, prompt, token) => session.TranscribeAsync(audio, opus, recordingKey!, failed.Snapshot.Language, prompt, token),
                 recordingCancellation!.Token);
+            if (failed.Audio.Length - 44 >= 100 * 32000)
+            {
+                single.EnableLongMode();
+                single.UpdateWindow(failed.Audio[44..], 0);
+            }
             string text = (await single.FinishAsync(failed.Audio)).Trim();
             if (text.Length == 0) throw new InvalidOperationException("A transcription chunk was empty.");
             // The same last word: a discard during the final stretch opens no window and keeps no
             // copy, so the words the user let go cannot come back as a review window.
             if (retryDiscarded) return;
+            if (!RetryStillAvailable()) return;
             string explanation = CaptureReview.Explanation(failed.CaptureLimited, false, failed.CaptureInterrupted, single.NeedsReview)
                 ?? RetryCopy.TargetChangedDetail;
             SaveRecovery(text, explanation, false);
@@ -2468,6 +2523,11 @@ public partial class MainWindow : Window
             var choice = IvyDialog.Show(message + "\n\nOpen Ivy Say Settings to choose a microphone?", "Ivy Say · Microphone", MessageBoxButton.YesNo, MessageBoxImage.Warning);
             if (choice == MessageBoxResult.Yes)
                 Dispatcher.BeginInvoke(new Action(() => ShowSettings("start")));
+        }
+        else if (stage == "Transcription" && ex is HttpRequestException { StatusCode: System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden })
+        {
+            var choice = IvyDialog.Show(message + "\n\nOpen Settings to check your key?", "Ivy Say · Transcription", MessageBoxButton.YesNo, MessageBoxImage.Warning);
+            if (choice == MessageBoxResult.Yes) Dispatcher.BeginInvoke(new Action(() => ShowSettings("start")));
         }
         else IvyDialog.Show(message, "Ivy Say · " + stage, MessageBoxButton.OK, MessageBoxImage.Warning);
     }

@@ -19,7 +19,19 @@ internal static class FailureDetails
         // a sentence that is not listed, so the two cannot drift apart again.
         if (error is InvalidOperationException && IsAudioAdvice(error.Message)) return $"{stage}: {error.Message}";
         if (error is HttpRequestException { StatusCode: not null } http)
-            return $"{stage}: Groq returned HTTP {(int)http.StatusCode.Value}. Check your API key, account limits, and network connection.";
+        {
+            string cause = (int)http.StatusCode.Value switch
+            {
+                401 => "Groq rejected the API key. Check the key in Settings.",
+                403 => "Groq denied access. Check the key and account permissions.",
+                408 => "Groq timed out. Check your connection and try again.",
+                429 => "Groq's rate or usage limit was reached. Check account limits and try again later.",
+                413 => "Groq refused this recording because it is too large. Try a shorter dictation.",
+                >= 500 => "Groq is temporarily unavailable. Try again later.",
+                _ => $"Groq rejected the request (HTTP {(int)http.StatusCode.Value}). Check your settings."
+            };
+            return $"{stage}: {cause}";
+        }
         if (error is HttpRequestException transport)
         {
             string cause = transport.HttpRequestError switch
@@ -29,7 +41,7 @@ internal static class FailureDetails
                 HttpRequestError.ProxyTunnelError => "The network proxy could not connect. Check your proxy or VPN settings.",
                 _ => "Could not reach Groq. Check your internet, VPN or firewall."
             };
-            return $"{stage}: {cause} After reconnecting, start a new dictation; you do not need to restart Ivy Say.";
+            return $"{stage}: {cause} If a retry is offered, you can resend the same recording after reconnecting.";
         }
         if (error is TimeoutException or OperationCanceledException)
             return stage == "Microphone" ? "Microphone: No audio arrived in time. Check Windows microphone permissions and the selected device, then try again." : $"{stage}: The request timed out. Check your connection and try again.";

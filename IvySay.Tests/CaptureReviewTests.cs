@@ -6,6 +6,15 @@ namespace IvySay.Tests;
 public class CaptureReviewTests
 {
     [Fact]
+    public void CutOffWithMissingChunksStillExplainsMarkers()
+    {
+        string? message = CaptureReview.Explanation(true, false, true, true);
+        Assert.NotNull(message);
+        Assert.Contains("memory limit", message);
+        Assert.Contains("missing or uncertain", message);
+    }
+
+    [Fact]
     public void CompleteCaptureNeedsNoSpecialReview() =>
         Assert.Null(CaptureReview.Explanation(false, false, false, false));
 

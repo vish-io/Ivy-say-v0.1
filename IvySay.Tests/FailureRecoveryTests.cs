@@ -21,6 +21,22 @@ public class FailureRecoveryTests
     private static string Read(string relative) => File.ReadAllText(Path.Combine(RepoRoot(), relative));
 
     [Fact]
+    public void RetryReplacementAndUncertainTranscriptAreGuarded()
+    {
+        string code = Read("IvySay/MainWindow.xaml.cs");
+        int prompt = code.IndexOf("IvyDialog.ConfirmDiscardForNewRecording()", StringComparison.Ordinal);
+        int identity = code.IndexOf("ReferenceEquals(failedAudio.Live(DateTimeOffset.UtcNow), waiting)", prompt, StringComparison.Ordinal);
+        int clear = code.IndexOf("failedAudio.Clear();", identity, StringComparison.Ordinal);
+        int stop = code.IndexOf("return;", clear, StringComparison.Ordinal);
+        int begin = code.IndexOf("if (!session.TryBegin())", stop, StringComparison.Ordinal);
+        Assert.True(prompt >= 0 && identity > prompt && clear > identity && stop > clear && begin > stop);
+        Assert.Contains("if (retried && (retryDiscarded || !RetryStillAvailable())) return;", code);
+        Assert.Contains("new RecoveryWindow(raw, captureReview, mayHaveTyped: false).Show();", code);
+        Assert.Contains("if (retried && !RetryStillAvailable()) { recoverableText = null; return; }", code);
+        Assert.Contains("TranscriptionSetup.IsReady(failed.Settings, KeyStore.Exists)", code);
+    }
+
+    [Fact]
     public void WorkingPillOffersAVisibleCancelThatDoesNotTakeFocus()
     {
         var doc = XDocument.Parse(Read("IvySay/MainWindow.xaml"));
