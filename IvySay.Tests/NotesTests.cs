@@ -129,6 +129,25 @@ public class NotesStoreTests : IDisposable
     }
 
     [Fact]
+    public async Task OversizedEditFailsWithoutTruncatingTheStoredNote()
+    {
+        var saved = await NotesStore.SaveAsync(root, New("keep the original"), CancellationToken.None);
+        saved.Body = new string('x', 200_001);
+        await Assert.ThrowsAsync<ArgumentException>(() => NotesStore.SaveAsync(root, saved, CancellationToken.None));
+        Assert.Equal("keep the original", NotesStore.List(root).Single().Body);
+        Assert.Equal(200_001, saved.Body.Length);
+    }
+
+    [Fact]
+    public void InaccessibleNoteCannotAppearAsAnEmptyFolder()
+    {
+        string path = Path.Combine(root, "blocked.md");
+        File.WriteAllText(path, "not available");
+        using var locked = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        Assert.Throws<IOException>(() => NotesStore.List(root));
+    }
+
+    [Fact]
     public void TheListSurvivesADamagedFile()
     {
         var good = NotesStore.SaveAsync(root, New("a perfectly fine note"), CancellationToken.None).GetAwaiter().GetResult();

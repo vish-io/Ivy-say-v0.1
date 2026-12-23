@@ -12,7 +12,7 @@ public class PreRollHistoryTests
         var entry = JsonSerializer.Deserialize<HistoryEntry>("{\"Raw\":\"hello\",\"Result\":\"hello\",\"HasAudio\":false}");
         Assert.NotNull(entry);
         Assert.Null(entry!.AudioOmittedReason);
-        Assert.Equal("", HistoryEntry.AudioExplanation(entry));
+        Assert.Contains("No audio is available", HistoryEntry.AudioExplanation(entry));
     }
 
     [Fact]
@@ -24,7 +24,7 @@ public class PreRollHistoryTests
         Assert.Null(normal.Audio);
         Assert.False(normal.HasAudio);
         Assert.Null(normal.AudioOmittedReason);
-        Assert.Equal("", HistoryEntry.AudioExplanation(normal));
+        Assert.Contains("No audio is available", HistoryEntry.AudioExplanation(normal));
     }
 
     [Fact]
@@ -33,8 +33,8 @@ public class PreRollHistoryTests
         var entry = new HistoryEntry { HasAudio = false, AudioOmittedReason = "PreRoll" };
         var roundTrip = JsonSerializer.Deserialize<HistoryEntry>(JsonSerializer.Serialize(entry));
         Assert.Equal("Audio was not saved for this dictation because pre-roll was used.", HistoryEntry.AudioExplanation(roundTrip));
-        Assert.Equal("", HistoryEntry.AudioExplanation(new HistoryEntry { HasAudio = false }));
-        Assert.Equal("", HistoryEntry.AudioExplanation(new HistoryEntry { HasAudio = false, AudioOmittedReason = "Other" }));
+        Assert.Contains("No audio is available", HistoryEntry.AudioExplanation(new HistoryEntry { HasAudio = false }));
+        Assert.Contains("No audio is available", HistoryEntry.AudioExplanation(new HistoryEntry { HasAudio = false, AudioOmittedReason = "Other" }));
         Assert.Equal("", HistoryEntry.AudioExplanation(new HistoryEntry { HasAudio = true, AudioOmittedReason = "PreRoll" }));
     }
 }

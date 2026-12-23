@@ -163,7 +163,7 @@ public partial class MainWindow : Window
         ProcessingDetail.MaxWidth = IslandGeometry.DetailMaxWidth;
         // The tray icon must exist before anything that can be slow or throw, and the pill
         // fallback is wired into it so a broken pill never strands the user.
-        try { notificationArea = new NotificationArea(ShowSettingsFromMenu, () => Application.Current.Shutdown(), RecoverLast, ChangeMode, () => pendingRecovery != null, () => FormattingModes.Label(Preferences.Load().FormattingMode), ShowRecoveryMenu, ToggleNotes, ShowGarden, () => UndoOrCopyLast(restoreTarget: true), HasUndoOrCopy, UndoActionLabel, RetryFailedDictation, DiscardFailedDictation, HasFailedAudio); }
+        try { notificationArea = new NotificationArea(ShowSettingsFromMenu, RequestQuit, RecoverLast, ChangeMode, () => pendingRecovery != null, () => FormattingModes.Label(Preferences.Load().FormattingMode), ShowRecoveryMenu, ToggleNotes, ShowGarden, () => UndoOrCopyLast(restoreTarget: true), HasUndoOrCopy, UndoActionLabel, RetryFailedDictation, DiscardFailedDictation, HasFailedAudio); }
         catch { notificationArea = null; } // Do not hide the only UI if the tray icon cannot be created.
         double startAnchor = SystemParameters.WorkArea.Left + SystemParameters.WorkArea.Width / 2;
         try
@@ -368,7 +368,7 @@ public partial class MainWindow : Window
     private bool AnyOtherIvyWindowOpen(Window? except = null) => Application.Current.Windows.OfType<Window>().Any(w => w != this && w != except && w != selectionBubble && w.IsVisible);
     private bool CanApplyUpdate() => CanApplyUpdate(AutomaticUpdates.UserIdle());
     private bool CanApplyUpdate(bool idle) => UpdatePolicy.CanInstall(stagedUpdate != null && !updateApplying && !updateCheckRunning && DateTime.UtcNow >= nextInstallAttemptUtc && !AutomaticUpdates.HasRecentFailure(), busy, recorder != null, holdSession, shortcutCapture, pendingRecovery != null,
-        AnyOtherIvyWindowOpen() || MenuOpen(), idle);
+        AnyOtherIvyWindowOpen() || MenuOpen() || failedAudio.Live(DateTimeOffset.UtcNow) != null || notesWindow?.HasUnsavedChanges == true, idle);
     // The install pass. Two faults made updates stop arriving for some users:
     //   1. It required a full untouched minute of the whole machine, polled every fifteen seconds.
     //      Someone who types, dictates or moves the mouse more often than once a minute never
@@ -665,6 +665,22 @@ public partial class MainWindow : Window
                 ScheduleIdleHide();
                 return;
             }
+            if (pendingRecovery is { } previousText)
+            {
+                retryReplacementPromptOpen = true;
+                MessageBoxResult choice;
+                try { choice = IvyDialog.ConfirmDiscardRecovery(quitting: false); }
+                finally { retryReplacementPromptOpen = false; }
+                if (choice == MessageBoxResult.Yes && pendingRecovery == previousText)
+                {
+                    pendingRecovery = null;
+                    ShowPill();
+                    SetStatus("Recovery text discarded", "Return to your text box and press the shortcut again", PillState.Idle);
+                }
+                commandRecording = false; noteInsertTarget = null; practiceInsert = false; holdSession = false;
+                ScheduleIdleHide();
+                return;
+            }
             HideUndoButton();
             undoBuffer.Clear();
             LearningFeedback.Cancel("Learning check stopped because a new dictation started.");
@@ -859,7 +875,7 @@ public partial class MainWindow : Window
             });
             await preview.Completion;
             return new CommandAcceptResult(preview.Accepted, preview.AcceptanceMessage,
-                preview.KeepForRecovery && !preview.Discarded);
+                preview.KeepForRecovery && !preview.Discarded, preview.Candidate);
         }
         finally
         {
@@ -924,7 +940,7 @@ public partial class MainWindow : Window
         {
             // Input may have reached the target before a focus check failed. Closing the preview
             // is safer than offering a second Accept that could type the result twice.
-            return new(true, "Insertion could not be confirmed. Check the target; some text may already be present.");
+            return new(true, "Insertion could not be confirmed. Check the target; some text may already be present.", true);
         }
         if (!pressEnter) return new(true, null);
         try
@@ -1207,12 +1223,14 @@ public partial class MainWindow : Window
                     // Recover last dictation. Only the user's explicit Discard drops it.
                     if (!reviewed.KeepForRecovery) recoverableText = null;
                     if (reviewed.KeepForRecovery)
-                        SaveRecovery(output, reviewed.Message ?? "The change could not be inserted. Review before copying.", false, true);
+                        SaveRecovery(reviewed.Candidate ?? output, reviewed.Message ?? "The change could not be inserted. Review before copying.", false, true);
                     else
                         SetStatus("Discarded", "Nothing was inserted", PillState.Idle);
                     return;
                 }
                 recoverableText = null;
+                if (reviewed.KeepForRecovery)
+                    SaveRecovery(reviewed.Candidate ?? output, reviewed.Message ?? "Some text may already be present. Check the target before copying.", false, true);
                 Diagnostics.Record(DiagnosticKind.DictationSucceeded, DiagnosticStage.Insertion, durationMs: diagnosticDictationTimer?.ElapsedMilliseconds);
                 LocalActivation.Observe(keyReady: true, dictationSucceeded: true);
                 if (string.IsNullOrWhiteSpace(reviewed.Message)) SetStatus("Done", "Ask Ivy complete", PillState.Done);
@@ -1744,6 +1762,15 @@ public partial class MainWindow : Window
     // on its own when the network comes back (RT-12).
     private async Task RetryFailedDictationAsync()
     {
+        if (pendingRecovery is { } previousText)
+        {
+            if (IvyDialog.ConfirmDiscardRecovery(quitting: false) == MessageBoxResult.Yes && pendingRecovery == previousText)
+            {
+                pendingRecovery = null;
+                SetStatus("Recovery text discarded", "Choose Retry failed dictation again", PillState.Idle);
+            }
+            return;
+        }
         var failed = failedAudio.Live(DateTimeOffset.UtcNow);
         RefreshRetryAffordances();
         if (failed == null)
@@ -2542,7 +2569,21 @@ public partial class MainWindow : Window
             SetStatus("Listening", "Press shortcut again to finish", PillState.Listening);
         }
     }
-    private void QuitPill(object sender, RoutedEventArgs e) => Application.Current.Shutdown();
+    private void QuitPill(object sender, RoutedEventArgs e) => RequestQuit();
+    private bool quitPromptOpen;
+    private async void RequestQuit()
+    {
+        if (quitPromptOpen) return;
+        quitPromptOpen = true;
+        try
+        {
+            if ((pendingRecovery != null || failedAudio.Live(DateTimeOffset.UtcNow) != null || recorder != null || busy) &&
+                IvyDialog.ConfirmDiscardRecovery(quitting: true) != MessageBoxResult.Yes) return;
+            if (notesWindow != null && !await notesWindow.PrepareForQuitAsync()) return;
+            Application.Current.Shutdown();
+        }
+        finally { quitPromptOpen = false; }
+    }
     // The pill is the primary surface for a problem, and a dialog is reserved for the first
     // time a given problem appears. Pressing the shortcut again used to raise the same modal
     // on every attempt, which made a mic that was merely busy feel like the app was broken.
@@ -2798,7 +2839,7 @@ public partial class MainWindow : Window
             RefreshGarden();
         };
         page.OpenHistoryRequested = ShowHistory;
-        page.Exit = () => Application.Current.Shutdown();
+        page.Exit = RequestQuit;
         // Settings shows the same fact the pill does: the key on the button, and one line
         // underneath saying whether Windows actually accepted it.
         page.ReportShortcutProblem(shortcutProblem);

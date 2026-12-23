@@ -6,7 +6,7 @@ using System.Windows.Media;
 
 namespace IvySay;
 
-public sealed record CommandAcceptResult(bool Inserted, string? Message, bool KeepForRecovery = false);
+public sealed record CommandAcceptResult(bool Inserted, string? Message, bool KeepForRecovery = false, string? Candidate = null);
 
 // The decision surface for Ask Ivy. The model never gets to type into the user's document on its
 // own: it produces a candidate here, and only Accept sends it to the same target checks the rest
@@ -29,6 +29,7 @@ public partial class CommandPreviewWindow : Window
     public bool Discarded { get; private set; }
     public bool KeepForRecovery { get; private set; }
     public string? AcceptanceMessage { get; private set; }
+    internal string Candidate => result;
     internal Task Completion => completion.Task;
 
     public CommandPreviewWindow(string original, string result, string instruction, string? appName, bool pressEnter,
@@ -227,6 +228,7 @@ public partial class CommandPreviewWindow : Window
         if (outcome.Inserted)
         {
             Accepted = true;
+            KeepForRecovery = outcome.KeepForRecovery;
             AcceptanceMessage = outcome.Message;
             busy = false;
             closeAllowed = true;

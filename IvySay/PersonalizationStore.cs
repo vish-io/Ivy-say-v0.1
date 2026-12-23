@@ -37,6 +37,8 @@ internal static class PersonalizationStore
     }
     public static void Save(PersonalizationData data)
     {
+        // Never replace an unreadable encrypted store with defaults on an incidental save.
+        if (cached == null && File.Exists(FilePath)) _ = Load();
         if (data.Vocabulary.Length > 1000 || data.LearnedWords.Length > 1000 || data.Corrections.Length > 4500 || data.Snippets.Length > 10000 || data.ApprovedSnippetNames is null || data.ApprovedSnippetNames.Length > 2100) throw new ArgumentException("Personalization is too long.");
         if (data.Vocabulary.Any(c => char.IsControl(c) && c is not ('\r' or '\n' or '\t'))) throw new ArgumentException("Vocabulary contains unsupported characters.");
         if (data.LearnedWords.Any(c => char.IsControl(c) && c is not ('\r' or '\n'))) throw new ArgumentException("Learned words contain unsupported characters.");

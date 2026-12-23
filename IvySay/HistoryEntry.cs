@@ -18,5 +18,6 @@ internal sealed class HistoryEntry
 
     internal static string AudioExplanation(HistoryEntry? entry) =>
         entry is { HasAudio: false, AudioOmittedReason: PreRollReason }
-            ? "Audio was not saved for this dictation because pre-roll was used." : "";
+            ? "Audio was not saved for this dictation because pre-roll was used."
+            : entry is { HasAudio: false } ? "No audio is available for this entry; it was not saved or was deleted." : "";
 }

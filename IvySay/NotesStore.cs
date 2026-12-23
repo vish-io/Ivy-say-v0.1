@@ -142,8 +142,8 @@ internal static class NotesStore
         return note;
     }
 
-    // Every note on disk. A file that cannot be read is skipped rather than failing the list:
-    // one damaged note must not hide the other forty.
+    // Every note on disk. An inaccessible file must be reported rather than silently
+    // presenting a partial or empty list as the complete set of notes.
     public static IReadOnlyList<Note> List(string? configured)
     {
         string folder = Folder(configured);
@@ -157,16 +157,16 @@ internal static class NotesStore
                 try
                 {
                     string text = File.ReadAllText(path);
-                    if (text.Length > MaxBodyChars) text = text[..MaxBodyChars];
+                    if (text.Length > MaxBodyChars + 1024) throw new IOException("A note exceeds the supported reading limit.");
                     var note = Parse(text, Guid.Empty, File.GetLastWriteTimeUtc(path));
                     if (note == null || note.Id == Guid.Empty) continue;
                     if (note.Title.Length == 0) note.Title = AutomaticTitle(note.Body);
                     notes.Add(note);
                 }
-                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { throw new IOException("A note could not be read.", e); }
             }
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { throw new IOException("The notes folder could not be read.", e); }
         return Sort(notes);
     }
 
@@ -178,6 +178,7 @@ internal static class NotesStore
 
     public static async Task<Note> SaveAsync(string? configured, Note note, CancellationToken token)
     {
+        if (note.Body.Length > MaxBodyChars) throw new ArgumentException("Note exceeds the save limit.");
         string folder = EnsureFolder(configured);
         await Gate.WaitAsync(token).ConfigureAwait(false);
         try
@@ -186,7 +187,6 @@ internal static class NotesStore
             if (note.CreatedUtc == default) note.CreatedUtc = DateTimeOffset.UtcNow;
             note.ModifiedUtc = DateTimeOffset.UtcNow;
             note.Title = SanitizeTitle(note.Title.Length > 0 ? note.Title : AutomaticTitle(note.Body));
-            if (note.Body.Length > MaxBodyChars) note.Body = note.Body[..MaxBodyChars];
             string path = PathFor(folder, note.Id);
             // Keep the previous body as a version before overwriting it. Bounded, so a folder of
             // notes does not grow without limit.
@@ -221,7 +221,6 @@ internal static class NotesStore
             string versions = Path.Combine(VersionsFor(folder), id.ToString("N"));
             if (Directory.Exists(versions)) Directory.Delete(versions, true);
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         finally { Gate.Release(); }
     }
 
@@ -267,10 +266,10 @@ internal static class NotesStore
             foreach (var file in new DirectoryInfo(directory).GetFiles("*.md").OrderByDescending(f => f.Name))
             {
                 try { result.Add(new NoteVersion { SavedUtc = file.LastWriteTimeUtc, Body = File.ReadAllText(file.FullName) }); }
-                catch (IOException) { }
+                catch (IOException e) { throw new IOException("An earlier copy could not be read.", e); }
             }
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { throw new IOException("Earlier copies could not be read.", e); }
         return result;
     }
 
@@ -295,10 +294,10 @@ internal static class NotesStore
                     note.DeletedUtc = File.GetLastWriteTimeUtc(path);
                     notes.Add(note);
                 }
-                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { throw new IOException("A deleted note could not be read.", e); }
             }
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { throw new IOException("Trash could not be read.", e); }
         return notes.OrderByDescending(n => n.DeletedUtc).ToList();
     }
 
@@ -349,10 +348,10 @@ internal static class NotesStore
             if (!Directory.Exists(directory)) return 0;
             foreach (string path in Directory.EnumerateFiles(directory, "*.md", SearchOption.TopDirectoryOnly))
             {
-                try { File.Delete(path); removed++; } catch (IOException) { }
+                File.Delete(path); removed++;
             }
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { throw new IOException("Trash could not be emptied.", e); }
         return removed;
     }
 

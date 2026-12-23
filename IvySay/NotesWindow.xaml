@@ -23,7 +23,7 @@
           <TextBox x:Name="SearchBox" Tag="Search notes (Ctrl+F)" AutomationProperties.Name="Search notes" TextChanged="SearchChanged"/>
           <!-- Deleted notes are kept for a week. Without a way to look, "Trash" was a folder name
                in a help sentence rather than a feature the app actually had. -->
-          <Button x:Name="TrashButton" Grid.Column="1" Content="Trash" Click="ToggleTrash" Margin="8,0,0,0" Padding="10,0" Background="{StaticResource secondary}" Foreground="{StaticResource foreground}" FontSize="12" AutomationProperties.Name="Show deleted notes" ToolTip="Deleted notes stay here for a week"/>
+          <Button x:Name="TrashButton" Grid.Column="1" Content="Trash" Click="ToggleTrash" Margin="8,0,0,0" Padding="10,0" Background="{StaticResource secondary}" Foreground="{StaticResource foreground}" FontSize="12" AutomationProperties.Name="Show deleted notes" ToolTip="Deleted notes stay here for seven days; earlier copies are deleted immediately"/>
         </Grid>
         <ListBox x:Name="NoteList" Grid.Row="1" SelectionChanged="NoteSelected" ItemContainerStyle="{StaticResource NoteRowStyle}" Background="{StaticResource card}" Foreground="{StaticResource foreground}" BorderBrush="{StaticResource border}" BorderThickness="1" HorizontalContentAlignment="Stretch" Padding="0" AutomationProperties.Name="Notes list">
           <ListBox.ItemTemplate>
@@ -66,6 +66,7 @@
           <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
           <TextBlock x:Name="SaveState" Style="{StaticResource HintText}" VerticalAlignment="Center" TextWrapping="Wrap"/>
           <WrapPanel x:Name="LiveActions" Grid.Column="1">
+            <Button Content="Retry save" Click="RetrySave" AutomationProperties.Name="Retry saving this note" Margin="0,0,8,0"/>
             <Button Content="Copy" Click="CopyNote" AutomationProperties.Name="Copy this note" Margin="0,0,8,0"/>
             <Button x:Name="PinButton" Content="Pin" Click="TogglePin" AutomationProperties.Name="Pin this note" Background="{StaticResource secondary}" Foreground="{StaticResource foreground}" Margin="0,0,8,0"/>
             <Button Content="Earlier copies" Click="ShowVersions" AutomationProperties.Name="Note versions" Background="{StaticResource secondary}" Foreground="{StaticResource foreground}" Margin="0,0,8,0"/>

@@ -745,7 +745,7 @@ public partial class GardenWindow : Window
         catch (Exception)
         {
             HistoryListCard.Visibility = Visibility.Collapsed;
-            HistoryEmpty.Text = "Couldn't read your history. You can delete it and start again.";
+            HistoryEmpty.Text = "Couldn't read your history. Check Windows account access or restore a known backup; recovery is not guaranteed.";
             if (focus) FocusHistory();
         }
     }
@@ -900,6 +900,8 @@ public partial class GardenWindow : Window
             if (!IsLoaded || currentPage != HistoryIndex || version != historyPlaybackVersion || item.Audio == null)
             {
                 if (item.Audio != null) CryptographicOperations.ZeroMemory(item.Audio);
+                else if (IsLoaded && currentPage == HistoryIndex && version == historyPlaybackVersion)
+                    SetLiveStatus(HistoryStatus, "Audio is no longer available. It may have been deleted or expired.");
                 return;
             }
             historyAudio = item.Audio;

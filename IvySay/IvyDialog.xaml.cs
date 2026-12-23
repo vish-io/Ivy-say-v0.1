@@ -54,6 +54,38 @@ public partial class IvyDialog : Window
         return dialog.result;
     }
 
+    public static MessageBoxResult ConfirmDiscardRecovery(bool quitting)
+    {
+        var dialog = new IvyDialog(quitting
+            ? "Recoverable text or audio is held only in memory. Quitting discards it; you can keep working to review or copy it first."
+            : "Recoverable text is still held in memory. Starting another attempt may replace it. Review or copy it first, or discard it explicitly.",
+            quitting ? "Quit and discard recovery?" : "Discard recoverable text?", MessageBoxButton.YesNo, MessageBoxImage.Warning);
+        dialog.YesButton.Content = quitting ? "Quit and discard" : "Discard text";
+        dialog.NoButton.Content = "Keep working";
+        var owner = Application.Current?.Windows.OfType<Window>().FirstOrDefault(w => w.IsVisible && w.IsActive)
+                    ?? (Application.Current?.MainWindow is { IsVisible: true } main ? main : null);
+        if (owner != null) { dialog.Owner = owner; dialog.Topmost = owner.Topmost; dialog.WindowStartupLocation = WindowStartupLocation.CenterOwner; }
+        else dialog.WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        dialog.ShowDialog();
+        return dialog.result;
+    }
+
+    // Yes retries, No keeps editing, OK explicitly discards. Escape always keeps editing.
+    public static MessageBoxResult ConfirmUnsavedNote()
+    {
+        var dialog = new IvyDialog("Your latest changes are not saved. Retry saving, keep editing, or discard those changes.",
+            "Note not saved", MessageBoxButton.YesNo, MessageBoxImage.Warning);
+        dialog.YesButton.Content = "Retry save";
+        dialog.NoButton.Content = "Keep editing";
+        dialog.OkButton.Content = "Discard changes";
+        dialog.OkButton.Visibility = Visibility.Visible;
+        var owner = Application.Current?.Windows.OfType<Window>().FirstOrDefault(w => w.IsVisible && w.IsActive);
+        if (owner != null) { dialog.Owner = owner; dialog.Topmost = owner.Topmost; dialog.WindowStartupLocation = WindowStartupLocation.CenterOwner; }
+        else dialog.WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        dialog.ShowDialog();
+        return dialog.result;
+    }
+
     // This offer reuses the existing dialog and preserves its conservative close behavior.
     private static IvyDialog CreatePreRollOffer(bool keeperReady)
     {

@@ -19,6 +19,10 @@ public partial class NotesWindow : Window
     private Note? current;
     private bool loading;
     private bool dirty;
+    private long editRevision;
+    private readonly SemaphoreSlim saveGate = new(1, 1);
+    private bool navigating, closingApproved, readFailed;
+    internal bool HasUnsavedChanges => dirty;
     private IReadOnlyList<Note> all = Array.Empty<Note>();
     // Trash is a view of the same window, not a second window: deleted notes are notes, and
     // making somebody learn a new surface to get one back is how "Trash" stayed invisible.
@@ -36,6 +40,7 @@ public partial class NotesWindow : Window
         autoSave.Tick += async (_, _) => await SaveCurrentAsync();
         Loaded += async (_, _) => { await ReloadAsync(); FocusSearchOrFirst(); };
         PreviewKeyDown += OnKeyDown;
+        Closing += OnClosing;
         Closed += (_, _) => { autoSave.Stop(); NoteList.ItemsSource = null; };
         try { FolderHint.Text = "Saved in " + NotesStore.DefaultFolder; } catch { FolderHint.Text = "Saved in your Documents folder"; }
     }
@@ -46,6 +51,7 @@ public partial class NotesWindow : Window
     // or one keystroke away.
     private void FocusSearchOrFirst()
     {
+        if (readFailed) { SearchBox.Focus(); return; }
         if (all.Count == 0)
         {
             EmptyTitle.Text = "No notes yet";
@@ -64,6 +70,7 @@ public partial class NotesWindow : Window
         try
         {
             all = showingTrash ? NotesStore.Trash(null) : NotesStore.List(null);
+            readFailed = false;
             ApplyFilter();
             var target = select ?? current?.Id ?? all.FirstOrDefault()?.Id;
             if (target is { } id)
@@ -79,7 +86,9 @@ public partial class NotesWindow : Window
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            SaveState.Text = "Can't read the notes folder. Nothing is lost; check Documents.";
+            readFailed = true;
+            EmptyState.Visibility = Visibility.Collapsed;
+            SaveState.Text = "Can't read the notes folder. Some notes may be unavailable; check access to Documents.";
         }
         finally { loading = false; }
     }
@@ -108,7 +117,7 @@ public partial class NotesWindow : Window
         return line.Length > 70 ? line[..70] + "…" : line;
     }
 
-    private static Note _blank() => new() { Id = Guid.NewGuid(), CreatedUtc = DateTimeOffset.UtcNow, ModifiedUtc = DateTimeOffset.UtcNow };
+    private static Note _blank() => new() { Id = Guid.NewGuid(), CreatedUtc = DateTimeOffset.UtcNow, ModifiedUtc = default };
 
     private void Show(Note note)
     {
@@ -128,8 +137,9 @@ public partial class NotesWindow : Window
         if (match != null) NoteList.SelectedItem = match;
     }
 
-    private void NewNote(object sender, RoutedEventArgs e)
+    private async void NewNote(object sender, RoutedEventArgs e)
     {
+        if (!await AllowNavigationAsync()) return;
         var note = _blank();
         all = all.Append(note).ToList();
         Show(note);
@@ -140,19 +150,63 @@ public partial class NotesWindow : Window
 
     private void SearchChanged(object sender, TextChangedEventArgs e) => ApplyFilter();
 
-    private void NoteSelected(object sender, SelectionChangedEventArgs e)
+    private async void NoteSelected(object sender, SelectionChangedEventArgs e)
     {
-        if (loading || NoteList.SelectedItem is not Row row) return;
-        _ = SaveCurrentAsync();
-        Show(row.Note);
+        if (loading || navigating || NoteList.SelectedItem is not Row row || row.Note.Id == current?.Id) return;
+        // Restore the selection immediately while the current note is being saved/decided.
+        var previous = (NoteList.ItemsSource as IEnumerable<Row>)?.FirstOrDefault(r => r.Note.Id == current?.Id);
+        navigating = true;
+        try
+        {
+            NoteList.SelectedItem = previous;
+            if (!await AllowNavigationAsync()) return;
+            Show(row.Note);
+        }
+        finally { navigating = false; }
     }
 
-    // Typing pauses; the note saves. There is no Save button anywhere in this window on purpose.
+    private async Task<bool> AllowNavigationAsync()
+    {
+        if (showingTrash || !dirty) return true;
+        await SaveCurrentAsync();
+        while (dirty)
+        {
+            var choice = IvyDialog.ConfirmUnsavedNote();
+            if (choice == MessageBoxResult.No) return false;
+            if (choice == MessageBoxResult.OK) { dirty = false; return true; }
+            await SaveCurrentAsync();
+        }
+        return true;
+    }
+
+    internal async Task<bool> PrepareForQuitAsync()
+    {
+        if (!dirty) return true;
+        if (!IsVisible) Show();
+        Activate();
+        return await AllowNavigationAsync();
+    }
+
+    private async void OnClosing(object? sender, System.ComponentModel.CancelEventArgs e)
+    {
+        if (closingApproved || !dirty) return;
+        e.Cancel = true;
+        if (navigating) return;
+        navigating = true;
+        try
+        {
+            if (await AllowNavigationAsync()) { closingApproved = true; Close(); }
+        }
+        finally { navigating = false; }
+    }
+
+    // Typing pauses; autosave runs without blocking editing. Retry save is available on failure.
     private void BodyChanged(object sender, TextChangedEventArgs e)
     {
         if (loading || current == null) return;
         dirty = true;
-        SaveState.Text = "Saving…";
+        editRevision++;
+        SaveState.Text = "Changes pending…";
         autoSave.Stop();
         autoSave.Start();
         // An automatic title updates while the note is still unnamed, exactly as Wisp does, and
@@ -174,10 +228,11 @@ public partial class NotesWindow : Window
     {
         if (loading || current == null) return;
         dirty = true;
+        editRevision++;
         current.Title = TitleBox.Text;
         // Any edit to the title field is the user choosing a name, including clearing it.
         current.TitleSetByUser = true;
-        SaveState.Text = "Saving…";
+        SaveState.Text = "Changes pending…";
         autoSave.Stop();
         autoSave.Start();
     }
@@ -185,33 +240,46 @@ public partial class NotesWindow : Window
     private async Task SaveCurrentAsync()
     {
         autoSave.Stop();
-        // A note being read in Trash must never be written back into the live folder.
-        if (showingTrash) return;
-        if (!dirty || current == null) return;
+        await saveGate.WaitAsync();
         try
         {
-            current.Body = BodyBox.Text;
-            var saved = await NotesStore.SaveAsync(null, current, CancellationToken.None);
-            // Empty notes are not worth keeping, and an empty note in a list is a mystery later.
-            if (string.IsNullOrWhiteSpace(saved.Body) && saved.Title.Length == 0)
+            if (showingTrash || !dirty || current == null) return;
+            // Save an immutable snapshot: edits made while the write is in flight remain dirty.
+            var source = current;
+            long revision = editRevision;
+            var snapshot = new Note { Id = source.Id, Title = TitleBox.Text, Body = BodyBox.Text,
+                CreatedUtc = source.CreatedUtc, ModifiedUtc = source.ModifiedUtc, Pinned = source.Pinned,
+                TitleSetByUser = source.TitleSetByUser };
+            SaveState.Text = "Saving…";
+            try
             {
-                await NotesStore.DeleteAsync(null, saved.Id, CancellationToken.None);
-                SaveState.Text = "Empty note discarded";
+                var saved = await NotesStore.SaveAsync(null, snapshot, CancellationToken.None);
+                if (current?.Id != saved.Id) return;
+                current.ModifiedUtc = saved.ModifiedUtc;
+                if (revision != editRevision)
+                {
+                    SaveState.Text = "Changes pending…";
+                    autoSave.Start();
+                    return;
+                }
+                current = saved;
                 dirty = false;
-                return;
+                SaveState.Text = "Saved " + saved.ModifiedUtc.ToLocalTime().ToString("t");
+                var existing = all.FirstOrDefault(n => n.Id == saved.Id);
+                if (existing != null) { existing.Title = saved.Title; existing.Body = saved.Body; existing.ModifiedUtc = saved.ModifiedUtc; }
+                loading = true;
+                try { ApplyFilter(); }
+                finally { loading = false; }
             }
-            current = saved;
-            dirty = false;
-            SaveState.Text = "Saved " + saved.ModifiedUtc.ToLocalTime().ToString("t");
-            var existing = all.FirstOrDefault(n => n.Id == saved.Id);
-            if (existing != null) { existing.Title = saved.Title; existing.Body = saved.Body; existing.ModifiedUtc = saved.ModifiedUtc; }
-            ApplyFilter();
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+            {
+                SaveState.Text = "Couldn't save. Your changes are still here; Retry save or Copy.";
+            }
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            SaveState.Text = "Couldn't save. Your text is still here; use Copy to keep it.";
-        }
+        finally { saveGate.Release(); }
     }
+
+    private async void RetrySave(object sender, RoutedEventArgs e) => await SaveCurrentAsync();
 
     private void TogglePin(object sender, RoutedEventArgs e)
     {
@@ -219,12 +287,13 @@ public partial class NotesWindow : Window
         current.Pinned = !current.Pinned;
         PinButton.Content = current.Pinned ? "Unpin" : "Pin";
         dirty = true;
+        editRevision++;
         _ = SaveCurrentAsync();
     }
 
     private void CopyNote(object sender, RoutedEventArgs e)
     {
-        string text = BodyBox.Text.Trim();
+        string text = BodyBox.Text;
         if (text.Length == 0) { SaveState.Text = "There's nothing to copy yet."; return; }
         try { Clipboard.SetText(text); SaveState.Text = "Copied to clipboard"; }
         catch { SaveState.Text = "Couldn't copy. Select the text and press Ctrl+C."; }
@@ -232,8 +301,8 @@ public partial class NotesWindow : Window
 
     private async void ToggleTrash(object sender, RoutedEventArgs e)
     {
+        if (!showingTrash && !await AllowNavigationAsync()) return;
         showingTrash = !showingTrash;
-        if (showingTrash) await SaveCurrentAsync();
         TrashButton.Content = showingTrash ? "Back" : "Trash";
         AutomationProperties.SetName(TrashButton, showingTrash ? "Back to your notes" : "Show deleted notes");
         LiveActions.Visibility = showingTrash ? Visibility.Collapsed : Visibility.Visible;
@@ -261,19 +330,22 @@ public partial class NotesWindow : Window
 
     private async void EmptyTrash(object sender, RoutedEventArgs e)
     {
-        int count = NotesStore.Trash(null).Count;
+        int count;
+        try { count = NotesStore.Trash(null).Count; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { SaveState.Text = "Couldn't read Trash. Check folder access."; return; }
         if (count == 0) { SaveState.Text = "Trash is empty."; return; }
         if (IvyDialog.Show($"Delete {count} note{(count == 1 ? "" : "s")} for good? This can't be undone.", "Ivy Say · Trash", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
-        NotesStore.EmptyTrash(null);
-        await ReloadAsync();
-        SaveState.Text = "Trash is empty.";
+        try { NotesStore.EmptyTrash(null); await ReloadAsync(); SaveState.Text = "Trash is empty."; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { SaveState.Text = "Couldn't empty Trash. Some notes may remain; check folder access."; }
     }
 
     private async void DeleteNote(object sender, RoutedEventArgs e)
     {
         if (current == null) return;
-        if (IvyDialog.Show("Move this note to Trash? You can bring it back.", "Ivy Say · Notes", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
-        await NotesStore.DeleteAsync(null, current.Id, CancellationToken.None);
+        if (!await AllowNavigationAsync()) return;
+        if (IvyDialog.Show("Move this note to Trash? Notes are removed after seven days; earlier copies are deleted immediately.", "Ivy Say · Notes", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+        try { await NotesStore.DeleteAsync(null, current.Id, CancellationToken.None); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { SaveState.Text = "Couldn't move the note to Trash. It is still open; check folder access."; return; }
         dirty = false;
         current = null;
         await ReloadAsync();
@@ -288,8 +360,10 @@ public partial class NotesWindow : Window
     private void ShowVersions(object sender, RoutedEventArgs e)
     {
         if (current == null) return;
-        var versions = NotesStore.Versions(null, current.Id);
-        if (versions.Count == 0) { IvyDialog.Show("No earlier versions yet. One is kept each time you edit it.", "Ivy Say · Notes"); return; }
+        IReadOnlyList<NoteVersion> versions;
+        try { versions = NotesStore.Versions(null, current.Id); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { SaveState.Text = "Couldn't read earlier copies. Check folder access."; return; }
+        if (versions.Count == 0) { IvyDialog.Show("No earlier copies are available. Copies are removed when a note is moved to Trash.", "Ivy Say · Notes"); return; }
         new NoteVersionsWindow(current, versions, restore: body =>
         {
             BodyBox.Text = body;
@@ -333,7 +407,7 @@ public partial class NotesWindow : Window
         bool control = Keyboard.Modifiers == ModifierKeys.Control;
         if (control && e.Key == Key.N) { NewNote(this, new RoutedEventArgs()); e.Handled = true; return; }
         if (control && e.Key == Key.F) { SearchBox.Focus(); SearchBox.SelectAll(); e.Handled = true; return; }
-        if (control && e.Key == Key.S) { dirty = true; await SaveCurrentAsync(); e.Handled = true; return; }
+        if (control && e.Key == Key.S) { await SaveCurrentAsync(); e.Handled = true; return; }
         if (control && e.Key == Key.W) { Close(); e.Handled = true; return; }
         if (e.Key == Key.Escape)
         {
@@ -380,10 +454,11 @@ public partial class NotesWindow : Window
         BodyBox.Text = body.Insert(caret, prefix + text);
         BodyBox.CaretIndex = caret + prefix.Length + text.Length;
         dirty = true;
+        editRevision++;
         _ = SaveCurrentAsync();
         // Focus is deliberately not stolen here. The text arrives while the user may be looking at
         // whatever they were reading; pulling the window forward at that moment would interrupt
-        // them. The note is already saved, and the window is there when they return to it.
+        // them. The save runs in the background and the window retains unsaved text on failure.
     }
 
     internal void FocusNoteBody() => BodyBox.Focus();
