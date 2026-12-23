@@ -38,6 +38,21 @@ internal sealed class AutomaticUpdates : IDisposable
     {
         try { Directory.CreateDirectory(Path.GetDirectoryName(FailurePath)!); File.WriteAllText(FailurePath, "Update could not start; retry after 24 hours."); } catch { }
     }
+    public static string? PersistedFailureProblem()
+    {
+        try
+        {
+            if (!HasRecentFailure()) return null;
+            return File.ReadAllText(FailurePath).Trim() switch
+            {
+                "verification" => "The installer failed verification and was not run.",
+                "permissions" => "Windows denied access during the update.",
+                "restart" => "Ivy Say could not restart after the update. Check the installed version before trying again.",
+                _ => "The update installation could not be confirmed."
+            };
+        }
+        catch { return "The update failure state could not be read."; }
+    }
     private static string FailurePath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "IvySay", "update-failed");
     public static bool HasRecentFailure()
     {
@@ -94,19 +109,27 @@ internal sealed class AutomaticUpdates : IDisposable
     // look healthy, so the reason is kept and shown in Settings.
     public string? LastProblem { get; private set; }
     public bool LastCheckSucceeded { get; private set; }
+    private string checkPhase = "check";
+    internal static string PhaseProblem(string phase, bool timeout = false) => phase switch
+    {
+        "download" => timeout ? "The update download timed out. Check your connection and try again." : "The update download failed. Check your connection and try again.",
+        "verification" => "Update verification failed. Nothing was installed; try again or use the official release.",
+        "permissions" => "Windows denied access to update files. Check permissions and try again or use the official release.",
+        _ => timeout ? "The update check timed out. Ivy Say keeps working." : "The update check failed. Check your connection and try again."
+    };
     public async Task<Staged?> CheckAsync(CancellationToken token, Version? alreadyStaged = null)
     {
-        LastProblem = null; LastCheckSucceeded = false;
+        LastProblem = null; LastCheckSucceeded = false; checkPhase = "check";
         if (!Enabled) { LastProblem = DisabledReason; return null; }
         if (recentFailure()) { LastProblem = RetryPausedProblem; return null; }
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
         deadline.CancelAfter(checkTimeout); // Covers response bodies as well as headers.
         try { return await CheckCoreAsync(deadline.Token, alreadyStaged); }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
-        catch (OperationCanceledException) { LastProblem = "The update check timed out. Ivy Say keeps working."; return null; }
-        catch (HttpRequestException) { LastProblem = "The update service or release assets could not be reached. Check your connection and try again."; return null; }
+        catch (OperationCanceledException) { LastProblem = PhaseProblem(checkPhase, true); return null; }
+        catch (UnauthorizedAccessException) { LastProblem = PhaseProblem("permissions"); return null; }
         catch (Exception ex) when (ex is not OutOfMemoryException)
-        { LastProblem = "The update could not be checked or verified. Ivy Say keeps working; try again later or use the official release."; return null; }
+        { LastProblem = PhaseProblem(checkPhase); return null; }
     }
 
     private async Task<Staged?> CheckCoreAsync(CancellationToken token, Version? alreadyStaged)
@@ -126,12 +149,15 @@ internal sealed class AutomaticUpdates : IDisposable
         string tag = "v" + newest.ToString();
         string root = "https://github.com/vish-io/Ivy-say-v0.1/releases/download/" + tag + "/";
         // Construct fixed URLs instead of trusting URLs from release metadata.
+        checkPhase = "download";
         byte[] manifest = await ReadBoundedAsync(root + "IvySay-update.json", 4096, token);
         byte[] signature = await ReadBoundedAsync(root + "IvySay-update.sig", 80, token);
         // Verify against 0.0.0: the "is it newer" decision was already made from the release
         // list, and a manifest that describes this very version must not throw.
+        checkPhase = "verification";
         var release = SignedUpdateManifest.Verify(manifest, signature, publicKey!, new Version(0, 0, 0));
         if (release.Version.ToString() != tag[1..]) throw new InvalidDataException("Release version mismatch.");
+        checkPhase = "download";
         string dir = Path.Combine(Path.GetTempPath(), "IvySay-update-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir); string file = Path.Combine(dir, "IvySay-Setup-x64.exe");
         try
@@ -145,6 +171,7 @@ internal sealed class AutomaticUpdates : IDisposable
                 byte[] buffer = new byte[81920]; long length = 0;
                 while (true) { int n = await source.ReadAsync(buffer, token); if (n == 0) break; length += n; if (length > MaxInstallerBytes) throw new InvalidDataException("Installer too large."); await target.WriteAsync(buffer.AsMemory(0, n), token); }
             }
+            checkPhase = "verification";
             using (var input = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read)) if (!SignedUpdateManifest.VerifyPayload(input, release)) throw new InvalidDataException("Installer hash mismatch.");
             LastCheckSucceeded = true;
             return new Staged(file, dir, release.Sha256, release.Version);
@@ -177,6 +204,7 @@ internal sealed class AutomaticUpdates : IDisposable
             $mutex = [System.Threading.Mutex]::new($false, 'Local\IvySay.SingleInstance')
             $held = $false
             $failed = $false
+            $phase = 'verification'
             try {
               try { $held = $mutex.WaitOne(0) } catch [System.Threading.AbandonedMutexException] { $held = $true }
               if (!$held) { exit 1 }
@@ -185,18 +213,25 @@ internal sealed class AutomaticUpdates : IDisposable
                 $sha = [System.Security.Cryptography.SHA256]::Create()
                 try { $hash = [BitConverter]::ToString($sha.ComputeHash($file)).Replace('-', '').ToLowerInvariant() } finally { $sha.Dispose() }
                 if ($hash -ne $env:IVY_SHA256) { throw 'Installer verification failed.' }
+                $phase = 'installation'
                 $args = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', ('/DIR="' + $env:IVY_DIR + '"'))
                 $setup = Start-Process -FilePath $env:IVY_INSTALLER -ArgumentList $args -Wait -PassThru
                 if ($setup.ExitCode -ne 0) { throw 'Installation failed.' }
                 Remove-Item -LiteralPath $env:IVY_FAILURE -Force -ErrorAction SilentlyContinue
               } finally { $file.Dispose() }
-            } catch { $failed = $true } finally {
-              if ($failed) { try { [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($env:IVY_FAILURE)) | Out-Null; [IO.File]::WriteAllText($env:IVY_FAILURE, 'Installation failed; retry after 24 hours.') } catch { } }
+            } catch [System.UnauthorizedAccessException] { $failed = $true; $phase = 'permissions' }
+              catch { $failed = $true } finally {
+              if ($failed) { try { [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($env:IVY_FAILURE)) | Out-Null; [IO.File]::WriteAllText($env:IVY_FAILURE, $phase) } catch { } }
               if ($held) { $mutex.ReleaseMutex() }; $mutex.Dispose()
               # Always bring Ivy back: a failed install must never leave it closed.
               # If another instance already started, it holds the mutex and we exit quietly.
               if (!$held) { exit 1 }
-              if (Test-Path -LiteralPath $env:IVY_EXE) { Start-Process -FilePath $env:IVY_EXE -ArgumentList '--startup' }
+              try {
+                if (!(Test-Path -LiteralPath $env:IVY_EXE)) { throw 'Application missing' }
+                Start-Process -FilePath $env:IVY_EXE -ArgumentList '--startup'
+              } catch {
+                try { [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($env:IVY_FAILURE)) | Out-Null; [IO.File]::WriteAllText($env:IVY_FAILURE, 'restart') } catch { }
+              }
               try { Remove-Item -LiteralPath $env:IVY_STAGE -Recurse -Force -ErrorAction SilentlyContinue } catch { }
             }
             """;

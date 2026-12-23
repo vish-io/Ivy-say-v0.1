@@ -162,4 +162,22 @@ public class UpdateReliabilityTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => updater.CheckAsync(cts.Token));
         Assert.False(updater.LastCheckSucceeded);
     }
+
+    [Theory]
+    [InlineData("check", "check")]
+    [InlineData("download", "download")]
+    [InlineData("verification", "verification")]
+    [InlineData("permissions", "access")]
+    public void FailureMessagesIdentifyTheStage(string phase, string expected) =>
+        Assert.Contains(expected, AutomaticUpdates.PhaseProblem(phase), StringComparison.OrdinalIgnoreCase);
+
+    [Fact]
+    public async Task InvalidSignatureReportsVerificationNotSuccessfulCheck()
+    {
+        using var updater = Create(new Handler((req, _) => Task.FromResult(req.RequestUri!.AbsolutePath.EndsWith("/releases")
+            ? Json("[" + Stable + "]") : new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(new byte[] { 1, 2, 3 }) })));
+        Assert.Null(await updater.CheckAsync(CancellationToken.None));
+        Assert.False(updater.LastCheckSucceeded);
+        Assert.Contains("verification", updater.LastProblem, StringComparison.OrdinalIgnoreCase);
+    }
 }

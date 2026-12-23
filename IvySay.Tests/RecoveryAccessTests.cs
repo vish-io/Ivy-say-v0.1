@@ -27,8 +27,8 @@ public class RecoveryAccessTests
     }
 
     [Fact]
-    public void PartlyOffScreenPillStillCountsAsReachable() =>
-        Assert.False(RecoveryAccess.NeedsFallback(true, new RecoveryAccess.Rect(-280, -10, 300, 66), Screens));
+    public void ASliverOffScreenNeedsFallback() =>
+        Assert.True(RecoveryAccess.NeedsFallback(true, new RecoveryAccess.Rect(-280, -10, 300, 66), Screens));
 
     [Fact]
     public void SavedPositionIsUsableOnEitherMonitor()

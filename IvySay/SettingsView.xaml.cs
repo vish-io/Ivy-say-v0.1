@@ -675,7 +675,7 @@ public partial class SettingsView : UserControl
         sb.Append(" Last checked: ").Append(lastUpdateCheck.HasValue ? lastUpdateCheck.Value.ToString("t", System.Globalization.CultureInfo.CurrentCulture) : "on startup").Append('.');
         if (DownloadUpdateButton.Visibility == Visibility.Visible)
             sb.Append(" An update is ready. Close this and leave Ivy Say alone a moment.");
-        if (AutomaticUpdates.HasRecentFailure()) sb.Append(" The last update failed. It retries tomorrow, or reinstall from the official release.");
+        if (AutomaticUpdates.HasRecentFailure()) sb.Append(" ").Append(AutomaticUpdates.PersistedFailureProblem()).Append(" Automatic retries are paused for 24 hours. Check manually to retry, or use the official release.");
         // Surface why an automatic check produced nothing, instead of implying success.
         if (LastUpdateProblem?.Invoke() is { Length: > 0 } problem) sb.Append(" Last check: ").Append(problem);
         // An install that fails is different from a check that finds nothing, and the old text
@@ -864,7 +864,7 @@ public partial class SettingsView : UserControl
             lastUpdateCheck = DateTime.Now;
             UpdateActionStatus.Text = ready
                 ? "Update ready. Close this window and leave Ivy Say alone a moment."
-                : "Couldn't get the update. Nothing changed. Try again later.";
+                : LastUpdateProblem?.Invoke() is { Length: > 0 } problem ? problem : "Couldn't get the update. Nothing changed. Try again later.";
             DownloadUpdateButton.Visibility = ready ? Visibility.Visible : DownloadUpdateButton.Visibility;
         }
         catch { UpdateActionStatus.Text = "Couldn't get the update. Nothing changed. Try again later."; }

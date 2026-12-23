@@ -573,6 +573,14 @@ public partial class MainWindow : Window
             Dispatcher.BeginInvoke(new Action(ShowFromSecondLaunch));
             return IntPtr.Zero;
         }
+        if (msg == 0x02E0) // WM_DPICHANGED: let WPF apply its new scale first.
+            Dispatcher.BeginInvoke(new Action(EnsurePillReachable), DispatcherPriority.Loaded);
+        if (msg == Native.WM_HOTKEY && wParam.ToInt32() == menuHotkeyId && menuHotkeyRegistered && !shortcutCapture)
+        {
+            handled = true;
+            Dispatcher.BeginInvoke(new Action(ShowRecoveryMenu));
+            return IntPtr.Zero;
+        }
         if (msg == Native.WM_HOTKEY && wParam.ToInt32() == undoHotkeyId && undoHotkeyRegistered && !shortcutCapture)
         {
             handled = true;
@@ -1122,7 +1130,7 @@ public partial class MainWindow : Window
             if (captureReview != null)
             {
                 SaveRecovery(raw, captureReview, false);
-                new RecoveryWindow(raw, captureReview, mayHaveTyped: false).Show();
+                RecoverLast();
                 return;
             }
             if (chunkSession.UsedFullRecordingFallback) { Diagnostics.Record(DiagnosticKind.TranscriptionFallback, DiagnosticStage.Transcription); SetStatus("Heard you", "Full recording retry used", PillState.Working); }
@@ -1199,7 +1207,7 @@ public partial class MainWindow : Window
                     // Recover last dictation. Only the user's explicit Discard drops it.
                     if (!reviewed.KeepForRecovery) recoverableText = null;
                     if (reviewed.KeepForRecovery)
-                        SetStatus("Not inserted", reviewed.Message ?? "The change could not be inserted", PillState.Problem);
+                        SaveRecovery(output, reviewed.Message ?? "The change could not be inserted. Review before copying.", false, true);
                     else
                         SetStatus("Discarded", "Nothing was inserted", PillState.Idle);
                     return;
@@ -1466,7 +1474,12 @@ public partial class MainWindow : Window
                 // Console output is shown for manual review/copy only; never offer automatic
                 // insertion back into a shell, including for matched snippets.
                 string editNote = editSummary != null ? $" Edits applied to your words: {editSummary}." : "";
-                new ReviewWindow(resultText, raw, reviewReason + editNote + " Review before copying.", PlaybackPrivacy.ForWindow(wav, preRollUsed), null, preferences.EditBasedFormatting, PillSurface).Show();
+                string explanation = reviewReason + editNote + " Review before copying.";
+                SaveRecovery(resultText, explanation, allowUnsafeCopy, false);
+                // A retry's audio must not outlive its original expiry in an open review panel.
+                try { new ReviewWindow(resultText, raw, explanation, retried ? null : PlaybackPrivacy.ForWindow(wav, preRollUsed), null, preferences.EditBasedFormatting, PillSurface).Show(); }
+                catch (Exception ex) when (ex is not OutOfMemoryException)
+                { SetStatus("Couldn't open review", "Your text remains in memory. Choose Recover last dictation.", PillState.Problem); }
                 recoverableText = null;
                 return;
             }
@@ -1540,6 +1553,7 @@ public partial class MainWindow : Window
         catch (Exception ex) when (ex is TimeoutException || (ex is OperationCanceledException && sessionToken.IsCancellationRequested))
         {
             Diagnostics.Record(DiagnosticKind.DictationFailed, stage == "Microphone" ? DiagnosticStage.Microphone : stage == "Transcription" ? DiagnosticStage.Transcription : stage == "Formatting" ? DiagnosticStage.Formatting : DiagnosticStage.Insertion, ex, durationMs: diagnosticDictationTimer?.ElapsedMilliseconds);
+            if (retried && (retryDiscarded || !RetryStillAvailable())) return;
             if (recoverableText != null)
             {
                 bool duringFormatting = stage == "Formatting";
@@ -1552,7 +1566,7 @@ public partial class MainWindow : Window
             {
                 // A budget running out is transient: offer the same recording again.
                 if (OfferRetry(capturedAudio, ex, stage, userCancelled: false, preRollUsed, captureLimited, captureInterrupted) == RetryOffer.None)
-                    SetStatus("Timed out", "Nothing was typed. Try again", PillState.Problem);
+                    SetStatus("Timed out", "Check the target before trying again; a request or input may have been sent", PillState.Problem);
             }
             else
             {
@@ -1560,12 +1574,15 @@ public partial class MainWindow : Window
                 // a retry is not the same as throwing the words away (RT-11).
                 retryCancelled = true;
                 if (retryAttempt) { if (!retryDiscarded) SetStatus(RetryCopy.CancelledTitle, RetryCopy.CancelledDetail, PillState.Problem); }
-                else SetStatus("Cancelled", "Stopped", PillState.Idle);
+                else SetStatus("Cancelled", stage is "Microphone" or "Transcription"
+                    ? "Nothing was typed. A provider request may already have been sent."
+                    : "Check the target; a request or input may already have been sent", PillState.Problem);
             }
         }
         catch (Exception ex)
         {
             Diagnostics.Record(DiagnosticKind.DictationFailed, stage == "Microphone" ? DiagnosticStage.Microphone : stage == "Transcription" ? DiagnosticStage.Transcription : stage == "Formatting" ? DiagnosticStage.Formatting : DiagnosticStage.Insertion, ex, durationMs: diagnosticDictationTimer?.ElapsedMilliseconds);
+            if (retried && (retryDiscarded || !RetryStillAvailable())) return;
             if (recoverableText != null)
             {
                 if (recordingPreferences?.LearnCorrections == true || recordingPreferences?.LearnAppStyles == true) LearningFeedback.Finish("Learning skipped because insertion did not complete.");
@@ -1802,9 +1819,12 @@ public partial class MainWindow : Window
                 await ProcessDictationAsync(null, failed.Audio, retried: true, savedPreRollUsed: failed.PreRollUsed, savedCaptureLimited: failed.CaptureLimited, savedCaptureInterrupted: failed.CaptureInterrupted);
             else await TranscribeToRecoveryAsync(failed);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            CrashGuard.Report(ex, "retrying a failed dictation");
+            // Unexpected recovery failures must not destroy a still-live recording.
+            retryCancelled = true;
+            if (!retryDiscarded && RetryStillAvailable())
+                SetStatus("Retry failed", "The recording remains in memory until its original expiry. Try again or discard it.", PillState.Problem);
         }
         finally
         {
@@ -1860,7 +1880,7 @@ public partial class MainWindow : Window
             if (failed.WasCommand)
                 explanation += " This is your spoken instruction, not an applied edit. Select text and start Ask Ivy again.";
             SaveRecovery(text, explanation, false);
-            new RecoveryWindow(text, explanation, mayHaveTyped: false).Show();
+            RecoverLast();
             failedAudio.Clear();
             RefreshRetryAffordances();
         }
@@ -1940,10 +1960,19 @@ public partial class MainWindow : Window
     private void RecoverLast()
     {
         if (pendingRecovery is not { } item) { ShowPill(); SetStatus("Nothing to recover", "There's nothing waiting to recover", PillState.Idle); return; }
-        var recovery = new RecoveryWindow(item.Text, item.Explanation, item.AllowUnsafeCopy, item.MayHaveTyped);
-        recovery.Closed += (_, _) => QueuePreRollOffer();
-        recovery.Show();
-        OfferReviewModeOnce();
+        try
+        {
+            var recovery = new RecoveryWindow(item.Text, item.Explanation, item.AllowUnsafeCopy, item.MayHaveTyped);
+            recovery.Closed += (_, _) => QueuePreRollOffer();
+            recovery.Show();
+            OfferReviewModeOnce();
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            // Keep the original item, rather than replacing it with the error opening recovery.
+            ShowPill();
+            SetStatus("Couldn't open recovery", "Your text remains in memory. Try Recover last dictation again before quitting.", PillState.Problem);
+        }
     }
 
     // Recovering text is the one moment the user has visibly needed a safety net. This used to
@@ -2906,11 +2935,13 @@ public partial class MainWindow : Window
             EnsurePillReachable();
             ShowPill();
             // Placement must not depend on where the window is, only on the user's pointer.
-            PillMenu.PlacementTarget = null;
-            PillMenu.Placement = PlacementMode.MousePoint;
+            PillMenu.PlacementTarget = PillSurface;
+            PillMenu.Placement = PlacementMode.Top;
             PillMenu.HorizontalOffset = 0;
             PillMenu.VerticalOffset = 0;
+            Activate();
             PillMenu.IsOpen = true;
+            PillMenu.Focus();
             SetStatus("Menu", $"Settings, recovery, style and quit. Also opens with {RecoveryAccess.MenuShortcutLabel}", PillState.Idle);
         }
         catch (Exception ex) when (ex is InvalidOperationException or System.Runtime.InteropServices.COMException or System.ArgumentException)
@@ -2935,8 +2966,16 @@ public partial class MainWindow : Window
     {
         var screen = CurrentScreen();
         if (screen == null || !IsLoaded) return;
-        var area = screen.WorkingArea;
-        var bounds = new RecoveryAccess.Rect((int)Math.Round(Left), (int)Math.Round(Top), (int)Math.Round(Width), (int)Math.Round(Height));
+        var physicalArea = screen.WorkingArea;
+        // WinForms reports physical pixels; WPF placement uses DIPs. Compare physical
+        // window bounds to physical screens, then convert the selected work area to DIPs.
+        var transform = PresentationSource.FromVisual(this)?.CompositionTarget?.TransformFromDevice ?? System.Windows.Media.Matrix.Identity;
+        var topLeft = transform.Transform(new System.Windows.Point(physicalArea.Left, physicalArea.Top));
+        var bottomRight = transform.Transform(new System.Windows.Point(physicalArea.Right, physicalArea.Bottom));
+        var area = new System.Windows.Rect(topLeft, bottomRight);
+        var physicalTopLeft = PointToScreen(new System.Windows.Point(0, 0));
+        var physicalBottomRight = PointToScreen(new System.Windows.Point(ActualWidth, ActualHeight));
+        var bounds = new RecoveryAccess.Rect((int)Math.Round(physicalTopLeft.X), (int)Math.Round(physicalTopLeft.Y), (int)Math.Round(physicalBottomRight.X - physicalTopLeft.X), (int)Math.Round(physicalBottomRight.Y - physicalTopLeft.Y));
         var screens = Forms.Screen.AllScreens
             .Select(s => new RecoveryAccess.Rect(s.WorkingArea.X, s.WorkingArea.Y, s.WorkingArea.Width, s.WorkingArea.Height))
             .ToArray();
@@ -2975,10 +3014,13 @@ public partial class MainWindow : Window
 
     private void OnDisplaySettingsChanged(object? sender, EventArgs e)
     {
-        if (!IsLoaded) return;
-        EnsurePillReachable();
-        // A display change can leave the surface mid-morph; settle it without animating.
-        ApplyIslandShape(islandExpanded, animate: false);
+        if (Dispatcher.HasShutdownStarted) return;
+        Dispatcher.BeginInvoke(new Action(() =>
+        {
+            if (!IsLoaded) return;
+            EnsurePillReachable();
+            ApplyIslandShape(islandExpanded, animate: false);
+        }));
     }
     // The window is a fixed box; only its horizontal position is meaningful. It floats near the
     // bottom of the working area, 24 px above the taskbar, centred on the user's anchor.

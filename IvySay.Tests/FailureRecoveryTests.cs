@@ -31,7 +31,8 @@ public class FailureRecoveryTests
         int begin = code.IndexOf("if (!session.TryBegin())", stop, StringComparison.Ordinal);
         Assert.True(prompt >= 0 && identity > prompt && clear > identity && stop > clear && begin > stop);
         Assert.Contains("if (retried && (retryDiscarded || !RetryStillAvailable())) return;", code);
-        Assert.Contains("new RecoveryWindow(raw, captureReview, mayHaveTyped: false).Show();", code);
+        Assert.Contains("SaveRecovery(raw, captureReview, false);", code);
+        Assert.Contains("RecoverLast();", code);
         Assert.Contains("if (retried && !RetryStillAvailable()) { recoverableText = null; return; }", code);
         Assert.Contains("TranscriptionSetup.IsReady(failed.Settings, KeyStore.Exists)", code);
         Assert.Contains("!failed.WasCommand && await RetryTargetMatchesAsync(failed.TargetRuntimeId", code);
@@ -95,5 +96,17 @@ public class FailureRecoveryTests
         Assert.Contains("Property=\"BorderBrush\" Value=\"{StaticResource foreground}\"", focus.Groups["body"].Value);
         Assert.Contains("Property=\"BorderThickness\" Value=\"2\"", focus.Groups["body"].Value);
         Assert.DoesNotContain("Property=\"BorderBrush\" Value=\"{StaticResource ring}\"", focus.Groups["body"].Value);
+    }
+
+    [Fact]
+    public void RecoveryFailuresKeepTheOriginalAndRetryChecksRetention()
+    {
+        string code = Read("IvySay/MainWindow.xaml.cs");
+        Assert.Contains("Couldn't open recovery", code);
+        Assert.Contains("if (retried && (retryDiscarded || !RetryStillAvailable())) return;", code);
+        Assert.Contains("retried ? null : PlaybackPrivacy.ForWindow(wav, preRollUsed)", code);
+        Assert.Contains("wParam.ToInt32() == menuHotkeyId", code);
+        Assert.Contains("The recording remains in memory until its original expiry", code);
+        Assert.Contains("Couldn't copy. Your text is still here", Read("IvySay/RecoveryWindow.xaml.cs"));
     }
 }

@@ -29,18 +29,18 @@ internal static class RecoveryAccess
     public static bool NeedsFallback(bool pillVisible, Rect? windowBounds, IReadOnlyList<Rect> screens)
     {
         if (!pillVisible || windowBounds is not { } bounds || bounds.IsEmpty) return true;
-        foreach (var screen in screens)
-        {
-            // Any overlap at all counts: a partly off-screen pill can still be dragged back.
-            if (bounds.X < screen.Right && screen.X < bounds.Right &&
-                bounds.Y < screen.Bottom && screen.Y < bounds.Bottom) return false;
-        }
-        return true;
+        return !IsUsablePosition(bounds, screens);
     }
 
     // True when the saved position is usable on one of the installed monitors.
     public static bool IsUsablePosition(Rect pill, IReadOnlyList<Rect> screens) =>
         !pill.IsEmpty && screens.Any(screen =>
-            pill.X < screen.Right && screen.X < pill.Right &&
-            pill.Y < screen.Bottom && screen.Y < pill.Bottom);
+        {
+            // Require the full interactive width and most of the height, not a sliver that
+            // can only be recovered by dragging. A small top-edge overhang is tolerated.
+            int overlapWidth = Math.Max(0, Math.Min(pill.Right, screen.Right) - Math.Max(pill.X, screen.X));
+            int overlapHeight = Math.Max(0, Math.Min(pill.Bottom, screen.Bottom) - Math.Max(pill.Y, screen.Y));
+            return overlapWidth >= Math.Min(pill.Width, screen.Width) &&
+                   overlapHeight >= Math.Min(pill.Height, screen.Height) * 3 / 4;
+        });
 }
