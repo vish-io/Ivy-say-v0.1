@@ -12,6 +12,7 @@ using System.Diagnostics;
 using System.Net.Http;
 using System.Text.Json;
 using System.Text;
+using System.Globalization;
 
 namespace IvySay;
 public partial class MainWindow : Window
@@ -2102,9 +2103,12 @@ public partial class MainWindow : Window
                 ScheduleIdleHide();
                 return;
             }
+            // The field may have trimmed the trailing separator Ivy appended. Delete exactly the
+            // characters that were matched, not the longer remembered string.
+            int removeUnits = new StringInfo(before[expected.Length..]).LengthInTextElements;
             bool removed = false;
             // Route 1: the ordinary editing key, sent as a hardware scan code.
-            Native.SendBackspace(units, ValidateTarget);
+            Native.SendBackspace(removeUnits, ValidateTarget);
             await Task.Delay(UndoBuffer.SettleMilliseconds, lifetime.Token);
             string? after;
             (after, removed) = await WaitForRemovalAsync(units * 3 + 16, 1800);
@@ -2226,7 +2230,7 @@ public partial class MainWindow : Window
                 }
                 if (undo.Control != IntPtr.Zero)
                 {
-                    Native.PostBackspace(undo.Control, units);
+                    Native.PostBackspace(undo.Control, removeUnits);
                     (after, removed) = await WaitForRemovalAsync(units * 3 + 16, 1500);
                 }
                 if (!removed)
