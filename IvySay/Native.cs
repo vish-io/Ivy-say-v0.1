@@ -160,10 +160,19 @@ internal static class Native
 
     public static void SendKey(int virtualKey)
     {
-        // A plain key press and release in one submission. Undo never sends a chord: modifiers
-        // held by the user would otherwise apply to the target's own editing commands.
-        var inputs = new[] { KeyInput(virtualKey, true), KeyInput(virtualKey, false) };
-        if (SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<INPUT>()) != inputs.Length)
+        // Key down and key up in separate submissions with the key physically down in between.
+        // A target that looks at the keyboard state while handling WM_KEYDOWN otherwise sees the
+        // key already released and ignores the editing command.
+        SendKeyState(virtualKey, up: false);
+        Thread.Sleep(12);
+        SendKeyState(virtualKey, up: true);
+        Thread.Sleep(8);
+    }
+
+    private static void SendKeyState(int virtualKey, bool up)
+    {
+        var inputs = new[] { KeyInput(virtualKey, up) };
+        if (SendInput(1, inputs, Marshal.SizeOf<INPUT>()) != 1)
             throw new InvalidOperationException("Windows did not accept the keystroke. Some text may already have been removed.");
     }
 
@@ -209,11 +218,24 @@ internal static class Native
 
     public static void SendUndo()
     {
-        // The browser's own undo command. Used only after deleting the remembered characters
-        // did not change the field, and only with verification before anything is retyped.
-        var inputs = new[] { KeyInput(VK_CONTROL, false), KeyInput(0x5A, false), KeyInput(0x5A, true), KeyInput(VK_CONTROL, true) };
-        if (SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<INPUT>()) != inputs.Length)
-            throw new InvalidOperationException("Windows did not accept the undo command.");
+        // A real chord, with Control held while Z is pressed and released. Sending all four
+        // events in one batch let the target observe the modifiers already up.
+        SendKeyState(VK_CONTROL, up: false);
+        Thread.Sleep(10);
+        SendKeyState(0x5A, up: false);
+        Thread.Sleep(12);
+        SendKeyState(0x5A, up: true);
+        Thread.Sleep(10);
+        SendKeyState(VK_CONTROL, up: true);
+        Thread.Sleep(8);
+    }
+
+    public static void ClearSelection(IntPtr control)
+    {
+        // Standard edit command for deleting the current selection without touching the
+        // clipboard. Chromium may route it through the same editing path as its own menu.
+        if (control == IntPtr.Zero) return;
+        SendMessageTimeout(control, 0x0303 /* WM_CLEAR */, IntPtr.Zero, IntPtr.Zero, 0x0002, 150, out _);
     }
 
     public static void PostBackspace(IntPtr control, int count)
