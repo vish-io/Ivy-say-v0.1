@@ -44,6 +44,8 @@ public partial class MainWindow : Window
     private IntPtr target;
     private IntPtr targetControl;
     private uint targetProcessId;
+    // UIA identity only; never field text. Missing identity forces a retry to manual review.
+    private int[]? recordingRetryTargetId;
     private string? pillVisualState;
     private string shortcutLabel = "Ctrl + Win + Space";
     private bool busy => session.Busy;
@@ -662,6 +664,7 @@ public partial class MainWindow : Window
             if (!EngineReady()) { Diagnostics.Record(DiagnosticKind.DictationFailed, DiagnosticStage.Setup, categoryOverride: DiagnosticError.MissingKey); commandRecording = false; noteInsertTarget = null; practiceInsert = false; ShowPill(); ShowGarden(); garden?.FocusKey(); return; }
             if (!session.TryBegin()) { commandRecording = false; noteInsertTarget = null; practiceInsert = false; return; }
             captureInterruptedBySleep = false;
+            recordingRetryTargetId = null;
             diagnosticDictationTimer = Stopwatch.StartNew();
             string startStage = "Setup";
             try
@@ -719,9 +722,10 @@ public partial class MainWindow : Window
                 }
                 if (!commandRecording && noteInsertTarget == null && settingsTargetElement == null)
                 {
-                    var verdict = await DictationTarget.CheckAsync(target, targetProcessId, targetControl, lifetime.Token);
-                    if (DictationTargetPolicy.Problem(verdict) is { } targetProblem)
+                    var targetCheck = await DictationTarget.CheckAsync(target, targetProcessId, targetControl, lifetime.Token);
+                    if (DictationTargetPolicy.Problem(targetCheck.Verdict) is { } targetProblem)
                         throw new InvalidOperationException(targetProblem);
+                    recordingRetryTargetId = targetCheck.RuntimeId;
                 }
                 if (captureInterruptedBySleep) throw new OperationCanceledException();
                 if (commandRecording && !KeyStore.Exists)
@@ -1488,7 +1492,7 @@ public partial class MainWindow : Window
                 Diagnostics.Record(DiagnosticKind.OutputLatency, DiagnosticStage.Insertion, durationMs: stopToInsertion.ElapsedMilliseconds);
                 noteInsertTarget = null;
                 SetStatus(formattingError != null ? "Added without cleanup" : practiceInsert ? "Practice text ready" : "Note updated",
-                    formattingError != null ? "AI cleanup failed; your original words were added" : practiceInsert ? "Try another style or sentence" : "Saved automatically", PillState.Done);
+                    formattingError != null ? "AI cleanup failed; your transcribed text was added without it" : practiceInsert ? "Try another style or sentence" : "Saved automatically", PillState.Done);
                 return;
             }
             // A discard that landed while this retry was finishing has the last word: nothing is
@@ -1496,13 +1500,14 @@ public partial class MainWindow : Window
             // still appear after the user let the recording go.
             if (retried && retryDiscarded) { recoverableText = null; return; }
             if (retried && !RetryStillAvailable()) { recoverableText = null; return; }
-            if (retried && (Native.CaptureForeground().ProcessId != targetProcessId ||
-                RetryTargetPolicy.Decide(target, targetControl, Native.GetForegroundWindow(), Native.FocusedControl(target)) != RetryTarget.SameField))
+            if (retried && !await RetryTargetMatchesAsync(recordingRetryTargetId, sessionToken))
             {
+                if (retryDiscarded || !RetryStillAvailable()) { recoverableText = null; return; }
                 SaveRecovery(resultText, RetryCopy.TargetChangedDetail, allowUnsafeCopy, false);
                 recoverableText = null;
                 return;
             }
+            if (retried && (retryDiscarded || !RetryStillAvailable())) { recoverableText = null; return; }
             session.Insert(insertedText, target, targetControl, polishedText != null && firstWordTimer != null ? firstWordTimer.Observe : null, ValidateSettingsTarget);
             Diagnostics.Record(DiagnosticKind.DictationSucceeded, DiagnosticStage.Insertion, durationMs: diagnosticDictationTimer?.ElapsedMilliseconds);
             LocalActivation.Observe(keyReady: true, dictationSucceeded: true);
@@ -1647,7 +1652,8 @@ public partial class MainWindow : Window
         DateTimeOffset failedAt = RetryRetentionPolicy.FailedAtFor(retryAttempt, previous, now);
         string? appName = recordingAppName is { IsCompletedSuccessfully: true } ? recordingAppName.Result : null;
         var failed = new FailedDictation(audio, settingsSnapshot, recordingHints, target, targetControl, targetProcessId,
-            appName, GroqClient.DefaultModel, verdict.Category, failedAt, recordingPersonal, preRollUsed, captureLimited, captureInterrupted);
+            appName, GroqClient.DefaultModel, verdict.Category, failedAt, recordingPersonal, preRollUsed, captureLimited, captureInterrupted,
+            recordingRetryTargetId, retryAttempt ? previous?.WasCommand == true : commandRecording);
         if (failedAudio.Keep(failed) == FailedAudioKeep.TooLarge)
         {
             // Nothing is held, and the pill says why. Keeping a trimmed recording would type a
@@ -1663,6 +1669,18 @@ public partial class MainWindow : Window
         RefreshRetryAffordances();
         notificationArea?.ShowRetryAvailable();
         return RetryOffer.Offered;
+    }
+
+    private async Task<bool> RetryTargetMatchesAsync(int[]? expectedId, CancellationToken token)
+    {
+        if (expectedId == null || targetProcessId == 0 ||
+            Native.CaptureForeground().ProcessId != targetProcessId ||
+            RetryTargetPolicy.Decide(target, targetControl, Native.GetForegroundWindow(), Native.FocusedControl(target)) != RetryTarget.SameField)
+            return false;
+        var current = await DictationTarget.CheckAsync(target, targetProcessId, targetControl, token);
+        return current.Verdict == DictationTargetPolicy.Verdict.Editable && current.RuntimeId != null &&
+            current.RuntimeId.SequenceEqual(expectedId) && Native.CaptureForeground().ProcessId == targetProcessId &&
+            RetryTargetPolicy.Decide(target, targetControl, Native.GetForegroundWindow(), Native.FocusedControl(target)) == RetryTarget.SameField;
     }
 
     private bool RetryStillAvailable()
@@ -1750,6 +1768,7 @@ public partial class MainWindow : Window
             retryDiscarded = false;
             memorySafetyStop = false;
             recordingPaused = false;
+            recordingRetryTargetId = failed.TargetRuntimeId;
             // The snapshot, not today's settings: language, hints, microphone, model, compression
             // and formatting style all come from the session that failed.
             recordingPreferences = failed.Settings;
@@ -1779,8 +1798,7 @@ public partial class MainWindow : Window
             session.BeginProcessing();
             // RT-09/RT-10: the words go back into the field that failed, or to recovery when that
             // field is no longer in front. Never into whatever the user happens to be looking at.
-            if (Native.CaptureForeground().ProcessId == targetProcessId &&
-                RetryTargetPolicy.Decide(target, targetControl, Native.GetForegroundWindow(), Native.FocusedControl(target)) == RetryTarget.SameField)
+            if (!failed.WasCommand && await RetryTargetMatchesAsync(failed.TargetRuntimeId, recordingCancellation.Token))
                 await ProcessDictationAsync(null, failed.Audio, retried: true, savedPreRollUsed: failed.PreRollUsed, savedCaptureLimited: failed.CaptureLimited, savedCaptureInterrupted: failed.CaptureInterrupted);
             else await TranscribeToRecoveryAsync(failed);
         }
@@ -1839,6 +1857,8 @@ public partial class MainWindow : Window
             if (!RetryStillAvailable()) return;
             string explanation = CaptureReview.Explanation(failed.CaptureLimited, false, failed.CaptureInterrupted, single.NeedsReview)
                 ?? RetryCopy.TargetChangedDetail;
+            if (failed.WasCommand)
+                explanation += " This is your spoken instruction, not an applied edit. Select text and start Ask Ivy again.";
             SaveRecovery(text, explanation, false);
             new RecoveryWindow(text, explanation, mayHaveTyped: false).Show();
             failedAudio.Clear();

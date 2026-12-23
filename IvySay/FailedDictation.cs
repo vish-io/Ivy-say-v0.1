@@ -23,12 +23,14 @@ internal sealed class FailedDictation
 
     public FailedDictation(byte[] audio, Preferences settings, string hints, IntPtr window, IntPtr control,
         uint processId, string? appName, string model, RetryFailureCategory category, DateTimeOffset failedAt,
-        object? personal = null, bool preRollUsed = false, bool captureLimited = false, bool captureInterrupted = false)
+        object? personal = null, bool preRollUsed = false, bool captureLimited = false, bool captureInterrupted = false, int[]? targetRuntimeId = null, bool wasCommand = false)
     {
         Audio = audio;
         PreRollUsed = preRollUsed;
         CaptureLimited = captureLimited;
         CaptureInterrupted = captureInterrupted;
+        TargetRuntimeId = targetRuntimeId?.ToArray();
+        WasCommand = wasCommand;
         Settings = settings;
         Personal = personal;
         Window = window;
@@ -45,6 +47,8 @@ internal sealed class FailedDictation
     public bool PreRollUsed { get; }
     public bool CaptureLimited { get; }
     public bool CaptureInterrupted { get; }
+    public int[]? TargetRuntimeId { get; }
+    public bool WasCommand { get; }
     // The settings the failed session used. Held by reference on purpose: Preferences.Load()
     // returns a fresh object every time, so this snapshot cannot change under a retry.
     public Preferences Settings { get; }
@@ -197,7 +201,7 @@ internal static class RetryTargetPolicy
     // a note - hands the words to recovery instead of choosing a new home for them.
     public static RetryTarget Decide(IntPtr window, IntPtr control, IntPtr foreground, IntPtr focus)
     {
-        if (window == IntPtr.Zero) return RetryTarget.Changed;
+        if (window == IntPtr.Zero || control == IntPtr.Zero) return RetryTarget.Changed;
         if (foreground != window) return RetryTarget.Changed;
         if (control != IntPtr.Zero && focus != control) return RetryTarget.Changed;
         return RetryTarget.SameField;

@@ -56,6 +56,18 @@ public class FailedDictationTests
         Assert.Null(store.Live(Now.AddMinutes(10)));
     }
 
+    [Fact]
+    public void RetryRemembersOriginalFieldIdentityAndCommandWithoutHoldingAReferenceToTheInputArray()
+    {
+        int[] identity = { 4, 12, 91 };
+        var failed = new FailedDictation(Wav(), Settings(), "", Window, Control, 11, null,
+            GroqClient.DefaultModel, RetryFailureCategory.Network, Now,
+            targetRuntimeId: identity, wasCommand: true);
+        identity[0] = 99;
+        Assert.Equal(new[] { 4, 12, 91 }, failed.TargetRuntimeId);
+        Assert.True(failed.WasCommand);
+    }
+
     // --- RT-04: what a retry is allowed to make another attempt at ---------------------------
 
     [Fact]
@@ -285,9 +297,9 @@ public class FailedDictationTests
     }
 
     [Fact]
-    public void UnknownControlFallsBackToTheWindow()
+    public void UnknownControlRequiresRecovery()
     {
-        Assert.Equal(RetryTarget.SameField, RetryTargetPolicy.Decide(Window, IntPtr.Zero, Window, OtherControl));
+        Assert.Equal(RetryTarget.Changed, RetryTargetPolicy.Decide(Window, IntPtr.Zero, Window, OtherControl));
         Assert.Equal(RetryTarget.Changed, RetryTargetPolicy.Decide(Window, IntPtr.Zero, OtherWindow, Control));
     }
 

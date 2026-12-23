@@ -34,6 +34,9 @@ public class FailureRecoveryTests
         Assert.Contains("new RecoveryWindow(raw, captureReview, mayHaveTyped: false).Show();", code);
         Assert.Contains("if (retried && !RetryStillAvailable()) { recoverableText = null; return; }", code);
         Assert.Contains("TranscriptionSetup.IsReady(failed.Settings, KeyStore.Exists)", code);
+        Assert.Contains("!failed.WasCommand && await RetryTargetMatchesAsync(failed.TargetRuntimeId", code);
+        Assert.Contains("current.RuntimeId.SequenceEqual(expectedId)", code);
+        Assert.Contains("if (retryDiscarded || !RetryStillAvailable()) { recoverableText = null; return; }", code);
     }
 
     [Fact]
