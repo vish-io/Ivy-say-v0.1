@@ -108,6 +108,9 @@ public partial class MainWindow : Window
     private HwndSource? source;
     private readonly DispatcherTimer idleHideTimer = new() { Interval = TimeSpan.FromSeconds(5) };
     private readonly DispatcherTimer undoVisibilityTimer = new() { Interval = TimeSpan.FromSeconds(10) };
+    // One undo at a time: a second press while the shortcut is still down must not start a
+    // second backspace run against the same insertion.
+    private bool undoRunning;
     // 80 ms is imperceptible to the user and costs nothing: the check is one GetCursorPos call.
     private readonly DispatcherTimer hoverTimer = new() { Interval = TimeSpan.FromMilliseconds(80) };
     // Whether the pointer is currently holding the pill open. Separate from islandExpanded, so a
@@ -1918,22 +1921,37 @@ public partial class MainWindow : Window
 
     private void UndoOrCopyLastClicked(object sender, RoutedEventArgs e) => UndoOrCopyLast();
 
-    private void UndoOrCopyLast()
+    // Async void is the right shape for a hotkey, a tray command and a button: all three are
+    // event sources that cannot await. The work that can wait (shortcut release) runs on the
+    // dispatcher without blocking the hotkey message, and a stray failure stays in the app.
+    private async void UndoOrCopyLast()
     {
-        var decision = EvaluateUndoPolicy();
-        if (decision.Action == UndoAction.Undo) { UndoLastDictation(); return; }
-        if (decision.Action == UndoAction.Copy)
-        {
-            var entry = undoBuffer.Peek!;
-            HideUndoButton();
-            try { Clipboard.SetText(entry.Original); SetStatus("Original words copied", "Paste them where you need them", PillState.Done); }
-            catch { SetStatus("Could not copy original words", "Try Session recovery instead", PillState.Problem); }
-            return;
-        }
-        SetStatus("Nothing undone", decision.Reason, PillState.Problem);
+        try { await UndoOrCopyLastAsync(); }
+        catch (Exception exception) { CrashGuard.Report(exception, "undoing the last dictation"); }
     }
 
-    private void UndoLastDictation()
+    private async Task UndoOrCopyLastAsync()
+    {
+        if (undoRunning) return;
+        undoRunning = true;
+        try
+        {
+            var decision = EvaluateUndoPolicy();
+            if (decision.Action == UndoAction.Undo) { await UndoLastDictationAsync(); return; }
+            if (decision.Action == UndoAction.Copy)
+            {
+                var entry = undoBuffer.Peek!;
+                HideUndoButton();
+                try { Clipboard.SetText(entry.Original); SetStatus("Original words copied", "Paste them where you need them", PillState.Done); }
+                catch { SetStatus("Could not copy original words", "Try Session recovery instead", PillState.Problem); }
+                return;
+            }
+            SetStatus("Nothing undone", decision.Reason, PillState.Problem);
+        }
+        finally { undoRunning = false; }
+    }
+
+    private async Task UndoLastDictationAsync()
     {
         HideUndoButton();
         var entry = undoBuffer.Peek;
@@ -1947,7 +1965,32 @@ public partial class MainWindow : Window
         var undo = entry!;
         try
         {
-            ShowPill(); SetStatus("Retracting…", "Removing that last dictation", PillState.Working);
+            ShowPill();
+            // The undo shortcut is a chord. Windows consumes the key press, but Control and Alt
+            // are still physically held for a moment after the hotkey fires. Sending backspaces
+            // then would make the target see Ctrl+Backspace (delete a word) instead of Backspace,
+            // and the restored text would be typed as menu accelerators. Wait for every key in
+            // the chord to be released before touching the target, exactly as insertion does.
+            if (undoShortcut.Valid && Native.ShortcutHeld(undoShortcut, null))
+            {
+                SetStatus("Let go of the keys…", "Undo starts when you release the shortcut", PillState.Working);
+                await ShortcutReleaseWait.WaitAsync(
+                    () => Native.ShortcutHeld(undoShortcut, null),
+                    () => SetStatus("Let go of the keys…", "Undo starts when you release the shortcut", PillState.Working),
+                    TimeSpan.FromSeconds(10), lifetime.Token);
+            }
+            // Waiting gives the user and the target time to change focus, and the entry time to
+            // expire. Re-run the same guard after the wait rather than trusting the first answer.
+            decision = EvaluateUndoPolicy();
+            if (decision.Action != UndoAction.Undo || !ReferenceEquals(undoBuffer.Peek, undo))
+            {
+                // A dictation can finish while the chord is being released. Never apply the old
+                // backspaces to the new insertion: the buffer changed under us, so do nothing.
+                SetStatus("Nothing undone", decision.Action == UndoAction.Undo ? "A new dictation replaced it" : decision.Reason, PillState.Problem);
+                ScheduleIdleHide();
+                return;
+            }
+            SetStatus("Retracting…", "Removing that last dictation", PillState.Working);
             // The caret is left where typing put it, at the end. Nothing else is sent first: a
             // synthetic click or Escape could act on the other app, and undo must only ever touch
             // the text Ivy Say itself typed. Every keystroke is re-checked against the window and
@@ -1962,6 +2005,12 @@ public partial class MainWindow : Window
             undoBuffer.Clear();
             SetStatus("Undone", "Your original words are back", PillState.Done);
         }
+        catch (TimeoutException)
+        {
+            // Nothing was sent: the wait gave up before the chord was released.
+            SetStatus("Nothing undone", "Let go of the shortcut, then undo again", PillState.Problem);
+        }
+        catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
         catch (Exception)
         {
             // Partial removal cannot be retried: sending the same backspaces again would eat text
