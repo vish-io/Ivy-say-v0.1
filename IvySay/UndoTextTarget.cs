@@ -272,6 +272,35 @@ internal static class UndoTextTarget
         }
     }
 
+    // The field's whole text, independent of where the caret is. A deletion can land while the
+    // caret range becomes unreadable; this is the evidence that keeps a successful removal from
+    // being reported as "Nothing undone".
+    public static string? ReadDocument(IntPtr window, uint processId, string inserted, UndoFocusSnapshot? focus = null)
+    {
+        try
+        {
+            if (window == IntPtr.Zero || processId == 0) return null;
+            var element = Resolve(window, processId, focus);
+            if (element == null) return null;
+            var host = ValueHost(element);
+            if (host != null)
+            {
+                if (host.TryGetCurrentPattern(ValuePattern.Pattern, out object hostValue) &&
+                    ((ValuePattern)hostValue).Current.Value is { Length: > 0 } hostText) return hostText;
+                if (DocumentText(host) is { } hostDocument) return hostDocument;
+            }
+            if (element.TryGetCurrentPattern(ValuePattern.Pattern, out object elementValue) &&
+                ((ValuePattern)elementValue).Current.Value is { Length: > 0 } elementText) return elementText;
+            if (DocumentText(element) is { } text) return text;
+            return null;
+        }
+        catch (Exception e) when (e is ElementNotAvailableException or InvalidOperationException or NotSupportedException
+            or ArgumentException or System.Runtime.InteropServices.COMException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
     // Record the exact field at insertion time. Undo can then find it again even when the
     // browser's focus has moved to its frame or to the pill.
     public static UndoFocusSnapshot? CaptureFocus(IntPtr window, uint processId)
@@ -398,13 +427,16 @@ internal static class UndoTextTarget
     // belongs to the browser process. Comparing only ProcessId made every UI Automation route
     // look unsupported in exactly the browser fields this undo is for. Accept the focused element
     // when it is either the recorded process or a descendant of the recorded top-level window.
+    private static readonly HashSet<IntPtr> accessibilityWarmed = new();
     private static AutomationElement? Focused(IntPtr window, uint processId)
     {
         if (Native.GetForegroundWindow() != window) return null;
         Native.EnableAccessibility(window);
         // Chromium builds the renderer accessibility tree just after the probe; the first query
-        // can otherwise still return only the browser frame.
-        Thread.Sleep(30);
+        // can otherwise still return only the browser frame. Only the first look pays the wait.
+        bool firstLook;
+        lock (accessibilityWarmed) firstLook = accessibilityWarmed.Add(window);
+        if (firstLook) Thread.Sleep(30);
         var element = AutomationElement.FocusedElement;
         if (element == null) return null;
         if (element.Current.ProcessId == processId) return element;
