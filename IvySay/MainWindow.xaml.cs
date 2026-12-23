@@ -1947,7 +1947,13 @@ public partial class MainWindow : Window
                 var entry = undoBuffer.Peek!;
                 HideUndoButton();
                 try { Clipboard.SetText(entry.Original); SetStatus("Original words copied", "Paste them where you need them", PillState.Done); }
-                catch { SetStatus("Could not copy original words", "Try Session recovery instead", PillState.Problem); }
+                catch
+                {
+                    // The clipboard can be locked. The words are still ours to offer, so put
+                    // them in recovery instead of leaving a dead status pointing nowhere.
+                    SaveRecovery(entry.Original, "The original words could not be copied. Copy them from here instead.", false);
+                    SetStatus("Could not copy original words", "Get last text back has them", PillState.Problem);
+                }
                 return;
             }
             SetStatus("Nothing undone", decision.Reason, PillState.Problem);
@@ -2039,21 +2045,30 @@ public partial class MainWindow : Window
             }
             return true;
         }
-        async Task FailSafelyAsync(string detail)
+        async Task FailSafelyAsync(string detail, bool mayHaveChanged = false)
         {
             // A route can remove the text and still leave the caret unreadable, which used
             // to show the red "Nothing undone" pill over a field that had already been undone.
-            // Give a busy renderer a moment to publish the final value.
-            for (int attempt = 0; attempt < 8; attempt++)
+            // Give a busy renderer a moment to publish the final value. When the text never
+            // matched the insertion in the first place there is nothing to confirm.
+            if (expectedKnown)
             {
-                if (DocumentMatches(await ReadDocumentAsync()))
+                for (int attempt = 0; attempt < 8; attempt++)
                 {
-                    Succeed();
-                    return;
+                    if (DocumentMatches(await ReadDocumentAsync()))
+                    {
+                        Succeed();
+                        return;
+                    }
+                    await Task.Delay(100, lifetime.Token);
                 }
-                await Task.Delay(100, lifetime.Token);
             }
-            SaveRecovery(undo.Original, detail.TrimEnd('.') + ". Nothing was typed. Your words are here to copy.", false);
+            // Keep the recovery honest about what happened to the field. A failed repair may
+            // have removed part of the insertion; saying "Nothing was typed" there was untrue.
+            string explanation = mayHaveChanged
+                ? "Undo could not finish safely. Some text may have been removed; your original words are here to copy."
+                : detail.TrimEnd('.') + ". Nothing was typed. Your words are here to copy.";
+            SaveRecovery(undo.Original, explanation, false, mayHaveChanged);
             undoBuffer.Clear();
             SetStatus("Nothing undone", detail, PillState.Problem);
             ScheduleIdleHide();
@@ -2123,9 +2138,7 @@ public partial class MainWindow : Window
                     Succeed();
                     return;
                 }
-                SetStatus("Nothing undone", "The text has changed since it was typed", PillState.Problem);
-                undoBuffer.Clear();
-                ScheduleIdleHide();
+                await FailSafelyAsync("The text has changed since it was typed");
                 return;
             }
             expectedKnown = true;
@@ -2153,7 +2166,7 @@ public partial class MainWindow : Window
                 // another route is tried, so the field always starts from the same insertion.
                 if (!await RestoreAsync(before, after))
                 {
-                    await FailSafelyAsync("The text could not be put back safely");
+                    await FailSafelyAsync("The text could not be put back safely", mayHaveChanged: true);
                     return;
                 }
                 // Route 2: select the exact insertion through UI Automation and delete that
@@ -2163,9 +2176,7 @@ public partial class MainWindow : Window
                 var target = await Task.Run(() => UndoTextTarget.TrySelect(undo.Window, undo.ProcessId, undo.Inserted, undo.Focus), lifetime.Token);
                 if (target == UndoTextTarget.Result.Changed)
                 {
-                    SetStatus("Nothing undone", "The text has changed since it was typed", PillState.Problem);
-                    undoBuffer.Clear();
-                    ScheduleIdleHide();
+                    await FailSafelyAsync("The text has changed since it was typed");
                     return;
                 }
                 if (target == UndoTextTarget.Result.Selected)
@@ -2187,7 +2198,7 @@ public partial class MainWindow : Window
                         after = await ReadBeforeAsync(units * 3 + 16) ?? after;
                         if (!await RestoreAsync(before, after))
                         {
-                            await FailSafelyAsync("The text could not be put back safely");
+                            await FailSafelyAsync("The text could not be put back safely", mayHaveChanged: true);
                             return;
                         }
                     }
@@ -2210,7 +2221,7 @@ public partial class MainWindow : Window
                         after = await ReadBeforeAsync(units * 3 + 16) ?? after;
                         if (!await RestoreAsync(before, after))
                         {
-                            await FailSafelyAsync("The text could not be put back safely");
+                            await FailSafelyAsync("The text could not be put back safely", mayHaveChanged: true);
                             return;
                         }
                     }
@@ -2247,7 +2258,7 @@ public partial class MainWindow : Window
                     after = await ReadBeforeAsync(units * 3 + 16) ?? after;
                     if (!await RestoreAsync(before, after))
                     {
-                        await FailSafelyAsync("The text could not be put back safely");
+                        await FailSafelyAsync("The text could not be put back safely", mayHaveChanged: true);
                         return;
                     }
                 }
@@ -2260,7 +2271,7 @@ public partial class MainWindow : Window
                 after = await ReadBeforeAsync(units * 3 + 16) ?? after;
                 if (!await RestoreAsync(before, after))
                 {
-                    await FailSafelyAsync("The text could not be put back safely");
+                    await FailSafelyAsync("The text could not be put back safely", mayHaveChanged: true);
                     return;
                 }
                 if (undo.Control != IntPtr.Zero)
@@ -2274,7 +2285,7 @@ public partial class MainWindow : Window
                     after = await ReadBeforeAsync(units * 3 + 16) ?? after;
                     if (!await RestoreAsync(before, after))
                     {
-                        await FailSafelyAsync("The text could not be put back safely");
+                        await FailSafelyAsync("The text could not be put back safely", mayHaveChanged: true);
                         return;
                     }
                     await FailSafelyAsync("This field would not give the text back");
@@ -2300,7 +2311,7 @@ public partial class MainWindow : Window
             }
             // Partial removal cannot be retried: sending the same backspaces again would eat text
             // that was never ours. Offer the original words in recovery instead.
-            SaveRecovery(undo.Original, "Undo could not finish. Some text may have been removed; your original words are here to copy.", false);
+            SaveRecovery(undo.Original, "Undo could not finish. Some text may have been removed; your original words are here to copy.", false, mayHaveTyped: true);
             undoBuffer.Clear();
         }
         ScheduleIdleHide();
