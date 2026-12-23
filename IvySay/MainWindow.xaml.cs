@@ -627,7 +627,10 @@ public partial class MainWindow : Window
 
     private async Task ToggleAsync((IntPtr Window, uint ProcessId) captured = default)
     {
-        if (busy) return;
+        // A new dictation clears the undo buffer and can take focus while the previous undo is
+        // still checking or removing text. The older undo branch blocked that race; keep it here
+        // so the two operations can never edit the same field at once.
+        if (undoRunning || busy) return;
         idleHideTimer.Stop();
         if (recorder == null)
         {
