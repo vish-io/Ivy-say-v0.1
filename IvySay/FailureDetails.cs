@@ -30,7 +30,7 @@ internal static class FailureDetails
                 >= 500 => "Groq is temporarily unavailable. Try again later.",
                 _ => $"Groq rejected the request (HTTP {(int)http.StatusCode.Value}). Check your settings."
             };
-            return $"{stage}: {cause}";
+            return $"{stage}: {cause} (HTTP {(int)http.StatusCode.Value})";
         }
         if (error is HttpRequestException transport)
         {
@@ -41,7 +41,7 @@ internal static class FailureDetails
                 HttpRequestError.ProxyTunnelError => "The network proxy could not connect. Check your proxy or VPN settings.",
                 _ => "Could not reach Groq. Check your internet, VPN or firewall."
             };
-            return $"{stage}: {cause} If a retry is offered, you can resend the same recording after reconnecting.";
+            return $"{stage}: {cause} If a retry is offered, you can resend the same recording after reconnecting; you do not need to restart Ivy Say.";
         }
         if (error is TimeoutException or OperationCanceledException)
             return stage == "Microphone" ? "Microphone: No audio arrived in time. Check Windows microphone permissions and the selected device, then try again." : $"{stage}: The request timed out. Check your connection and try again.";
