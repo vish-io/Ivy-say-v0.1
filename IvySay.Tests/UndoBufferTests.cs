@@ -85,4 +85,29 @@ public class UndoBufferTests
         buffer.Clear();
         Assert.Equal(UndoAction.None, Decide(buffer.Peek).Action);
     }
+
+    [Fact] public void UndoOnlyAcceptsTheDeletionItCanProve()
+    {
+        Assert.True(UndoTextEdit.TryExpected("we Hello world ", "Hello world ", out string expected));
+        Assert.Equal("we ", expected);
+        Assert.True(UndoTextEdit.RemovedExactly(expected, "we "));
+        Assert.False(UndoTextEdit.RemovedExactly(expected, "we Hello world "));
+        Assert.False(UndoTextEdit.RemovedExactly(expected, "we Hello"));
+    }
+
+    [Fact] public void UndoToleratesAFieldThatDroppedTheTrailingSeparator()
+    {
+        Assert.True(UndoTextEdit.TryExpected("we Hello world", "Hello world ", out string expected));
+        Assert.Equal("we ", expected);
+        Assert.True(UndoTextEdit.RemovedExactly(expected, "we "));
+        Assert.True(UndoTextEdit.RemovedExactly(expected, "we"));
+    }
+
+    [Fact] public void PartialDeletionCanBeRepairedBeforeAnotherRemovalRoute()
+    {
+        Assert.Equal("Hello world ", UndoTextEdit.MissingSuffix("we Hello world ", "we "));
+        Assert.Equal("world ", UndoTextEdit.MissingSuffix("we Hello world ", "we Hello "));
+        Assert.Null(UndoTextEdit.MissingSuffix("we Hello world ", "we other "));
+        Assert.Null(UndoTextEdit.MissingSuffix("we Hello world ", "we Hello world "));
+    }
 }

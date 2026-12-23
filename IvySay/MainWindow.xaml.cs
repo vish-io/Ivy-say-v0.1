@@ -1870,9 +1870,10 @@ public partial class MainWindow : Window
     //
     // It edits the target's own text rather than inserting the raw transcript after the tidy one,
     // because "undo" that leaves the wrong sentence in place is not an undo. The caret is assumed
-    // to be at the end of the insertion, which is where typing leaves it; the text is removed from
-    // the end backwards, one backspace at a time, so no clipboard and no selection is involved and
-    // nothing but our own characters is touched.
+    // to be at the end of the insertion, which is where typing leaves it. Removal is proven with
+    // UI Automation before the raw words are typed: Backspace first, then an exact UIA selection
+    // plus Delete, then the application's own undo, then a posted key message. No clipboard is
+    // used, and a removal that cannot be proven never retypes anything.
     private UndoDecision EvaluateUndoPolicy()
     {
         var entry = undoBuffer.Peek;
@@ -2022,30 +2023,169 @@ public partial class MainWindow : Window
                 if (Native.GetForegroundWindow() != undo.Window || (undo.Control != IntPtr.Zero && Native.FocusedControl(undo.Window) != undo.Control))
                     throw new InvalidOperationException("The target or focused control changed.");
             }
-            // In a field that exposes its text, select exactly the remembered insertion and type
-            // over it. This is both more precise than counting backspaces and immune to a web
-            // editor that chooses not to apply a synthesized Backspace. If the remembered text
-            // is no longer at the caret, stop rather than deleting something that is not ours.
-            var target = await Task.Run(() => UndoTextTarget.TrySelect(undo.Window, undo.ProcessId, undo.Inserted), lifetime.Token);
-            if (target == UndoTextTarget.Result.Changed)
+            int units = undo.InsertedLength;
+            async Task<string?> ReadBeforeAsync(int wanted) =>
+                await Task.Run(() => UndoTextTarget.ReadBefore(undo.Window, undo.ProcessId, wanted), lifetime.Token);
+            async Task CollapseAsync() =>
+                await Task.Run(() => UndoTextTarget.CollapseSelection(undo.Window, undo.ProcessId), lifetime.Token);
+            async Task<bool> RestoreAsync(string before, string? after)
+            {
+                if (after == null) return false;
+                if (after == before) return true;
+                string? missing = UndoTextEdit.MissingSuffix(before, after);
+                if (missing == null) return false;
+                if (missing.Length > 0)
+                {
+                    Native.TypeTextBatch(missing, undo.Window, undo.Control);
+                    await Task.Delay(80, lifetime.Token);
+                    string? repaired = await ReadBeforeAsync(Math.Min(before.Length + 8, 4096));
+                    if (repaired == null || (repaired != before && repaired.TrimEnd() != before.TrimEnd())) return false;
+                }
+                return true;
+            }
+            void FailSafely(string detail)
+            {
+                SaveRecovery(undo.Original, "Undo could not remove the last dictation safely. Your original words are here to copy.", false);
+                undoBuffer.Clear();
+                SetStatus("Nothing undone", detail, PillState.Problem);
+                ScheduleIdleHide();
+            }
+
+            // Never retype the raw words on a hopeful guess. Read what is actually in front of
+            // the caret first, and only type after a removal route has been proven to take the
+            // remembered characters away.
+            string? before = await ReadBeforeAsync(units + 8);
+            if (before == null)
+            {
+                FailSafely("This field could not be checked safely");
+                return;
+            }
+            if (!UndoTextEdit.TryExpected(before, undo.Inserted, out string expected))
             {
                 SetStatus("Nothing undone", "The text has changed since it was typed", PillState.Problem);
                 undoBuffer.Clear();
                 ScheduleIdleHide();
                 return;
             }
-            if (target == UndoTextTarget.Result.Selected)
+            bool removed = false;
+            // Route 1: the ordinary editing key, sent as a hardware scan code.
+            Native.SendBackspace(units, ValidateTarget);
+            await Task.Delay(UndoBuffer.SettleMilliseconds, lifetime.Token);
+            string? after = await ReadBeforeAsync(units * 3 + 16);
+            removed = UndoTextEdit.RemovedExactly(expected, after);
+            if (!removed)
             {
-                await Task.Delay(40, lifetime.Token);
+                // A partial or over-eager removal is repaired from the text read above before
+                // another route is tried, so the field always starts from the same insertion.
+                if (!await RestoreAsync(before, after))
+                {
+                    FailSafely("The text could not be put back safely");
+                    return;
+                }
+                // Route 2: select the exact insertion through UI Automation and delete that
+                // selection. Selecting is not the same as typing over it: a provider can report
+                // a selection that the page's editor does not actually apply, which is how the
+                // raw words previously ended up after the tidy sentence.
+                var target = await Task.Run(() => UndoTextTarget.TrySelect(undo.Window, undo.ProcessId, undo.Inserted), lifetime.Token);
+                if (target == UndoTextTarget.Result.Changed)
+                {
+                    SetStatus("Nothing undone", "The text has changed since it was typed", PillState.Problem);
+                    undoBuffer.Clear();
+                    ScheduleIdleHide();
+                    return;
+                }
+                if (target == UndoTextTarget.Result.Selected)
+                {
+                    ValidateTarget();
+                    Native.SendKey(Native.VK_DELETE);
+                    await Task.Delay(100, lifetime.Token);
+                    after = await ReadBeforeAsync(units * 3 + 16);
+                    removed = UndoTextEdit.RemovedExactly(expected, after);
+                    if (!removed)
+                    {
+                        await CollapseAsync();
+                        after = await ReadBeforeAsync(units * 3 + 16) ?? after;
+                        if (!await RestoreAsync(before, after))
+                        {
+                            FailSafely("The text could not be put back safely");
+                            return;
+                        }
+                    }
+                }
             }
-            else
+            // Route 3: the application's own undo command. Browsers group synthetic typing into
+            // their edit history even when they ignore a synthetic Backspace. One press is used
+            // to measure how much one undo removes, then only the remaining presses are sent.
+            // Never send Ctrl+Z if the user chose plain Ctrl+Z as the dictation shortcut: that
+            // would start a recording instead of undoing the field.
+            bool appUndoWouldTriggerDictation = currentShortcut.Valid && currentShortcut.Key == 0x5A &&
+                currentShortcut.Modifiers == Native.MOD_CONTROL;
+            if (!removed && !appUndoWouldTriggerDictation)
             {
-                Native.SendBackspace(undo.InsertedLength, ValidateTarget);
-                // Give the target a chance to apply the deletions before the restored text arrives.
-                // Chromium can queue editing keys behind a renderer task; typing in the same instant
-                // left the original text in place, so the raw words looked like a second copy.
-                await Task.Delay(UndoBuffer.SettleMilliseconds, lifetime.Token);
+                ValidateTarget();
+                Native.SendUndo();
+                await Task.Delay(80, lifetime.Token);
+                after = await ReadBeforeAsync(units * 3 + 16);
+                removed = UndoTextEdit.RemovedExactly(expected, after);
+                if (!removed && after != null && UndoTextEdit.MissingSuffix(before, after) != null)
+                {
+                    int removedPerPress = before.Length - after.Length;
+                    int remaining = after.Length - expected.Length;
+                    if (removedPerPress > 0 && remaining > 0)
+                    {
+                        int presses = Math.Clamp((remaining + removedPerPress - 1) / removedPerPress, 1, 200);
+                        for (int i = 0; i < presses; i++) Native.SendUndo();
+                        await Task.Delay(80 + Math.Min(presses, 100) * 10, lifetime.Token);
+                        after = await ReadBeforeAsync(units * 3 + 16);
+                        removed = UndoTextEdit.RemovedExactly(expected, after);
+                    }
+                }
+                if (!removed)
+                {
+                    await CollapseAsync();
+                    after = await ReadBeforeAsync(units * 3 + 16) ?? after;
+                    if (!await RestoreAsync(before, after))
+                    {
+                        FailSafely("The text could not be put back safely");
+                        return;
+                    }
+                }
             }
+            // Route 4: post the editing key to the focused child window. Some Chromium surfaces
+            // drop SendInput here but still process their normal window message.
+            if (!removed)
+            {
+                await CollapseAsync();
+                after = await ReadBeforeAsync(units * 3 + 16) ?? after;
+                if (!await RestoreAsync(before, after))
+                {
+                    FailSafely("The text could not be put back safely");
+                    return;
+                }
+                if (undo.Control != IntPtr.Zero)
+                {
+                    Native.PostBackspace(undo.Control, units);
+                    await Task.Delay(250, lifetime.Token);
+                    after = await ReadBeforeAsync(units * 3 + 16);
+                    removed = UndoTextEdit.RemovedExactly(expected, after);
+                }
+                if (!removed)
+                {
+                    await CollapseAsync();
+                    after = await ReadBeforeAsync(units * 3 + 16) ?? after;
+                    if (!await RestoreAsync(before, after))
+                    {
+                        FailSafely("The text could not be put back safely");
+                        return;
+                    }
+                    FailSafely("This field would not give the text back");
+                    return;
+                }
+            }
+            // A field that dropped the separator may have removed it along with the words. Put
+            // it back before the raw words arrive so they do not run into the previous word.
+            if (after != null && after != expected && expected.EndsWith(' ') && after == expected.TrimEnd())
+                Native.TypeTextBatch(" ", undo.Window, undo.Control);
             Native.TypeTextBatch(undo.Original, undo.Window, undo.Control);
             undoBuffer.Clear();
             SetStatus("Undone", "Your original words are back", PillState.Done);
