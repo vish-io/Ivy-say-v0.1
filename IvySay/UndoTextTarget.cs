@@ -121,6 +121,128 @@ internal static class UndoTextTarget
             or ArgumentException or System.Runtime.InteropServices.COMException or UnauthorizedAccessException) { }
     }
 
+    // Some browser fields accept Unicode typing and ValuePattern writes but ignore every
+    // synthesized editing key. Setting the field's value to the same value with exactly the
+    // remembered insertion removed is a different route from Backspace and does not type
+    // anything. The write is accepted only when TextPattern (when available) shows the new
+    // value; otherwise the ValuePattern read-back is the only evidence we have.
+    public static bool TryRemoveValue(IntPtr window, uint processId, string inserted)
+    {
+        try
+        {
+            if (window == IntPtr.Zero || processId == 0 || inserted.Length == 0) return false;
+            var element = Focused(window, processId);
+            if (element == null) return false;
+            if (element.GetCurrentPropertyValue(AutomationElement.IsPasswordProperty, true) is not bool password || password)
+                return false;
+            if (!element.TryGetCurrentPattern(ValuePattern.Pattern, out object valueObject)) return false;
+            var valuePattern = (ValuePattern)valueObject;
+            if (valuePattern.Current.IsReadOnly) return false;
+            string value = valuePattern.Current.Value;
+            if (string.IsNullOrEmpty(value)) return false;
+
+            string? candidate = null;
+            int at = -1;
+            string? prefixText = CaretPrefix(element);
+            bool prefixRead = prefixText != null;
+            // Prefer the actual caret: finding the last matching suffix of the whole value can
+            // remove the wrong copy when the same words happen to end the field.
+            if (prefixText is { } prefix)
+            {
+                if (prefix.EndsWith(inserted, StringComparison.Ordinal)) candidate = inserted;
+                else
+                {
+                    string trimmed = inserted.TrimEnd();
+                    if (trimmed.Length != inserted.Length && prefix.EndsWith(trimmed, StringComparison.Ordinal)) candidate = trimmed;
+                }
+                if (candidate != null)
+                {
+                    at = prefix.Length - candidate.Length;
+                    if (at < 0 || at + candidate.Length > value.Length ||
+                        !string.Equals(value.Substring(at, candidate.Length), candidate, StringComparison.Ordinal))
+                        at = -1;
+                }
+            }
+            if (candidate == null && !prefixRead && value.EndsWith(inserted, StringComparison.Ordinal))
+            {
+                candidate = inserted;
+                at = value.Length - candidate.Length;
+            }
+            if (candidate == null && !prefixRead)
+            {
+                string trimmed = inserted.TrimEnd();
+                if (trimmed.Length != inserted.Length && value.EndsWith(trimmed, StringComparison.Ordinal))
+                {
+                    candidate = trimmed;
+                    at = value.Length - candidate.Length;
+                }
+            }
+            if (candidate == null || at < 0) return false;
+
+            string replacement = value.Remove(at, candidate.Length);
+            valuePattern.SetValue(replacement);
+            for (int attempt = 0; attempt < 5; attempt++)
+            {
+                if (attempt > 0) Thread.Sleep(50);
+                if (DocumentText(element) is { } document)
+                {
+                    if (document == replacement || document.TrimEnd() == replacement.TrimEnd()) return true;
+                }
+                else if (valuePattern.Current.Value == replacement)
+                {
+                    // No TextPattern is available, so this is the provider's own report. It is
+                    // the best evidence this field offers; the caller still never types back.
+                    return true;
+                }
+            }
+
+            try { valuePattern.SetValue(value); } catch { }
+            return false;
+        }
+        catch (Exception e) when (e is ElementNotAvailableException or InvalidOperationException or NotSupportedException
+            or ArgumentException or System.Runtime.InteropServices.COMException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    private static string? CaretPrefix(AutomationElement element)
+    {
+        try
+        {
+            if (!element.TryGetCurrentPattern(TextPattern.Pattern, out object patternObject)) return null;
+            var pattern = (TextPattern)patternObject;
+            var selection = pattern.GetSelection();
+            if (selection.Length != 1) return null;
+            var caret = selection[0];
+            if (caret.CompareEndpoints(TextPatternRangeEndpoint.Start, caret, TextPatternRangeEndpoint.End) != 0) return null;
+            var prefix = pattern.DocumentRange.Clone();
+            prefix.MoveEndpointByRange(TextPatternRangeEndpoint.End, caret, TextPatternRangeEndpoint.Start);
+            string text = prefix.GetText(-1);
+            return text.Length <= 100_000 ? text : null;
+        }
+        catch (Exception e) when (e is ElementNotAvailableException or InvalidOperationException or NotSupportedException
+            or ArgumentException or System.Runtime.InteropServices.COMException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    private static string? DocumentText(AutomationElement element)
+    {
+        try
+        {
+            if (!element.TryGetCurrentPattern(TextPattern.Pattern, out object patternObject)) return null;
+            string text = ((TextPattern)patternObject).DocumentRange.GetText(-1);
+            return text.Length <= 100_000 ? text : null;
+        }
+        catch (Exception e) when (e is ElementNotAvailableException or InvalidOperationException or NotSupportedException
+            or ArgumentException or System.Runtime.InteropServices.COMException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
     // Chromium's accessibility element can live in a renderer process while the top-level window
     // belongs to the browser process. Comparing only ProcessId made every UI Automation route
     // look unsupported in exactly the browser fields this undo is for. Accept the focused element

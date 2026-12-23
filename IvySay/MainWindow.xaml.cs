@@ -2045,7 +2045,7 @@ public partial class MainWindow : Window
             }
             void FailSafely(string detail)
             {
-                SaveRecovery(undo.Original, "Undo could not remove the last dictation safely. Your original words are here to copy.", false);
+                SaveRecovery(undo.Original, detail.TrimEnd('.') + ". Nothing was typed. Your words are here to copy.", false);
                 undoBuffer.Clear();
                 SetStatus("Nothing undone", detail, PillState.Problem);
                 ScheduleIdleHide();
@@ -2057,6 +2057,15 @@ public partial class MainWindow : Window
             string? before = await ReadBeforeAsync(units + 8);
             if (before == null)
             {
+                // No readable text pattern. A ValuePattern write is the one removal route that
+                // does not need to read the caret; it replaces the field value with exactly the
+                // same value minus the remembered insertion and types nothing.
+                if (await Task.Run(() => UndoTextTarget.TryRemoveValue(undo.Window, undo.ProcessId, undo.Inserted), lifetime.Token))
+                {
+                    undoBuffer.Clear();
+                    SetStatus("Undone", "The last dictation was removed", PillState.Done);
+                    return;
+                }
                 FailSafely("This field could not be checked safely");
                 return;
             }
@@ -2103,6 +2112,16 @@ public partial class MainWindow : Window
                     removed = UndoTextEdit.RemovedExactly(expected, after);
                     if (!removed)
                     {
+                        // The selection is still live. WM_CLEAR is the edit control's own
+                        // delete-selection command and does not use the clipboard.
+                        IntPtr focused = undo.Control != IntPtr.Zero ? undo.Control : Native.FocusedControl(undo.Window);
+                        Native.ClearSelection(focused);
+                        await Task.Delay(120, lifetime.Token);
+                        after = await ReadBeforeAsync(units * 3 + 16);
+                        removed = UndoTextEdit.RemovedExactly(expected, after);
+                    }
+                    if (!removed)
+                    {
                         await CollapseAsync();
                         after = await ReadBeforeAsync(units * 3 + 16) ?? after;
                         if (!await RestoreAsync(before, after))
@@ -2113,7 +2132,30 @@ public partial class MainWindow : Window
                     }
                 }
             }
-            // Route 3: the application's own undo command. Browsers group synthetic typing into
+            // Route 3: replace the field's value with exactly the same value minus the insertion.
+            // This writes no keyboard text and works even when every editing key is ignored. It
+            // is only accepted when the field can show the new value; a failed write is restored.
+            if (!removed)
+            {
+                if (await Task.Run(() => UndoTextTarget.TryRemoveValue(undo.Window, undo.ProcessId, undo.Inserted), lifetime.Token))
+                    removed = true;
+                else
+                {
+                    after = await ReadBeforeAsync(units * 3 + 16);
+                    if (UndoTextEdit.RemovedExactly(expected, after)) removed = true;
+                    else if (after != null && after != before)
+                    {
+                        await CollapseAsync();
+                        after = await ReadBeforeAsync(units * 3 + 16) ?? after;
+                        if (!await RestoreAsync(before, after))
+                        {
+                            FailSafely("The text could not be put back safely");
+                            return;
+                        }
+                    }
+                }
+            }
+            // Route 4: the application's own undo command. Browsers group synthetic typing into
             // their edit history even when they ignore a synthetic Backspace. One press is used
             // to measure how much one undo removes, then only the remaining presses are sent.
             // Never send Ctrl+Z if the user chose plain Ctrl+Z as the dictation shortcut: that
@@ -2151,7 +2193,7 @@ public partial class MainWindow : Window
                     }
                 }
             }
-            // Route 4: post the editing key to the focused child window. Some Chromium surfaces
+            // Route 5: post the editing key to the focused child window. Some Chromium surfaces
             // drop SendInput here but still process their normal window message.
             if (!removed)
             {
