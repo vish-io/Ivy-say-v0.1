@@ -1453,7 +1453,7 @@ public partial class MainWindow : Window
             Diagnostics.Record(DiagnosticKind.OutputLatency, DiagnosticStage.Insertion, durationMs: stopToInsertion.ElapsedMilliseconds);
             // The text is in and the target is unchanged, so this is the one insertion quick undo
             // may take back. Remember the raw words too: undo puts those back verbatim.
-            undoBuffer.Remember(target, targetControl, targetProcessId, insertedText, raw);
+            undoBuffer.Remember(target, targetControl, targetProcessId, insertedText, raw, UndoTextTarget.CaptureFocus(target, targetProcessId));
             if (undoBuffer.Peek != null) ShowUndoButton();
             if (learningSnapshot != null)
             {
@@ -2025,9 +2025,21 @@ public partial class MainWindow : Window
             }
             int units = undo.InsertedLength;
             async Task<string?> ReadBeforeAsync(int wanted) =>
-                await Task.Run(() => UndoTextTarget.ReadBefore(undo.Window, undo.ProcessId, wanted), lifetime.Token);
+                await Task.Run(() => UndoTextTarget.ReadBefore(undo.Window, undo.ProcessId, wanted, undo.Focus), lifetime.Token);
             async Task CollapseAsync() =>
-                await Task.Run(() => UndoTextTarget.CollapseSelection(undo.Window, undo.ProcessId), lifetime.Token);
+                await Task.Run(() => UndoTextTarget.CollapseSelection(undo.Window, undo.ProcessId, undo.Focus), lifetime.Token);
+            string expected = "";
+            async Task<(string? Text, bool Removed)> WaitForRemovalAsync(int wanted, int timeoutMilliseconds)
+            {
+                string? latest = null;
+                for (int waited = 0; waited <= timeoutMilliseconds; waited += 100)
+                {
+                    latest = await ReadBeforeAsync(wanted);
+                    if (UndoTextEdit.RemovedExactly(expected, latest)) return (latest, true);
+                    if (waited < timeoutMilliseconds) await Task.Delay(100, lifetime.Token);
+                }
+                return (latest, false);
+            }
             async Task<bool> RestoreAsync(string before, string? after)
             {
                 if (after == null) return false;
@@ -2051,6 +2063,11 @@ public partial class MainWindow : Window
                 ScheduleIdleHide();
             }
 
+            // Put the recorded window and field back in front even on the shortcut path. A
+            // browser can keep the right window foreground while its internal field focus moved
+            // to the frame; without this, Backspace and Ctrl+Z went nowhere.
+            Native.ActivateWindow(undo.Window, undo.Control);
+            await Task.Delay(100, lifetime.Token);
             // Never retype the raw words on a hopeful guess. Read what is actually in front of
             // the caret first, and only type after a removal route has been proven to take the
             // remembered characters away.
@@ -2060,7 +2077,7 @@ public partial class MainWindow : Window
                 // No readable text pattern. A ValuePattern write is the one removal route that
                 // does not need to read the caret; it replaces the field value with exactly the
                 // same value minus the remembered insertion and types nothing.
-                if (await Task.Run(() => UndoTextTarget.TryRemoveValue(undo.Window, undo.ProcessId, undo.Inserted), lifetime.Token))
+                if (await Task.Run(() => UndoTextTarget.TryRemoveValue(undo.Window, undo.ProcessId, undo.Inserted, undo.Focus), lifetime.Token))
                 {
                     undoBuffer.Clear();
                     SetStatus("Undone", "The last dictation was removed", PillState.Done);
@@ -2069,8 +2086,17 @@ public partial class MainWindow : Window
                 FailSafely("This field could not be checked safely");
                 return;
             }
-            if (!UndoTextEdit.TryExpected(before, undo.Inserted, out string expected))
+            if (!UndoTextEdit.TryExpected(before, undo.Inserted, out expected))
             {
+                // The readable element may be the page document while the value lives on a
+                // child input. A direct value write is still safe: it only fires when that
+                // value itself ends with exactly the remembered insertion.
+                if (await Task.Run(() => UndoTextTarget.TryRemoveValue(undo.Window, undo.ProcessId, undo.Inserted, undo.Focus), lifetime.Token))
+                {
+                    undoBuffer.Clear();
+                    SetStatus("Undone", "The last dictation was removed", PillState.Done);
+                    return;
+                }
                 SetStatus("Nothing undone", "The text has changed since it was typed", PillState.Problem);
                 undoBuffer.Clear();
                 ScheduleIdleHide();
@@ -2080,8 +2106,8 @@ public partial class MainWindow : Window
             // Route 1: the ordinary editing key, sent as a hardware scan code.
             Native.SendBackspace(units, ValidateTarget);
             await Task.Delay(UndoBuffer.SettleMilliseconds, lifetime.Token);
-            string? after = await ReadBeforeAsync(units * 3 + 16);
-            removed = UndoTextEdit.RemovedExactly(expected, after);
+            string? after;
+            (after, removed) = await WaitForRemovalAsync(units * 3 + 16, 1800);
             if (!removed)
             {
                 // A partial or over-eager removal is repaired from the text read above before
@@ -2095,7 +2121,7 @@ public partial class MainWindow : Window
                 // selection. Selecting is not the same as typing over it: a provider can report
                 // a selection that the page's editor does not actually apply, which is how the
                 // raw words previously ended up after the tidy sentence.
-                var target = await Task.Run(() => UndoTextTarget.TrySelect(undo.Window, undo.ProcessId, undo.Inserted), lifetime.Token);
+                var target = await Task.Run(() => UndoTextTarget.TrySelect(undo.Window, undo.ProcessId, undo.Inserted, undo.Focus), lifetime.Token);
                 if (target == UndoTextTarget.Result.Changed)
                 {
                     SetStatus("Nothing undone", "The text has changed since it was typed", PillState.Problem);
@@ -2107,18 +2133,14 @@ public partial class MainWindow : Window
                 {
                     ValidateTarget();
                     Native.SendKey(Native.VK_DELETE);
-                    await Task.Delay(100, lifetime.Token);
-                    after = await ReadBeforeAsync(units * 3 + 16);
-                    removed = UndoTextEdit.RemovedExactly(expected, after);
+                    (after, removed) = await WaitForRemovalAsync(units * 3 + 16, 1000);
                     if (!removed)
                     {
                         // The selection is still live. WM_CLEAR is the edit control's own
                         // delete-selection command and does not use the clipboard.
                         IntPtr focused = undo.Control != IntPtr.Zero ? undo.Control : Native.FocusedControl(undo.Window);
                         Native.ClearSelection(focused);
-                        await Task.Delay(120, lifetime.Token);
-                        after = await ReadBeforeAsync(units * 3 + 16);
-                        removed = UndoTextEdit.RemovedExactly(expected, after);
+                        (after, removed) = await WaitForRemovalAsync(units * 3 + 16, 1000);
                     }
                     if (!removed)
                     {
@@ -2137,7 +2159,7 @@ public partial class MainWindow : Window
             // is only accepted when the field can show the new value; a failed write is restored.
             if (!removed)
             {
-                if (await Task.Run(() => UndoTextTarget.TryRemoveValue(undo.Window, undo.ProcessId, undo.Inserted), lifetime.Token))
+                if (await Task.Run(() => UndoTextTarget.TryRemoveValue(undo.Window, undo.ProcessId, undo.Inserted, undo.Focus), lifetime.Token))
                     removed = true;
                 else
                 {
@@ -2166,9 +2188,7 @@ public partial class MainWindow : Window
             {
                 ValidateTarget();
                 Native.SendUndo();
-                await Task.Delay(80, lifetime.Token);
-                after = await ReadBeforeAsync(units * 3 + 16);
-                removed = UndoTextEdit.RemovedExactly(expected, after);
+                (after, removed) = await WaitForRemovalAsync(units * 3 + 16, 1200);
                 if (!removed && after != null && UndoTextEdit.MissingSuffix(before, after) != null)
                 {
                     int removedPerPress = before.Length - after.Length;
@@ -2207,9 +2227,7 @@ public partial class MainWindow : Window
                 if (undo.Control != IntPtr.Zero)
                 {
                     Native.PostBackspace(undo.Control, units);
-                    await Task.Delay(250, lifetime.Token);
-                    after = await ReadBeforeAsync(units * 3 + 16);
-                    removed = UndoTextEdit.RemovedExactly(expected, after);
+                    (after, removed) = await WaitForRemovalAsync(units * 3 + 16, 1500);
                 }
                 if (!removed)
                 {

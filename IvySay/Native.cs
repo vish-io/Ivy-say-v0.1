@@ -198,6 +198,7 @@ internal static class Native
     {
         uint scan = MapVirtualKey((uint)virtualKey, 0); // MAPVK_VK_TO_VSC
         bool scanned = scan != 0;
+        bool extended = virtualKey is VK_DELETE or 0x25 or 0x26 or 0x27 or 0x28 or 0x24 or 0x23 or 0x21 or 0x22;
         return new INPUT
         {
             type = 1,
@@ -205,12 +206,14 @@ internal static class Native
             {
                 keyboard = new KEYBDINPUT
                 {
-                    // Keep both the virtual key and the scan code. Windows documents the
-                    // virtual key as ignored when KEYEVENTF_SCANCODE is set, but some targets
-                    // still read it and the combination is what a hardware keyboard presents.
-                    vk = (ushort)virtualKey,
+                    // A scan-code event must leave the virtual key empty; Windows fills it in
+                    // from the scan code, exactly as a hardware keyboard does. Passing both made
+                    // some targets drop the editing key entirely.
+                    vk = scanned ? (ushort)0 : (ushort)virtualKey,
                     scan = (ushort)scan,
-                    flags = (scanned ? 8u : 0u) | (up ? 2u : 0u) // KEYEVENTF_SCANCODE / KEYEVENTF_KEYUP
+                    // Delete and the navigation keys are extended keys. Without the flag the
+                    // target can receive the numeric-keypad meaning instead.
+                    flags = (scanned ? 8u : 0u) | (up ? 2u : 0u) | (extended ? 1u : 0u)
                 }
             }
         };
