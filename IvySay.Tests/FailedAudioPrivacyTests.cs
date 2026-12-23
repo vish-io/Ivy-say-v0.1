@@ -198,7 +198,7 @@ public class FailedAudioPrivacyTests
         Assert.True(insertGuard < insert, "The discard guard must run before the text is typed");
 
         int recoveryGuard = main.IndexOf("if (retryDiscarded) return;", StringComparison.Ordinal);
-        int saveRecovery = main.IndexOf("SaveRecovery(text, RetryCopy.TargetChangedDetail, false);", StringComparison.Ordinal);
+        int saveRecovery = main.IndexOf("SaveRecovery(text, explanation, false);", StringComparison.Ordinal);
         Assert.True(recoveryGuard >= 0, "The recovery branch must re-check the discard guard");
         Assert.True(recoveryGuard < saveRecovery, "The discard guard must run before the recovered text is kept");
     }

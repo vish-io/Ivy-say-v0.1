@@ -39,6 +39,8 @@ public class PreRollPlaybackTests
         Assert.Equal(3, source.Split("PlaybackPrivacy.ForWindow(wav, preRollUsed)").Length - 1);
         Assert.Equal(2, source.Split("preferences.HistoryEnabled && !isSnippet && !retried").Length - 1);
         Assert.Contains("savedPreRollUsed: failed.PreRollUsed", source);
-        Assert.Contains("failed.PreRollUsed) == RetryOffer.None", source);
+        Assert.Contains("failed.PreRollUsed, failed.CaptureLimited, failed.CaptureInterrupted) == RetryOffer.None", source);
+        Assert.Contains("savedCaptureLimited: failed.CaptureLimited", source);
+        Assert.Contains("savedCaptureInterrupted: failed.CaptureInterrupted", source);
     }
 }
