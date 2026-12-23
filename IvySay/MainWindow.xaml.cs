@@ -448,6 +448,7 @@ public partial class MainWindow : Window
         if (!currentShortcut.Valid)
             SetStatus("Set your shortcut", "Choose your dictation key in Settings", PillState.Problem);
         else if (error != null) SetStatus($"{SettingsView.ShortcutLabel(currentShortcut)} is taken", "Choose a different key in Settings", PillState.Problem);
+        else if (!preferencesReadable) SetStatus("Settings unavailable", "Check access or restore a known backup; your saved settings were not replaced", PillState.Problem);
         else if (startupRegistrationFailed) SetStatus("Startup blocked", "Windows blocked starting with Windows; see Settings", PillState.Problem);
         else SetStatus("Ready", shortcutLabel, PillState.Idle);
         EnsurePillReachable();

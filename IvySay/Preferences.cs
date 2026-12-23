@@ -193,6 +193,8 @@ internal sealed class Preferences
     public static string NormalizeSecurityLevel(string? level, bool legacyAlwaysReview) => ProductDefaults.SecurityLevel;
     public void Save()
     {
+        // Defaults returned after a read failure must not silently replace the user's file.
+        if (!TryLoad(out _)) throw new IOException("Settings are unreadable; restore access or a known backup before saving.");
         Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
         string temp = FilePath + ".tmp";
         try { File.WriteAllText(temp, JsonSerializer.Serialize(this)); File.Move(temp, FilePath, true); }
