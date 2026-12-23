@@ -20,10 +20,14 @@ public class LivingVineTests
             Assert.Contains("IsVisibleChanged", source);
             Assert.Contains("Unloaded", source);
             Assert.Contains("CompositionTarget.Rendering -=", source);
-            Assert.Contains("SystemParameters.ClientAreaAnimation", source);
-            Assert.Contains("SystemParameters.HighContrast", source);
+            Assert.Contains("Lively.MotionAllowed", source);
             Assert.Contains("StaticPropertyChanged -=", source);
         }
+        // The gate itself still reads both Windows settings; the views now consume one answer
+        // instead of each repeating the two-property check and drifting apart.
+        string motion = Read("IvySay/Lively.cs");
+        Assert.Contains("SystemParameters.ClientAreaAnimation", motion);
+        Assert.Contains("SystemParameters.HighContrast", motion);
     }
     [Fact]
     public void GardenIsDecorativeAndHasNoOldPlantOrAnimalCard()

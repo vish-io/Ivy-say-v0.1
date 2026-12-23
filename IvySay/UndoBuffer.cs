@@ -5,6 +5,9 @@ internal sealed class UndoBuffer
 {
     public static readonly TimeSpan Window = TimeSpan.FromSeconds(60);
     public const int AutomaticUndoLimit = 1000;
+    // Renderers can acknowledge an injected Backspace before the caret has actually moved.
+    // Undo waits this long after the last deletion before typing the restored words.
+    public const int SettleMilliseconds = 150;
 
     public sealed record Entry(IntPtr Window, IntPtr Control, uint ProcessId, string Inserted, string Original, DateTimeOffset InsertedAt)
     {
@@ -37,6 +40,12 @@ internal static class UndoPolicy
 {
     public const string KeyboardShortcut = "Ctrl+Alt+Z";
     public static string ActionLabel(UndoAction action) => action == UndoAction.Copy ? "Copy original words" : "Undo last dictation";
+
+    // A click on the pill can move focus just enough to fail the same-window/same-field guard.
+    // Put the target back only when the pill itself had focus, or the recorded window is still in
+    // front but its field changed. Never steal focus from an unrelated application.
+    public static bool ShouldRestoreTarget(IntPtr foreground, IntPtr target, IntPtr pill, bool focusMatches) =>
+        target != IntPtr.Zero && !(foreground == target && focusMatches) && (foreground == pill || foreground == target);
 
     public static UndoDecision Evaluate(UndoBuffer.Entry? entry, bool busy, bool recording,
         IntPtr foreground, IntPtr focus, DateTimeOffset now)

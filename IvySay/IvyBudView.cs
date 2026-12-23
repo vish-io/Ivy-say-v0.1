@@ -42,6 +42,10 @@ public sealed class IvyBudView : FrameworkElement
     private double lastFrame = -1;
     private double stateSince;
     private double phase;
+    // The microphone level arrives at 30 Hz. Drawing that value directly made the tendril grow in
+    // visible steps, so the view keeps its own display value and approaches each new measurement
+    // on the compositor clock. At rest, or with motion disabled, it is the real level.
+    private double displayLevel;
 
     public IvyBudView()
     {
@@ -52,12 +56,12 @@ public sealed class IvyBudView : FrameworkElement
     private void MotionPreferenceChanged(object? sender, PropertyChangedEventArgs e) => UpdateMotion();
     private void UpdateMotion()
     {
-        if (!IsLoaded || !IsVisible || !SystemParameters.ClientAreaAnimation || SystemParameters.HighContrast)
+        if (!IsLoaded || !IsVisible || !Lively.MotionAllowed)
         {
-            StopMotion(); phase = 0; InvalidateVisual(); return;
+            StopMotion(); phase = 0; displayLevel = level; InvalidateVisual(); return;
         }
         if (subscribed) return;
-        subscribed = true; clock.Restart(); lastFrame = -1; stateSince = 0;
+        subscribed = true; clock.Restart(); lastFrame = -1; stateSince = 0; displayLevel = level;
         CompositionTarget.Rendering += Animate;
     }
     private void StopMotion()
@@ -68,8 +72,12 @@ public sealed class IvyBudView : FrameworkElement
     private void Animate(object? sender, EventArgs e)
     {
         double now = clock.Elapsed.TotalSeconds;
-        if (now - lastFrame < 1d / 20) return;
+        // The Bud is the product's signature mark: 20 fps made its sway visibly step against the
+        // rest of the interface. Pace it to the same 60 Hz floor as every other drawn surface.
+        if (now - lastFrame < MotionSpec.FrameSeconds) return;
+        double dt = lastFrame < 0 ? 0 : Math.Min(now - lastFrame, .1);
         lastFrame = now; phase = now;
+        if (dt > 0) displayLevel += (level - displayLevel) * (1 - Math.Exp(-dt / 0.09));
         InvalidateVisual();
     }
 
@@ -83,7 +91,19 @@ public sealed class IvyBudView : FrameworkElement
     // Real microphone level, 0..1. Only the Grow state uses it, and only to decide how much of
     // the available room the tendril fills: this is a level meter, not a voice detector.
     private double level;
-    public double Level { get => level; set { level = Math.Clamp(value, 0, 1); } }
+    public double Level
+    {
+        get => level;
+        set
+        {
+            double next = Math.Clamp(value, 0, 1);
+            if (Math.Abs(next - level) < .0001) return;
+            level = next;
+            // With motion disabled there is no frame callback to notice the new measurement, so a
+            // level-driven vine has to redraw from the setter itself.
+            if (!subscribed) InvalidateVisual();
+        }
+    }
 
     // Sway phase in radians, advanced by the window's own timer while motion is allowed. Kept as
     // a property rather than read from the clock so a test can pin an exact frame.
@@ -112,7 +132,7 @@ public sealed class IvyBudView : FrameworkElement
         var pen = new Pen(Stem, 1.6) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round, LineJoin = PenLineJoin.Round };
         pen.Freeze();
         double growth = Math.Clamp(Growth, 0, 1);
-        bool moving = subscribed && SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast;
+        bool moving = subscribed && Lively.MotionAllowed;
         double age = moving ? Math.Max(0, phase - stateSince) : 1;
         // State remains legible at every frame; a short arrival and an almost imperceptible sway
         // are decorative, while the actual mic level and state continue to come from the caller.
@@ -122,8 +142,8 @@ public sealed class IvyBudView : FrameworkElement
         dc.PushTransform(new RotateTransform(angle, w / 2, h - 3));
         switch (state)
         {
-            case BudState.Rest: DrawSeed(dc, w, h); break;
-            case BudState.Grow: DrawTendril(dc, w, h, growth, pen); break;
+            case BudState.Rest: DrawSeed(dc, w, h, pen); break;
+            case BudState.Grow: DrawTendril(dc, w, h, growth, moving ? displayLevel : level, pen); break;
             case BudState.Stem: DrawStem(dc, w, h, pen); break;
             case BudState.Leaf: DrawLeaf(dc, w, h, pen); break;
             case BudState.Knot: DrawKnot(dc, w, h, pen); break;
@@ -134,7 +154,7 @@ public sealed class IvyBudView : FrameworkElement
 
     // Rest: a closed seed. A short vertical with a filled oval head, sitting on the baseline.
     // It reads as "here, waiting" rather than as a recording light.
-    private void DrawSeed(DrawingContext dc, double w, double h)
+    private void DrawSeed(DrawingContext dc, double w, double h, Pen pen)
     {
         double cx = w / 2, baseY = h - 3;
         var stem = new StreamGeometry();
@@ -144,8 +164,6 @@ public sealed class IvyBudView : FrameworkElement
             g.LineTo(new Point(cx, baseY - h * 0.34), true, false);
         }
         stem.Freeze();
-        var pen = new Pen(Stem, 1.6) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
-        pen.Freeze();
         dc.DrawGeometry(null, pen, stem);
         double r = Math.Min(w * 0.16, 2.6);
         dc.DrawEllipse(Stem, null, new Point(cx, baseY - h * 0.34 - r * 0.8), r, r * 1.25);
@@ -154,12 +172,12 @@ public sealed class IvyBudView : FrameworkElement
     // Grow: the vine. Length is driven by the real level, so a quiet room shows a short stem and
     // a loud one a long one. The two leaves are placed proportionally along whatever spine exists,
     // so they can never float off the end.
-    private void DrawTendril(DrawingContext dc, double w, double h, double growth, Pen pen)
+    private void DrawTendril(DrawingContext dc, double w, double h, double growth, double levelForFrame, Pen pen)
     {
         double cx = w / 2, baseY = h - 3;
         double room = h - 8;
         // The floor keeps a live, breathing mark even in a silent room: 0.22 of the room.
-        double reach = room * (0.22 + 0.78 * Math.Max(growth, level));
+        double reach = room * (0.22 + 0.78 * Math.Max(growth, levelForFrame));
         double sway = Math.Sin(Sway + (subscribed ? phase * 1.3 : 0)) * Math.Min(2.2, reach * 0.10);
         var spine = new Point[5];
         for (int i = 0; i < spine.Length; i++)

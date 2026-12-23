@@ -78,6 +78,9 @@ public partial class CommandPreviewWindow : Window
         Loaded += (_, _) =>
         {
             MaxHeight = Math.Max(320, SystemParameters.WorkArea.Height - 48);
+            // The decision card is the one surface Ask Ivy opens on purpose; it should arrive on
+            // the same quiet curve as a dialog instead of appearing between two compositor frames.
+            Lively.Dialog(PreviewSurface);
             AcceptButton.Focus();
         };
         Closed += (_, _) => { closing.Cancel(); completion.TrySetResult(); };

@@ -20,5 +20,12 @@ public class MotionSpecTests
         Assert.InRange(MotionSpec.PageMs, 150, 300);
         Assert.InRange(MotionSpec.PressScale, .95, 1);
         Assert.InRange(MotionSpec.PageDistance, 1, 16);
+        Assert.InRange(MotionSpec.ProgressMs, 300, 800);
+        Assert.InRange(MotionSpec.SuccessMs, 200, 500);
+        Assert.InRange(MotionSpec.SuccessPeakMs, 1, MotionSpec.SuccessMs);
+        Assert.InRange(MotionSpec.SuccessScale, 1, 1.1);
+        Assert.InRange(MotionSpec.BudMs, 150, 400);
+        Assert.InRange(MotionSpec.FrameSeconds, 1d / 120, 1d / 50);
+        Assert.InRange(MotionSpec.IdlePulseMin, .4, .9);
     }
 }

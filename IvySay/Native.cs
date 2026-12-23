@@ -150,15 +150,34 @@ internal static class Native
         }
     }
 
-    private static INPUT KeyInput(int virtualKey, bool up) => new()
+    // Chromium and several browser editors do not reliably apply a synthesized editing key
+    // that carries only a virtual-key and a zero scan code. Hardware sends a scan code, so
+    // Backspace and Enter are sent the same way: map the virtual key to its scan code and mark
+    // the event KEYEVENTF_SCANCODE. Without this, undo's backspaces were accepted by Windows but
+    // ignored by the focused field in a browser, and the raw words were then typed after the
+    // original sentence instead of replacing it.
+    [DllImport("user32.dll")] private static extern uint MapVirtualKey(uint code, uint mapType);
+    private static INPUT KeyInput(int virtualKey, bool up)
     {
-        type = 1,
-        data = new InputUnion
+        uint scan = MapVirtualKey((uint)virtualKey, 0); // MAPVK_VK_TO_VSC
+        return new INPUT
         {
-            // Scan 0 with no KEYEVENTF_SCANCODE flag: vk is what the key field carries here.
-            keyboard = new KEYBDINPUT { vk = (ushort)virtualKey, scan = 0, flags = up ? 2u : 0u }
-        }
-    };
+            type = 1,
+            data = new InputUnion
+            {
+                // Carry both the virtual key and its hardware scan code. Apps that identify a key
+                // by scan code (Chromium's editing path, Flutter/remote-desktop targets) then see
+                // the real Backspace instead of scan code zero; apps that read the virtual key
+                // still get VK_BACK unchanged.
+                keyboard = new KEYBDINPUT
+                {
+                    vk = (ushort)virtualKey,
+                    scan = (ushort)scan,
+                    flags = up ? 2u : 0u // KEYEVENTF_KEYUP
+                }
+            }
+        };
+    }
 
     public static void TypeTextBatch(string text, IntPtr target, IntPtr focus, Action<char>? onAccepted = null, Action? validateTarget = null)
     {
