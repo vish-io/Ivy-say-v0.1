@@ -1495,9 +1495,14 @@ public partial class MainWindow : Window
             LocalActivation.Observe(keyReady: true, dictationSucceeded: true);
             Diagnostics.Record(DiagnosticKind.OutputLatency, DiagnosticStage.Insertion, durationMs: stopToInsertion.ElapsedMilliseconds);
             // The text is in and the target is unchanged, so this is the one insertion quick undo
-            // may take back. Remember the raw words too: undo puts those back verbatim.
-            undoBuffer.Remember(target, targetControl, targetProcessId, insertedText, raw, UndoTextTarget.CaptureFocus(target, targetProcessId));
-            if (undoBuffer.Peek != null) ShowUndoButton();
+            // may take back. Snippets are deliberately excluded: an exact saved expansion is not
+            // something undo should remove, and the docs and testing checklist already promise
+            // that. Remember the raw words too: Copy original returns those verbatim.
+            if (!isSnippet)
+            {
+                undoBuffer.Remember(target, targetControl, targetProcessId, insertedText, raw, UndoTextTarget.CaptureFocus(target, targetProcessId));
+                if (undoBuffer.Peek != null) ShowUndoButton();
+            }
             if (learningSnapshot != null)
             {
                 LearningFeedback.Start();
