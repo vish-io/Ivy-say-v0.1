@@ -1370,6 +1370,14 @@ public partial class MainWindow : Window
                     };
                 }
             }
+            // A spoken shape is local language parsing. The cloud paths above apply it to their
+            // finished text; when no cloud request produced text (Local mode, an offline engine,
+            // or a failed request), apply it to the local result here instead of dropping it.
+            if (spokenCommand != null && !isSnippet && !localFormatting && polishedText == null && recoverableText != null)
+            {
+                recoverableText = SpeechCommands.ApplyShape(recoverableText, spokenCommand);
+                structured |= spokenCommand.Shape != SpeechCommands.Shape.Plain || spokenCommand.NewLine;
+            }
             if (formattingTime is { } measuredFormatting && polishedText != null)
                 Diagnostics.Record(DiagnosticKind.FormattingComplete, DiagnosticStage.Formatting, durationMs: (long)measuredFormatting.TotalMilliseconds,
                     model: formattingModel == FormatterRouter.Primary ? DiagnosticModel.FormattingFast : formattingModel == FormatterRouter.Fallback ? DiagnosticModel.FormattingQuality : formattingModel == FormatterRouter.LastResort ? DiagnosticModel.FormattingLastResort : DiagnosticModel.Unknown);
