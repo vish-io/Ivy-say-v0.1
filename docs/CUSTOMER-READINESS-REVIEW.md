@@ -245,7 +245,7 @@ Keep BYO key for developers and privacy purists; do not make it the default. Add
 **Why:** Names and jargon are where every dictation product wins or loses. The current learning is heuristic, opt-in, and limited; competitors make the dictionary a first-class, shareable asset.
 
 #### 16. Add privacy controls that are visible, not just documented — M
-**What:** per-app allow/deny lists (banking, password managers, health, private browsing), pause for 15 minutes / 1 hour / until tomorrow, a visible mic-in-use indicator, a data dashboard showing exactly what is sent to Groq and when, and a one-click delete-all. Make the always-on nearby-text excerpt opt-in (currently `UseNearbyText` and `ShareNearbyText` are pinned true and sent to Groq).
+**What:** per-app allow/deny lists (banking, password managers, health, private browsing), pause for 15 minutes / 1 hour / until tomorrow, a visible mic-in-use indicator, a data dashboard showing exactly what is sent to Groq and when, and a one-click delete-all. Separate local nearby-text reading from sharing it (`UseNearbyText` and `ShareNearbyText` are now independent choices).
 
 **Why:** "It reads up to 256 characters near your cursor and sends them to Groq" is a big trust ask. Users need a switch and a visible boundary, especially in regulated work.
 

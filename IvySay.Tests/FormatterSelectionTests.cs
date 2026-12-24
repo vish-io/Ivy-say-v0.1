@@ -1,4 +1,4 @@
-﻿using System.Text.Json;
+using System.Text.Json;
 using IvySay;
 using Xunit;
 
@@ -46,7 +46,7 @@ public class FormatterSelectionTests
     [Fact]
     public void InvalidThresholdFallsBackToTheShippedDefault()
     {
-        var prefs = Preferences.ParseExisting("{\"Polish\":true}");
+        var prefs = Preferences.ParseExisting("{}");
         Assert.True(prefs.SmartFormatterRouting);
         Assert.Equal(33, prefs.FormatterWordThreshold);
         string text = string.Join(" ", Enumerable.Repeat("word", 40));

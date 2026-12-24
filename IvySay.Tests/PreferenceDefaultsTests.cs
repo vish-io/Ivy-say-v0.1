@@ -1,4 +1,4 @@
-﻿using System.Text.Json;
+using System.Text.Json;
 using IvySay;
 using Xunit;
 public class PreferenceDefaultsTests
@@ -12,7 +12,7 @@ public class PreferenceDefaultsTests
         // Speaking-length transcription is fixed on, starting at 14 seconds. The setting and its
         // seconds box left Settings, so these are the product's values, not somebody's file.
         Assert.True(Preferences.TranscribeWhileSpeaking); Assert.Equal(14, Preferences.TranscribeAfterSeconds);
-        Assert.True(p.SmartFormatterRouting); Assert.Equal(33, p.FormatterWordThreshold); Assert.True(p.Polish);
+        Assert.True(p.SmartFormatterRouting); Assert.Equal(33, p.FormatterWordThreshold);
         // Standalone defaults start unbound; first-run setup binds a modified dictation shortcut.
         Assert.False(shortcut.Valid);
         Assert.Equal(0x5A, p.UndoShortcutKey); Assert.Equal(3u, p.UndoShortcutModifiers);
@@ -45,16 +45,44 @@ public class PreferenceDefaultsTests
         var p = Preferences.ParseExisting("{\"TranscriptionModel\":\"whisper-large-v3\",\"Language\":\"pa\",\"Shortcut\":\"CtrlShiftSpace\",\"SecurityLevel\":\"Guarded\",\"CompressionKbps\":0,\"EnableChunking\":false,\"FormatterWordThreshold\":120,\"UseAppContext\":false,\"StatusSounds\":false,\"Polish\":false,\"WarmConnection\":false}");
         Assert.Equal("pa", p.Language);
         Assert.Equal(0, p.CompressionKbps);
-        // The switch point and the app-context switch both left Settings with the other tidying
-        // options, so a saved 120 or false is not a choice the product can honour any more:
-        // everybody gets the verified values.
+        // The switch point and the safety level are fixed; app context is a separate privacy
+        // choice and now keeps the value the user saved.
         Assert.Equal(33, p.FormatterWordThreshold);
-        Assert.True(p.UseAppContext);
+        Assert.False(p.UseAppContext);
         Assert.Equal("Guarded", p.SecurityLevel);
-        // Sounds and the safety level are fixed behaviour now, so a saved false does not survive.
-        Assert.True(p.StatusSounds); Assert.True(p.Polish);
+        // Sounds are fixed behaviour now, so a saved false does not survive.
+        Assert.True(p.StatusSounds);
         Assert.Equal(new ShortcutBinding(0x20, 6, false), ShortcutBinding.From(p));
     }
+    [Fact] public void ThePolishSwitchIsGoneButOldFilesStillParse()
+    {
+        string json = JsonSerializer.Serialize(new Preferences());
+        Assert.DoesNotContain("Polish", json);
+        // A legacy field is retained as unknown data by JsonExtensionData, but it has no
+        // property and cannot turn the formatter off.
+        var legacy = Preferences.ParseExisting("""{"Polish":false}""");
+        Assert.Equal("clean", legacy.FormattingMode);
+        Assert.True(legacy.SmartFormatterRouting);
+    }
+
+    [Fact] public void AppContextAndNearbyReadingAreIndependentPrivacyChoices()
+    {
+        var off = Preferences.ParseExisting("""{"UseAppContext":false,"UseNearbyText":false,"ShareNearbyText":true,"NearbySharingChoiceMade":true}""");
+        Assert.False(off.UseAppContext);
+        Assert.False(off.UseNearbyText);
+        Assert.False(off.ShareNearbyText); // Sharing cannot survive without reading.
+
+        var localOnly = Preferences.ParseExisting("""{"UseAppContext":false,"UseNearbyText":true,"ShareNearbyText":false,"NearbySharingChoiceMade":true}""");
+        Assert.False(localOnly.UseAppContext);
+        Assert.True(localOnly.UseNearbyText);
+        Assert.False(localOnly.ShareNearbyText);
+
+        var shared = Preferences.ParseExisting("""{"UseAppContext":true,"UseNearbyText":true,"ShareNearbyText":true,"NearbySharingChoiceMade":true}""");
+        Assert.True(shared.UseAppContext);
+        Assert.True(shared.UseNearbyText);
+        Assert.True(shared.ShareNearbyText);
+    }
+
     [Fact] public void TheModelAndStreamingChoicesAreNoLongerSaved()
     {
         // Two questions left the product: which Whisper model, and whether to transcribe while
@@ -150,12 +178,11 @@ public class RemovedOptionsCannotBeRestoredFromDiskTests
         Assert.False(p.StreamDirect);
         Assert.False(p.StartOnLogin);
         Assert.False(p.HidePillWhenIdle);
-        Assert.True(p.UseAppContext);
-        Assert.True(p.UseNearbyText);
+        Assert.False(p.UseAppContext);
+        Assert.False(p.UseNearbyText);
         Assert.False(p.ShareNearbyText);
         Assert.True(p.SmartFormatterRouting);
         Assert.Equal(33, p.FormatterWordThreshold);
-        Assert.True(p.Polish);
         Assert.Equal("Guarded", p.SecurityLevel);
     }
 

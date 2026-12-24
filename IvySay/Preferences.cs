@@ -1,4 +1,4 @@
-﻿using System.IO;
+using System.IO;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -100,7 +100,6 @@ internal sealed class Preferences
     // Pinned by ProductDefaults: the switch point is a property of the product, not a knob.
     public bool SmartFormatterRouting { get; set; } = ProductDefaults.SmartFormatterRouting;
     public int FormatterWordThreshold { get; set; } = ProductDefaults.FormatterWordThreshold;
-    public bool Polish { get; set; } = true;
     // Preserve fields written by newer versions when an older version saves preferences.
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? AdditionalProperties { get; set; }
@@ -151,16 +150,14 @@ internal sealed class Preferences
         value.AlwaysReview = false;
         if (value.Shortcut is not ("" or "AltWinSpace" or "Oem3" or "CtrlWinSpace" or "CtrlShiftSpace" or "AltShiftSpace")) value.Shortcut = "";
         if (value.ShortcutMode is not ("Toggle" or "Hold")) value.ShortcutMode = "Toggle";
-        // Fixed behaviour. Anything a settings file saved while these were switches is ignored:
-        // there is one answer for everyone now, and no screen left to change it.
+        // Fixed behaviour. Anything a settings file saved while these were switches is ignored.
+        // Privacy choices (app context and nearby text) are preserved below.
         value.EditBasedFormatting = ProductDefaults.EditBasedFormatting;
         value.CleanHesitations = ProductDefaults.CleanHesitations;
         value.StreamDirect = ProductDefaults.StreamDirect;
         value.HidePillWhenIdle = ProductDefaults.HidePillWhenIdle;
-        value.UseAppContext = ProductDefaults.UseAppContext;
-        value.UseNearbyText = ProductDefaults.UseNearbyText;
         value.ShareNearbyText = value.NearbySharingChoiceMade && value.ShareNearbyText;
-        value.Polish = ProductDefaults.Polish;
+        if (!value.UseNearbyText) value.ShareNearbyText = false;
         value.StatusSounds = ProductDefaults.StatusSounds;
         value.VoiceCommandsEnabled = ProductDefaults.VoiceCommandsEnabled;
         value.VoiceCommandsAutoOpen = ProductDefaults.VoiceCommandsAutoOpen;

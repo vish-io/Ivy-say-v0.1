@@ -53,9 +53,11 @@ internal static partial class SpeechCommands
     // Longest phrases first so "make a bullet list" wins over "bullet point".
     private static readonly string[] Ordered = Phrases.Keys.OrderByDescending(k => k.Length).ToArray();
 
-    public static Command? Parse(string? transcript, bool enabled)
+    // Spoken layout is local language parsing, not an AI setting. It runs even when the
+    // network is unavailable or the cloud formatter is skipped.
+    public static Command? Parse(string? transcript)
     {
-        if (!enabled || string.IsNullOrWhiteSpace(transcript) || transcript.Length > 2000) return null;
+        if (string.IsNullOrWhiteSpace(transcript) || transcript.Length > 2000) return null;
         if (transcript.Any(char.IsControl)) return null;
         var builder = new Builder();
         string text = transcript.Trim();

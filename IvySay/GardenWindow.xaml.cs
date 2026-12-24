@@ -1,4 +1,4 @@
-﻿using System.Globalization;
+using System.Globalization;
 using System.IO;
 using System.Security.Cryptography;
 using System.Windows;
@@ -634,8 +634,6 @@ public partial class GardenWindow : Window
         }
         StylePreviewTone.Text = FormattingModes.Label(mode);
         StylePreview.Text = tones[Math.Max(0, Array.IndexOf(names, mode))].Text;
-        // Tidy-up is pinned on by the product: the switch states that, and says so if pressed.
-        PolishSwitch.IsChecked = true;
     }
 
     private void ChooseTone(object sender, RoutedEventArgs e)

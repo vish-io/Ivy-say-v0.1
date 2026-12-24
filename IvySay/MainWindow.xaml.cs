@@ -720,12 +720,12 @@ public partial class MainWindow : Window
                 // Ask Ivy's per-app style does not depend on the dictation formatter being on, so
                 // this lookup is now driven by each feature that actually consumes the name.
                 bool needsAppName = settingsSnapshot.LearnAppStyles || settingsSnapshot.HistoryEnabled
-                    || (settingsSnapshot.UseAppContext && settingsSnapshot.Polish);
+                    || settingsSnapshot.UseAppContext;
                 recordingAppName = needsAppName && captured.ProcessId != 0
                     ? Task.Run(() => Native.ResolveProcessName(captured)) : null;
                 recordingPersonal = personal;
                 IntPtr contextControl = targetControl;
-                recordingNearby = settingsSnapshot.UseNearbyText && settingsSnapshot.Polish && settingsTargetElement == null && captured.ProcessId != 0 && targetControl != IntPtr.Zero
+                recordingNearby = settingsSnapshot.UseNearbyText && settingsTargetElement == null && captured.ProcessId != 0 && targetControl != IntPtr.Zero
                     ? CorrectionReader.TryAsync(() => NearbyContextReader.Read(captured, contextControl)) : null;
                 recordingHistoryGeneration = DictationHistory.Generation;
                 recordingHistoryTarget = settingsSnapshot.HistoryEnabled && settingsTargetElement == null && captured.ProcessId != 0 && contextControl != IntPtr.Zero
@@ -1020,6 +1020,8 @@ public partial class MainWindow : Window
         bool preRollUsed = retried ? savedPreRollUsed : current?.PreRollUsed == true;
         string? recoverableText = null;
         string? formattingError = null;
+        // Always false now: there is no "no checks" level left to grant this. The variable
+        // stays because it is what makes direct streaming impossible, which is the point.
         bool allowUnsafeCopy = false;
         string stage = "Microphone";
         CancellationToken sessionToken = recordingCancellation!.Token;
@@ -1059,9 +1061,6 @@ public partial class MainWindow : Window
             var personal = recordingPersonal!;
             string formatterVocabulary = string.Join("\n", new[] { preferences.UsePersonalization ? personal.Vocabulary : "", preferences.LearnCorrections ? personal.LearnedWords : "" }.Where(x => x.Length > 0));
             string key = recordingKey!;
-            bool cloudText = key.Length > 0 && TranscriptionModes.AllowsCloud(preferences.TranscriptionMode);
-            // Always false now: there is no "no checks" level left to grant this. The variable
-            // stays because it is what makes direct streaming impossible, which is the point.
             stage = "Transcription";
             var transcriptionTimer = Stopwatch.StartNew();
             if (wav.Length - 44 >= 100 * 32000)
@@ -1082,6 +1081,12 @@ public partial class MainWindow : Window
             if (chunkSession.UsedFullRecordingFallback) { Diagnostics.Record(DiagnosticKind.TranscriptionFallback, DiagnosticStage.Transcription); SetStatus("Heard you", "Full recording retry used", PillState.Working); }
             else if (session.LastEngine == TranscriptionEngine.WindowsSpeech) SetStatus("Heard you", "Offline speech", PillState.Working);
             transcriptionTimer.Stop();
+            // Formatting follows the engine that actually answered. If Windows Speech answered
+            // because the cloud was unreachable, keep the rest of the dictation local instead of
+            // waiting for a second request that will fail too.
+            bool cloudFormatting = key.Length > 0
+                && TranscriptionModes.AllowsCloud(preferences.TranscriptionMode)
+                && session.LastEngine == TranscriptionEngine.Cloud;
             Diagnostics.Record(DiagnosticKind.TranscriptionComplete, DiagnosticStage.Transcription, durationMs: (long)transcriptionTimer.Elapsed.TotalMilliseconds,
                 model: session.LastEngine == TranscriptionEngine.WindowsSpeech ? DiagnosticModel.WindowsSpeech : DiagnosticModel.Unknown);
             TimeSpan? formattingTime = null;
@@ -1171,7 +1176,7 @@ public partial class MainWindow : Window
             // Detect local inline controls before the legacy edge-command parser can strip them.
             // Snippets take precedence below; they are always inserted exactly as saved.
             var inlineFormatting = SpokenFormatting.Apply(raw);
-            var spokenCommand = inlineFormatting.Applied ? null : SpeechCommands.Parse(raw, preferences.Polish);
+            var spokenCommand = inlineFormatting.Applied ? null : SpeechCommands.Parse(raw);
             string commandSource = spokenCommand?.Remainder ?? raw;
             // A spoken retraction is interpreted here, not left to the model: the revoked text is
             // passed explicitly so the formatter is told what to remove, instead of being asked to
@@ -1192,7 +1197,7 @@ public partial class MainWindow : Window
             bool isSnippet = snippetRules != null && snippetRules.TryMatch(raw, out expansion);
             var names = snippetRules?.Entries ?? Array.Empty<KeyValuePair<string, string>>();
             bool localFormatting = !isSnippet && inlineFormatting.Applied;
-            bool smartEnabled = !localFormatting && !isSnippet && preferences.Polish && preferences.SmartSnippets && names.Count > 0 && string.Join("\n", names.Select(x => x.Key)) == personal.ApprovedSnippetNames;
+            bool smartEnabled = !localFormatting && !isSnippet && cloudFormatting && preferences.SmartSnippets && names.Count > 0 && string.Join("\n", names.Select(x => x.Key)) == personal.ApprovedSnippetNames;
             SmartSnippets? smartSnippets = smartEnabled ? new SmartSnippets(names) : null;
             bool smartMatched = false;
             recoverableText = isSnippet ? expansion! : corrected;
@@ -1205,7 +1210,7 @@ public partial class MainWindow : Window
             }
             stage = "Formatting";
             bool structured = System.Text.RegularExpressions.Regex.IsMatch(raw, @"^\s*(code|bullet|bullets)\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
-            if (isSnippet || localFormatting || (preferences.Polish && preferences.FormattingMode == "structured")) structured = true; // Preserve the exact saved expansion.
+            if (isSnippet || localFormatting || preferences.FormattingMode == "structured") structured = true; // Preserve the exact saved expansion.
             string? nearby = preferences.UseNearbyText && verifiedNearby is { IsCompletedSuccessfully: true } && Native.GetForegroundWindow() == target && Native.FocusedControl(target) == targetControl ? verifiedNearby.Result : null;
             string? sharedNearby = NearbyContext.ForSharing(preferences.UseNearbyText, preferences.ShareNearbyText, nearby);
             bool guardedQuestion = DictationGuard.RequiresGuard(corrected);
@@ -1215,7 +1220,7 @@ public partial class MainWindow : Window
             bool usedFallback = false;
             FirstWordTimer? firstWordTimer = null;
             string? editSummary = null;
-            if (cloudText && preferences.Polish && preferences.EditBasedFormatting && !isSnippet && !localFormatting && smartSnippets == null)
+            if (cloudFormatting && preferences.EditBasedFormatting && !isSnippet && !localFormatting && smartSnippets == null)
             {
                 SetStatus("Tidying…", "Not inserted yet", PillState.Working);
                 try
@@ -1258,7 +1263,7 @@ public partial class MainWindow : Window
                     };
                 }
             }
-            if (cloudText && preferences.Polish && !isSnippet && !localFormatting && !preferences.EditBasedFormatting)
+            if (cloudFormatting && !isSnippet && !localFormatting && !preferences.EditBasedFormatting)
             {
                 SetStatus("Tidying…", "Not inserted yet", PillState.Working);
                 // Atomic commit is a safety invariant, not a user preference. Never expose generated text
@@ -1393,7 +1398,7 @@ public partial class MainWindow : Window
                     return;
                 }
                 if (preferences.ShowComparison)
-                    new ComparisonWindow(raw, corrected, polishedText, TranscribeLabel() + (chunkSession!.UsedFullRecordingFallback ? " · full WAV retry" : chunkSession.ChunkCount > 0 ? " · chunked" : " · full recording"), transcriptionTimer.Elapsed, formattingTime, firstDeltaTime, formattingError, ModelLabel(formattingModel), usedFallback, cloudText && preferences.Polish && !isSnippet, preferences.UsePersonalization, PlaybackPrivacy.ForWindow(wav, preRollUsed), preferences.Microphone ?? "Windows default (may change after restart)", formatterChoice.Reason, isSnippet ? expansion : null).Show();
+                    new ComparisonWindow(raw, corrected, polishedText, TranscribeLabel() + (chunkSession!.UsedFullRecordingFallback ? " · full WAV retry" : chunkSession.ChunkCount > 0 ? " · chunked" : " · full recording"), transcriptionTimer.Elapsed, formattingTime, firstDeltaTime, formattingError, ModelLabel(formattingModel), usedFallback, cloudFormatting && !isSnippet, preferences.UsePersonalization, PlaybackPrivacy.ForWindow(wav, preRollUsed), preferences.Microphone ?? "Windows default (may change after restart)", formatterChoice.Reason, isSnippet ? expansion : null).Show();
                 return;
             }
             // Never review, insert, or record a missing result. This also makes the
@@ -1402,6 +1407,32 @@ public partial class MainWindow : Window
             {
                 Diagnostics.Record(DiagnosticKind.DictationFailed, DiagnosticStage.Formatting, durationMs: diagnosticDictationTimer?.ElapsedMilliseconds);
                 SetStatus("Nothing to type", "There was no finished text", PillState.Problem);
+                return;
+            }
+            // One final local presentation pass. It only affects spacing and blank lines; it
+            // never changes a word. Exact snippets stay byte-for-byte as saved.
+            if (!isSnippet)
+            {
+                string tidy = LocalTypography.Apply(resultText);
+                if (!string.Equals(tidy, resultText, StringComparison.Ordinal))
+                {
+                    resultText = tidy;
+                    recoverableText = tidy;
+                    if (polishedText != null) polishedText = tidy;
+                }
+            }
+            // The formatter is not allowed to change meaning. These checks are local and
+            // deterministic; when one fires, the user's own words are shown for review rather
+            // than silently typing the model result.
+            var fidelity = FormattingFidelity.Review(corrected, resultText, preferences.FormattingMode, isSnippet || localFormatting);
+            if (fidelity != null)
+            {
+                Diagnostics.Record(DiagnosticKind.DictationFailed, DiagnosticStage.Insertion, durationMs: diagnosticDictationTimer?.ElapsedMilliseconds, categoryOverride: DiagnosticError.ReviewRequired);
+                SetStatus("Check before typing", "The tidy changed meaning", PillState.Problem);
+                if (preferences.LearnCorrections || preferences.LearnAppStyles) LearningFeedback.Finish("Learning skipped because the formatted text changed meaning.");
+                string reviewDraft = spokenCommand is null ? fidelity.Draft : SpeechCommands.ApplyShape(fidelity.Draft, spokenCommand);
+                new ReviewWindow(reviewDraft, raw, fidelity.Explanation, PlaybackPrivacy.ForWindow(wav, preRollUsed), null, preferences.EditBasedFormatting, PillSurface).Show();
+                recoverableText = null;
                 return;
             }
             // Always look up the target. This used to be skipped for "type automatically", which
@@ -1431,7 +1462,7 @@ public partial class MainWindow : Window
             CorrectionReader.Snapshot? learningSnapshot = null;
             var learningTarget = Native.CaptureForeground();
             string? learningApp = recordingAppName is { IsCompletedSuccessfully: true } ? recordingAppName.Result : null;
-            bool learnStyle = preferences.LearnAppStyles && preferences.Polish && learningApp != null && AppStyleProfiles.Eligible(corrected, preferences.FormattingMode);
+            bool learnStyle = preferences.LearnAppStyles && learningApp != null && AppStyleProfiles.Eligible(corrected, preferences.FormattingMode);
             if ((preferences.LearnCorrections || learnStyle) && !isSnippet && formattingError == null && settingsTargetElement == null && !SettingsOpen && learningTarget.Window == target && insertedText.Length <= 160)
             {
                 try { learningSnapshot = await CorrectionReader.TryAsync(() => CorrectionReader.Before(learningTarget.Window, learningTarget.ProcessId)).WaitAsync(TimeSpan.FromMilliseconds(150), lifetime.Token); }
@@ -1477,7 +1508,7 @@ public partial class MainWindow : Window
             else if (polishedText != null) SetCompletionStatus(firstWordTimer, formattingModel, usedFallback);
             else SetStatus("Ready", shortcutLabel, PillState.Idle);
             if (preferences.ShowComparison)
-                new ComparisonWindow(raw, corrected, polishedText, TranscribeLabel() + (chunkSession!.UsedFullRecordingFallback ? " · full WAV retry" : chunkSession.ChunkCount > 0 ? " · chunked" : " · full recording"), transcriptionTimer.Elapsed, formattingTime, firstDeltaTime, formattingError, ModelLabel(formattingModel), usedFallback, cloudText && preferences.Polish && !isSnippet, preferences.UsePersonalization, PlaybackPrivacy.ForWindow(wav, preRollUsed), preferences.Microphone ?? "Windows default (may change after restart)", formatterChoice.Reason, isSnippet ? expansion : null).Show();
+                new ComparisonWindow(raw, corrected, polishedText, TranscribeLabel() + (chunkSession!.UsedFullRecordingFallback ? " · full WAV retry" : chunkSession.ChunkCount > 0 ? " · chunked" : " · full recording"), transcriptionTimer.Elapsed, formattingTime, firstDeltaTime, formattingError, ModelLabel(formattingModel), usedFallback, cloudFormatting && !isSnippet, preferences.UsePersonalization, PlaybackPrivacy.ForWindow(wav, preRollUsed), preferences.Microphone ?? "Windows default (may change after restart)", formatterChoice.Reason, isSnippet ? expansion : null).Show();
         }
         catch (OperationCanceledException ex) when (lifetime.IsCancellationRequested) { Diagnostics.Record(DiagnosticKind.DictationFailed, DiagnosticStage.Application, ex); }
         catch (Exception ex) when (ex is TimeoutException || (ex is OperationCanceledException && sessionToken.IsCancellationRequested))
