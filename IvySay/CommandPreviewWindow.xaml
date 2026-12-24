@@ -287,7 +287,7 @@
           <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
           <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
             <Button x:Name="DetailsButton" Content="Details" Click="ToggleDetails" Style="{StaticResource PreviewQuiet}" ToolTip="Show the original, tones and translation" AutomationProperties.Name="Show full Ask Ivy details"/>
-            <TextBlock Text="Enter accepts" Style="{StaticResource PreviewHint}" TextWrapping="NoWrap" VerticalAlignment="Center" Margin="7,0,0,0" AutomationProperties.HelpText="Nothing is inserted until you accept."/>
+            <Button x:Name="CopyButton" Content="Copy" Click="CopyResult" Style="{StaticResource PreviewQuiet}" Margin="4,0,0,0" ToolTip="Copy to the system clipboard, where clipboard history and other apps may access it" AutomationProperties.Name="Copy the current Ask Ivy result to the clipboard"/>
           </StackPanel>
           <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
             <Button x:Name="DiscardButton" Content="Discard" Click="Discard" Style="{StaticResource PreviewQuiet}" ToolTip="Discard (Esc)"/>

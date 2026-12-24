@@ -1,4 +1,4 @@
-﻿using System.Windows.Automation;
+using System.Windows.Automation;
 using System.Windows.Automation.Text;
 
 namespace IvySay;
@@ -66,9 +66,33 @@ internal static class CommandSelection
     // Browser and Electron fields do not always expose the editable element as the Win32 focused
     // child. Asking the captured UIA element to take focus is the supported way to restore it
     // without dropping any of the element, text or range checks in Verify.
-    internal static void Focus(Snapshot snapshot)
+    internal static void Focus(IntPtr window, uint process, Snapshot snapshot)
     {
-        try { snapshot.Element.SetFocus(); } catch { /* Verification still decides whether to insert. */ }
+        try
+        {
+            // UIA can block. Recheck inside the worker, not only before it was queued: never
+            // redirect focus after the user has switched to a different window or process.
+            if (window == IntPtr.Zero || process == 0 || Native.GetForegroundWindow() != window ||
+                Native.CaptureForeground().ProcessId != process || snapshot.Element.Current.ProcessId != process ||
+                !snapshot.Element.Current.IsEnabled ||
+                snapshot.Element.GetCurrentPropertyValue(AutomationElement.IsPasswordProperty, true) is not bool password || password ||
+                IsReadOnly(snapshot.Element)) return;
+            // Do not pull focus away from a different editable field the user may have chosen
+            // in the same window. A browser's non-editable host is not evidence of a new editor.
+            var focused = AutomationElement.FocusedElement;
+            if (focused != null && focused.Current.ProcessId == process && focused.Current.IsEnabled &&
+                !focused.GetRuntimeId().SequenceEqual(snapshot.RuntimeId))
+            {
+                bool knownWritable = focused.TryGetCurrentPattern(ValuePattern.Pattern, out object value) &&
+                    !((ValuePattern)value).Current.IsReadOnly;
+                bool editControl = focused.Current.ControlType == ControlType.Edit &&
+                    focused.TryGetCurrentPattern(TextPattern.Pattern, out _) && !IsReadOnly(focused);
+                if (knownWritable || editControl) return;
+            }
+            if (Native.GetForegroundWindow() != window || Native.CaptureForeground().ProcessId != process) return;
+            snapshot.Element.SetFocus();
+        }
+        catch { /* Verification still decides whether to insert. */ }
     }
     internal static bool Verify(IntPtr window, uint process, Snapshot original)
     {

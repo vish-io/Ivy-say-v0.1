@@ -1,4 +1,4 @@
-﻿# Ivy Say
+# Ivy Say
 
 Press one key, talk, and your words appear in whatever app you were typing in. Nothing to set up beyond adding your key.
 
@@ -101,13 +101,13 @@ Text is never typed while it is still arriving. Typing partial output has no rol
 
 ## Ask Ivy
 
-Ask Ivy is the rewrite and question feature. It is bound to **Ctrl + Alt + R** by default; change it in **Settings → Start here** (Windows does not expose Fn reliably). In a supported editable field, highlight text, press the shortcut, say what you want — “make this shorter”, “more formal”, “translate to Punjabi”, or a question about the selection — and press the shortcut again. Phrases such as “search the web” use Groq browser search; search providers may receive the instruction and selected text, and searches can add latency and cost. Other requests use Groq without search. The instruction and selected text are sent to Groq.
+Ask Ivy is the rewrite and question feature. It is bound to **Ctrl + Alt + R** by default; change it in **Settings → Start here** (Windows does not expose Fn reliably). In a supported editable field, highlight text, press the shortcut, say what you want — “make this shorter”, “more formal”, “translate to Punjabi”, or a question about the selection — and press the shortcut again. Phrases such as “search the web” and “answer this question” use Groq browser search; search providers may receive the instruction and selected text, and searches can add latency and cost. Search-enabled requests also send your device’s local date, time and UTC offset to Groq; an incorrect device clock can give an incorrect answer. Say “without the internet” or “don’t search the web” to request an answer without search. Other requests use Groq without search. The instruction and selected text are sent to Groq.
 
 When text is selected, a small **Ask Ivy** bubble appears beside it. The bubble checks the current selection locally so it can show the button; it does not save the text, and nothing is sent until you click it or press the shortcut. Turn the bubble off in Settings.
 
 Ask Ivy never writes into the field on its own. The result opens in a compact, dark command card above the pill, with a sea-glass **Accept**, a word-level diff, and **Try again** and **Discard**; **Enter** accepts and **Esc** dismisses. **Details** reveals the original text and the tone and translation choices without replacing the diff. Presets (Shorter, More formal, Friendly, Bullets, Fix grammar) and a translation language apply to the same captured selection; a learned per-app style can also shape the result when **Learn my style in each app** is on. Accept restores the original field, re-reads the exact selection, and runs the normal insertion checks. If the field or selection changed, nothing is inserted.
 
-Say “press enter” alone to send Enter without a rewrite, after the same target and selection check; append “and then press enter” to send it after an accepted result. When there is a result, Enter is sent only after you accept. Either form can submit a message or form. Ask Ivy requires a non-password field exposing its selection through Windows UI Automation; it doesn't use the clipboard. It does not run in recognized terminals. UI Automation and terminal detection are best effort; inspect generated text, and be careful with requests that submit forms.
+Say “press enter” alone to send Enter without a rewrite, after the same target and selection check; append “and then press enter” to send it after an accepted result. When there is a result, Enter is sent only after you accept. Either form can submit a message or form. Ask Ivy requires a non-password field exposing its selection through Windows UI Automation; automatic insertion doesn't use the clipboard. The optional Copy button puts the result on the system clipboard, where other apps or clipboard history may access it. It does not run in recognized terminals. UI Automation and terminal detection are best effort; inspect generated text, and be careful with requests that submit forms.
 
 ## Controls and recovery
 

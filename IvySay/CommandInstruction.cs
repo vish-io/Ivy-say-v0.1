@@ -12,7 +12,14 @@ internal static class CommandInstruction
 
     private static readonly Regex SearchRequest = new(@"\b(?:search (?:the )?(?:web|internet)|look (?:it |this )?up|browse (?:the )?(?:web|internet)|latest|current|today|this weekend|this week|this year)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
     private static readonly Regex Question = new(@"^\s*(?:who|what|when|where|which|why|how|is|are|did|does|can|has|have)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
-    internal static bool NeedsWebSearch(string instruction, bool hasSelection) => SearchRequest.IsMatch(instruction) || (!hasSelection && Question.IsMatch(instruction));
+    // Answering a selected question may require current information. Unlike a rewrite, this
+    // is a request for an answer; enable Groq's browser search so it can consult the web. The
+    // selection and instruction can be sent to search providers; document this privacy boundary.
+    private static readonly Regex AnswerSelectedQuestion = new(@"\b(?:answer|solve|respond\s+to)\s+(?:this|that|the|my|following|selected)\s+(?:question|query|problem)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
+    private static readonly Regex NoSearch = new(@"\b(?:(?:do not|don't|dont|never)\s+(?:search|browse|look\s+(?:it\s+|this\s+)?up)|without\s+(?:(?:using|searching|browsing)\s+)?(?:the\s+)?(?:web|internet|search))\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
+    internal static bool NeedsWebSearch(string instruction, bool hasSelection) =>
+        !NoSearch.IsMatch(instruction) && (SearchRequest.IsMatch(instruction) ||
+            (hasSelection && AnswerSelectedQuestion.IsMatch(instruction)) || (!hasSelection && Question.IsMatch(instruction)));
 
     internal static Parsed Parse(string? text)
     {

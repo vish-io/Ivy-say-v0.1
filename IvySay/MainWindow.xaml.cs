@@ -758,7 +758,7 @@ public partial class MainWindow : Window
                 });
                 // A microphone that went away is reported, never silently swapped: the pill says
                 // which input is actually recording and how to change it.
-                string listeningDetail = commandRecording ? "Say what you want; press the Ask Ivy shortcut again to finish" : currentShortcut.Hold ? "Release your shortcut to finish" : "Press shortcut again to finish";
+                string listeningDetail = commandRecording ? "Say what you want; answers may search the web. Press the shortcut again to finish" : currentShortcut.Hold ? "Release your shortcut to finish" : "Press shortcut again to finish";
                 if (recorder?.SelectionFellBack == true) listeningDetail = recorder.SelectionDetail;
                 SetStatus("Listening…",
                     !commandRecording && notesWindow is { IsVisible: true } ? "Goes into your open note" : listeningDetail,
@@ -815,7 +815,8 @@ public partial class MainWindow : Window
             });
             await preview.Completion;
             return new CommandAcceptResult(preview.Accepted, preview.AcceptanceMessage,
-                preview.KeepForRecovery && !preview.Discarded);
+                preview.KeepForRecovery && !preview.Discarded, preview.InsertionUnconfirmed,
+                preview.KeepForRecovery && !preview.Discarded ? preview.CurrentResult : null);
         }
         finally
         {
@@ -835,39 +836,45 @@ public partial class MainWindow : Window
             return new(false, "The original text field is no longer available. Discard and start again.", true);
         if (settingsTargetElement != null)
             return new(false, "Ivy Say does not rewrite text inside its own Settings. Edit the field directly.", true);
-        Native.ActivateWindow(target, targetControl);
+        // Enter or Ctrl+Enter can still be physically held when the preview hides. Sending
+        // Unicode while modifiers are down can invoke shortcuts instead of replacing text.
+        try
+        {
+            await ShortcutReleaseWait.WaitAsync(
+                () => Native.KeyHeld(0x0D) || Native.KeyHeld(0x11) || Native.KeyHeld(0x10) ||
+                    Native.KeyHeld(0x12) || Native.KeyHeld(0x5B) || Native.KeyHeld(0x5C),
+                () => { }, TimeSpan.FromSeconds(10), token);
+        }
+        catch (TimeoutException)
+        {
+            return new(false, "Release Enter and any modifier keys, then try Accept again.", true);
+        }
+
+        // Bring back the top-level window without forcing focus onto its old HWND. Browsers often
+        // use the same HWND for many editable elements; setting focus on that host can disturb the
+        // actual selection. UI Automation, not the HWND, decides whether the selection is valid.
+        Native.ActivateWindow(target);
         for (int attempt = 0; attempt < 12 && Native.GetForegroundWindow() != target; attempt++)
             await Task.Delay(40, token);
         if (Native.GetForegroundWindow() != target)
             return new(false, "Click the original text field, then press Accept again.", true);
-        // Hide() hands the foreground back asynchronously. Now that the window is really in front,
-        // run the attach-and-focus path once more so SetFocus lands on the original field rather
-        // than succeeding only against the browser frame.
-        Native.ActivateWindow(target, targetControl);
-        try { await Task.Delay(80, token); } catch (OperationCanceledException) { return new(false, "Accept was cancelled.", true); }
-        // Browsers can take a moment to put focus back on the editable element after the preview
-        // hides. Give the focused control time to settle before asking UIA to verify the selection.
-        for (int attempt = 0; attempt < 10 && Native.FocusedControl(target) != targetControl; attempt++)
-            await Task.Delay(30, token);
-        if (Native.FocusedControl(target) != targetControl)
-        {
-            CommandSelection.Focus(selection);
-            await Task.Delay(40, token);
-        }
-        // Verify the UIA element, text and range, not the Win32 focus handle alone. Chromium
-        // exposes the editable element through UIA while the focused HWND can be its renderer
-        // frame or even a different child handle; requiring the old handle made every Accept fail
-        // in the browser even though the same selection was still there.
+
         bool verified = false;
         for (int attempt = 0; attempt < 8 && !verified; attempt++)
         {
             verified = await CorrectionReader.TryAsync(() =>
                 CommandSelection.Verify(target, targetProcessId, selection) ? new object() : null)
                 .WaitAsync(TimeSpan.FromSeconds(1), token) != null;
+            // HWND equality does not imply that the original UIA editor is focused. If the
+            // selection has not returned, ask the captured editor for focus off the UI thread,
+            // then verify the element, text and exact range again before sending anything.
+            if (!verified && attempt == 1 && Native.GetForegroundWindow() == target)
+                await CorrectionReader.TryAsync(() => { CommandSelection.Focus(target, targetProcessId, selection); return new object(); })
+                    .WaitAsync(TimeSpan.FromSeconds(1), token);
             if (!verified) await Task.Delay(50, token);
         }
         if (!verified || Native.AssessTarget(target).risky)
-            return new(false, "The original field or selection changed. Nothing was inserted; try again or discard.", true);
+            return new(false, "Couldn't verify the original field and selection. Nothing was inserted. Try again or copy the result.", true);
         // Use the handle focus is actually on for the insertion-time guard. The UIA check above
         // proves the same editable element and the same selection are still there; the old HWND
         // may legitimately differ in a browser.
@@ -878,9 +885,10 @@ public partial class MainWindow : Window
         }
         catch (Exception)
         {
-            // Input may have reached the target before a focus check failed. Closing the preview
-            // is safer than offering a second Accept that could type the result twice.
-            return new(true, "Insertion could not be confirmed. Check the target; some text may already be present.");
+            // Input may have reached the target. Do not offer a blind second Accept; retain a
+            // copy for explicit recovery and warn that the destination must be checked first.
+            SaveRecovery(text, "Insertion could not be confirmed. Some text may already be present; check the target before copying.", false, true);
+            return new(true, "Insertion could not be confirmed. Check the target; use Recover last dictation if needed.", InsertionUnconfirmed: true);
         }
         if (!pressEnter) return new(true, null);
         try
@@ -1135,6 +1143,7 @@ public partial class MainWindow : Window
                     ? AppStyleProfiles.CommandHint(recordingPersonal?.AppStyles ?? new List<AppStyleProfile>(), appName)
                     : null;
                 bool search = CommandInstruction.NeedsWebSearch(command.Instruction, selection.Text.Length > 0);
+                if (search) SetStatus("Searching the web…", "The instruction and selection may be sent to search providers", PillState.Working);
                 string output = await provider.RunCommandAsync(command.Instruction, selection.Text, search, key, sessionToken, appName, appStyle);
                 if (string.IsNullOrWhiteSpace(output)) throw new InvalidOperationException("Ask Ivy returned an empty result.");
                 if (InsertionGuard.HasUnsafeCharacters(output))
@@ -1153,12 +1162,18 @@ public partial class MainWindow : Window
                     // Recover last dictation. Only the user's explicit Discard drops it.
                     if (!reviewed.KeepForRecovery) recoverableText = null;
                     if (reviewed.KeepForRecovery)
-                        SetStatus("Not inserted", reviewed.Message ?? "The change could not be inserted", PillState.Problem);
+                        SaveRecovery(reviewed.RecoveryText ?? output, "Ask Ivy could not confirm the change was inserted. Check the original field before copying.", false, true);
                     else
                         SetStatus("Discarded", "Nothing was inserted", PillState.Idle);
                     return;
                 }
                 recoverableText = null;
+                if (reviewed.InsertionUnconfirmed)
+                {
+                    Diagnostics.Record(DiagnosticKind.DictationFailed, DiagnosticStage.Insertion);
+                    SetStatus("Needs a quick look", reviewed.Message ?? "Check the original field", PillState.Problem);
+                    return;
+                }
                 Diagnostics.Record(DiagnosticKind.DictationSucceeded, DiagnosticStage.Insertion, durationMs: diagnosticDictationTimer?.ElapsedMilliseconds);
                 LocalActivation.Observe(keyReady: true, dictationSucceeded: true);
                 if (string.IsNullOrWhiteSpace(reviewed.Message)) SetStatus("Done", "Ask Ivy complete", PillState.Done);

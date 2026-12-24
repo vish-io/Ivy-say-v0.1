@@ -6,7 +6,7 @@ using System.Windows.Media;
 
 namespace IvySay;
 
-public sealed record CommandAcceptResult(bool Inserted, string? Message, bool KeepForRecovery = false);
+public sealed record CommandAcceptResult(bool Inserted, string? Message, bool KeepForRecovery = false, bool InsertionUnconfirmed = false, string? RecoveryText = null);
 
 // The decision surface for Ask Ivy. The model never gets to type into the user's document on its
 // own: it produces a candidate here, and only Accept sends it to the same target checks the rest
@@ -29,6 +29,8 @@ public partial class CommandPreviewWindow : Window
     public bool Discarded { get; private set; }
     public bool KeepForRecovery { get; private set; }
     public string? AcceptanceMessage { get; private set; }
+    internal bool InsertionUnconfirmed { get; private set; }
+    internal string CurrentResult => result;
     internal Task Completion => completion.Task;
 
     public CommandPreviewWindow(string original, string result, string instruction, string? appName, bool pressEnter,
@@ -227,6 +229,7 @@ public partial class CommandPreviewWindow : Window
         if (outcome.Inserted)
         {
             Accepted = true;
+            InsertionUnconfirmed = outcome.InsertionUnconfirmed;
             AcceptanceMessage = outcome.Message;
             busy = false;
             closeAllowed = true;
@@ -240,6 +243,27 @@ public partial class CommandPreviewWindow : Window
         Show();
         Activate();
         Say(outcome.Message ?? "The change could not be inserted. Check the original field and try again.", problem: true);
+    }
+
+    // Copy is an explicit fallback, never an automatic clipboard write. Clipboard history and
+    // other applications may access the copied text, as described by the button tooltip/status.
+    private void CopyResult(object sender, RoutedEventArgs e)
+    {
+        if (busy) return;
+        if (string.IsNullOrEmpty(result) || InsertionGuard.HasUnsafeCharacters(result))
+        {
+            Say("This result cannot be copied. Try another version.", problem: true);
+            return;
+        }
+        try
+        {
+            Clipboard.SetText(result);
+            Say("Copied to the system clipboard. Clipboard history and other apps may access it.");
+        }
+        catch (System.Runtime.InteropServices.ExternalException)
+        {
+            Say("The clipboard is busy. Try Copy again.", problem: true);
+        }
     }
 
     private void Say(string text, bool problem = false)
@@ -258,6 +282,7 @@ public partial class CommandPreviewWindow : Window
         DiscardButton.IsEnabled = !value;
         CloseButton.IsEnabled = !value;
         DetailsButton.IsEnabled = !value;
+        CopyButton.IsEnabled = !value;
         PresetPanel.IsEnabled = !value;
         TranslateLanguage.IsEnabled = !value;
     }

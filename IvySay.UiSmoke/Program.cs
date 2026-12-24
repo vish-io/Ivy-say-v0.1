@@ -1,4 +1,4 @@
-﻿using System.IO;
+using System.IO;
 using System.Linq;
 using System.Net.Http;
 using System.Windows;
@@ -1269,6 +1269,8 @@ internal static class Program
                 throw new Exception("Ask Ivy preview has no translation choices");
             if (preview.FindName("AcceptButton") is not Button accept || accept.Content as string != "Accept")
                 throw new Exception("Ask Ivy preview has no Accept action");
+            if (preview.FindName("CopyButton") is not Button { Content: "Copy" })
+                throw new Exception("Ask Ivy preview has no explicit copy fallback");
             if (preview.FindName("DetailsPanel") is not StackPanel { Visibility: Visibility.Collapsed } || preview.FindName("DetailsButton") is not Button { Content: "Details" })
                 throw new Exception("Ask Ivy should start as a compact peek with details on demand");
             // The command card is deliberately smaller than the old full-width review: the result
