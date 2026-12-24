@@ -10,7 +10,6 @@ internal static class FormattingFidelity
     public static FormattingFidelityIssue? Review(string? corrected, string? formatted, string? mode, bool exact = false, bool direct = false)
     {
         if (exact || direct || string.IsNullOrWhiteSpace(corrected) || string.IsNullOrWhiteSpace(formatted)) return null;
-        if (string.Equals(corrected, formatted, StringComparison.Ordinal)) return null;
 
         var reasons = new List<string>();
         // Check every explicit retraction before judging ordinary wording. The cloud model is

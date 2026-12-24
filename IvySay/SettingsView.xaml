@@ -348,7 +348,7 @@
                 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                 <StackPanel>
                   <TextBlock Text="Use the app name" Style="{StaticResource RowLabel}"/>
-                  <TextBlock Text="Sends the app name with dictation so formatting can match the app. Off keeps it on this PC." Style="{StaticResource HintText}" TextWrapping="Wrap"/>
+                  <TextBlock Text="Lets formatting match the app. Off keeps the name on this PC." Style="{StaticResource HintText}" TextWrapping="Wrap"/>
                 </StackPanel>
                 <CheckBox x:Name="UseAppContextCheck" Grid.Column="1" VerticalAlignment="Center" AutomationProperties.Name="Use the app name"/>
               </Grid>

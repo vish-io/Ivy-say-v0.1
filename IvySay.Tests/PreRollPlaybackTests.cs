@@ -36,7 +36,7 @@ public class PreRollPlaybackTests
         while (directory != null && !File.Exists(Path.Combine(directory.FullName, "IvySay", "MainWindow.xaml.cs"))) directory = directory.Parent;
         Assert.NotNull(directory);
         string source = File.ReadAllText(Path.Combine(directory!.FullName, "IvySay", "MainWindow.xaml.cs"));
-        Assert.Equal(3, source.Split("PlaybackPrivacy.ForWindow(wav, preRollUsed)").Length - 1);
+        Assert.Equal(4, source.Split("PlaybackPrivacy.ForWindow(wav, preRollUsed)").Length - 1);
         Assert.Equal(2, source.Split("preferences.HistoryEnabled && !isSnippet && !retried").Length - 1);
         Assert.Contains("savedPreRollUsed: failed.PreRollUsed", source);
         Assert.Contains("failed.PreRollUsed) == RetryOffer.None", source);
