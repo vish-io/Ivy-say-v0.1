@@ -342,6 +342,7 @@
 
           <TextBlock Text="What Ivy may read" Style="{StaticResource GroupHeading}"/>
           <Border Style="{StaticResource CardGroup}">
+            <StackPanel>
             <Border Style="{StaticResource SettingsRow}">
               <Grid>
                 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
@@ -373,6 +374,7 @@
                 <CheckBox x:Name="ShareNearbyText" Grid.Column="1" VerticalAlignment="Center" AutomationProperties.Name="Send nearby text to Groq"/>
               </Grid>
             </Border>
+            </StackPanel>
           </Border>
 
           <!-- History has one home, its Garden page. Settings keeps one link and no second
