@@ -1,4 +1,4 @@
-﻿<Window x:Class="IvySay.GardenWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:IvySay" Cursor="{x:Static local:AppCursors.Arrow}" Title="Ivy Say" Icon="/IvySay;component/IvySay.ico" Width="960" Height="640" MinWidth="760" MinHeight="520" WindowStyle="None" ResizeMode="CanResizeWithGrip" AllowsTransparency="True" Background="Transparent" Foreground="{DynamicResource foreground}" FontFamily="Fonts/#Instrument Sans, Segoe UI, Nirmala UI" WindowStartupLocation="CenterScreen" UseLayoutRounding="True" SnapsToDevicePixels="True">
+<Window x:Class="IvySay.GardenWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:IvySay" Cursor="{x:Static local:AppCursors.Arrow}" Title="Ivy Say" Icon="/IvySay;component/IvySay.ico" Width="960" Height="640" MinWidth="760" MinHeight="520" WindowStyle="None" ResizeMode="CanResizeWithGrip" AllowsTransparency="True" Background="Transparent" Foreground="{DynamicResource foreground}" FontFamily="Fonts/#Instrument Sans, Segoe UI, Nirmala UI" WindowStartupLocation="CenterScreen" UseLayoutRounding="True" SnapsToDevicePixels="True">
   <Window.Resources><ResourceDictionary><ResourceDictionary.MergedDictionaries><ResourceDictionary Source="LivingIvyTheme.xaml"/></ResourceDictionary.MergedDictionaries></ResourceDictionary></Window.Resources>
   <!-- The app is one window with a 200 px sidebar and six pages.
        Home · Your words · Style · Garden · History · Settings — the same six the design draws,
@@ -298,7 +298,7 @@
                         <TextBlock Text="Words taken from the edits you make after dictating." Style="{StaticResource HintText}"/>
                         <StackPanel Margin="0,14,0,0">
                           <CheckBox x:Name="LearnCorrections" Content="Learn words from my edits" Checked="WordsToggleChanged" Unchecked="WordsToggleChanged"/>
-                          <CheckBox x:Name="LearnAppStyles" Content="Learn formatting for each app" Margin="0,12,0,0" Checked="WordsToggleChanged" Unchecked="WordsToggleChanged"/>
+                          <CheckBox x:Name="LearnAppStyles" Content="Learn formatting for each app" Margin="0,12,0,0" Checked="WordsToggleChanged" Unchecked="WordsToggleChanged" ToolTipService.ShowOnDisabled="True"/>
                         </StackPanel>
                         <TextBlock x:Name="LearningStatus" Style="{StaticResource HintText}" Margin="0,12,0,0"/>
                         <TextBox x:Name="LearnedWords" Margin="0,12,0,0" AcceptsReturn="True" Height="90" VerticalScrollBarVisibility="Auto" TextWrapping="Wrap" MaxLength="1000" Tag="Words learned from eligible edits appear here" AutomationProperties.Name="Learned words" TextChanged="WordsTextChanged"/>
@@ -408,7 +408,7 @@
                         <TextBlock Text="Saved phrases" Style="{StaticResource SectionTitle}"/>
                         <TextBlock Text="Say a phrase and the whole text is typed for you." Style="{StaticResource HintText}"/>
                         <CheckBox x:Name="UseSnippets" Content="Type saved text when I say a phrase" Margin="0,14,0,0" Checked="WordsToggleChanged" Unchecked="WordsToggleChanged"/>
-                        <CheckBox x:Name="SmartSnippetsEnabled" Content="Match phrases even if worded differently" Margin="0,12,0,0" Checked="WordsToggleChanged" Unchecked="WordsToggleChanged"/>
+                        <CheckBox x:Name="SmartSnippetsEnabled" Content="Match phrases even if worded differently" Margin="0,12,0,0" Checked="WordsToggleChanged" Unchecked="WordsToggleChanged" ToolTipService.ShowOnDisabled="True"/>
                         <TextBlock Text="One per line: what you say = what to type" Style="{StaticResource FieldLabel}" Margin="0,16,0,6"/>
                         <TextBox x:Name="Snippets" AcceptsReturn="True" Height="140" VerticalScrollBarVisibility="Auto" TextWrapping="Wrap" MaxLength="10000" Tag="Example: my sign off =&gt; Best wishes, Alex" AutomationProperties.Name="Phrases and their text" TextChanged="WordsTextChanged"/>
                         <WrapPanel Margin="0,12,0,0">
@@ -434,7 +434,7 @@
                 <Border Grid.Column="1" Style="{StaticResource Card}" Padding="16,8" VerticalAlignment="Top">
                   <StackPanel Orientation="Horizontal">
                     <TextBlock x:Name="TidyLabel" Text="Tidy up" Style="{StaticResource RowLabel}" Margin="0,0,12,0"/>
-                    <CheckBox x:Name="PolishSwitch" IsChecked="True" VerticalAlignment="Center" AutomationProperties.Name="Tidy up" ToolTip="Tidy up is always on: it removes fillers without changing your meaning."/>
+                    <TextBlock Text="Always on" Style="{StaticResource HintText}" Margin="0" VerticalAlignment="Center" AutomationProperties.Name="Tidy up is always on"/>
                   </StackPanel>
                 </Border>
               </Grid>

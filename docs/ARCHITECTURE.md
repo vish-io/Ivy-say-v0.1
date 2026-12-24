@@ -1,4 +1,4 @@
-﻿# How Ivy Say turns a voice into text
+# How Ivy Say turns a voice into text
 
 A full walkthrough of one dictation, stage by stage, with the actual decisions each stage makes and why. Everything here is drawn from the code in `IvySay/`; file and type names are given so any claim can be checked.
 
@@ -364,9 +364,11 @@ Everything here is best-effort and can never change what was already typed.
 | `FormatterEdits` | is this a valid edit list? | treat as formatting failure |
 | `StreamingCompletion` | did the stream end cleanly? | incomplete = failure |
 | `FormatterRouter` | may text already be in the app? | never retry after that point |
-| `NegationGuard` | did the polarity change? | helper only; no insertion hold |
-| `RetractionGuard` | did the revoked sentence survive? | helper only; no insertion hold |
+| `NegationGuard` | did the polarity change? | hold for review; never auto-insert |
+| `RetractionGuard` | did the revoked sentence survive? | hold for review; never auto-insert |
 | `InsertionGuard` | is the target a known terminal? | hold for review |
+| `FormattingFidelity` | did the formatter preserve meaning? | hold for review with the user's words |
+| `LocalTypography` | is the final spacing safe? | pass through unchanged on doubt |
 | `Native` focus checks | is it still the same window and control? | abort, keep the text |
 | `BatchInsertion` | did Windows accept all of it? | abort, no retry |
 | `DirectStreamBuffer` | is this a complete word? | buffer, never split |
@@ -384,11 +386,11 @@ gone. These were Advanced options and are now properties of the product:
 | sharper model for long dictations | always, at 33 words | the length where punctuation starts to matter |
 | propose edits instead of rewriting | never | experimental, and the shipped path is the rewrite |
 | type while words appear | never | half-written text in somebody's document is not a trade a product offers |
-| tidy-up (polish) | always | it also carries the negation and retraction checks, so it is not a cosmetic choice |
+| tidy-up (polish) | always when cloud dictation is used | it also carries the negation and retraction checks, so it is not a cosmetic choice |
 | insertion safety level | always guarded | a product cannot let a preference file decide whether typed text reaches a shell |
 | hide the bar when idle | never | hiding was a support surface, not a preference |
-| use the app name | always | makes the text better; disclosed |
-| read nearby text locally | always | disclosed in Settings beside the sharing control |
+| use the app name | default on, user choice | a separate privacy choice; off keeps the name local |
+| read nearby text locally | default on, user choice | a separate privacy choice; sharing is a second opt-in |
 
 `Preferences.ParseExisting` pins these fixed behaviours. Start with Windows is a separate setting, on by default, and its saved value is respected.
 
@@ -401,10 +403,10 @@ gone. These were Advanced options and are now properties of the product:
 | audio (WAV or Opus) | Groq `audio/transcriptions` | on stop, or per chunk while recording after 14 s |
 | the same audio, once more | Groq `audio/transcriptions` on large v3 | only if turbo is refused (5xx, timeout, unreadable answer) |
 | vocabulary + spelling hints (≤160 chars) | Groq, as the Whisper `prompt` | with every recording |
-| cleaned transcript | Groq `chat/completions` | only if tidy-up is enabled |
-| app name (process name only) | Groq, as `<app>` | always, when tidy-up is on |
+| cleaned transcript | Groq `chat/completions` | only when cloud transcription was used |
+| app name (process name only) | Groq, as `<app>` | when cloud formatting is used and Use the app name is on |
 | app-style hint | Groq, as `<app_style>` | if style learning is on (default off) |
-| nearby text (≤256 chars) | Groq, as `<nearby>` | only when sharing is enabled in Settings and context is available |
+| nearby text (≤256 chars) | Groq, as `<nearby>` | only when local reading and sharing are enabled and context is available |
 | saved-phrase **titles** + random markers | Groq | only for smart phrase matching |
 | API key | `Authorization: Bearer` | every request |
 

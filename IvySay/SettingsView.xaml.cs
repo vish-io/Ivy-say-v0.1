@@ -1,4 +1,4 @@
-﻿using System.Windows;
+using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
@@ -118,6 +118,25 @@ public partial class SettingsView : UserControl
     // Typed numbers wait for the Save button: they can be half-finished. The history
     // switches live on the History page now, so nothing here needs a confirmation dialog.
     private static bool NeedsConfirmation(object source) => source is TextBox;
+    // Reading nearby text and sending it are different privacy decisions. Sending is only
+    // possible after reading, so the share switch follows the read switch rather than failing
+    // silently in the pipeline.
+    private void NearbyReadingChanged(object sender, RoutedEventArgs e)
+    {
+        UpdateNearbyShare();
+        if (initialized) MarkDirty(sender, e);
+    }
+
+    private void UpdateNearbyShare()
+    {
+        bool read = UseNearbyTextCheck.IsChecked == true;
+        if (!read) ShareNearbyText.IsChecked = false;
+        ShareNearbyText.IsEnabled = read;
+        NearbySharingHint.Text = read
+            ? "May include private text near your cursor. Off by default."
+            : "Turn on Read nearby text first. Nothing nearby is read while this is off.";
+    }
+
     private void MarkDirty(object sender, RoutedEventArgs e)
     {
         if (!initialized || e.OriginalSource is not (ComboBox or CheckBox or TextBox) || e.OriginalSource == VisibleApiKey) return;
@@ -230,7 +249,10 @@ public partial class SettingsView : UserControl
         RefreshStartupStatus(preferences.StartOnLogin);
         ShowComparison.IsChecked = preferences.ShowComparison;
         ShowTestingTools.IsChecked = preferences.ShowTestingTools;
+        UseAppContextCheck.IsChecked = preferences.UseAppContext;
+        UseNearbyTextCheck.IsChecked = preferences.UseNearbyText;
         ShareNearbyText.IsChecked = preferences.ShareNearbyText;
+        UpdateNearbyShare();
         ShowSelectionBubble.IsChecked = preferences.ShowSelectionBubble;
         DiagnosticsEnabled.IsChecked = preferences.DiagnosticsEnabled;
         TestingTools.Visibility = preferences.ShowTestingTools ? Visibility.Visible : Visibility.Collapsed;
@@ -356,8 +378,11 @@ public partial class SettingsView : UserControl
                 existing.ComparisonSettingMigrated = true;
                 existing.ShowTestingTools = ShowTestingTools.IsChecked == true;
                 existing.DiagnosticsEnabled = DiagnosticsEnabled.IsChecked == true;
-                bool shareNearby = ShareNearbyText.IsChecked == true;
+                existing.UseAppContext = UseAppContextCheck.IsChecked == true;
+                bool useNearby = UseNearbyTextCheck.IsChecked == true;
+                bool shareNearby = useNearby && ShareNearbyText.IsChecked == true;
                 if (shareNearby != existing.ShareNearbyText) existing.NearbySharingChoiceMade = true;
+                existing.UseNearbyText = useNearby;
                 existing.ShareNearbyText = shareNearby;
                 existing.Save();
             }

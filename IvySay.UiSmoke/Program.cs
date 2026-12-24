@@ -894,8 +894,10 @@ internal static class Program
                 if (((ComboBox)window.Page.FindName("Compression")).SelectedIndex != 1 || window.Page.FindName("StatusSounds") != null || window.Page.FindName("VoiceCommandsEnabled") != null || window.Page.FindName("VoiceCommandsAutoOpen") != null || window.Page.FindName("VoiceCommandOptions") != null || window.Page.FindName("WarmConnection") != null) throw new Exception("New installation advanced defaults are incorrect");
                 // Six options left the page. A product does not ask these questions, so a
                 // control for any of them would be a regression, not a convenience.
-                foreach (string removed in new[] { "EditBasedFormatting", "CleanHesitations", "SmartFormatterRouting", "FormatterWordThreshold", "StreamingMode", "UseAppContext", "UseNearbyText", "ThresholdOptions", "NearbyOptions" })
+                foreach (string removed in new[] { "EditBasedFormatting", "CleanHesitations", "SmartFormatterRouting", "FormatterWordThreshold", "StreamingMode", "ThresholdOptions", "NearbyOptions" })
                     if (window.Page.FindName(removed) != null) throw new Exception($"Removed option {removed} is still on the page");
+                if (window.Page.FindName("UseAppContextCheck") == null || window.Page.FindName("UseNearbyTextCheck") == null)
+                    throw new Exception("The separate privacy choices are missing from Advanced");
                 // The accuracy picker and the streaming-transcription switch are fixed behaviour.
                 // A control for either, or for its seconds box, would ask a question the product
                 // has already answered.
@@ -949,7 +951,7 @@ internal static class Program
             "ShortcutKey", "ShortcutModifiers", "ShortcutMode", "Shortcut", "UndoShortcutKey", "UndoShortcutModifiers",
             "CommandShortcutKey", "CommandShortcutModifiers", "ShowSelectionBubble", "StartOnLogin", "KeepMicrophoneReady", "CompressionKbps",
             "QuickNotesFolder", "Language", "SpellingHints", "Microphone", "ShowVine", "ShowComparison",
-            "ComparisonSettingMigrated", "ShowTestingTools", "DiagnosticsEnabled", "ShareNearbyText", "TranscriptionMode", "RecentLanguages"
+            "ComparisonSettingMigrated", "ShowTestingTools", "DiagnosticsEnabled", "UseAppContext", "UseNearbyText", "ShareNearbyText", "TranscriptionMode", "RecentLanguages"
         };
         string path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "IvySay", "preferences.json");
         byte[]? original = File.Exists(path) ? File.ReadAllBytes(path) : null;

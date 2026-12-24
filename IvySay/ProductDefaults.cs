@@ -1,4 +1,4 @@
-﻿namespace IvySay;
+namespace IvySay;
 
 // Behaviour that is no longer a choice. Ivy Say is a product, not a lab bench: these used to be
 // switches in Advanced, and every one of them has a single answer that is right for everybody.
@@ -15,9 +15,6 @@ internal static class ProductDefaults
     // Propose edits to the exact words rather than re-writing them. Off: it is marked
     // experimental, and the writing path the product ships is the rewrite.
     public const bool EditBasedFormatting = false;
-    // Tidy-up is the product. Switching it off did not merely skip the formatter: it also stopped
-    // the negation and retraction checks, which is why it is no longer offered.
-    public const bool Polish = true;
     // How text is delivered. This was the last thing on the Writing tab and is now fixed too.
     // ReviewReason reads this constant directly, so "every dictation is auto-typed" holds by
     // construction rather than by a preference that a file could contradict.

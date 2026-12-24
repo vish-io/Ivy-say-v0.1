@@ -41,8 +41,8 @@ public class SpeechCleanupTests
 
 public class SpeechCommandsTests
 {
-    private static SpeechCommands.Command Parse(string text, bool enabled = true) =>
-        SpeechCommands.Parse(text, enabled) ?? throw new Xunit.Sdk.XunitException("Expected a command for: " + text);
+    private static SpeechCommands.Command Parse(string text) =>
+        SpeechCommands.Parse(text) ?? throw new Xunit.Sdk.XunitException("Expected a command for: " + text);
 
     [Fact]
     public void StripsLeadingBulletCommand()
@@ -70,26 +70,27 @@ public class SpeechCommandsTests
     [Fact]
     public void IgnoresCommandsInTheMiddle()
     {
-        Assert.Null(SpeechCommands.Parse("I said bullet point earlier and it was wrong", true));
+        Assert.Null(SpeechCommands.Parse("I said bullet point earlier and it was wrong"));
     }
 
     [Fact]
-    public void IgnoresCommandsWhenDisabled()
+    public void CommandsAreLocalAndAlwaysAvailable()
     {
-        Assert.Null(SpeechCommands.Parse("bullet point buy milk", false));
+        // Spoken layout is language parsing, not a cloud setting.
+        Assert.Null(SpeechCommands.Parse("new line"));
     }
 
     [Fact]
     public void PassesThroughWhenNothingRemains()
     {
-        Assert.Null(SpeechCommands.Parse("new line", true));
-        Assert.Null(SpeechCommands.Parse("bullet point, all caps", true));
+        Assert.Null(SpeechCommands.Parse("new line"));
+        Assert.Null(SpeechCommands.Parse("bullet point, all caps"));
     }
 
     [Fact]
     public void DoesNotMatchPartOfALongerWord()
     {
-        Assert.Null(SpeechCommands.Parse("periodic table of elements", true));
+        Assert.Null(SpeechCommands.Parse("periodic table of elements"));
     }
 
     [Fact]
@@ -104,8 +105,8 @@ public class SpeechCommandsTests
     public void TreatsPeriodAsAWordInShortUtterances()
     {
         // "the period" is a normal noun here, so the trailing word must not be removed.
-        Assert.Null(SpeechCommands.Parse("open the period", true));
-        Assert.Null(SpeechCommands.Parse("the Victorian period", true));
+        Assert.Null(SpeechCommands.Parse("open the period"));
+        Assert.Null(SpeechCommands.Parse("the Victorian period"));
     }
 
     [Fact]
@@ -127,8 +128,8 @@ public class SpeechCommandsTests
     public void DoesNotTreatPeriodAsACommandWhenNoCommandIsSpoken()
     {
         // Without the word "period" at the very end there is no command at all.
-        Assert.Null(SpeechCommands.Parse("Deploy today.", true));
-        Assert.Null(SpeechCommands.Parse("Wait, wait, and it's the 1990s O'Brien's book.", true));
+        Assert.Null(SpeechCommands.Parse("Deploy today."));
+        Assert.Null(SpeechCommands.Parse("Wait, wait, and it's the 1990s O'Brien's book."));
     }
 
     [Fact]
