@@ -19,7 +19,17 @@ internal static class FailureDetails
         // a sentence that is not listed, so the two cannot drift apart again.
         if (error is InvalidOperationException && IsAudioAdvice(error.Message)) return $"{stage}: {error.Message}";
         if (error is HttpRequestException { StatusCode: not null } http)
-            return $"{stage}: Groq returned HTTP {(int)http.StatusCode.Value}. Check your API key, account limits, and network connection.";
+        {
+            int code = (int)http.StatusCode.Value;
+            return code switch
+            {
+                400 => $"{stage}: Groq rejected the request (HTTP 400). The request or a requested feature may be unsupported.",
+                401 => $"{stage}: Groq rejected the key (HTTP 401). Check the key in Settings.",
+                403 => $"{stage}: Groq refused access (HTTP 403). Check your account and feature access.",
+                429 => $"{stage}: Groq rate limit reached (HTTP 429). Wait, then try again.",
+                _ => $"{stage}: Groq returned HTTP {code}. Try again or check the Groq service."
+            };
+        }
         if (error is HttpRequestException transport)
         {
             string cause = transport.HttpRequestError switch

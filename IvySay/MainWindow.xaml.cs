@@ -868,7 +868,7 @@ public partial class MainWindow : Window
             // HWND equality does not imply that the original UIA editor is focused. If the
             // selection has not returned, ask the captured editor for focus off the UI thread,
             // then verify the element, text and exact range again before sending anything.
-            if (!verified && attempt == 1 && Native.GetForegroundWindow() == target)
+            if (!verified && attempt >= 1 && attempt % 2 == 1 && Native.GetForegroundWindow() == target)
                 await CorrectionReader.TryAsync(() => { CommandSelection.Focus(target, targetProcessId, selection); return new object(); })
                     .WaitAsync(TimeSpan.FromSeconds(1), token);
             if (!verified) await Task.Delay(50, token);
@@ -1143,7 +1143,7 @@ public partial class MainWindow : Window
                     ? AppStyleProfiles.CommandHint(recordingPersonal?.AppStyles ?? new List<AppStyleProfile>(), appName)
                     : null;
                 bool search = CommandInstruction.NeedsWebSearch(command.Instruction, selection.Text.Length > 0);
-                if (search) SetStatus("Searching the web…", "The instruction and selection may be sent to search providers", PillState.Working);
+                if (search) SetStatus("Working…", "This request may search the web", PillState.Working);
                 string output = await provider.RunCommandAsync(command.Instruction, selection.Text, search, key, sessionToken, appName, appStyle);
                 if (string.IsNullOrWhiteSpace(output)) throw new InvalidOperationException("Ask Ivy returned an empty result.");
                 if (InsertionGuard.HasUnsafeCharacters(output))

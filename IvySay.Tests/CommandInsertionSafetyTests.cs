@@ -23,6 +23,7 @@ public class CommandInsertionSafetyTests
         Assert.Contains("Native.ActivateWindow(target);", method);
         Assert.DoesNotContain("Native.ActivateWindow(target, targetControl)", method);
         Assert.Contains("CommandSelection.Verify(target, targetProcessId, selection)", method);
+        Assert.Contains("attempt >= 1 && attempt % 2 == 1", method);
         Assert.Contains("if (!verified || Native.AssessTarget(target).risky)", method);
         Assert.True(method.IndexOf("if (!verified ||", StringComparison.Ordinal) < method.IndexOf("session.Insert(", StringComparison.Ordinal));
         Assert.Contains("SaveRecovery(text,", method);

@@ -1,4 +1,4 @@
-using System.Text.RegularExpressions;
+﻿using System.Text.RegularExpressions;
 
 namespace IvySay;
 
@@ -11,6 +11,10 @@ internal static class CommandInstruction
     private static readonly Regex EnterSuffix = new(@"(?:[,;]\s*|\s+and\s+then\s+)(?:press|hit)\s+(?:the\s+)?(?:enter|return)(?:\s+key)?[.!?]*\s*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
 
     private static readonly Regex SearchRequest = new(@"\b(?:search (?:the )?(?:web|internet)|look (?:it |this )?up|browse (?:the )?(?:web|internet)|latest|current|today|this weekend|this week|this year)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
+    // Only an explicit search request should require a tool call. The implicit answer-question
+    // route may use a search, but a local-clock question can be answered without a tool call.
+    private static readonly Regex ExplicitSearch = new(@"\b(?:search (?:the )?(?:web|internet)|look (?:it |this )?up|browse (?:the )?(?:web|internet))\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
+    internal static bool RequiresWebSearch(string instruction) => !NoSearch.IsMatch(instruction) && ExplicitSearch.IsMatch(instruction);
     private static readonly Regex Question = new(@"^\s*(?:who|what|when|where|which|why|how|is|are|did|does|can|has|have)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
     // Answering a selected question may require current information. Unlike a rewrite, this
     // is a request for an answer; enable Groq's browser search so it can consult the web. The

@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -206,7 +206,7 @@ internal sealed class GroqClient : IDisposable
         using var request = new HttpRequestMessage(HttpMethod.Post, "chat/completions");
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
         request.Content = webSearch
-            ? JsonContent.Create(new { model = "openai/gpt-oss-20b", messages, tools = new[] { new { type = "browser_search" } }, tool_choice = "required", reasoning_effort = "low", max_completion_tokens = 2048 })
+            ? JsonContent.Create(new { model = "openai/gpt-oss-20b", messages, tools = new[] { new { type = "browser_search" } }, tool_choice = CommandInstruction.RequiresWebSearch(instruction) ? "required" : "auto", reasoning_effort = "low", max_completion_tokens = 2048 })
             : JsonContent.Create(new { model = "openai/gpt-oss-20b", messages, reasoning_effort = "low", max_completion_tokens = 2048 });
         try
         {

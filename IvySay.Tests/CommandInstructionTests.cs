@@ -1,4 +1,4 @@
-using IvySay;
+﻿using IvySay;
 using Xunit;
 
 public class CommandInstructionTests
@@ -82,7 +82,7 @@ public class CommandRequestTests
         {
             using var body = System.Text.Json.JsonDocument.Parse(await request.Content!.ReadAsStringAsync(token));
             Assert.Equal("browser_search", body.RootElement.GetProperty("tools")[0].GetProperty("type").GetString());
-            Assert.Equal("required", body.RootElement.GetProperty("tool_choice").GetString());
+            Assert.Equal("auto", body.RootElement.GetProperty("tool_choice").GetString());
             var messages = body.RootElement.GetProperty("messages");
             Assert.Contains("answer it directly", messages[0].GetProperty("content").GetString());
             Assert.Contains("device clock reports", messages[0].GetProperty("content").GetString());
@@ -91,6 +91,43 @@ public class CommandRequestTests
         }));
         Assert.Equal("William Shakespeare.", await client.RunCommandAsync(instruction, selected,
             CommandInstruction.NeedsWebSearch(instruction, true), "test-key", CancellationToken.None));
+    }
+
+    [Theory]
+    [InlineData("Search the web for this topic", true)]
+    [InlineData("Look this up", true)]
+    [InlineData("Answer this question", false)]
+    [InlineData("Don't search the web; answer this question", false)]
+    public void OnlyExplicitSearchRequiresAToolCall(string instruction, bool expected) =>
+        Assert.Equal(expected, CommandInstruction.RequiresWebSearch(instruction));
+
+    [Fact]
+    public async Task ExplicitSearchRequiresTheBrowserTool()
+    {
+        using var client = new GroqClient(new Handler(async (request, token) =>
+        {
+            using var body = System.Text.Json.JsonDocument.Parse(await request.Content!.ReadAsStringAsync(token));
+            Assert.Equal("required", body.RootElement.GetProperty("tool_choice").GetString());
+            return new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent("{\"choices\":[{\"finish_reason\":\"stop\",\"message\":{\"content\":\"done\"}}]}") };
+        }));
+        Assert.Equal("done", await client.RunCommandAsync("Search the web", "topic", true, "test-key", CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task SearchFailureDoesNotSilentlyRetryWithoutSearchOrExposeProviderBody()
+    {
+        int calls = 0;
+        using var client = new GroqClient(new Handler((request, token) =>
+        {
+            calls++;
+            return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.BadRequest)
+                { Content = new StringContent("private provider response") });
+        }));
+        var error = await Assert.ThrowsAsync<HttpRequestException>(() => client.RunCommandAsync(
+            "Search the web", "a question", true, "test-key", CancellationToken.None));
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, error.StatusCode);
+        Assert.Equal(1, calls);
+        Assert.DoesNotContain("private", FailureDetails.Explain(error, "Ask Ivy"));
     }
 
     [Fact]

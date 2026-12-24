@@ -1,4 +1,4 @@
-using System.Net;
+﻿using System.Net;
 using System.Net.Http;
 using IvySay;
 using Xunit;
@@ -8,6 +8,13 @@ public class FailureDetailsTests
     {
         var text = FailureDetails.Explain(new HttpRequestException("secret transcript", null, HttpStatusCode.TooManyRequests), "Transcription");
         Assert.Contains("429", text); Assert.Contains("Transcription", text); Assert.DoesNotContain("secret", text);
+    }
+    [Fact] public void Http400DoesNotIncorrectlyBlameKeyOrLeakResponse()
+    {
+        var text = FailureDetails.Explain(new HttpRequestException("private response", null, HttpStatusCode.BadRequest), "Ask Ivy");
+        Assert.Contains("400", text);
+        Assert.DoesNotContain("key", text, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("private", text);
     }
     [Fact] public void ReportsMicrophoneTimeout()
     {
