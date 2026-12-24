@@ -28,6 +28,11 @@ internal static class UpdateSchedule
     public static bool Due(DateTime lastCheckUtc, DateTime nowUtc, TimeSpan interval) =>
         nowUtc < lastCheckUtc || nowUtc - lastCheckUtc >= interval;
 
+    // Network notifications can repeat rapidly, and "network available" does not mean
+    // GitHub or DNS is reachable. Coalesce them and keep the normal timer as a fallback.
+    public static bool RecoverySignalDue(DateTime lastCheckUtc, DateTime nowUtc, bool retryAfterFailure) =>
+        retryAfterFailure && (nowUtc < lastCheckUtc || nowUtc - lastCheckUtc >= TimeSpan.FromSeconds(15));
+
     // The next quiet-check index: unchanged when a check found something, incremented when it did
     // not, so a long-idle machine polls less and a release is still noticed within half an hour.
     public static int NextQuietCount(int quietChecks, bool foundSomething) =>

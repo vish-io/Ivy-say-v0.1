@@ -180,4 +180,48 @@ public class UpdateReliabilityTests
         Assert.False(updater.LastCheckSucceeded);
         Assert.Contains("verification", updater.LastProblem, StringComparison.OrdinalIgnoreCase);
     }
+
+    [Fact]
+    public async Task NetworkFailureThenRecoveryDownloadsAndVerifiesTheSameRelease()
+    {
+        byte[] payload = { 3, 1, 4, 1, 5 };
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        byte[] manifest = JsonSerializer.SerializeToUtf8Bytes(new { version = "2.0.0", sha256 = Convert.ToHexString(SHA256.HashData(payload)).ToLowerInvariant(), asset = "IvySay-Setup-x64.exe" });
+        byte[] signature = key.SignData(manifest, HashAlgorithmName.SHA256, DSASignatureFormat.Rfc3279DerSequence);
+        int releaseChecks = 0;
+        using var updater = Create(new Handler((req, _) =>
+        {
+            string path = req.RequestUri!.AbsolutePath;
+            if (path.EndsWith("/releases"))
+            {
+                if (++releaseChecks == 1) throw new HttpRequestException("offline");
+                return Task.FromResult(Json("[" + Stable + "]"));
+            }
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(path.EndsWith(".json") ? manifest : path.EndsWith(".sig") ? signature : payload) });
+        }), key.ExportSubjectPublicKeyInfo());
+        Assert.Null(await updater.CheckAsync(CancellationToken.None));
+        Assert.False(updater.LastCheckSucceeded);
+        Assert.Contains("check failed", updater.LastProblem);
+        var staged = await updater.CheckAsync(CancellationToken.None);
+        Assert.NotNull(staged);
+        try
+        {
+            Assert.Equal(2, releaseChecks);
+            Assert.True(updater.LastCheckSucceeded);
+            Assert.Null(updater.LastProblem);
+            Assert.True(AutomaticUpdates.StageExists(staged));
+            Assert.Equal(payload, await File.ReadAllBytesAsync(staged.Path));
+            File.Delete(staged.Path);
+            Assert.False(AutomaticUpdates.StageExists(staged));
+        }
+        finally { AutomaticUpdates.DeleteStage(staged!.Directory); }
+    }
+
+    [Fact]
+    public void AStageIsUnavailableWhenItsInstallerDisappears()
+    {
+        Assert.False(AutomaticUpdates.StageExists(null));
+        var staged = new AutomaticUpdates.Staged(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")), Path.GetTempPath(), "", new Version(2, 0));
+        Assert.False(AutomaticUpdates.StageExists(staged));
+    }
 }

@@ -78,4 +78,14 @@ public class UpdateScheduleTests
         Assert.False(5 >= UpdatePolicy.IdleThresholdSeconds);
         Assert.True(20 >= UpdatePolicy.IdleThresholdSeconds);
     }
+
+    [Fact]
+    public void NetworkRecoverySignalsOnlyRetryAfterFailureAndAreDebounced()
+    {
+        var last = new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc);
+        Assert.False(UpdateSchedule.RecoverySignalDue(last, last.AddSeconds(14), true));
+        Assert.True(UpdateSchedule.RecoverySignalDue(last, last.AddSeconds(15), true));
+        Assert.False(UpdateSchedule.RecoverySignalDue(last, last.AddHours(1), false));
+        Assert.True(UpdateSchedule.RecoverySignalDue(last, last.AddSeconds(-1), true));
+    }
 }

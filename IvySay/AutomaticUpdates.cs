@@ -178,6 +178,8 @@ internal sealed class AutomaticUpdates : IDisposable
         }
         catch { DeleteStage(dir); throw; }
     }
+    // Temp files can be removed by Windows or security software between checks.
+    internal static bool StageExists(Staged? staged) => staged != null && File.Exists(staged.Path);
     public static void DeleteStage(string directory) { try { Directory.Delete(directory, true); } catch { } }
     // Start a separate built-in Windows process which waits for Ivy to exit. It checks
     // the digest again while holding a read-only file lock and never elevates privileges.

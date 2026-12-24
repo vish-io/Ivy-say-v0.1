@@ -10,6 +10,7 @@ using Microsoft.Win32;
 using Forms = System.Windows.Forms;
 using System.Diagnostics;
 using System.Net.Http;
+using System.Net.NetworkInformation;
 using System.Text.Json;
 using System.Text;
 
@@ -133,10 +134,9 @@ public partial class MainWindow : Window
     private readonly UpdateCheckSingleFlight updateChecks = new();
     private TaskCompletionSource? updatePreparation;
     private DateTime nextInstallAttemptUtc = DateTime.MinValue;
-    // A check that missed because macOS/user activity changed under it is retried at once rather
-    // than waiting for the next three-minute tick.
+    // Failed checks use the short retry schedule rather than the quiet backoff.
     private bool updateCheckAgain;
-    private readonly DispatcherTimer updateCheckTimer = new() { Interval = TimeSpan.FromMinutes(3) };
+    private readonly DispatcherTimer updateCheckTimer = new() { Interval = TimeSpan.FromSeconds(30) };
     // Polled more often than the idle threshold, so a pause of just over fifteen seconds is enough
     // to be noticed; a 15 s poll against a 15 s gate would need thirty seconds of quiet in the
     // worst case and would read as "it still never installs".
@@ -282,7 +282,7 @@ public partial class MainWindow : Window
             // the bottom of the screen instead, and StartsExpanded (above) still shows the version first.
             else ScheduleIdleHide();
         };
-        Closed += (_, _) => { selectionBubbleTimer.Stop(); try { selectionBubble?.Close(); } catch (InvalidOperationException) { } commandPreview?.ForceClose(); updateCheckTimer.Stop(); updateInstallTimer.Stop(); if (stagedUpdate != null) AutomaticUpdates.DeleteStage(stagedUpdate.Directory); updater.Dispose(); levelTimer.Stop(); keeperTimer.Stop(); retryExpiryTimer.Stop(); failedAudio.Clear(); microphoneKeeper.Dispose(); notificationArea?.Dispose(); holdShortcut?.Dispose(); idleHideTimer.Stop(); undoVisibilityTimer.Stop(); StopMorph(); hoverTimer.Stop(); recordingTimer.Stop(); chunkTimer.Stop(); historyCleanupTimer.Stop(); DictationHistory.Invalidate(); lifetime.Cancel(); recordingCancellation?.Cancel(); recorder?.Dispose(); if (hotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, hotkeyId); if (undoHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, undoHotkeyId); if (menuHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, menuHotkeyId); if (commandHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, commandHotkeyId); SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged; SystemEvents.PowerModeChanged -= OnPowerModeChanged; source?.RemoveHook(Hook); provider.Dispose(); lifetime.Dispose(); };
+        Closed += (_, _) => { selectionBubbleTimer.Stop(); try { selectionBubble?.Close(); } catch (InvalidOperationException) { } commandPreview?.ForceClose(); updateCheckTimer.Stop(); updateInstallTimer.Stop(); if (stagedUpdate != null) AutomaticUpdates.DeleteStage(stagedUpdate.Directory); updater.Dispose(); levelTimer.Stop(); keeperTimer.Stop(); retryExpiryTimer.Stop(); failedAudio.Clear(); microphoneKeeper.Dispose(); notificationArea?.Dispose(); holdShortcut?.Dispose(); idleHideTimer.Stop(); undoVisibilityTimer.Stop(); StopMorph(); hoverTimer.Stop(); recordingTimer.Stop(); chunkTimer.Stop(); historyCleanupTimer.Stop(); DictationHistory.Invalidate(); lifetime.Cancel(); recordingCancellation?.Cancel(); recorder?.Dispose(); if (hotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, hotkeyId); if (undoHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, undoHotkeyId); if (menuHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, menuHotkeyId); if (commandHotkeyRegistered && source != null) Native.UnregisterHotKey(source.Handle, commandHotkeyId); SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged; SystemEvents.PowerModeChanged -= OnPowerModeChanged; NetworkChange.NetworkAvailabilityChanged -= OnUpdateNetworkAvailabilityChanged; source?.RemoveHook(Hook); provider.Dispose(); lifetime.Dispose(); };
     }
     // See UpdateSchedule: the interval widens while nothing changes and retries quickly after a
     // transient failure.
@@ -296,6 +296,22 @@ public partial class MainWindow : Window
         if (!UpdateSchedule.Due(lastUpdateCheckUtc, DateTime.UtcNow, interval)) return;
         await CheckForUpdatesAsync();
     }
+    private void OnUpdateNetworkAvailabilityChanged(object? sender, NetworkAvailabilityEventArgs e)
+    {
+        if (!e.IsAvailable || Dispatcher.HasShutdownStarted) return;
+        try { Dispatcher.BeginInvoke(new Action(() => TryUpdateRecoverySignal(resumed: false))); }
+        catch (InvalidOperationException) { /* Dispatcher is shutting down. */ }
+    }
+
+    private void TryUpdateRecoverySignal(bool resumed)
+    {
+        if (!updater.Enabled || lifetime.IsCancellationRequested || updateCheckRunning || updateApplying) return;
+        bool retry = hasCompletedUpdateCheck && UpdateSchedule.RecoverySignalDue(lastUpdateCheckUtc, DateTime.UtcNow, updateCheckAgain);
+        bool dueAfterResume = resumed && hasCompletedUpdateCheck && UpdateSchedule.Due(lastUpdateCheckUtc, DateTime.UtcNow,
+            UpdateSchedule.Interval(quietUpdateChecks, updateCheckAgain));
+        if (retry || dueAfterResume) _ = CheckForUpdatesAsync();
+    }
+
     // User activity resets the quiet polling backoff, not the check already underway.
     private void WakeUpdateCheck() => quietUpdateChecks = 0;
     private async Task CheckForUpdatesAsync(bool manual = false)
@@ -323,6 +339,11 @@ public partial class MainWindow : Window
         updateCheckRunning = true;
         updateCheckAgain = false;
         updateCheckProblem = null;
+        if (stagedUpdate != null && !AutomaticUpdates.StageExists(stagedUpdate))
+        {
+            AutomaticUpdates.DeleteStage(stagedUpdate.Directory);
+            stagedUpdate = null;
+        }
         Version? previous = stagedUpdate?.Version;
         bool foundNew = false;
         try
@@ -381,6 +402,16 @@ public partial class MainWindow : Window
     //      The reason is kept and shown in Settings.
     private async void TryApplyUpdate()
     {
+        if (updateApplying || updateCheckRunning) return;
+        if (stagedUpdate != null && !AutomaticUpdates.StageExists(stagedUpdate))
+        {
+            AutomaticUpdates.DeleteStage(stagedUpdate.Directory);
+            stagedUpdate = null;
+            updateCheckAgain = true;
+            updateCheckProblem = "The downloaded update is no longer available. Ivy Say will check again; you can also check manually.";
+            _ = TickUpdateCheckAsync(); // Obey the retry interval if the file keeps disappearing.
+            return;
+        }
         if (!CanApplyUpdate()) return;
         updateApplying = true;
         var preparing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -454,6 +485,8 @@ public partial class MainWindow : Window
         EnsurePillReachable();
         SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
         SystemEvents.PowerModeChanged += OnPowerModeChanged;
+        try { NetworkChange.NetworkAvailabilityChanged += OnUpdateNetworkAvailabilityChanged; }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { /* The timer still retries. */ }
     }
     // The undo shortcut is registered on its own id and its own key, so the two can never
     // shadow each other. A failure here leaves the previous one working, like the dictation key.
@@ -2850,6 +2883,10 @@ public partial class MainWindow : Window
         page.DownloadLatestUpdate = () => DownloadUpdateFromSettingsAsync();
         page.LastUpdateProblem = () => LastUpdateProblem;
         page.LastInstallProblem = () => LastInstallProblem;
+        page.UpdateWaitReason = () => pendingRecovery != null || failedAudio.Live(DateTimeOffset.UtcNow) != null
+            ? "Installation waits while recovery text or a failed recording is held. Resolve or discard that work first."
+            : notesWindow?.HasUnsavedChanges == true ? "Installation waits for unsaved note changes. Retry saving them first."
+            : null;
         page.OpenNotes = ToggleNotes;
         page.OpenNotesForSnippetsRequested = () =>
         {
@@ -3035,7 +3072,13 @@ public partial class MainWindow : Window
     }
     private void OnPowerModeChanged(object? sender, PowerModeChangedEventArgs e)
     {
-        if (e.Mode != PowerModes.Suspend || Dispatcher.HasShutdownStarted) return;
+        if (Dispatcher.HasShutdownStarted) return;
+        if (e.Mode == PowerModes.Resume)
+        {
+            _ = Dispatcher.BeginInvoke(new Action(() => TryUpdateRecoverySignal(resumed: true)));
+            return;
+        }
+        if (e.Mode != PowerModes.Suspend) return;
         // SystemEvents is not the WPF thread. Do not access session state or UI there.
         _ = Dispatcher.BeginInvoke(new Action(() =>
         {

@@ -662,6 +662,7 @@ public partial class SettingsView : UserControl
     internal Func<Task<bool>>? DownloadLatestUpdate { get; set; }
     internal Func<string?>? LastUpdateProblem { get; set; }
     internal Func<string?>? LastInstallProblem { get; set; }
+    internal Func<string?>? UpdateWaitReason { get; set; }
 
     private static string VersionText() => AppVersion.Short;
 
@@ -674,7 +675,10 @@ public partial class SettingsView : UserControl
             : updates.DisabledReason);
         sb.Append(" Last checked: ").Append(lastUpdateCheck.HasValue ? lastUpdateCheck.Value.ToString("t", System.Globalization.CultureInfo.CurrentCulture) : "on startup").Append('.');
         if (DownloadUpdateButton.Visibility == Visibility.Visible)
+        {
             sb.Append(" An update is ready. Close this and leave Ivy Say alone a moment.");
+            if (UpdateWaitReason?.Invoke() is { Length: > 0 } wait) sb.Append(" ").Append(wait);
+        }
         if (AutomaticUpdates.HasRecentFailure()) sb.Append(" ").Append(AutomaticUpdates.PersistedFailureProblem()).Append(" Automatic retries are paused for 24 hours. Check manually to retry, or use the official release.");
         // Surface why an automatic check produced nothing, instead of implying success.
         if (LastUpdateProblem?.Invoke() is { Length: > 0 } problem) sb.Append(" Last check: ").Append(problem);
@@ -862,9 +866,10 @@ public partial class SettingsView : UserControl
         {
             bool ready = await DownloadLatestUpdate();
             lastUpdateCheck = DateTime.Now;
+            var problem = LastUpdateProblem?.Invoke();
             UpdateActionStatus.Text = ready
-                ? "Update ready. Close this window and leave Ivy Say alone a moment."
-                : LastUpdateProblem?.Invoke() is { Length: > 0 } problem ? problem : "Couldn't get the update. Nothing changed. Try again later.";
+                ? problem is { Length: > 0 } ? "An earlier verified update is ready, but the latest check failed: " + problem : "Update ready. Close this window and leave Ivy Say alone a moment."
+                : problem is { Length: > 0 } ? problem : "Couldn't get the update. Nothing changed. Try again later.";
             DownloadUpdateButton.Visibility = ready ? Visibility.Visible : DownloadUpdateButton.Visibility;
         }
         catch { UpdateActionStatus.Text = "Couldn't get the update. Nothing changed. Try again later."; }
