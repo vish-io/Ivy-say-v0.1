@@ -135,7 +135,9 @@
               </Border>
               <Border Style="{StaticResource SettingsRow}" BorderThickness="0">
                 <StackPanel>
-                  <TextBlock Text="Answering selected questions may search the web. Search providers may receive the instruction and selection, and Groq receives your device date, time and UTC offset. Say without the internet to avoid searching." Style="{StaticResource HintText}" TextWrapping="Wrap"/>
+                  <TextBlock Text="Answering questions may search the web. Search providers may receive your selection and request." Style="{StaticResource HintText}" TextWrapping="Wrap"/>
+                  <TextBlock Text="For searches, Groq receives your device date, time, and UTC offset." Style="{StaticResource HintText}" TextWrapping="Wrap"/>
+                  <TextBlock Text="Say without the internet to avoid searching." Style="{StaticResource HintText}" TextWrapping="Wrap"/>
                   <CheckBox x:Name="ShowSelectionBubble" Content="Show Ask Ivy beside selected text" ToolTip="Shows a button when text is selected. Nothing is sent until you click." AutomationProperties.Name="Show the Ask Ivy bubble when text is selected"/>
                 </StackPanel>
               </Border>
