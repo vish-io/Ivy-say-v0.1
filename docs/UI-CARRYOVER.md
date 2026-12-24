@@ -86,7 +86,7 @@ Each of these is now either implemented honestly or shown as absent in the UI. N
    implication that these are global shortcuts is not: they work while the Garden has focus, like
    every other in-window key, because the app deliberately registers only two global shortcuts.
 7. **A "`" (backtick) dictation shortcut** — the mocks advertise it. The app ships the dictation
-   shortcut **unbound** (the user chooses one) and undo on `Oem3`. No default backtick was added:
+   shortcut **unbound** (the user chooses one) and undo on `Ctrl+Alt+Z`. No default backtick was added:
    backtick is a common typing key, and the product decision was to stop pre-assigning shortcuts.
 8. **A "Play" button on the review draft** — implemented as playback of the captured audio, which
    already existed; the mock's inline scrubber with a duration is not, because the review window

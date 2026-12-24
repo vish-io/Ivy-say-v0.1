@@ -38,7 +38,7 @@ Two clocks run over that. The **audio clock** starts at the hotkey and stops whe
 | id | combination | purpose |
 |---|---|---|
 | `1` / `2` | your chosen binding — **nothing until you choose one** | dictation |
-| `9198` | your chosen undo binding, default `Oem3` (the key above Tab) | quick undo, if a dictation happened in the last minute |
+| `9198` | your chosen undo binding, default `Ctrl+Alt+Z` | quick undo, if a dictation happened in the last minute |
 | `9196` | `Ctrl+Alt+Win+I` | the menu and Settings, when the bar is unreachable |
 
 Dictation alternates between ids `1` and `2` so a change of shortcut can be registered before the old one is released. `ShortcutBinding.None` (key `0`) is not `Valid`, so an unchosen dictation shortcut registers nothing at all and the pill says *"Set your shortcut"*. The ids `9192`, `9193`, `9194` and `9197` used to belong to add-a-word, Quick Note, tone cycling and Notes; those keys are no longer pre-assigned, and those actions live in the pill and tray menus. `Ctrl+Alt+Win+I` is the deliberate exception: it is how the app is reached when the bar is hidden, so it is fixed rather than choosable.

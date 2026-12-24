@@ -131,7 +131,7 @@ On Windows start a dictation, disconnect Wi-Fi during the upload or idle, then r
 
 ## New installation defaults
 
-With an empty temporary LOCALAPPDATA, check that dictation is unbound and the undo key is Oem3, English, Whisper turbo, 24 kbps, transcription while speaking from 14 seconds, smart routing at 33 words, AI polish (not switchable), automatic insertion, app context on, nearby reading on, nearby sharing off, and sounds. The warm-connection option should not be present; connection preparation starts for every recording. Separately load existing preference files and verify their explicit settings and old missing-property defaults remain unchanged, while connection preparation runs.
+With an empty temporary LOCALAPPDATA, check that dictation is unbound and the undo key is Ctrl + Alt + Z, English, Whisper turbo, 24 kbps, transcription while speaking from 14 seconds, smart routing at 33 words, AI polish (not switchable), automatic insertion, app context on, nearby reading on, nearby sharing off, and sounds. The warm-connection option should not be present; connection preparation starts for every recording. Separately load existing preference files and verify their explicit settings and old missing-property defaults remain unchanged, while connection preparation runs.
 
 ## Correction learning (Windows interactive)
 
