@@ -298,7 +298,7 @@
                         <TextBlock Text="Words taken from the edits you make after dictating." Style="{StaticResource HintText}"/>
                         <StackPanel Margin="0,14,0,0">
                           <CheckBox x:Name="LearnCorrections" Content="Learn words from my edits" Checked="WordsToggleChanged" Unchecked="WordsToggleChanged"/>
-                          <CheckBox x:Name="LearnAppStyles" Content="Learn formatting for each app" Margin="0,12,0,0" Checked="WordsToggleChanged" Unchecked="WordsToggleChanged"/>
+                          <CheckBox x:Name="LearnAppStyles" Content="Learn formatting for each app" Margin="0,12,0,0" Checked="WordsToggleChanged" Unchecked="WordsToggleChanged" ToolTipService.ShowOnDisabled="True"/>
                         </StackPanel>
                         <TextBlock x:Name="LearningStatus" Style="{StaticResource HintText}" Margin="0,12,0,0"/>
                         <TextBox x:Name="LearnedWords" Margin="0,12,0,0" AcceptsReturn="True" Height="90" VerticalScrollBarVisibility="Auto" TextWrapping="Wrap" MaxLength="1000" Tag="Words learned from eligible edits appear here" AutomationProperties.Name="Learned words" TextChanged="WordsTextChanged"/>
@@ -408,7 +408,7 @@
                         <TextBlock Text="Saved phrases" Style="{StaticResource SectionTitle}"/>
                         <TextBlock Text="Say a phrase and the whole text is typed for you." Style="{StaticResource HintText}"/>
                         <CheckBox x:Name="UseSnippets" Content="Type saved text when I say a phrase" Margin="0,14,0,0" Checked="WordsToggleChanged" Unchecked="WordsToggleChanged"/>
-                        <CheckBox x:Name="SmartSnippetsEnabled" Content="Match phrases even if worded differently" Margin="0,12,0,0" Checked="WordsToggleChanged" Unchecked="WordsToggleChanged"/>
+                        <CheckBox x:Name="SmartSnippetsEnabled" Content="Match phrases even if worded differently" Margin="0,12,0,0" Checked="WordsToggleChanged" Unchecked="WordsToggleChanged" ToolTipService.ShowOnDisabled="True"/>
                         <TextBlock Text="One per line: what you say = what to type" Style="{StaticResource FieldLabel}" Margin="0,16,0,6"/>
                         <TextBox x:Name="Snippets" AcceptsReturn="True" Height="140" VerticalScrollBarVisibility="Auto" TextWrapping="Wrap" MaxLength="10000" Tag="Example: my sign off =&gt; Best wishes, Alex" AutomationProperties.Name="Phrases and their text" TextChanged="WordsTextChanged"/>
                         <WrapPanel Margin="0,12,0,0">

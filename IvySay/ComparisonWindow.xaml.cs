@@ -44,7 +44,7 @@ public partial class ComparisonWindow : Window
         {
             OutputLabel.Text = "3 · Typed without cleanup";
             OutputText.Text = corrected;
-            Summary.Text = $"{model}: {transcriptionTime.TotalSeconds:F2}s · " + (polishEnabled ? $"{formattingModel}{(usedFallback ? " (fallback attempted)" : " (selected)")} · routing: {routingReason} · Formatting not used: {error ?? "unknown error"}." : "AI formatting is disabled, or the offline engine was used.");
+            Summary.Text = $"{model}: {transcriptionTime.TotalSeconds:F2}s · " + (polishEnabled ? $"{formattingModel}{(usedFallback ? " (fallback attempted)" : " (selected)")} · routing: {routingReason} · Formatting not used: {error ?? "unknown error"}." : "AI formatting was not used because the offline engine answered or no cloud request was made.");
         }
         TextDirection.Apply(OutputText, OutputText.Text);
         // Whether the formatter reasoned is the first thing to check when a long dictation came

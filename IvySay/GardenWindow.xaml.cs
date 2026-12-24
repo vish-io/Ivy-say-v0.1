@@ -391,6 +391,15 @@ public partial class GardenWindow : Window
                 LearnAppStyles.IsChecked = preferences.LearnAppStyles;
                 UseSnippets.IsChecked = preferences.UseSnippets;
                 SmartSnippetsEnabled.IsChecked = preferences.SmartSnippets;
+                // These two only affect a cloud formatting request. Keep them visible so the
+                // choice is discoverable, but do not pretend they can run without a key or in
+                // Local transcription mode.
+                bool cloudWords = KeyStore.Exists && TranscriptionModes.AllowsCloud(preferences.TranscriptionMode);
+                LearnAppStyles.IsEnabled = cloudWords;
+                SmartSnippetsEnabled.IsEnabled = cloudWords;
+                string cloudWordsHint = cloudWords ? "" : "Needs cloud dictation and a saved key.";
+                LearnAppStyles.ToolTip = cloudWords ? null : cloudWordsHint;
+                SmartSnippetsEnabled.ToolTip = cloudWords ? null : cloudWordsHint;
                 LearningStatus.Text = LearningFeedback.Message;
                 RefreshAppStyles(data);
             }
