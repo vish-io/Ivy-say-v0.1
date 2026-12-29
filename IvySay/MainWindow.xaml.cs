@@ -1973,6 +1973,23 @@ public partial class MainWindow : Window
     // Async void is the right shape for a hotkey, a tray command and a button: all three are
     // event sources that cannot await. The work that can wait (shortcut release) runs on the
     // dispatcher without blocking the hotkey message, and a stray failure stays in the app.
+    // A refused undo changed nothing, so it is information, not an error. Keep the pill in its
+    // resting colour; red is reserved for the paths where text may actually have been touched.
+    private void ShowUndoUnavailable(UndoDecision decision, string? detail = null)
+    {
+        ShowPill();
+        string title = decision.Reason switch
+        {
+            "Nothing to undo yet" => "Nothing to undo",
+            "Too long ago to undo" => "Too late to undo",
+            "Finish, then undo" => "Finish first",
+            "Click back where the text went, then undo." => "Undo needs the same field",
+            _ => "Nothing undone"
+        };
+        SetStatus(title, detail ?? decision.Reason, PillState.Idle);
+        ScheduleIdleHide();
+    }
+
     private async void UndoOrCopyLast(bool restoreTarget = false)
     {
         try { await UndoOrCopyLastAsync(restoreTarget); }
@@ -2003,7 +2020,7 @@ public partial class MainWindow : Window
                 }
                 return;
             }
-            SetStatus("Nothing undone", decision.Reason, PillState.Problem);
+            ShowUndoUnavailable(decision);
         }
         finally { undoRunning = false; }
     }
@@ -2036,7 +2053,7 @@ public partial class MainWindow : Window
         if (decision.Action != UndoAction.Undo)
         {
             // Say why in the user's terms. Every branch here means "nothing was removed".
-            ShowPill(); SetStatus("Nothing undone", decision.Reason, PillState.Problem); ScheduleIdleHide();
+            ShowUndoUnavailable(decision);
             return;
         }
         var undo = entry!;
@@ -2079,7 +2096,7 @@ public partial class MainWindow : Window
         async Task FinishAsync()
         {
             if (!restoreOriginal) { Succeed(); return; }
-            string? atCaret = await ReadBeforeAsync(units + 8);
+            string? atCaret = await ReadBeforeAsync(UndoTextEdit.ReadWindow);
             if (!UndoTextEdit.RemovedExactly(expected, atCaret))
             {
                 undoBuffer.Clear();
@@ -2124,6 +2141,25 @@ public partial class MainWindow : Window
             }
             return (latest, false);
         }
+        // A target can acknowledge a batch of Backspaces but process only part of it. When the
+        // remaining text is still the opening part of the insertion, finish the removal before
+        // trying the slower routes; repairing and retyping the suffix first is what made a
+        // partial paragraph look undone while the first word stayed behind.
+        async Task<(string? Text, bool Removed)> RetryRemainingAsync(string? after)
+        {
+            bool removed = false;
+            for (int attempt = 0; attempt < 2 && after != null; attempt++)
+            {
+                if (!expectedKnown || UndoTextEdit.RemainingInsertionElements(expected, undo.Inserted, after) is not int remaining)
+                    return (after, false);
+                Native.SendBackspace(remaining, ValidateTarget);
+                await Task.Delay(UndoBuffer.SettleMilliseconds, lifetime.Token);
+                (after, removed) = await WaitForRemovalAsync(UndoTextEdit.ReadWindow, 1200);
+                if (removed) return (after, true);
+            }
+            return (after, false);
+        }
+
         async Task<bool> RestoreAsync(string before, string? after)
         {
             if (after == null) return false;
@@ -2134,7 +2170,7 @@ public partial class MainWindow : Window
             {
                 Native.TypeTextBatch(missing, undo.Window, undo.Control);
                 await Task.Delay(80, lifetime.Token);
-                string? repaired = await ReadBeforeAsync(Math.Min(before.Length + 8, 4096));
+                string? repaired = await ReadBeforeAsync(UndoTextEdit.ReadWindow);
                 if (repaired == null || (repaired != before && repaired.TrimEnd() != before.TrimEnd())) return false;
             }
             return true;
@@ -2164,7 +2200,8 @@ public partial class MainWindow : Window
                 : detail.TrimEnd('.') + ". Nothing was typed. Your words are here to copy.";
             SaveRecovery(undo.Original, explanation, false, mayHaveChanged);
             undoBuffer.Clear();
-            SetStatus("Nothing undone", detail, PillState.Problem);
+            SetStatus(mayHaveChanged ? "Nothing undone" : "Undo did not run", detail,
+                mayHaveChanged ? PillState.Problem : PillState.Idle);
             ScheduleIdleHide();
         }
 
@@ -2197,8 +2234,7 @@ public partial class MainWindow : Window
             {
                 // A dictation can finish while the chord is being released. Never apply the old
                 // backspaces to the new insertion: the buffer changed under us, so do nothing.
-                SetStatus("Nothing undone", decision.Action == UndoAction.Undo ? "A new dictation replaced it" : decision.Reason, PillState.Problem);
-                ScheduleIdleHide();
+                ShowUndoUnavailable(decision, decision.Action == UndoAction.Undo ? "A new dictation replaced it" : null);
                 return;
             }
             SetStatus("Retracting…", "Removing that last dictation", PillState.Working);
@@ -2214,7 +2250,7 @@ public partial class MainWindow : Window
             // Never retype the raw words on a hopeful guess. Read what is actually in front of
             // the caret first, and only type after a removal route has been proven to take the
             // remembered characters away.
-            string? before = await ReadBeforeAsync(units + 8);
+            string? before = await ReadBeforeAsync(UndoTextEdit.ReadWindow);
             if (before == null)
             {
                 // No readable text pattern. A ValuePattern write is the one route that does not
@@ -2272,7 +2308,14 @@ public partial class MainWindow : Window
             Native.SendBackspace(removeUnits, ValidateTarget);
             await Task.Delay(UndoBuffer.SettleMilliseconds, lifetime.Token);
             string? after;
-            (after, removed) = await WaitForRemovalAsync(units * 3 + 16, 1800);
+            (after, removed) = await WaitForRemovalAsync(UndoTextEdit.ReadWindow, 1800);
+            if (!removed)
+            {
+                // A target can drop part of a Backspace batch. Finish the remainder first when
+                // the field still shows the insertion suffix; only a genuinely odd result is
+                // repaired and sent through the slower routes.
+                (after, removed) = await RetryRemainingAsync(after);
+            }
             if (!removed)
             {
                 // A partial or over-eager removal is repaired from the text read above before
@@ -2296,19 +2339,19 @@ public partial class MainWindow : Window
                 {
                     ValidateTarget();
                     Native.SendKey(Native.VK_DELETE);
-                    (after, removed) = await WaitForRemovalAsync(units * 3 + 16, 1000);
+                    (after, removed) = await WaitForRemovalAsync(UndoTextEdit.ReadWindow, 1000);
                     if (!removed)
                     {
                         // The selection is still live. WM_CLEAR is the edit control's own
                         // delete-selection command and does not use the clipboard.
                         IntPtr focused = undo.Control != IntPtr.Zero ? undo.Control : Native.FocusedControl(undo.Window);
                         Native.ClearSelection(focused);
-                        (after, removed) = await WaitForRemovalAsync(units * 3 + 16, 1000);
+                        (after, removed) = await WaitForRemovalAsync(UndoTextEdit.ReadWindow, 1000);
                     }
                     if (!removed)
                     {
                         await CollapseAsync();
-                        after = await ReadBeforeAsync(units * 3 + 16) ?? after;
+                        after = await ReadBeforeAsync(UndoTextEdit.ReadWindow) ?? after;
                         if (!await RestoreAsync(before, after))
                         {
                             await FailSafelyAsync("The text could not be put back safely", mayHaveChanged: true);
@@ -2334,12 +2377,12 @@ public partial class MainWindow : Window
                 // still catch a removal that an earlier route landed but could not report.
                 if (!removed)
                 {
-                    after = await ReadBeforeAsync(units * 3 + 16);
+                    after = await ReadBeforeAsync(UndoTextEdit.ReadWindow);
                     if (UndoTextEdit.RemovedExactly(expected, after)) removed = true;
                     else if (after != null && after != before)
                     {
                         await CollapseAsync();
-                        after = await ReadBeforeAsync(units * 3 + 16) ?? after;
+                        after = await ReadBeforeAsync(UndoTextEdit.ReadWindow) ?? after;
                         if (!await RestoreAsync(before, after))
                         {
                             await FailSafelyAsync("The text could not be put back safely", mayHaveChanged: true);
@@ -2359,7 +2402,7 @@ public partial class MainWindow : Window
             {
                 ValidateTarget();
                 Native.SendUndo();
-                (after, removed) = await WaitForRemovalAsync(units * 3 + 16, 1200);
+                (after, removed) = await WaitForRemovalAsync(UndoTextEdit.ReadWindow, 1200);
                 if (!removed && after != null && UndoTextEdit.MissingSuffix(before, after) != null)
                 {
                     int removedPerPress = before.Length - after.Length;
@@ -2369,14 +2412,14 @@ public partial class MainWindow : Window
                         int presses = Math.Clamp((remaining + removedPerPress - 1) / removedPerPress, 1, 200);
                         for (int i = 0; i < presses; i++) Native.SendUndo();
                         await Task.Delay(80 + Math.Min(presses, 100) * 10, lifetime.Token);
-                        after = await ReadBeforeAsync(units * 3 + 16);
+                        after = await ReadBeforeAsync(UndoTextEdit.ReadWindow);
                         removed = UndoTextEdit.RemovedExactly(expected, after);
                     }
                 }
                 if (!removed)
                 {
                     await CollapseAsync();
-                    after = await ReadBeforeAsync(units * 3 + 16) ?? after;
+                    after = await ReadBeforeAsync(UndoTextEdit.ReadWindow) ?? after;
                     if (!await RestoreAsync(before, after))
                     {
                         await FailSafelyAsync("The text could not be put back safely", mayHaveChanged: true);
@@ -2389,7 +2432,7 @@ public partial class MainWindow : Window
             if (!removed)
             {
                 await CollapseAsync();
-                after = await ReadBeforeAsync(units * 3 + 16) ?? after;
+                after = await ReadBeforeAsync(UndoTextEdit.ReadWindow) ?? after;
                 if (!await RestoreAsync(before, after))
                 {
                     await FailSafelyAsync("The text could not be put back safely", mayHaveChanged: true);
@@ -2398,12 +2441,12 @@ public partial class MainWindow : Window
                 if (undo.Control != IntPtr.Zero)
                 {
                     Native.PostBackspace(undo.Control, removeUnits);
-                    (after, removed) = await WaitForRemovalAsync(units * 3 + 16, 1500);
+                    (after, removed) = await WaitForRemovalAsync(UndoTextEdit.ReadWindow, 1500);
                 }
                 if (!removed)
                 {
                     await CollapseAsync();
-                    after = await ReadBeforeAsync(units * 3 + 16) ?? after;
+                    after = await ReadBeforeAsync(UndoTextEdit.ReadWindow) ?? after;
                     if (!await RestoreAsync(before, after))
                     {
                         await FailSafelyAsync("The text could not be put back safely", mayHaveChanged: true);
@@ -2418,7 +2461,9 @@ public partial class MainWindow : Window
         catch (TimeoutException)
         {
             // Nothing was sent: the wait gave up before the chord was released.
-            SetStatus("Nothing undone", "Let go of the shortcut, then undo again", PillState.Problem);
+            ShowPill();
+            SetStatus("Undo not started", "Let go of the shortcut, then undo again", PillState.Idle);
+            ScheduleIdleHide();
         }
         catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
         catch (Exception)

@@ -34,6 +34,11 @@ internal sealed class UndoBuffer
 // the tidy sentence in place and the button would look broken.
 internal static class UndoTextEdit
 {
+    // Read a suffix of the field that is long enough to include a paragraph of context on both
+    // sides of the insertion. Reading only a few characters around the insert made the remembered
+    // prefix shorter than the text left after a correct removal, so verification failed and the
+    // pill reported a problem for an undo that had actually worked.
+    public const int ReadWindow = 4096;
     public static bool TryExpected(string before, string inserted, out string expected)
     {
         expected = "";
@@ -62,6 +67,28 @@ internal static class UndoTextEdit
         after != null && after.Length < before.Length && before.StartsWith(after, StringComparison.Ordinal)
             ? before[after.Length..]
             : null;
+
+    // A target can process only part of a Backspace batch. What is left is the remembered prefix
+    // followed by the opening characters of the insertion. When the caret reader keeps only its
+    // fixed window, a long prefix makes that window slide as text is removed, so the remainder is
+    // matched against the end of the prefix as well as the simple short-field shape. Null means
+    // the field is not in a recognizable state and must be repaired before another route is tried.
+    public static int? RemainingInsertionElements(string expected, string inserted, string? after)
+    {
+        if (string.IsNullOrEmpty(inserted) || after == null) return null;
+        if (after == expected || after == expected.TrimEnd() ||
+            after.Length > expected.Length + inserted.Length) return null;
+        for (int length = inserted.Length; length >= 1; length--)
+        {
+            if (after.Length < length ||
+                !after.EndsWith(inserted[..length], StringComparison.Ordinal)) continue;
+            string head = after[..^length];
+            if (head == expected ||
+                (length <= expected.Length && head == expected[length..]))
+                return new System.Globalization.StringInfo(inserted[..length]).LengthInTextElements;
+        }
+        return null;
+    }
 }
 
 internal static class AtomicCommitPolicy

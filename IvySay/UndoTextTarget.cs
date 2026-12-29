@@ -90,8 +90,9 @@ internal static class UndoTextTarget
             var caret = selection[0];
             if (caret.CompareEndpoints(TextPatternRangeEndpoint.Start, caret, TextPatternRangeEndpoint.End) != 0) return null;
             var range = caret.Clone();
-            range.MoveEndpointByUnit(TextPatternRangeEndpoint.Start, TextUnit.Character, -Math.Min(units, 4096));
-            return range.GetText(Math.Min(units, 4096) + 1);
+            int readWindow = Math.Min(units, UndoTextEdit.ReadWindow);
+            range.MoveEndpointByUnit(TextPatternRangeEndpoint.Start, TextUnit.Character, -readWindow);
+            return range.GetText(readWindow + 1);
         }
         catch (Exception e) when (e is ElementNotAvailableException or InvalidOperationException or NotSupportedException
             or ArgumentException or System.Runtime.InteropServices.COMException or UnauthorizedAccessException)
