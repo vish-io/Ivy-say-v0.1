@@ -124,11 +124,14 @@ internal static class UndoTextTarget
     }
 
     // Some browser fields accept Unicode typing and ValuePattern writes but ignore every
-    // synthesized editing key. Setting the field's value to the same value with exactly the
-    // remembered insertion removed is a different route from Backspace and does not type
-    // anything. The write is accepted only when TextPattern (when available) shows the new
-    // value; otherwise the ValuePattern read-back is the only evidence we have.
-    public static bool TryRemoveValue(IntPtr window, uint processId, string inserted, UndoFocusSnapshot? focus = null)
+    // synthesized editing key. Setting the field's value to exactly the same value with the
+    // remembered insertion removed (or replaced) is a different route from Backspace and does
+    // not use a keyboard. The write is accepted only when TextPattern (when available) shows the
+    // new value; otherwise the ValuePattern read-back is the only evidence we have.
+    public static bool TryRemoveValue(IntPtr window, uint processId, string inserted, UndoFocusSnapshot? focus = null) =>
+        TryReplaceValue(window, processId, inserted, "", focus);
+
+    public static bool TryReplaceValue(IntPtr window, uint processId, string inserted, string replacementText, UndoFocusSnapshot? focus = null)
     {
         try
         {
@@ -184,6 +187,7 @@ internal static class UndoTextTarget
             if (candidate == null || at < 0) return false;
 
             string replacement = value.Remove(at, candidate.Length);
+            if (replacementText.Length > 0) replacement = replacement.Insert(at, replacementText);
             valuePattern.SetValue(replacement);
             for (int attempt = 0; attempt < 15; attempt++)
             {
@@ -195,7 +199,7 @@ internal static class UndoTextTarget
                 if (document == null && valueDocument == null && valuePattern.Current.Value == replacement)
                 {
                     // No TextPattern is available, so this is the provider's own report. It is
-                    // the best evidence this field offers; the caller still never types back.
+                    // the best evidence this field offers; a failed write is rolled back.
                     return true;
                 }
             }

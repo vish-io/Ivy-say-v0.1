@@ -262,6 +262,7 @@ public partial class SettingsView : UserControl
             UpdateStatus.Text = UpdateDescription(updates);
         selectedShortcut = ShortcutBinding.From(preferences);
         selectedUndoShortcut = new ShortcutBinding(preferences.UndoShortcutKey, preferences.UndoShortcutModifiers, false);
+        UndoBehavior.SelectedIndex = UndoBehaviors.RestoresOriginal(preferences.UndoBehavior) ? 1 : 0;
         selectedCommandShortcut = new ShortcutBinding(preferences.CommandShortcutKey, preferences.CommandShortcutModifiers, false);
         ShortcutMode.SelectedIndex = selectedShortcut.Hold ? 1 : 0;
         ShortcutCapture.Content = ShortcutLabel(selectedShortcut);
@@ -359,6 +360,7 @@ public partial class SettingsView : UserControl
                 if (!proposed.Valid) existing.Shortcut = "";
                 existing.UndoShortcutKey = proposedUndo.Key;
                 existing.UndoShortcutModifiers = proposedUndo.Modifiers;
+                existing.UndoBehavior = UndoBehavior.SelectedIndex == 1 ? UndoBehaviors.RestoreOriginal : UndoBehaviors.Remove;
                 existing.CommandShortcutKey = selectedCommandShortcut.Key;
                 existing.CommandShortcutModifiers = selectedCommandShortcut.Modifiers;
                 existing.StartOnLogin = StartOnLogin.IsChecked == true;

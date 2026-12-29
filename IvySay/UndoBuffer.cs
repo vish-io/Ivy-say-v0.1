@@ -73,6 +73,20 @@ internal static class AtomicCommitPolicy
 internal enum UndoAction { None, Undo, Copy }
 internal sealed record UndoDecision(UndoAction Action, string Reason);
 
+// What the undo shortcut does after proving that it can remove the remembered insertion.
+// Remove is the original behaviour; RestoreOriginal replaces the tidy text with the words the
+// transcriber heard before the formatter saw them.
+internal static class UndoBehaviors
+{
+    public const string Remove = "Remove";
+    public const string RestoreOriginal = "RestoreOriginal";
+
+    public static string Normalize(string? value) =>
+        value == RestoreOriginal ? RestoreOriginal : Remove;
+
+    public static bool RestoresOriginal(string? value) => Normalize(value) == RestoreOriginal;
+}
+
 // Central policy for both the pill and tray, so they never advertise an action the global path
 // would refuse. Reasons are intentionally one sentence and user-facing.
 internal static class UndoPolicy

@@ -16,6 +16,9 @@ internal sealed class Preferences
     public string Shortcut { get; set; } = "";
     public int UndoShortcutKey { get; set; } = ShortcutBinding.DefaultKey;
     public uint UndoShortcutModifiers { get; set; } = ShortcutBinding.DefaultModifiers;
+    // Remove (the original behaviour) or RestoreOriginal, chosen in Settings. The raw transcript
+    // is remembered either way; this only decides whether undo types it back after removal.
+    public string UndoBehavior { get; set; } = UndoBehaviors.Remove;
     // Ask Ivy is bound on a fresh install. A saved zero from an older build means "never set",
     // not "deliberately unbound", so ParseExisting promotes it to the same default.
     public int CommandShortcutKey { get; set; } = ShortcutBinding.CommandDefaultKey;
@@ -150,6 +153,7 @@ internal sealed class Preferences
         value.AlwaysReview = false;
         if (value.Shortcut is not ("" or "AltWinSpace" or "Oem3" or "CtrlWinSpace" or "CtrlShiftSpace" or "AltShiftSpace")) value.Shortcut = "";
         if (value.ShortcutMode is not ("Toggle" or "Hold")) value.ShortcutMode = "Toggle";
+        value.UndoBehavior = UndoBehaviors.Normalize(value.UndoBehavior);
         // Fixed behaviour. Anything a settings file saved while these were switches is ignored.
         // Privacy choices (app context and nearby text) are preserved below.
         value.EditBasedFormatting = ProductDefaults.EditBasedFormatting;
