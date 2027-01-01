@@ -90,7 +90,7 @@ internal static class UndoTextTarget
             var caret = selection[0];
             if (caret.CompareEndpoints(TextPatternRangeEndpoint.Start, caret, TextPatternRangeEndpoint.End) != 0) return null;
             var range = caret.Clone();
-            int readWindow = Math.Min(units, UndoTextEdit.ReadWindow);
+            int readWindow = Math.Min(units, UndoTextEdit.MaxReadCharacters);
             range.MoveEndpointByUnit(TextPatternRangeEndpoint.Start, TextUnit.Character, -readWindow);
             return range.GetText(readWindow + 1);
         }

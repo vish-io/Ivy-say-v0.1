@@ -2076,8 +2076,11 @@ public partial class MainWindow : Window
             await Task.Run(() => UndoTextTarget.TryReplaceValue(undo.Window, undo.ProcessId, undo.Inserted, undo.Original, undo.Focus), lifetime.Token);
         string expected = "";
         bool expectedKnown = false;
+        string? before = null;
+        string? documentBefore = null;
+        string? targetDocument = null;
         bool DocumentMatches(string? document) =>
-            expectedKnown && document != null && (document == expected || document.TrimEnd() == expected.TrimEnd());
+            expectedKnown && targetDocument != null && document != null && document == targetDocument;
         void Succeed()
         {
             undoBuffer.Clear();
@@ -2096,8 +2099,9 @@ public partial class MainWindow : Window
         async Task FinishAsync()
         {
             if (!restoreOriginal) { Succeed(); return; }
-            string? atCaret = await ReadBeforeAsync(UndoTextEdit.ReadWindow);
-            if (!UndoTextEdit.RemovedExactly(expected, atCaret))
+            string? atCaret = await ReadBeforeAsync(units + 8);
+            bool documentProven = targetDocument != null && DocumentMatches(await ReadDocumentAsync());
+            if (atCaret == null || (!documentProven && !UndoTextEdit.RemovedExactly(expected, atCaret)))
             {
                 undoBuffer.Clear();
                 SaveRecovery(undo.Original, "The tidy text was removed, but the original words could not be put back at the caret safely. They are here to copy.", false, mayHaveTyped: true);
@@ -2107,11 +2111,12 @@ public partial class MainWindow : Window
             try
             {
                 ValidateTarget();
-                // A field can trim the trailing separator Ivy appended while the removal was
-                // accepted. Put that whitespace back before the raw words so the result still
-                // starts where the original text started.
-                string? missingPrefix = UndoTextEdit.MissingSuffix(expected, atCaret);
-                string toType = (missingPrefix ?? "") + undo.Original;
+                // The whole-document check already proves the removal. The caret check is a
+                // fallback for providers that only expose a caret range. Put back a separator
+                // only when the field trimmed the one Ivy appended and no document was available.
+                string toType = targetDocument != null
+                    ? undo.Original
+                    : (UndoTextEdit.MissingSuffix(expected, atCaret) ?? "") + undo.Original;
                 // The same inserter, foreground check and guard as a normal dictation. This is
                 // the only path where undo types anything, and it types the remembered raw
                 // transcript, never a model response.
@@ -2141,20 +2146,28 @@ public partial class MainWindow : Window
             }
             return (latest, false);
         }
-        // A target can acknowledge a batch of Backspaces but process only part of it. When the
-        // remaining text is still the opening part of the insertion, finish the removal before
-        // trying the slower routes; repairing and retyping the suffix first is what made a
-        // partial paragraph look undone while the first word stayed behind.
+        // A target can acknowledge a batch of Backspaces but process only part of it. The whole
+        // field, rather than a caret snippet, tells us exactly what is left: if it is the expected
+        // result followed by the opening part of the characters we meant to remove, delete that
+        // exact remainder. This cannot eat a word in front of the insertion.
         async Task<(string? Text, bool Removed)> RetryRemainingAsync(string? after)
         {
             bool removed = false;
-            for (int attempt = 0; attempt < 2 && after != null; attempt++)
+            if (targetDocument is not string target) return (after, false);
+            for (int attempt = 0; attempt < 2; attempt++)
             {
-                if (!expectedKnown || UndoTextEdit.RemainingInsertionElements(expected, undo.Inserted, after) is not int remaining)
-                    return (after, false);
+                string? document = await ReadDocumentAsync();
+                if (document == null) return (after, false);
+                if (document == target) return (expected, true);
+                if (!document.StartsWith(target, StringComparison.Ordinal)) return (after, false);
+                string actualInserted = before![expected.Length..];
+                string extra = document[target.Length..];
+                if (extra.Length == 0 || extra.Length >= actualInserted.Length ||
+                    !actualInserted.StartsWith(extra, StringComparison.Ordinal)) return (after, false);
+                int remaining = new StringInfo(extra).LengthInTextElements;
                 Native.SendBackspace(remaining, ValidateTarget);
                 await Task.Delay(UndoBuffer.SettleMilliseconds, lifetime.Token);
-                (after, removed) = await WaitForRemovalAsync(UndoTextEdit.ReadWindow, 1200);
+                (after, removed) = await WaitForRemovalAsync(units * 3 + 16, 1200);
                 if (removed) return (after, true);
             }
             return (after, false);
@@ -2162,6 +2175,21 @@ public partial class MainWindow : Window
 
         async Task<bool> RestoreAsync(string before, string? after)
         {
+            // When the whole field was read, it is the authoritative repair target. A field that
+            // deleted one character too many is a prefix of that target, and only the missing
+            // tail needs to be typed back. This cannot guess at a caret in a long document.
+            if (targetDocument != null)
+            {
+                string? document = await ReadDocumentAsync();
+                if (document == targetDocument) return true;
+                if (document != null && document.Length < targetDocument.Length &&
+                    targetDocument.StartsWith(document, StringComparison.Ordinal))
+                {
+                    Native.TypeTextBatch(targetDocument[document.Length..], undo.Window, undo.Control);
+                    await Task.Delay(80, lifetime.Token);
+                    return DocumentMatches(await ReadDocumentAsync());
+                }
+            }
             if (after == null) return false;
             if (after == before) return true;
             string? missing = UndoTextEdit.MissingSuffix(before, after);
@@ -2170,7 +2198,7 @@ public partial class MainWindow : Window
             {
                 Native.TypeTextBatch(missing, undo.Window, undo.Control);
                 await Task.Delay(80, lifetime.Token);
-                string? repaired = await ReadBeforeAsync(UndoTextEdit.ReadWindow);
+                string? repaired = await ReadBeforeAsync(Math.Min(before.Length + 8, 4096));
                 if (repaired == null || (repaired != before && repaired.TrimEnd() != before.TrimEnd())) return false;
             }
             return true;
@@ -2250,7 +2278,7 @@ public partial class MainWindow : Window
             // Never retype the raw words on a hopeful guess. Read what is actually in front of
             // the caret first, and only type after a removal route has been proven to take the
             // remembered characters away.
-            string? before = await ReadBeforeAsync(UndoTextEdit.ReadWindow);
+            before = await ReadBeforeAsync(units + 8);
             if (before == null)
             {
                 // No readable text pattern. A ValuePattern write is the one route that does not
@@ -2287,6 +2315,12 @@ public partial class MainWindow : Window
                 return;
             }
             expectedKnown = true;
+            // Capture the whole field before touching it. If it ends with the remembered text at
+            // the caret, replacing that suffix with the text that came before it is an exact
+            // target document for removal, independent of a huge prefix or a sliding caret window.
+            documentBefore = await ReadDocumentAsync();
+            if (documentBefore != null)
+                targetDocument = UndoTextEdit.TargetDocument(documentBefore, before, expected);
             // The field may have trimmed the trailing separator Ivy appended. Delete exactly the
             // characters that were matched, not the longer remembered string.
             int removeUnits = new StringInfo(before[expected.Length..]).LengthInTextElements;
@@ -2308,7 +2342,7 @@ public partial class MainWindow : Window
             Native.SendBackspace(removeUnits, ValidateTarget);
             await Task.Delay(UndoBuffer.SettleMilliseconds, lifetime.Token);
             string? after;
-            (after, removed) = await WaitForRemovalAsync(UndoTextEdit.ReadWindow, 1800);
+            (after, removed) = await WaitForRemovalAsync(units * 3 + 16, 1800);
             if (!removed)
             {
                 // A target can drop part of a Backspace batch. Finish the remainder first when
@@ -2339,19 +2373,19 @@ public partial class MainWindow : Window
                 {
                     ValidateTarget();
                     Native.SendKey(Native.VK_DELETE);
-                    (after, removed) = await WaitForRemovalAsync(UndoTextEdit.ReadWindow, 1000);
+                    (after, removed) = await WaitForRemovalAsync(units * 3 + 16, 1000);
                     if (!removed)
                     {
                         // The selection is still live. WM_CLEAR is the edit control's own
                         // delete-selection command and does not use the clipboard.
                         IntPtr focused = undo.Control != IntPtr.Zero ? undo.Control : Native.FocusedControl(undo.Window);
                         Native.ClearSelection(focused);
-                        (after, removed) = await WaitForRemovalAsync(UndoTextEdit.ReadWindow, 1000);
+                        (after, removed) = await WaitForRemovalAsync(units * 3 + 16, 1000);
                     }
                     if (!removed)
                     {
                         await CollapseAsync();
-                        after = await ReadBeforeAsync(UndoTextEdit.ReadWindow) ?? after;
+                        after = await ReadBeforeAsync(units * 3 + 16) ?? after;
                         if (!await RestoreAsync(before, after))
                         {
                             await FailSafelyAsync("The text could not be put back safely", mayHaveChanged: true);
@@ -2377,12 +2411,12 @@ public partial class MainWindow : Window
                 // still catch a removal that an earlier route landed but could not report.
                 if (!removed)
                 {
-                    after = await ReadBeforeAsync(UndoTextEdit.ReadWindow);
+                    after = await ReadBeforeAsync(units * 3 + 16);
                     if (UndoTextEdit.RemovedExactly(expected, after)) removed = true;
                     else if (after != null && after != before)
                     {
                         await CollapseAsync();
-                        after = await ReadBeforeAsync(UndoTextEdit.ReadWindow) ?? after;
+                        after = await ReadBeforeAsync(units * 3 + 16) ?? after;
                         if (!await RestoreAsync(before, after))
                         {
                             await FailSafelyAsync("The text could not be put back safely", mayHaveChanged: true);
@@ -2402,7 +2436,7 @@ public partial class MainWindow : Window
             {
                 ValidateTarget();
                 Native.SendUndo();
-                (after, removed) = await WaitForRemovalAsync(UndoTextEdit.ReadWindow, 1200);
+                (after, removed) = await WaitForRemovalAsync(units * 3 + 16, 1200);
                 if (!removed && after != null && UndoTextEdit.MissingSuffix(before, after) != null)
                 {
                     int removedPerPress = before.Length - after.Length;
@@ -2412,14 +2446,14 @@ public partial class MainWindow : Window
                         int presses = Math.Clamp((remaining + removedPerPress - 1) / removedPerPress, 1, 200);
                         for (int i = 0; i < presses; i++) Native.SendUndo();
                         await Task.Delay(80 + Math.Min(presses, 100) * 10, lifetime.Token);
-                        after = await ReadBeforeAsync(UndoTextEdit.ReadWindow);
+                        after = await ReadBeforeAsync(units * 3 + 16);
                         removed = UndoTextEdit.RemovedExactly(expected, after);
                     }
                 }
                 if (!removed)
                 {
                     await CollapseAsync();
-                    after = await ReadBeforeAsync(UndoTextEdit.ReadWindow) ?? after;
+                    after = await ReadBeforeAsync(units * 3 + 16) ?? after;
                     if (!await RestoreAsync(before, after))
                     {
                         await FailSafelyAsync("The text could not be put back safely", mayHaveChanged: true);
@@ -2432,7 +2466,7 @@ public partial class MainWindow : Window
             if (!removed)
             {
                 await CollapseAsync();
-                after = await ReadBeforeAsync(UndoTextEdit.ReadWindow) ?? after;
+                after = await ReadBeforeAsync(units * 3 + 16) ?? after;
                 if (!await RestoreAsync(before, after))
                 {
                     await FailSafelyAsync("The text could not be put back safely", mayHaveChanged: true);
@@ -2441,12 +2475,12 @@ public partial class MainWindow : Window
                 if (undo.Control != IntPtr.Zero)
                 {
                     Native.PostBackspace(undo.Control, removeUnits);
-                    (after, removed) = await WaitForRemovalAsync(UndoTextEdit.ReadWindow, 1500);
+                    (after, removed) = await WaitForRemovalAsync(units * 3 + 16, 1500);
                 }
                 if (!removed)
                 {
                     await CollapseAsync();
-                    after = await ReadBeforeAsync(UndoTextEdit.ReadWindow) ?? after;
+                    after = await ReadBeforeAsync(units * 3 + 16) ?? after;
                     if (!await RestoreAsync(before, after))
                     {
                         await FailSafelyAsync("The text could not be put back safely", mayHaveChanged: true);

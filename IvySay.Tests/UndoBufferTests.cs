@@ -111,17 +111,11 @@ public class UndoBufferTests
         Assert.Null(UndoTextEdit.MissingSuffix("we Hello world ", "we Hello world "));
     }
 
-    [Fact] public void APartialBackspaceBatchCanBeFinishedWithoutRetypingTheSuffix()
+    [Fact] public void TheWholeDocumentGivesAnExactRemovalTarget()
     {
-        Assert.Equal<int?>(3, UndoTextEdit.RemainingInsertionElements("we ", "Hello", "we Hel"));
-        Assert.Equal<int?>(12, UndoTextEdit.RemainingInsertionElements("", "print hello!", "print hello!"));
-        Assert.Null(UndoTextEdit.RemainingInsertionElements("we ", "Hello", "we"));
-        Assert.Null(UndoTextEdit.RemainingInsertionElements("we ", "Hello", "other text"));
-        Assert.Null(UndoTextEdit.RemainingInsertionElements("we ", "Hello", null));
-        // A long field keeps only its last reader window, so a partial removal slides that window
-        // into the prefix. The leftover text is still the insertion's opening characters.
-        string prefix = new string('a', 5000);
-        string window = prefix[^UndoTextEdit.ReadWindow..];
-        Assert.Equal<int?>(6, UndoTextEdit.RemainingInsertionElements(window, "Hello world ", window[6..] + "Hello "));
+        Assert.Equal("print ", UndoTextEdit.TargetDocument("print hello world ", "print hello world ", "print "));
+        Assert.Equal("", UndoTextEdit.TargetDocument("hello world ", "hello world ", ""));
+        Assert.Null(UndoTextEdit.TargetDocument("print hello world after", "print hello world ", "print "));
+        Assert.Null(UndoTextEdit.TargetDocument("unrelated", "print hello world ", "print "));
     }
 }
