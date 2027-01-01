@@ -116,7 +116,7 @@
                   <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                   <StackPanel Margin="0,0,12,0">
                     <TextBlock Text="Undo shortcut" Style="{StaticResource RowLabel}"/>
-                    <TextBlock Text="Restore your original words." Style="{StaticResource HintText}" TextWrapping="Wrap"/>
+                    <TextBlock Text="Take back exactly the last insertion. Undo types nothing in its place." Style="{StaticResource HintText}" TextWrapping="Wrap"/>
                     <TextBlock x:Name="UndoStatus" Text="Undo status not checked." Style="{StaticResource HintText}" TextWrapping="Wrap" Visibility="Collapsed" AutomationProperties.LiveSetting="Polite"/>
                   </StackPanel>
                   <Button x:Name="UndoShortcutCapture" Grid.Column="1" Click="CaptureUndoShortcut" PreviewKeyDown="ShortcutKeyDown" LostKeyboardFocus="ShortcutCaptureLostFocus" Style="{StaticResource SecondaryButton}" FontFamily="{StaticResource MonoFont}" ToolTip="Click, then press your undo shortcut" AutomationProperties.Name="Undo shortcut"/>
@@ -202,7 +202,7 @@
             <StackPanel>
               <TextBlock Text="How shortcuts work" Style="{StaticResource FaqHead}"/>
               <TextBlock Text="Pick a key and modifiers. Hold mode listens while you hold it." Style="{StaticResource FaqLine}"/>
-              <TextBlock Text="Undo puts your own words back. It works for one minute, in the same box." Style="{StaticResource FaqLine}"/>
+              <TextBlock Text="Undo removes exactly the text Ivy typed. It works for one minute." Style="{StaticResource FaqLine}"/>
               <TextBlock Text="If Windows refuses the key, this page says so and your old key keeps working." Style="{StaticResource FaqLine}"/>
               <TextBlock Text="How Ask Ivy works" Style="{StaticResource FaqHead}"/>
               <TextBlock Text="Select text, press the shortcut, speak, and press it again. Review before accepting." Style="{StaticResource FaqLine}"/>

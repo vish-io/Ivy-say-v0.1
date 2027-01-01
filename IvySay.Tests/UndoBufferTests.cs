@@ -110,4 +110,22 @@ public class UndoBufferTests
         Assert.Null(UndoTextEdit.MissingSuffix("we Hello world ", "we other "));
         Assert.Null(UndoTextEdit.MissingSuffix("we Hello world ", "we Hello world "));
     }
+
+    [Fact] public void ACaseChangeInWhatTheFieldAcceptedDoesNotBlockUndo()
+    {
+        Assert.True(UndoTextEdit.TryExpected("print Hello world ", "hello world ", out string expected));
+        Assert.Equal("print ", expected);
+        Assert.True(UndoTextEdit.RemovedExactly(expected, "print "));
+        Assert.True(UndoTextEdit.TryExpected("print Hello world", "hello world ", out expected));
+        Assert.Equal("print ", expected);
+        Assert.False(UndoTextEdit.TryExpected("print HELLO world ", "hello world ", out _));
+    }
+
+    [Fact] public void TheWholeDocumentGivesAnExactRemovalTarget()
+    {
+        Assert.Equal("print ", UndoTextEdit.TargetDocument("print hello world ", "print hello world ", "print "));
+        Assert.Equal("", UndoTextEdit.TargetDocument("hello world ", "hello world ", ""));
+        Assert.Null(UndoTextEdit.TargetDocument("print hello world after", "print hello world ", "print "));
+        Assert.Null(UndoTextEdit.TargetDocument("unrelated", "print hello world ", "print "));
+    }
 }

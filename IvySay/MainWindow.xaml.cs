@@ -1495,9 +1495,14 @@ public partial class MainWindow : Window
             LocalActivation.Observe(keyReady: true, dictationSucceeded: true);
             Diagnostics.Record(DiagnosticKind.OutputLatency, DiagnosticStage.Insertion, durationMs: stopToInsertion.ElapsedMilliseconds);
             // The text is in and the target is unchanged, so this is the one insertion quick undo
-            // may take back. Remember the raw words too: undo puts those back verbatim.
-            undoBuffer.Remember(target, targetControl, targetProcessId, insertedText, raw, UndoTextTarget.CaptureFocus(target, targetProcessId));
-            if (undoBuffer.Peek != null) ShowUndoButton();
+            // may take back. Snippets are deliberately excluded: an exact saved expansion is not
+            // something undo should remove, and the docs and testing checklist already promise
+            // that. Remember the raw words too: Copy original returns those verbatim.
+            if (!isSnippet)
+            {
+                undoBuffer.Remember(target, targetControl, targetProcessId, insertedText, raw, UndoTextTarget.CaptureFocus(target, targetProcessId));
+                if (undoBuffer.Peek != null) ShowUndoButton();
+            }
             if (learningSnapshot != null)
             {
                 LearningFeedback.Start();
@@ -1968,6 +1973,23 @@ public partial class MainWindow : Window
     // Async void is the right shape for a hotkey, a tray command and a button: all three are
     // event sources that cannot await. The work that can wait (shortcut release) runs on the
     // dispatcher without blocking the hotkey message, and a stray failure stays in the app.
+    // A refused undo changed nothing, so it is information, not an error. Keep the pill in its
+    // resting colour; red is reserved for the paths where text may actually have been touched.
+    private void ShowUndoUnavailable(UndoDecision decision, string? detail = null)
+    {
+        ShowPill();
+        string title = decision.Reason switch
+        {
+            "Nothing to undo yet" => "Nothing to undo",
+            "Too long ago to undo" => "Too late to undo",
+            "Finish, then undo" => "Finish first",
+            "Click back where the text went, then undo." => "Undo needs the same field",
+            _ => "Nothing undone"
+        };
+        SetStatus(title, detail ?? decision.Reason, PillState.Idle);
+        ScheduleIdleHide();
+    }
+
     private async void UndoOrCopyLast(bool restoreTarget = false)
     {
         try { await UndoOrCopyLastAsync(restoreTarget); }
@@ -1998,7 +2020,7 @@ public partial class MainWindow : Window
                 }
                 return;
             }
-            SetStatus("Nothing undone", decision.Reason, PillState.Problem);
+            ShowUndoUnavailable(decision);
         }
         finally { undoRunning = false; }
     }
@@ -2031,7 +2053,7 @@ public partial class MainWindow : Window
         if (decision.Action != UndoAction.Undo)
         {
             // Say why in the user's terms. Every branch here means "nothing was removed".
-            ShowPill(); SetStatus("Nothing undone", decision.Reason, PillState.Problem); ScheduleIdleHide();
+            ShowUndoUnavailable(decision);
             return;
         }
         var undo = entry!;
@@ -2045,12 +2067,24 @@ public partial class MainWindow : Window
             await Task.Run(() => UndoTextTarget.ReadBefore(undo.Window, undo.ProcessId, wanted, undo.Focus), lifetime.Token);
         async Task CollapseAsync() =>
             await Task.Run(() => UndoTextTarget.CollapseSelection(undo.Window, undo.ProcessId, undo.Focus), lifetime.Token);
-        async Task<string?> ReadDocumentAsync() =>
-            await Task.Run(() => UndoTextTarget.ReadDocument(undo.Window, undo.ProcessId, undo.Inserted, undo.Focus), lifetime.Token);
+        // The whole-field read is new to verification and can be large. Bound it so a busy
+        // renderer never makes undo appear to hang; a missing read falls back to the caret.
+        async Task<string?> ReadDocumentAsync()
+        {
+            try
+            {
+                return await Task.Run(() => UndoTextTarget.ReadDocument(undo.Window, undo.ProcessId, undo.Inserted, undo.Focus), lifetime.Token)
+                    .WaitAsync(TimeSpan.FromMilliseconds(400), lifetime.Token);
+            }
+            catch (TimeoutException) { return null; }
+        }
         string expected = "";
         bool expectedKnown = false;
+        string? before = null;
+        string? documentBefore = null;
+        string? targetDocument = null;
         bool DocumentMatches(string? document) =>
-            expectedKnown && document != null && (document == expected || document.TrimEnd() == expected.TrimEnd());
+            expectedKnown && targetDocument != null && document != null && document == targetDocument;
         void Succeed()
         {
             undoBuffer.Clear();
@@ -2072,20 +2106,42 @@ public partial class MainWindow : Window
             }
             return (latest, false);
         }
+        // A target can acknowledge a batch of Backspaces but process only part of it. The whole
+        // field, rather than a caret snippet, tells us exactly what is left: if it is the expected
+        // result followed by the opening part of the characters we meant to remove, delete that
+        // exact remainder. This cannot eat a word in front of the insertion.
+        async Task<(string? Text, bool Removed)> RetryRemainingAsync(string? after)
+        {
+            bool removed = false;
+            if (targetDocument is not string target) return (after, false);
+            for (int attempt = 0; attempt < 2; attempt++)
+            {
+                string? document = await ReadDocumentAsync();
+                if (document == null) return (after, false);
+                if (document == target) return (expected, true);
+                if (!document.StartsWith(target, StringComparison.Ordinal)) return (after, false);
+                string actualInserted = before![expected.Length..];
+                string extra = document[target.Length..];
+                if (extra.Length == 0 || extra.Length >= actualInserted.Length ||
+                    !actualInserted.StartsWith(extra, StringComparison.Ordinal)) return (after, false);
+                int remaining = new StringInfo(extra).LengthInTextElements;
+                Native.SendBackspace(remaining, ValidateTarget);
+                await Task.Delay(UndoBuffer.SettleMilliseconds, lifetime.Token);
+                (after, removed) = await WaitForRemovalAsync(units * 3 + 16, 1200);
+                if (removed) return (after, true);
+            }
+            return (after, false);
+        }
+
         async Task<bool> RestoreAsync(string before, string? after)
         {
-            if (after == null) return false;
-            if (after == before) return true;
-            string? missing = UndoTextEdit.MissingSuffix(before, after);
-            if (missing == null) return false;
-            if (missing.Length > 0)
-            {
-                Native.TypeTextBatch(missing, undo.Window, undo.Control);
-                await Task.Delay(80, lifetime.Token);
-                string? repaired = await ReadBeforeAsync(Math.Min(before.Length + 8, 4096));
-                if (repaired == null || (repaired != before && repaired.TrimEnd() != before.TrimEnd())) return false;
-            }
-            return true;
+            // Undo is removal-only. It never types anything, not even a missing character, after
+            // a Backspace went too far. When the whole field is readable it may continue only if
+            // the field is already at the exact pre-insertion value; otherwise it stops and keeps
+            // the original words in recovery. Retyping here used to make the removed sentence
+            // appear again a second or two later.
+            if (targetDocument != null && await ReadDocumentAsync() is string document && document == targetDocument) return true;
+            return after != null && after == before;
         }
         async Task FailSafelyAsync(string detail, bool mayHaveChanged = false)
         {
@@ -2102,6 +2158,16 @@ public partial class MainWindow : Window
                         Succeed();
                         return;
                     }
+                    // A provider that exposes only a caret range has no whole document to
+                    // compare. The caret is still authoritative when it reads exactly the
+                    // pre-insertion text: the removal did land, so this must not become a red
+                    // "Nothing undone" over a field that is already undone.
+                    string? atCaret = await ReadBeforeAsync(units + 8);
+                    if (atCaret != null && UndoTextEdit.RemovedExactly(expected, atCaret))
+                    {
+                        Succeed();
+                        return;
+                    }
                     await Task.Delay(100, lifetime.Token);
                 }
             }
@@ -2112,7 +2178,8 @@ public partial class MainWindow : Window
                 : detail.TrimEnd('.') + ". Nothing was typed. Your words are here to copy.";
             SaveRecovery(undo.Original, explanation, false, mayHaveChanged);
             undoBuffer.Clear();
-            SetStatus("Nothing undone", detail, PillState.Problem);
+            SetStatus(mayHaveChanged ? "Nothing undone" : "Undo did not run", detail,
+                mayHaveChanged ? PillState.Problem : PillState.Idle);
             ScheduleIdleHide();
         }
 
@@ -2139,8 +2206,7 @@ public partial class MainWindow : Window
             {
                 // A dictation can finish while the chord is being released. Never apply the old
                 // backspaces to the new insertion: the buffer changed under us, so do nothing.
-                SetStatus("Nothing undone", decision.Action == UndoAction.Undo ? "A new dictation replaced it" : decision.Reason, PillState.Problem);
-                ScheduleIdleHide();
+                ShowUndoUnavailable(decision, decision.Action == UndoAction.Undo ? "A new dictation replaced it" : null);
                 return;
             }
             SetStatus("Retracting…", "Removing that last dictation", PillState.Working);
@@ -2156,12 +2222,11 @@ public partial class MainWindow : Window
             // Never retype the raw words on a hopeful guess. Read what is actually in front of
             // the caret first, and only type after a removal route has been proven to take the
             // remembered characters away.
-            string? before = await ReadBeforeAsync(units + 8);
+            before = await ReadBeforeAsync(units + 8);
             if (before == null)
             {
-                // No readable text pattern. A ValuePattern write is the one removal route that
-                // does not need to read the caret; it replaces the field value with exactly the
-                // same value minus the remembered insertion and types nothing.
+                // No readable text pattern. A ValuePattern write is the one route that does not
+                // need to read the caret; it removes only the remembered insertion.
                 if (await Task.Run(() => UndoTextTarget.TryRemoveValue(undo.Window, undo.ProcessId, undo.Inserted, undo.Focus), lifetime.Token))
                 {
                     Succeed();
@@ -2184,10 +2249,27 @@ public partial class MainWindow : Window
                 return;
             }
             expectedKnown = true;
+            // Capture the whole field before touching it. If it ends with the remembered text at
+            // the caret, replacing that suffix with the text that came before it is an exact
+            // target document for removal, independent of a huge prefix or a sliding caret window.
+            documentBefore = await ReadDocumentAsync();
+            if (documentBefore != null)
+                targetDocument = UndoTextEdit.TargetDocument(documentBefore, before, expected);
             // The field may have trimmed the trailing separator Ivy appended. Delete exactly the
             // characters that were matched, not the longer remembered string.
             int removeUnits = new StringInfo(before[expected.Length..]).LengthInTextElements;
             bool removed = false;
+            // If there is text after the caret, the whole-document target above is unavailable.
+            // A writable value is still exact and does not depend on the caret or on a batch of
+            // editing keys; use it before the keyboard routes in that case.
+            if (targetDocument == null)
+            {
+                if (await Task.Run(() => UndoTextTarget.TryRemoveValue(undo.Window, undo.ProcessId, undo.Inserted, undo.Focus), lifetime.Token))
+                {
+                    Succeed();
+                    return;
+                }
+            }
             // A paragraph is one whole-value write instead of hundreds of key presses when the
             // field exposes a writable ValuePattern. A failed write is restored by the route.
             if (removeUnits > 24 &&
@@ -2202,6 +2284,22 @@ public partial class MainWindow : Window
             await Task.Delay(UndoBuffer.SettleMilliseconds, lifetime.Token);
             string? after;
             (after, removed) = await WaitForRemovalAsync(units * 3 + 16, 1800);
+            if (!removed)
+            {
+                // A target can drop part of a Backspace batch. Finish the remainder first when
+                // the field still shows the insertion suffix; only a genuinely odd result is
+                // repaired and sent through the slower routes.
+                (after, removed) = await RetryRemainingAsync(after);
+            }
+            if (!removed && targetDocument != null &&
+                await Task.Run(() => UndoTextTarget.TrySetValue(undo.Window, undo.ProcessId, targetDocument, undo.Focus), lifetime.Token))
+            {
+                // The whole field can be restored to the exact pre-insertion state in one write
+                // when the target exposes a writable value. Never send more Backspaces after a
+                // partial batch; that is what used to remove part of the word before the text.
+                Succeed();
+                return;
+            }
             if (!removed)
             {
                 // A partial or over-eager removal is repaired from the text read above before
@@ -2247,13 +2345,15 @@ public partial class MainWindow : Window
                 }
             }
             // Route 3: replace the field's value with exactly the same value minus the insertion.
-            // This writes no keyboard text and works even when every editing key is ignored. It
-            // is only accepted when the field can show the new value; a failed write is restored.
+            // It works even when every editing key is ignored, and it is only accepted when the
+            // field can show the new value; a failed write is restored.
             if (!removed)
             {
                 if (await Task.Run(() => UndoTextTarget.TryRemoveValue(undo.Window, undo.ProcessId, undo.Inserted, undo.Focus), lifetime.Token))
                     removed = true;
-                else
+                // A failed write leaves the field untouched; the checks below still catch a
+                // removal that an earlier route landed but could not report.
+                if (!removed)
                 {
                     after = await ReadBeforeAsync(units * 3 + 16);
                     if (UndoTextEdit.RemovedExactly(expected, after)) removed = true;
@@ -2339,7 +2439,9 @@ public partial class MainWindow : Window
         catch (TimeoutException)
         {
             // Nothing was sent: the wait gave up before the chord was released.
-            SetStatus("Nothing undone", "Let go of the shortcut, then undo again", PillState.Problem);
+            ShowPill();
+            SetStatus("Undo not started", "Let go of the shortcut, then undo again", PillState.Idle);
+            ScheduleIdleHide();
         }
         catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
         catch (Exception)

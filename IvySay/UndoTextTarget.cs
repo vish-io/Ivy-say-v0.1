@@ -90,8 +90,9 @@ internal static class UndoTextTarget
             var caret = selection[0];
             if (caret.CompareEndpoints(TextPatternRangeEndpoint.Start, caret, TextPatternRangeEndpoint.End) != 0) return null;
             var range = caret.Clone();
-            range.MoveEndpointByUnit(TextPatternRangeEndpoint.Start, TextUnit.Character, -Math.Min(units, 4096));
-            return range.GetText(Math.Min(units, 4096) + 1);
+            int readWindow = Math.Min(units, UndoTextEdit.MaxReadCharacters);
+            range.MoveEndpointByUnit(TextPatternRangeEndpoint.Start, TextUnit.Character, -readWindow);
+            return range.GetText(readWindow + 1);
         }
         catch (Exception e) when (e is ElementNotAvailableException or InvalidOperationException or NotSupportedException
             or ArgumentException or System.Runtime.InteropServices.COMException or UnauthorizedAccessException)
@@ -124,11 +125,14 @@ internal static class UndoTextTarget
     }
 
     // Some browser fields accept Unicode typing and ValuePattern writes but ignore every
-    // synthesized editing key. Setting the field's value to the same value with exactly the
-    // remembered insertion removed is a different route from Backspace and does not type
-    // anything. The write is accepted only when TextPattern (when available) shows the new
-    // value; otherwise the ValuePattern read-back is the only evidence we have.
-    public static bool TryRemoveValue(IntPtr window, uint processId, string inserted, UndoFocusSnapshot? focus = null)
+    // synthesized editing key. Setting the field's value to exactly the same value with the
+    // remembered insertion removed (or replaced) is a different route from Backspace and does
+    // not use a keyboard. The write is accepted only when TextPattern (when available) shows the
+    // new value; otherwise the ValuePattern read-back is the only evidence we have.
+    public static bool TryRemoveValue(IntPtr window, uint processId, string inserted, UndoFocusSnapshot? focus = null) =>
+        TryReplaceValue(window, processId, inserted, "", focus);
+
+    public static bool TryReplaceValue(IntPtr window, uint processId, string inserted, string replacementText, UndoFocusSnapshot? focus = null)
     {
         try
         {
@@ -184,6 +188,7 @@ internal static class UndoTextTarget
             if (candidate == null || at < 0) return false;
 
             string replacement = value.Remove(at, candidate.Length);
+            if (replacementText.Length > 0) replacement = replacement.Insert(at, replacementText);
             valuePattern.SetValue(replacement);
             for (int attempt = 0; attempt < 15; attempt++)
             {
@@ -195,12 +200,51 @@ internal static class UndoTextTarget
                 if (document == null && valueDocument == null && valuePattern.Current.Value == replacement)
                 {
                     // No TextPattern is available, so this is the provider's own report. It is
-                    // the best evidence this field offers; the caller still never types back.
+                    // the best evidence this field offers; a failed write is rolled back.
                     return true;
                 }
             }
 
             try { valuePattern.SetValue(value); } catch { }
+            return false;
+        }
+        catch (Exception e) when (e is ElementNotAvailableException or InvalidOperationException or NotSupportedException
+            or ArgumentException or System.Runtime.InteropServices.COMException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    // Write the exact whole-field state undo has already computed. This is the repair of last
+    // resort after a partial Backspace batch: unlike another deletion it cannot run past the
+    // insertion, and unlike a caret write it does not depend on where the caret landed.
+    public static bool TrySetValue(IntPtr window, uint processId, string target, UndoFocusSnapshot? focus = null)
+    {
+        try
+        {
+            if (window == IntPtr.Zero || processId == 0) return false;
+            var element = Resolve(window, processId, focus);
+            if (element == null) return false;
+            EnsureFocus(element);
+            if (element.GetCurrentPropertyValue(AutomationElement.IsPasswordProperty, true) is not bool password || password)
+                return false;
+            var valueElement = ValueHost(element);
+            if (valueElement == null || !valueElement.TryGetCurrentPattern(ValuePattern.Pattern, out object valueObject)) return false;
+            var valuePattern = (ValuePattern)valueObject;
+            if (valuePattern.Current.IsReadOnly) return false;
+            string original = valuePattern.Current.Value;
+            if (string.Equals(original, target, StringComparison.Ordinal)) return true;
+            valuePattern.SetValue(target);
+            for (int attempt = 0; attempt < 15; attempt++)
+            {
+                if (attempt > 0) Thread.Sleep(100);
+                string? document = DocumentText(element);
+                if (document != null && document == target) return true;
+                string? valueDocument = DocumentText(valueElement);
+                if (valueDocument != null && valueDocument == target) return true;
+                if (document == null && valueDocument == null && valuePattern.Current.Value == target) return true;
+            }
+            try { valuePattern.SetValue(original); } catch { }
             return false;
         }
         catch (Exception e) when (e is ElementNotAvailableException or InvalidOperationException or NotSupportedException

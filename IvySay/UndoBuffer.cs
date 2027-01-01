@@ -34,6 +34,9 @@ internal sealed class UndoBuffer
 // the tidy sentence in place and the button would look broken.
 internal static class UndoTextEdit
 {
+    // Hard ceiling for one caret-range read. The caller asks for only the characters it needs;
+    // this keeps a provider that reports a huge range from returning an unbounded string.
+    public const int MaxReadCharacters = 4096;
     public static bool TryExpected(string before, string inserted, out string expected)
     {
         expected = "";
@@ -49,7 +52,29 @@ internal static class UndoTextEdit
             expected = before[..^trimmed.Length];
             return true;
         }
+        // Word processors and browsers may capitalize the first word after it is typed. Only
+        // that one character is allowed to differ: accepting arbitrary case changes could take
+        // text the user typed after the dictation.
+        if (EndsWithFirstCaseInsensitive(before, inserted))
+        {
+            expected = before[..^inserted.Length];
+            return true;
+        }
+        if (trimmed.Length != inserted.Length && EndsWithFirstCaseInsensitive(before, trimmed))
+        {
+            expected = before[..^trimmed.Length];
+            return true;
+        }
         return false;
+    }
+
+    private static bool EndsWithFirstCaseInsensitive(string text, string suffix)
+    {
+        if (suffix.Length == 0 || text.Length < suffix.Length) return false;
+        int start = text.Length - suffix.Length;
+        if (text[start] != suffix[0] &&
+            char.ToUpperInvariant(text[start]) != char.ToUpperInvariant(suffix[0])) return false;
+        return text.AsSpan(start + 1).SequenceEqual(suffix.AsSpan(1));
     }
 
     public static bool RemovedExactly(string expected, string? after) =>
@@ -62,6 +87,16 @@ internal static class UndoTextEdit
         after != null && after.Length < before.Length && before.StartsWith(after, StringComparison.Ordinal)
             ? before[after.Length..]
             : null;
+
+    // The whole field is the safest proof and repair target. When the document ends with the
+    // exact text read before the caret, replacing that suffix with the text that preceded the
+    // insertion produces the field as it should look after a complete removal. Text after the
+    // caret makes this unavailable; the caller falls back to the verified caret range.
+    public static string? TargetDocument(string document, string before, string expected)
+    {
+        if (!document.EndsWith(before, StringComparison.Ordinal)) return null;
+        return document[..^before.Length] + expected;
+    }
 }
 
 internal static class AtomicCommitPolicy
