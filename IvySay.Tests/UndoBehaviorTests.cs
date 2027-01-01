@@ -43,7 +43,7 @@ public class UndoBehaviorTests
         string source = RepositoryFile("IvySay", "MainWindow.xaml.cs");
         int start = source.IndexOf("async Task FailSafelyAsync", StringComparison.Ordinal);
         Assert.True(start >= 0);
-        int end = source.IndexOf("        try\n        {", start, StringComparison.Ordinal);
+        int end = source.IndexOf("        catch (TimeoutException)", start, StringComparison.Ordinal);
         Assert.True(end > start);
         string failSafely = source[start..end];
         // The old failure path went straight from a failed route to a red "Nothing undone",
