@@ -2057,9 +2057,6 @@ public partial class MainWindow : Window
             return;
         }
         var undo = entry!;
-        // The setting is read when the action runs, not when the text was inserted. A user who
-        // changes it in Settings gets the choice they just saved.
-        bool restoreOriginal = UndoBehaviors.RestoresOriginal(Preferences.Load().UndoBehavior);
         void ValidateTarget()
         {
             if (Native.GetForegroundWindow() != undo.Window || (undo.Control != IntPtr.Zero && Native.FocusedControl(undo.Window) != undo.Control))
@@ -2081,8 +2078,6 @@ public partial class MainWindow : Window
             }
             catch (TimeoutException) { return null; }
         }
-        async Task<bool> TryReplaceValueAsync() =>
-            await Task.Run(() => UndoTextTarget.TryReplaceValue(undo.Window, undo.ProcessId, undo.Inserted, undo.Original, undo.Focus), lifetime.Token);
         string expected = "";
         bool expectedKnown = false;
         string? before = null;
@@ -2094,55 +2089,6 @@ public partial class MainWindow : Window
         {
             undoBuffer.Clear();
             SetStatus("Undone", "The last dictation was removed", PillState.Done);
-            ScheduleIdleHide();
-        }
-        void SucceedReplaced()
-        {
-            undoBuffer.Clear();
-            SetStatus("Original words restored", "The tidy text was replaced with what Ivy heard", PillState.Done);
-            ScheduleIdleHide();
-        }
-        // The removal routes prove that the text before the caret is expected. In restore mode
-        // that proof is also the only safe place to type: if the caret cannot be read, putting
-        // the raw words at a guess would modify text that Ivy did not insert.
-        async Task FinishAsync()
-        {
-            if (!restoreOriginal) { Succeed(); return; }
-            // The removal is already proven. Say what happens next before typing the raw words
-            // back, so a user who chose "Put my original words back" does not read the return of
-            // their sentence as a failed undo.
-            SetStatus("Putting your words back…", "Undo removed the tidy text; restoring what Ivy heard", PillState.Working);
-            string? atCaret = await ReadBeforeAsync(units + 8);
-            bool documentProven = targetDocument != null && DocumentMatches(await ReadDocumentAsync());
-            if (atCaret == null || (!documentProven && !UndoTextEdit.RemovedExactly(expected, atCaret)))
-            {
-                undoBuffer.Clear();
-                SaveRecovery(undo.Original, "The tidy text was removed, but the original words could not be put back at the caret safely. They are here to copy.", false, mayHaveTyped: true);
-                SetStatus("Text removed", "Your original words are in recovery to copy", PillState.Idle);
-                ScheduleIdleHide();
-                return;
-            }
-            try
-            {
-                ValidateTarget();
-                // The whole-document check already proves the removal. The caret check is a
-                // fallback for providers that only expose a caret range. Put back a separator
-                // only when the field trimmed the one Ivy appended and no document was available.
-                string toType = targetDocument != null
-                    ? undo.Original
-                    : (UndoTextEdit.MissingSuffix(expected, atCaret) ?? "") + undo.Original;
-                // The same inserter, foreground check and guard as a normal dictation. This is
-                // the only path where undo types anything, and it types the remembered raw
-                // transcript, never a model response.
-                session.Insert(toType, undo.Window, undo.Control, validate: ValidateTarget);
-                undoBuffer.Clear();
-                SetStatus("Original words restored", "The tidy text was replaced with what Ivy heard", PillState.Done);
-            }
-            catch (Exception)
-            {
-                undoBuffer.Clear();
-                SaveRecovery(undo.Original, "The tidy text was removed, but the original words could not be put back. They are here to copy.", false, mayHaveTyped: true);
-            }
             ScheduleIdleHide();
         }
         async Task<(string? Text, bool Removed)> WaitForRemovalAsync(int wanted, int timeoutMilliseconds)
@@ -2223,7 +2169,7 @@ public partial class MainWindow : Window
                 {
                     if (DocumentMatches(await ReadDocumentAsync()))
                     {
-                        await FinishAsync();
+                        Succeed();
                         return;
                     }
                     // A provider that exposes only a caret range has no whole document to
@@ -2233,7 +2179,7 @@ public partial class MainWindow : Window
                     string? atCaret = await ReadBeforeAsync(units + 8);
                     if (atCaret != null && UndoTextEdit.RemovedExactly(expected, atCaret))
                     {
-                        await FinishAsync();
+                        Succeed();
                         return;
                     }
                     await Task.Delay(100, lifetime.Token);
@@ -2249,12 +2195,6 @@ public partial class MainWindow : Window
             SetStatus(mayHaveChanged ? "Nothing undone" : "Undo did not run", detail,
                 mayHaveChanged ? PillState.Problem : PillState.Idle);
             ScheduleIdleHide();
-        }
-
-        if (restoreOriginal && InsertionGuard.HasUnsafeCharacters(undo.Original))
-        {
-            await FailSafelyAsync("The original words contain characters Ivy Say will not type");
-            return;
         }
 
         try
@@ -2300,13 +2240,8 @@ public partial class MainWindow : Window
             if (before == null)
             {
                 // No readable text pattern. A ValuePattern write is the one route that does not
-                // need to read the caret; remove mode takes the insertion away, and restore mode
-                // replaces it with the raw transcript in the same write.
-                if (restoreOriginal)
-                {
-                    if (await TryReplaceValueAsync()) { SucceedReplaced(); return; }
-                }
-                else if (await Task.Run(() => UndoTextTarget.TryRemoveValue(undo.Window, undo.ProcessId, undo.Inserted, undo.Focus), lifetime.Token))
+                // need to read the caret; it removes only the remembered insertion.
+                if (await Task.Run(() => UndoTextTarget.TryRemoveValue(undo.Window, undo.ProcessId, undo.Inserted, undo.Focus), lifetime.Token))
                 {
                     Succeed();
                     return;
@@ -2318,13 +2253,8 @@ public partial class MainWindow : Window
             {
                 // The readable element may be the page document while the value lives on a
                 // child input. A direct value write is still safe: it only fires when that
-                // value itself ends with exactly the remembered insertion. In restore mode the
-                // same write puts the raw words in its place, so the caret is irrelevant.
-                if (restoreOriginal)
-                {
-                    if (await TryReplaceValueAsync()) { SucceedReplaced(); return; }
-                }
-                else if (await Task.Run(() => UndoTextTarget.TryRemoveValue(undo.Window, undo.ProcessId, undo.Inserted, undo.Focus), lifetime.Token))
+                // value itself ends with exactly the remembered insertion.
+                if (await Task.Run(() => UndoTextTarget.TryRemoveValue(undo.Window, undo.ProcessId, undo.Inserted, undo.Focus), lifetime.Token))
                 {
                     Succeed();
                     return;
@@ -2348,11 +2278,7 @@ public partial class MainWindow : Window
             // editing keys; use it before the keyboard routes in that case.
             if (targetDocument == null)
             {
-                if (restoreOriginal)
-                {
-                    if (await TryReplaceValueAsync()) { SucceedReplaced(); return; }
-                }
-                else if (await Task.Run(() => UndoTextTarget.TryRemoveValue(undo.Window, undo.ProcessId, undo.Inserted, undo.Focus), lifetime.Token))
+                if (await Task.Run(() => UndoTextTarget.TryRemoveValue(undo.Window, undo.ProcessId, undo.Inserted, undo.Focus), lifetime.Token))
                 {
                     Succeed();
                     return;
@@ -2360,11 +2286,7 @@ public partial class MainWindow : Window
             }
             // A paragraph is one whole-value write instead of hundreds of key presses when the
             // field exposes a writable ValuePattern. A failed write is restored by the route.
-            if (restoreOriginal)
-            {
-                if (removeUnits > 24 && await TryReplaceValueAsync()) { SucceedReplaced(); return; }
-            }
-            else if (removeUnits > 24 &&
+            if (removeUnits > 24 &&
                 await Task.Run(() => UndoTextTarget.CanWriteValue(undo.Window, undo.ProcessId, undo.Focus), lifetime.Token) &&
                 await Task.Run(() => UndoTextTarget.TryRemoveValue(undo.Window, undo.ProcessId, undo.Inserted, undo.Focus), lifetime.Token))
             {
@@ -2389,9 +2311,8 @@ public partial class MainWindow : Window
                 // The whole field can be restored to the exact pre-insertion state in one write
                 // when the target exposes a writable value. Never send more Backspaces after a
                 // partial batch; that is what used to remove part of the word before the text.
-                if (!restoreOriginal) { Succeed(); return; }
-                after = await ReadBeforeAsync(units * 3 + 16);
-                removed = true;
+                Succeed();
+                return;
             }
             if (!removed)
             {
@@ -2437,21 +2358,15 @@ public partial class MainWindow : Window
                     }
                 }
             }
-            // Route 3: replace the field's value with exactly the same value minus the insertion,
-            // or with the raw words in its place. It works even when every editing key is ignored.
-            // It is only accepted when the field can show the new value; a failed write is restored.
+            // Route 3: replace the field's value with exactly the same value minus the insertion.
+            // It works even when every editing key is ignored, and it is only accepted when the
+            // field can show the new value; a failed write is restored.
             if (!removed)
             {
-                if (restoreOriginal)
-                {
-                    // Replace the remembered insertion with the raw words in one write. This has
-                    // no caret dependency, so it is safe even when the field ignored every key.
-                    if (await TryReplaceValueAsync()) { SucceedReplaced(); return; }
-                }
-                else if (await Task.Run(() => UndoTextTarget.TryRemoveValue(undo.Window, undo.ProcessId, undo.Inserted, undo.Focus), lifetime.Token))
+                if (await Task.Run(() => UndoTextTarget.TryRemoveValue(undo.Window, undo.ProcessId, undo.Inserted, undo.Focus), lifetime.Token))
                     removed = true;
-                // In restore mode a failed write leaves the field untouched; the checks below
-                // still catch a removal that an earlier route landed but could not report.
+                // A failed write leaves the field untouched; the checks below still catch a
+                // removal that an earlier route landed but could not report.
                 if (!removed)
                 {
                     after = await ReadBeforeAsync(units * 3 + 16);
@@ -2533,7 +2448,7 @@ public partial class MainWindow : Window
                     return;
                 }
             }
-            await FinishAsync();
+            Succeed();
         }
         catch (TimeoutException)
         {
@@ -2549,7 +2464,7 @@ public partial class MainWindow : Window
             // showing a failure over text that is already gone.
             if (DocumentMatches(await ReadDocumentAsync()))
             {
-                await FinishAsync();
+                Succeed();
                 return;
             }
             // Partial removal cannot be retried: sending the same backspaces again would eat text

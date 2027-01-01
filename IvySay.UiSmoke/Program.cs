@@ -453,8 +453,6 @@ internal static class Program
                     throw new Exception("An unset dictation shortcut must say so");
                 if (((Button)window.Page.FindName("UndoShortcutCapture")).Content is not string undoLabel || undoLabel != "Ctrl + Alt + Z")
                     throw new Exception("The undo shortcut must use Ctrl + Alt + Z");
-                if (window.Page.FindName("UndoBehavior") is not ComboBox undoBehavior || undoBehavior.SelectedIndex != 0)
-                    throw new Exception("Undo must default to removing the inserted text");
                 if (((Button)window.Page.FindName("CommandShortcutCapture")).Content is not string commandLabel || commandLabel != "Ctrl + Alt + R")
                     throw new Exception("Ask Ivy must be bound to Ctrl + Alt + R by default");
                 if (window.Page.FindName("ShowSelectionBubble") is not CheckBox bubbleSwitch || bubbleSwitch.IsChecked != true)

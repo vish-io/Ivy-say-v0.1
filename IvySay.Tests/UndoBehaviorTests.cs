@@ -5,21 +5,20 @@ namespace IvySay.Tests;
 public class UndoBehaviorTests
 {
     [Fact]
-    public void RemoveIsTheDefaultAndUnknownValuesNormalizeToIt()
+    public void UndoIsAlwaysARemovalAndNeverTypesTheOriginalWords()
     {
-        Assert.Equal(UndoBehaviors.Remove, new Preferences().UndoBehavior);
-        Assert.Equal(UndoBehaviors.Remove, Preferences.ParseExisting("{}").UndoBehavior);
-        Assert.Equal(UndoBehaviors.Remove, Preferences.ParseExisting("""{"UndoBehavior":"Bogus"}""").UndoBehavior);
-        Assert.False(UndoBehaviors.RestoresOriginal(null));
-        Assert.False(UndoBehaviors.RestoresOriginal("Bogus"));
-    }
-
-    [Fact]
-    public void RestoreOriginalRoundTripsThroughPreferences()
-    {
-        var preferences = Preferences.ParseExisting("""{"UndoBehavior":"RestoreOriginal"}""");
-        Assert.Equal(UndoBehaviors.RestoreOriginal, preferences.UndoBehavior);
-        Assert.True(UndoBehaviors.RestoresOriginal(preferences.UndoBehavior));
+        string source = RepositoryFile("IvySay", "MainWindow.xaml.cs");
+        int start = source.IndexOf("private async Task UndoLastDictationAsync", StringComparison.Ordinal);
+        Assert.True(start >= 0);
+        int end = source.IndexOf("private static bool EngineReady", start, StringComparison.Ordinal);
+        Assert.True(end > start);
+        string undo = source[start..end];
+        // Undo takes the insertion back. It does not restore a transcript, and there is no
+        // setting that makes it type the sentence it just removed.
+        Assert.DoesNotContain("session.Insert", undo);
+        Assert.DoesNotContain("UndoBehavior", undo);
+        Assert.DoesNotContain("Original words restored", undo);
+        Assert.Contains("SetStatus(\"Undone\"", undo);
     }
 
     [Fact]
@@ -39,18 +38,28 @@ public class UndoBehaviorTests
     }
 
     [Fact]
-    public void AfailedRouteStillCreditsARemovalProvenByTheCaret()
+    public void AFailedRouteStillCreditsARemovalProvenByTheCaret()
     {
         string source = RepositoryFile("IvySay", "MainWindow.xaml.cs");
         int start = source.IndexOf("async Task FailSafelyAsync", StringComparison.Ordinal);
         Assert.True(start >= 0);
-        int end = source.IndexOf("if (restoreOriginal && InsertionGuard", start, StringComparison.Ordinal);
+        int end = source.IndexOf("        try\n        {", start, StringComparison.Ordinal);
         Assert.True(end > start);
         string failSafely = source[start..end];
         // The old failure path went straight from a failed route to a red "Nothing undone",
         // even when the caret already read exactly the pre-insertion text.
         Assert.Contains("UndoTextEdit.RemovedExactly(expected, atCaret)", failSafely);
-        Assert.Contains("await FinishAsync();", failSafely);
+        Assert.Contains("Succeed();", failSafely);
+    }
+
+    [Fact]
+    public void SettingsNoLongerOffersAnUndoModeThatReinsertsText()
+    {
+        string xaml = RepositoryFile("IvySay", "SettingsView.xaml");
+        string code = RepositoryFile("IvySay", "SettingsView.xaml.cs");
+        Assert.DoesNotContain("UndoBehavior", xaml);
+        Assert.DoesNotContain("UndoBehavior", code);
+        Assert.DoesNotContain("Put my original words back", xaml);
     }
 
     static string RepositoryFile(params string[] parts)

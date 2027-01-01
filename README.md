@@ -44,7 +44,7 @@ A settings panel slides in over the Garden (or press Esc to close it). The full 
 Everything on the Settings page is optional and explained in one line each. The two worth knowing:
 
 - **Your words** — add names or words it keeps getting wrong, and teach saved phrases.
-- **When I undo** — remove the text Ivy typed, or put your spoken words back in its place.
+- **Undo** — remove exactly the text Ivy typed, leaving the field as it was before the dictation. Undo never types the transcript back.
 
 Accuracy is not a setting. Ivy Say uses Groq's fast Whisper model and, if that one is refused, tries the larger one before giving up.
 
