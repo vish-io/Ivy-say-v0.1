@@ -2066,12 +2066,28 @@ public partial class MainWindow : Window
                 throw new InvalidOperationException("The target or focused control changed.");
         }
         int units = undo.InsertedLength;
-        async Task<string?> ReadBeforeAsync(int wanted) =>
-            await Task.Run(() => UndoTextTarget.ReadBefore(undo.Window, undo.ProcessId, wanted, undo.Focus), lifetime.Token);
+        // UI Automation calls are out-of-process and can wait indefinitely on a busy renderer. A
+        // timeout keeps undo responsive; a missing read simply falls back to the next route.
+        async Task<string?> ReadBeforeAsync(int wanted)
+        {
+            try
+            {
+                return await Task.Run(() => UndoTextTarget.ReadBefore(undo.Window, undo.ProcessId, wanted, undo.Focus), lifetime.Token)
+                    .WaitAsync(TimeSpan.FromMilliseconds(600), lifetime.Token);
+            }
+            catch (TimeoutException) { return null; }
+        }
         async Task CollapseAsync() =>
             await Task.Run(() => UndoTextTarget.CollapseSelection(undo.Window, undo.ProcessId, undo.Focus), lifetime.Token);
-        async Task<string?> ReadDocumentAsync() =>
-            await Task.Run(() => UndoTextTarget.ReadDocument(undo.Window, undo.ProcessId, undo.Inserted, undo.Focus), lifetime.Token);
+        async Task<string?> ReadDocumentAsync()
+        {
+            try
+            {
+                return await Task.Run(() => UndoTextTarget.ReadDocument(undo.Window, undo.ProcessId, undo.Inserted, undo.Focus), lifetime.Token)
+                    .WaitAsync(TimeSpan.FromMilliseconds(600), lifetime.Token);
+            }
+            catch (TimeoutException) { return null; }
+        }
         async Task<bool> TryReplaceValueAsync() =>
             await Task.Run(() => UndoTextTarget.TryReplaceValue(undo.Window, undo.ProcessId, undo.Inserted, undo.Original, undo.Focus), lifetime.Token);
         string expected = "";
