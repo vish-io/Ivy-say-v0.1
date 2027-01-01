@@ -2135,27 +2135,13 @@ public partial class MainWindow : Window
 
         async Task<bool> RestoreAsync(string before, string? after)
         {
-            // When the whole field was read, it is the authoritative repair target. A field that
-            // deleted one character too many is a prefix of that target, and only the missing
-            // tail needs to be typed back. This cannot guess at a caret in a long document.
-            if (targetDocument != null)
-            {
-                string? document = await ReadDocumentAsync();
-                if (document == targetDocument) return true;
-                if (document != null && document.Length < targetDocument.Length &&
-                    targetDocument.StartsWith(document, StringComparison.Ordinal))
-                {
-                    Native.TypeTextBatch(targetDocument[document.Length..], undo.Window, undo.Control);
-                    await Task.Delay(80, lifetime.Token);
-                    return DocumentMatches(await ReadDocumentAsync());
-                }
-            }
-            // Never put the insertion back merely to create a fresh target for another removal
-            // route. In the field this looked like undo removing the sentence and then retyping
-            // it two seconds later, with a red "Nothing undone" when the next route also failed.
-            // Only an exact whole-document target may be repaired; otherwise stop and keep the
-            // original words in recovery.
-            return after == null ? false : after == before;
+            // Undo is removal-only. It never types anything, not even a missing character, after
+            // a Backspace went too far. When the whole field is readable it may continue only if
+            // the field is already at the exact pre-insertion value; otherwise it stops and keeps
+            // the original words in recovery. Retyping here used to make the removed sentence
+            // appear again a second or two later.
+            if (targetDocument != null && await ReadDocumentAsync() is string document && document == targetDocument) return true;
+            return after != null && after == before;
         }
         async Task FailSafelyAsync(string detail, bool mayHaveChanged = false)
         {

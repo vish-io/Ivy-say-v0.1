@@ -33,8 +33,8 @@ public class UndoBehaviorTests
         // A partial backspace used to type the remembered insertion back from MissingSuffix, which
         // is the sentence the user saw reappear a second or two after undo had removed it.
         Assert.DoesNotContain("MissingSuffix", restore);
-        Assert.DoesNotContain("TypeTextBatch(missing", restore);
-        Assert.Contains("Only an exact whole-document target may be repaired", restore);
+        Assert.DoesNotContain("TypeTextBatch", restore);
+        Assert.Contains("Undo is removal-only", restore);
     }
 
     [Fact]
