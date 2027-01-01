@@ -2108,12 +2108,17 @@ public partial class MainWindow : Window
         async Task FinishAsync()
         {
             if (!restoreOriginal) { Succeed(); return; }
+            // The removal is already proven. Say what happens next before typing the raw words
+            // back, so a user who chose "Put my original words back" does not read the return of
+            // their sentence as a failed undo.
+            SetStatus("Putting your words back…", "Undo removed the tidy text; restoring what Ivy heard", PillState.Working);
             string? atCaret = await ReadBeforeAsync(units + 8);
             bool documentProven = targetDocument != null && DocumentMatches(await ReadDocumentAsync());
             if (atCaret == null || (!documentProven && !UndoTextEdit.RemovedExactly(expected, atCaret)))
             {
                 undoBuffer.Clear();
                 SaveRecovery(undo.Original, "The tidy text was removed, but the original words could not be put back at the caret safely. They are here to copy.", false, mayHaveTyped: true);
+                SetStatus("Text removed", "Your original words are in recovery to copy", PillState.Idle);
                 ScheduleIdleHide();
                 return;
             }
@@ -2217,6 +2222,16 @@ public partial class MainWindow : Window
                 for (int attempt = 0; attempt < 8; attempt++)
                 {
                     if (DocumentMatches(await ReadDocumentAsync()))
+                    {
+                        await FinishAsync();
+                        return;
+                    }
+                    // A provider that exposes only a caret range has no whole document to
+                    // compare. The caret is still authoritative when it reads exactly the
+                    // pre-insertion text: the removal did land, so this must not become a red
+                    // "Nothing undone" over a field that is already undone.
+                    string? atCaret = await ReadBeforeAsync(units + 8);
+                    if (atCaret != null && UndoTextEdit.RemovedExactly(expected, atCaret))
                     {
                         await FinishAsync();
                         return;
