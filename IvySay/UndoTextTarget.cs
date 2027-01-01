@@ -215,6 +215,45 @@ internal static class UndoTextTarget
         }
     }
 
+    // Write the exact whole-field state undo has already computed. This is the repair of last
+    // resort after a partial Backspace batch: unlike another deletion it cannot run past the
+    // insertion, and unlike a caret write it does not depend on where the caret landed.
+    public static bool TrySetValue(IntPtr window, uint processId, string target, UndoFocusSnapshot? focus = null)
+    {
+        try
+        {
+            if (window == IntPtr.Zero || processId == 0) return false;
+            var element = Resolve(window, processId, focus);
+            if (element == null) return false;
+            EnsureFocus(element);
+            if (element.GetCurrentPropertyValue(AutomationElement.IsPasswordProperty, true) is not bool password || password)
+                return false;
+            var valueElement = ValueHost(element);
+            if (valueElement == null || !valueElement.TryGetCurrentPattern(ValuePattern.Pattern, out object valueObject)) return false;
+            var valuePattern = (ValuePattern)valueObject;
+            if (valuePattern.Current.IsReadOnly) return false;
+            string original = valuePattern.Current.Value;
+            if (string.Equals(original, target, StringComparison.Ordinal)) return true;
+            valuePattern.SetValue(target);
+            for (int attempt = 0; attempt < 15; attempt++)
+            {
+                if (attempt > 0) Thread.Sleep(100);
+                string? document = DocumentText(element);
+                if (document != null && document == target) return true;
+                string? valueDocument = DocumentText(valueElement);
+                if (valueDocument != null && valueDocument == target) return true;
+                if (document == null && valueDocument == null && valuePattern.Current.Value == target) return true;
+            }
+            try { valuePattern.SetValue(original); } catch { }
+            return false;
+        }
+        catch (Exception e) when (e is ElementNotAvailableException or InvalidOperationException or NotSupportedException
+            or ArgumentException or System.Runtime.InteropServices.COMException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
     private static AutomationElement? DescendantValueHost(AutomationElement element, string inserted)
     {
         try

@@ -2374,6 +2374,16 @@ public partial class MainWindow : Window
                 // repaired and sent through the slower routes.
                 (after, removed) = await RetryRemainingAsync(after);
             }
+            if (!removed && targetDocument != null &&
+                await Task.Run(() => UndoTextTarget.TrySetValue(undo.Window, undo.ProcessId, targetDocument, undo.Focus), lifetime.Token))
+            {
+                // The whole field can be restored to the exact pre-insertion state in one write
+                // when the target exposes a writable value. Never send more Backspaces after a
+                // partial batch; that is what used to remove part of the word before the text.
+                if (!restoreOriginal) { Succeed(); return; }
+                after = await ReadBeforeAsync(units * 3 + 16);
+                removed = true;
+            }
             if (!removed)
             {
                 // A partial or over-eager removal is repaired from the text read above before
