@@ -2199,18 +2199,12 @@ public partial class MainWindow : Window
                     return DocumentMatches(await ReadDocumentAsync());
                 }
             }
-            if (after == null) return false;
-            if (after == before) return true;
-            string? missing = UndoTextEdit.MissingSuffix(before, after);
-            if (missing == null) return false;
-            if (missing.Length > 0)
-            {
-                Native.TypeTextBatch(missing, undo.Window, undo.Control);
-                await Task.Delay(80, lifetime.Token);
-                string? repaired = await ReadBeforeAsync(Math.Min(before.Length + 8, 4096));
-                if (repaired == null || (repaired != before && repaired.TrimEnd() != before.TrimEnd())) return false;
-            }
-            return true;
+            // Never put the insertion back merely to create a fresh target for another removal
+            // route. In the field this looked like undo removing the sentence and then retyping
+            // it two seconds later, with a red "Nothing undone" when the next route also failed.
+            // Only an exact whole-document target may be repaired; otherwise stop and keep the
+            // original words in recovery.
+            return after == null ? false : after == before;
         }
         async Task FailSafelyAsync(string detail, bool mayHaveChanged = false)
         {
