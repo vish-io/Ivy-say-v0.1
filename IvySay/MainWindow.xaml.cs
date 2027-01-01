@@ -2066,25 +2066,18 @@ public partial class MainWindow : Window
                 throw new InvalidOperationException("The target or focused control changed.");
         }
         int units = undo.InsertedLength;
-        // UI Automation calls are out-of-process and can wait indefinitely on a busy renderer. A
-        // timeout keeps undo responsive; a missing read simply falls back to the next route.
-        async Task<string?> ReadBeforeAsync(int wanted)
-        {
-            try
-            {
-                return await Task.Run(() => UndoTextTarget.ReadBefore(undo.Window, undo.ProcessId, wanted, undo.Focus), lifetime.Token)
-                    .WaitAsync(TimeSpan.FromMilliseconds(600), lifetime.Token);
-            }
-            catch (TimeoutException) { return null; }
-        }
+        async Task<string?> ReadBeforeAsync(int wanted) =>
+            await Task.Run(() => UndoTextTarget.ReadBefore(undo.Window, undo.ProcessId, wanted, undo.Focus), lifetime.Token);
         async Task CollapseAsync() =>
             await Task.Run(() => UndoTextTarget.CollapseSelection(undo.Window, undo.ProcessId, undo.Focus), lifetime.Token);
+        // The whole-field read is new to verification and can be large. Bound it so a busy
+        // renderer never makes undo appear to hang; a missing read falls back to the caret.
         async Task<string?> ReadDocumentAsync()
         {
             try
             {
                 return await Task.Run(() => UndoTextTarget.ReadDocument(undo.Window, undo.ProcessId, undo.Inserted, undo.Focus), lifetime.Token)
-                    .WaitAsync(TimeSpan.FromMilliseconds(600), lifetime.Token);
+                    .WaitAsync(TimeSpan.FromMilliseconds(1200), lifetime.Token);
             }
             catch (TimeoutException) { return null; }
         }
@@ -2341,6 +2334,21 @@ public partial class MainWindow : Window
             // characters that were matched, not the longer remembered string.
             int removeUnits = new StringInfo(before[expected.Length..]).LengthInTextElements;
             bool removed = false;
+            // If there is text after the caret, the whole-document target above is unavailable.
+            // A writable value is still exact and does not depend on the caret or on a batch of
+            // editing keys; use it before the keyboard routes in that case.
+            if (targetDocument == null)
+            {
+                if (restoreOriginal)
+                {
+                    if (await TryReplaceValueAsync()) { SucceedReplaced(); return; }
+                }
+                else if (await Task.Run(() => UndoTextTarget.TryRemoveValue(undo.Window, undo.ProcessId, undo.Inserted, undo.Focus), lifetime.Token))
+                {
+                    Succeed();
+                    return;
+                }
+            }
             // A paragraph is one whole-value write instead of hundreds of key presses when the
             // field exposes a writable ValuePattern. A failed write is restored by the route.
             if (restoreOriginal)
