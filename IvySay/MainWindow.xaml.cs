@@ -2077,7 +2077,7 @@ public partial class MainWindow : Window
             try
             {
                 return await Task.Run(() => UndoTextTarget.ReadDocument(undo.Window, undo.ProcessId, undo.Inserted, undo.Focus), lifetime.Token)
-                    .WaitAsync(TimeSpan.FromMilliseconds(1200), lifetime.Token);
+                    .WaitAsync(TimeSpan.FromMilliseconds(400), lifetime.Token);
             }
             catch (TimeoutException) { return null; }
         }
